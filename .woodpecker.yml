@@ -1,11 +1,22 @@
 
 # FormaGUI — Linux CI
-#
-# Release blocker для FormaGUI 1.0.0:
-# GCC Debug, GCC Release и Clang ASan/UBSan должны пройти.
-#
-# SDL3/OpenGL-тесты выполняются через Xvfb + Mesa llvmpipe.
-# SDK packaging matrix запускается через CTest.
+# Release blocker для 1.0.0:
+# GCC Debug, GCC Release, Clang ASan/UBSan.
+
+# Общая установка зависимостей
+_install_deps: &install_deps |
+  apt-get update
+  apt-get install -y --no-install-recommends \
+    ca-certificates git cmake ninja-build \
+    gcc g++ clang libclang-rt-dev \
+    pkg-config python3 \
+    libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+    libx11-dev libxext-dev libxrandr-dev \
+    libxcursor-dev libxi-dev libxtst-dev \
+    libwayland-dev libxkbcommon-dev \
+    libxinerama-dev libxfixes-dev libxss-dev \
+    libasound2-dev libpulse-dev libdbus-1-dev \
+    libudev-dev xvfb xauth
 
 when:
   - event: push
@@ -17,8 +28,7 @@ steps:
   gcc-debug:
     image: debian:trixie
     commands:
-      - apt-get update
-      - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build gcc g++ pkg-config python3 libgl1-mesa-dev libegl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libxinerama-dev libxfixes-dev libxss-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev xvfb xauth libgl1-mesa-dri
+      - *install_deps
       - git submodule update --init --recursive
       - cmake --preset linux-debug
       - cmake --build --preset linux-debug
@@ -27,8 +37,7 @@ steps:
   gcc-release:
     image: debian:trixie
     commands:
-      - apt-get update
-      - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build gcc g++ pkg-config python3 libgl1-mesa-dev libegl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libxinerama-dev libxfixes-dev libxss-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev xvfb xauth libgl1-mesa-dri
+      - *install_deps
       - git submodule update --init --recursive
       - cmake --preset linux-release
       - cmake --build --preset linux-release
@@ -39,8 +48,7 @@ steps:
     environment:
       ASAN_OPTIONS: detect_leaks=1
     commands:
-      - apt-get update
-      - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build clang libclang-rt-dev gcc g++ pkg-config python3 libgl1-mesa-dev libegl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libxinerama-dev libxfixes-dev libxss-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev xvfb xauth libgl1-mesa-dri
+      - *install_deps
       - git submodule update --init --recursive
       - cmake --preset linux-clang-sanitize
       - cmake --build --preset linux-clang-sanitize
