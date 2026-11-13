@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Архитектура — документация FormaGUI">
     <title>Архитектура — FormaGUI</title>
+        <script>try{var t=localStorage.getItem("formagui-docs-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body data-page="architecture.html">
@@ -61,8 +62,8 @@
 </section>
 <section id="threading">
     <h2 id="threading-title">Потоки и повторный вход</h2>
-    <div class="callout warning">Публичный API не гарантирует потокобезопасность. Среда выполнения общая, платформенное окно и контекст OpenGL привязаны к потоку, а внутренние структуры не защищены мьютексами.</div>
-    <p>Создавайте окно, отрисовывайте кадры и изменяйте интерфейс из одного потока. Не вызывайте <code>forma_window_render</code> рекурсивно: реализация просто вернётся при ненулевом <code>render_depth</code>. Для фоновой работы передавайте результаты в GUI-поток средствами приложения.</p>
+    <div class="callout warning">Публичный UI API привязан к owner-потоку: runtime закрепляет поток, успешно создавший окно, и отклоняет вызовы из других потоков. Проверка выполняется до первого доступа к GUI-объектам и активна и в Release-сборке: wrong-thread вызов возвращает отказ (false/NULL/0/no-op) без побочных эффектов. Владелец не переносится — закрепление снимается только при полном shutdown (уничтожение окна). Thread affinity исключает конкурентный доступ к GUI-состоянию, но не делает безопасными произвольные dangling pointers.</div>
+    <p>Создавайте окно, отрисовывайте кадры и изменяйте интерфейс из одного потока. Не вызывайте <code>forma_window_render</code> рекурсивно: реализация просто вернётся при ненулевом <code>render_depth</code>. Для фоновой работы используйте <code>forma_window_post()</code> — единственный публичный вход, разрешённый из чужого потока: задача ставится в потокобезопасную очередь Window и выполняется на owner-потоке в начале следующего кадра. Собственных worker-потоков фреймворк не создаёт; детальная модель — <a href="window.html#thread-model">«Окно» → «Потоковая модель»</a>.</p>
 </section>
             <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
         </div></main>

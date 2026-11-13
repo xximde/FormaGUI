@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Декларативный UI — документация FormaGUI">
     <title>Декларативный UI — FormaGUI</title>
+        <script>try{var t=localStorage.getItem("formagui-docs-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body data-page="declarative.html">
@@ -69,7 +70,7 @@ static void demo_build(FormaWindow *window) {
                 <li>Конфигурация — тот же <code>forma_*_config(...)</code>, что и при императивном создании: её поля описаны в <a href="configurations.html">справочнике конфигураций</a>. В C17 список инициализаторов конфигурации не может быть пустым — задайте хотя бы одно поле.</li>
                 <li><code>FUI_CHILDREN(...)</code> принимает дочерние узлы через запятую и сам строит временный массив; порядок детей — порядок в раскладке Box.</li>
                 <li>Дескрипторы временны: они валидны до конца вызывающего выражения, и материализация успевает прочитать всё до возврата. Хранить указатели <code>FUI_*</code> дольше выражения нельзя.</li>
-                <li>Строки <code>text</code>/<code>name</code> в конфигурациях не копируются — держите буферы живыми для динамических текстов, как и в императивном API.</li>
+                <li>Строки <code>text</code>/<code>name</code> в конфигурациях копируются во время материализации, как и в императивном API (<code>forma_label.c:365</code> и аналогично у остальных классов): после вызова буферы можно освобождать.</li>
             </ul>
             <table>
                 <thead><tr><th>Макрос</th><th>Конфигурация</th><th>Виджет</th></tr></thead>
@@ -97,7 +98,7 @@ static void demo_build(FormaWindow *window) {
                 <dt>.out</dt><dd>Выходной указатель: после успешной материализации узла <code>*out</code> получает <code>FormaWidget*</code>. Это главный способ получить доступ к построенному дереву — наравне с <code>.name</code> + <a href="api.html#forma_window_find_widget">forma_window_find_widget</a>. При отказе сборки все заполненные <code>.out</code> дерева очищаются в NULL, поэтому после неудачного <code>forma_ui_build</code> висячих указателей не остаётся.</dd>
                 <dt>.events</dt><dd>Адрес <a href="api.html#t-FormaUIEvents">FormaUIEvents</a> — набор подписок Event Core уровня виджета (move/down/up/double_click/wheel/enter/leave/drag_*). Эквивалент десяти вызовов <a href="api.html#forma_widget_on">forma_widget_on</a>; NULL-поля не подписываются. Собственный <code>userdata</code> набора передаётся во все callback'и набора.</dd>
                 <dt>.pos_x / .pos_y</dt><dd><a href="api.html#t-FormaPos">FormaPos</a> для FloatLayout (unset — не менять). Отклонённое значение — <code>FORMA_UI_ERR_PROPERTY</code>.</dd>
-                <dt>.weight</dt><dd>Вес FILL-ребёнка Box (0 — не менять; значения ≤ 0 отклоняются). Раскладка весов — <a href="api.html#forma_widget_set_weight">forma_widget_set_weight</a>.</dd>
+                <dt>.weight</dt><dd>Вес FILL-ребёнка Box (0 — не менять; отрицательное или не-конечное значение отклоняется с <code>FORMA_UI_ERR_PROPERTY</code>, <code>forma_widget.c:420</code>). Раскладка весов — <a href="api.html#forma_widget_set_weight">forma_widget_set_weight</a>.</dd>
                 <dt>.margin</dt><dd>Внешний отступ в Box (0 — не менять; отрицательный отклоняется).</dd>
             </dl>
 

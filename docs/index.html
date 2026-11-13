@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Обзор — документация FormaGUI">
     <title>Обзор — FormaGUI</title>
+        <script>try{var t=localStorage.getItem("formagui-docs-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body data-page="index.html">
@@ -35,20 +36,26 @@
             </nav>
         </aside>
         <main><div class="content"><section id="overview" data-search="обзор FormaGUI SDL3 OpenGL Nuklear C17">
+                    <div class="hero">
                     <span class="eyebrow">C17 · SDL3 · OpenGL · Nuklear</span>
                     <h1>Документация FormaGUI</h1>
                     <p class="lead">FormaGUI — небольшой immediate-mode GUI-фреймворк на C с retained-деревом виджетов, layout-контейнерами, экранами, overlay и ресурсами, привязанными к окну.</p>
                     <div class="badges">
-                        <span class="badge">184 публичных функций</span>
+                        <span class="badge">190 публичных функций</span>
                         <span class="badge">10 контролов + 2 контейнера</span>
                         <span class="badge">Windows / Linux</span>
                         <span class="badge">офлайн, file://</span>
                     </div>
+                    <div class="hero-actions">
+                        <a class="hero-button primary" href="getting-started.html">Начало работы</a>
+                        <a class="hero-button" href="api.html">Справочник API</a>
+                    </div>
+                </div>
                     <div class="grid">
                         <article class="card"><h3>Для чего</h3><p>Нативные desktop-интерфейсы с собственным rendering loop: инструменты, панели, небольшие приложения и прототипы.</p></article>
                         <article class="card"><h3>Как устроено</h3><p>SDL3 создаёт окно и события, OpenGL рисует, Nuklear даёт backend-примитивы, а FormaGUI управляет объектами, layout и lifecycle.</p></article>
-                        <article class="card"><h3>Что реализовано</h3><p>Box, Float, Label, Button, Input, Slider, Separator, Checkbox, Switch, Progress, Spinner и Image; ScreenManager, custom titlebar, fonts и images.</p></article>
-                        <article class="card"><h3>Границы</h3><p>Один активный runtime/window одновременно; публичного error object нет; API синхронный и не документирован как thread-safe.</p></article>
+                        <article class="card"><h3>Что реализовано</h3><p>Box, Float, Label, Button, Input, Slider, Separator, Checkbox, Switch, Progress, Spinner и Image; RecyclerView и Popup; ScreenManager, custom titlebar, fonts и images.</p></article>
+                        <article class="card"><h3>Границы</h3><p>Один активный runtime/window одновременно; публичного error object нет. GUI-вызовы выполняются на owner-потоке окна: wrong-thread обращения отклоняются — проверка активна и в Release; межпоточная передача — только через <code>forma_window_post()</code>. Собственных worker-потоков у фреймворка нет; thread affinity не защищает от dangling pointers.</p></article>
                     </div>
                     <h3>Минимальный интерфейс</h3>
                     <pre><code>#include &lt;forma/forma.h&gt;

@@ -27,10 +27,14 @@ __pycache__/
 tests/oom_test_results.txt
 tests/nuklear_test_results.txt
 
-# Сторонние зависимости: исходники SDL3 в репозиторий не попадают (~270 МБ).
-# Распакуйте исходники SDL3 в vendor/SDL — CMake соберёт их через
-# add_subdirectory(vendor/SDL) (по умолчанию SDL_STATIC=ON, SDL_SHARED=OFF).
-vendor/
+# Сторонние зависимости.
+# SDL3 — Git submodule (официальный репозиторий, тег release-3.4.20, см.
+# .gitmodules): gitlink под vendor/SDL трекается Git'ом, поэтому каталог
+# vendor больше не игнорируется целиком.
+# vendor/Nuklear — справочная upstream-копия для сравнения: в сборке не
+# участвует (используется модифицированный форк в src/includes/nuklear) и в
+# репозиторий не попадает.
+vendor/Nuklear/
 
 # Локальные пользовательские пресеты CMake (пути к личным тулчейнам)
 CMakeUserPresets.json

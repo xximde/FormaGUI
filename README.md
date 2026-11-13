@@ -4,7 +4,7 @@
 
 ## Сборка
 
-Нужны: CMake ≥ 3.21, Ninja, компилятор C17 (GCC или Clang). Исходники SDL3 распакуйте в `vendor/SDL` (~270 МБ, в репозиторий не входят) — CMake собирает их сам через `add_subdirectory(vendor/SDL)`.
+Нужны: CMake ≥ 3.21, Ninja, компилятор C17 (GCC или Clang). SDL3 подключается как **Git submodule** (официальный репозиторий `libsdl-org/SDL`, зафиксирован тег **release-3.4.20**): клонируйте репозиторий с `--recurse-submodules` — дополнительных шагов с SDL3 не требуется — либо в существующем клоне выполните `git submodule update --init --recursive`. CMake собирает SDL3 сам через `add_subdirectory(vendor/SDL)`; при её отсутствии конфигурация падает с этой инструкцией. Обновление версии SDL3 (переключение gitlink на новый тег) делайте вместе с прогоном полного CTest-набора.
 
 Фреймворк собирается в **двух вариантах** из одного списка исходников: разделяемая `FormaGUI::Shared` (`FormaGUI.dll` / `libFormaGUI.so`, SDL3 линкуется в неё статически) и статическая `FormaGUI::Static` (`libFormaGUI.a`, зависимости SDL3 транслируются потребителю). Оба варианта живут в одной конфигурации, каждый можно отключить опцией. Приложения и демо — потребители `FormaGUI::Shared` или `FormaGUI::Static` с публичными заголовками `<forma/forma.h>`; использовать оба варианта внутри одного процесса нельзя (две копии глобального состояния).
 
@@ -128,7 +128,7 @@ gcc -std=c17 -DFORMA_STATIC -I<sdk>/include app.c \
 | Компонент | Где | Лицензия |
 |---|---|---|
 | Nuklear (форк) | `src/includes/nuklear` | MIT/X11 (двойная, как у upstream; уведомления сохранены в `nuklear.h`) |
-| SDL3 | `vendor/SDL` (собирается CMake, в репозиторий не входят) | zlib |
+| SDL3 3.4.20 (Git submodule, тег `release-3.4.20`) | `vendor/SDL` (submodule, собирается CMake) | zlib |
 | glad (gl.h) | `src/includes/glad` | (WTFPL OR CC0-1.0) AND Apache-2.0 — SPDX в шапке файла |
 | stb_image | `src/includes/stb` | public domain |
 

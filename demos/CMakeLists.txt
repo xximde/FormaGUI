@@ -49,3 +49,14 @@ add_subdirectory(showcase)
 
 add_subdirectory(declarative)
 add_subdirectory(forma_studio)
+
+# Четыре демки копируют один и тот же fonts/ (и demos/assets/) в общий bin/
+# POST_BUILD-шагом. Параллельные copy_directory в один каталог гоняются на
+# чистой сборке (ninja выполняет link+copy одной командой; пересечение шагов
+# давало спорадическое "Error copying directory ... No such file or
+# directory"). Цепочка сериализует линковки демок: копия предыдущей
+# завершается до старта следующей. Порядок значения не имеет, важна
+# строгая последовательность.
+add_dependencies(forma_demo_declarative forma_demo_showcase)
+add_dependencies(forma_demo_drag_studio forma_demo_declarative)
+add_dependencies(forma_demo_studio forma_demo_drag_studio)

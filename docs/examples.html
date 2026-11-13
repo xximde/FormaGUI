@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Практические примеры — FormaGUI</title>
+        <script>try{var t=localStorage.getItem("formagui-docs-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body data-page="examples.html">
@@ -41,7 +42,7 @@ FormaWidget *make_form(FormaWindow *window) {
     if (!column) return NULL;
 
     /* Box обязан оказаться в дереве до присоединения детей: forma_widget_add
-       требует родителя, который уже attached (forma_widget.c:230-232). */
+       требует родителя, который уже attached (forma_widget.c:259-260). */
     if (!forma_window_set_root(window, column)) { forma_widget_destroy(column); return NULL; }
 
     /* Заголовок: обе оси AUTO — размер равен ширине текста и высоте строки. */
@@ -59,7 +60,7 @@ FormaWidget *make_form(FormaWindow *window) {
        свою собственную. Чтобы делить остаток высоты поровну, нужно
        .height = forma_size_fill() у обеих кнопок и конечная высота у Box:
        остаток считается после FIXED-детей, AUTO-детей и spacing
-       (forma_box.c:403-425). */
+       (forma_box.c:492-494). */
     FormaWidget *ok = forma_button_create(window, forma_button_config(
         .text = "ОК", .width = forma_size_fill()
     ));
@@ -191,7 +192,7 @@ FormaWidget *make_scrolled_list(FormaWindow *window, size_t item_count) {
     }
     return list;
 }</code></pre>
-            <p>Горизонтальной прокрутки в реализации нет: полоса появляется только по вертикали, а ширина всегда равна ширине области контейнера. Колесо мыши обрабатывается, когда курсор находится над самим контейнером. Подробности — в <a href="layout.html#scroll">прокручиваемых контейнерах</a>.</p>
+            <p>Полоса появляется по той оси, по которой содержимое не влезло: горизонтальная прокрутка поддерживается наравне с вертикальной — со своей полосой, резервом места под неё и перетаскиванием. Колесо мыши обрабатывается, когда курсор находится над самим контейнером: вертикальная дельта сдвигает содержимое по Y, горизонтальная — по X. Подробности — в <a href="layout.html#scroll">прокручиваемых контейнерах</a>.</p>
 
             <h2 id="interactive-widgets">Slider, Progress, Checkbox и Switch со связкой</h2>
             <p>Ползунок обновляет индикатор выполнения, а Checkbox пишет состояние в Label; Switch остаётся без обработчика. Все изменения свойств выполняются из обработчиков: функции обновления свойств не ограничены кадром отрисовки, в отличие от операций над деревом.</p>
@@ -364,7 +365,7 @@ bool add_media(FormaWindow *window, FormaWidget *parent) {
     /* font и source принадлежат окну: освобождать их отдельно не нужно. */
     return true;
 }</code></pre>
-            <p>Размер шрифта задаётся в логических пикселях и растеризуется с учётом масштаба дисплея. Загрузка шрифтов (<code>forma_font.c:73</code>) и уничтожение шрифтов и изображений (<code>forma_font.c:98</code>, <code>forma_image.c:150</code>) во время кадра запрещены; <code>forma_image_load</code> такую проверку не выполняет (<a href="known-issues.html#image-load-phase-guard">известная проблема</a>). Неудачный <code>forma_font_destroy</code> оставляет объект действующим. Подробности — в <a href="resources-lifecycle.html#font-image-lifetime">времени жизни шрифтов и изображений</a>.</p>
+            <p>Размер шрифта задаётся в логических пикселях и растеризуется с учётом масштаба дисплея. Загрузка шрифтов (<code>forma_font.c:76</code>) и уничтожение шрифтов и изображений (<code>forma_font.c:133</code>, <code>forma_image.c:150</code>) во время кадра запрещены; <code>forma_image_load</code> такую проверку не выполняет (<a href="known-issues.html#image-load-phase-guard">известная проблема</a>). Неудачный <code>forma_font_destroy</code> оставляет объект действующим. Подробности — в <a href="resources-lifecycle.html#font-image-lifetime">времени жизни шрифтов и изображений</a>.</p>
 
             <h2 id="dpi">DPI: ничего отдельно задавать не нужно</h2>
             <p>Публичного API масштаба нет — и это не упущение: все размеры, координаты, отступы и кегли шрифтов задаются в логических GUI-пикселях, а платформенный слой сам пересчитывает их в физические. Поэтому один и тот же код корректен на 100% и 200% масштабе, а <code>forma_size_fixed(100.0f)</code> остаётся шириной в 100 логических пикселей.</p>
@@ -456,6 +457,7 @@ void build_list(FormaWindow *gui, FormaWidget *column, const char **titles, uint
     if (!forma_recycler_add_template(list, &amp;rows) ||
         !forma_recycler_set_count(list, count)) {
         forma_recycler_destroy(list);
+        free(store); /* userdata не владеет хранилищем */
         return;
     }
     forma_widget_add(column, list);

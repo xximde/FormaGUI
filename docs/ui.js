@@ -6,6 +6,49 @@
     const themeButton = document.querySelector("#theme-button");
     const menuButton = document.querySelector("#menu-button");
     const sidebar = document.querySelector("#sidebar");
+    const scrim = document.createElement("div");
+
+    function addSkipLink() {
+        const main = document.querySelector("main");
+        if (!main) {
+            return;
+        }
+        if (!main.id) {
+            main.id = "main-content";
+        }
+        const link = document.createElement("a");
+        link.className = "skip-link";
+        link.href = "#" + main.id;
+        link.textContent = "Перейти к содержимому";
+        document.body.prepend(link);
+    }
+
+    function loadHighlighter() {
+        if (!document.querySelector("pre > code")) {
+            return;
+        }
+        const script = document.createElement("script");
+        script.src = "highlight.js";
+        document.head.append(script);
+    }
+
+    function closeSidebar() {
+        sidebar.classList.remove("open");
+        scrim.classList.remove("visible");
+        menuButton.setAttribute("aria-expanded", "false");
+    }
+
+    function setupSidebarScrim() {
+        scrim.className = "sidebar-scrim";
+        document.body.append(scrim);
+        scrim.addEventListener("click", closeSidebar);
+        document.addEventListener("keydown", function closeOnEscape(event) {
+            if (event.key === "Escape" && sidebar.classList.contains("open")) {
+                closeSidebar();
+                menuButton.focus();
+            }
+        });
+    }
 
     function preferredTheme() {
         const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
@@ -29,6 +72,7 @@
 
     function toggleSidebar() {
         const isOpen = sidebar.classList.toggle("open");
+        scrim.classList.toggle("visible", isOpen);
         menuButton.setAttribute("aria-expanded", String(isOpen));
     }
 
@@ -192,11 +236,14 @@
     }
 
     applyTheme(preferredTheme());
+    addSkipLink();
     addCopyButtons();
     buildTableOfContents();
     observeSections();
     markCurrentPage();
     initializeApiPopups();
+    setupSidebarScrim();
+    loadHighlighter();
     themeButton.addEventListener("click", toggleTheme);
     menuButton.addEventListener("click", toggleSidebar);
 }());

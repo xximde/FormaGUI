@@ -141,6 +141,14 @@ endif()
 # скрипта установки, а FormaGUI::Static обязана ставить SDL3-пакет рядом
 # с собой (его требует FormaGUIConfig через find_dependency). SDL всё равно
 # всегда собирается как зависимость библиотеки.
+# SDL3 подключается как Git submodule (vendor/SDL, тег release-3.4.20 — см.
+# .gitmodules). Автоматическое скачивание при конфигурации не выполняется.
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/SDL/CMakeLists.txt")
+    message(FATAL_ERROR
+        "SDL3 sources not found at vendor/SDL. FormaGUI links SDL3 as a Git submodule:\n"
+        "    git submodule update --init --recursive\n"
+        "or clone the repository with --recurse-submodules.")
+endif()
 add_subdirectory(vendor/SDL)
 if(FORMA_SDL_STATIC)
     set(FORMA_SDL_TARGET SDL3::SDL3-static)
