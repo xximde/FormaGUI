@@ -1,0 +1,90 @@
+#ifndef FORMA_BUTTON_H
+#define FORMA_BUTTON_H
+
+#include <stdbool.h>
+
+#include "forma_api.h"
+#include "forma_types.h"
+#include "forma_effect.h"
+
+FORMA_EXTERN_C_BEGIN
+
+typedef struct FormaWindow FormaWindow;
+typedef struct FormaWidget FormaWidget;
+
+typedef void (*FormaButtonClickFn)(FormaWidget *widget, void *userdata);
+
+typedef enum {
+	FORMA_BUTTON_ALIGN_UNSET,
+	FORMA_BUTTON_ALIGN_LEFT,
+	FORMA_BUTTON_ALIGN_CENTER,
+	FORMA_BUTTON_ALIGN_RIGHT
+} FormaButtonAlign;
+
+typedef struct {
+	const char *text;
+
+	FormaSize width;
+	FormaSize height;
+
+	/* Ограничения итогового размера (unset — не задано). */
+	FormaMetric min_width;
+	FormaMetric max_width;
+	FormaMetric min_height;
+	FormaMetric max_height;
+
+	FormaColor background;
+	FormaColor hover_background;
+	FormaColor active_background;
+
+	FormaColor text_color;
+	FormaColor hover_text_color;
+	FormaColor active_text_color;
+
+	FormaColor border_color;
+
+	FormaMetric border_width;
+	FormaMetric padding_x;
+	FormaMetric padding_y;
+	FormaMetric radius;
+
+	FormaButtonAlign alignment;
+	FormaTextOverflow overflow;
+	FormaBool disabled;
+	FormaEffects effects;
+
+	FormaButtonClickFn on_click;
+	void *userdata;
+
+	/*
+	 * Пользовательское имя: непустая строка из ASCII строчных букв,
+	 * цифр и '_' (^[a-z0-9_]+$), уникальная в пределах Window.
+	 *
+	 * NULL — не менять имя (set) / не назначать имя (create).
+	 * Имя также доступно через forma_widget_set_name()/get_name(),
+	 * поиск по нему — forma_window_find_widget().
+	 */
+	const char *name;
+} FormaButtonConfig;
+
+#ifdef __cplusplus
+#define forma_button_config(...) (&static_cast<const FormaButtonConfig&>(FormaButtonConfig{__VA_ARGS__}))
+#else
+#define forma_button_config(...) (&(FormaButtonConfig){__VA_ARGS__})
+#endif
+
+FORMA_API FormaWidget *forma_button_create(FormaWindow *window, const FormaButtonConfig *config);
+FORMA_API bool forma_button_set(FormaWidget *widget, const FormaButtonConfig *config);
+FORMA_API bool forma_button_get(const FormaWidget *widget, FormaButtonConfig *config);
+
+FORMA_API bool forma_button_clear_text_color(FormaWidget *widget);
+FORMA_API bool forma_button_clear_hover_background(FormaWidget *widget);
+FORMA_API bool forma_button_clear_active_background(FormaWidget *widget);
+FORMA_API bool forma_button_clear_hover_text_color(FormaWidget *widget);
+FORMA_API bool forma_button_clear_active_text_color(FormaWidget *widget);
+
+FORMA_API bool forma_button_set_on_click(FormaWidget *widget, FormaButtonClickFn on_click, void *userdata);
+
+FORMA_EXTERN_C_END
+
+#endif

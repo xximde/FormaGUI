@@ -1,0 +1,908 @@
+#ifndef NK_SDL3_GL3_H_
+#define NK_SDL3_GL3_H_
+
+#include "SDL3/SDL.h"
+
+NK_API struct nk_context* nk_sdl3_init(SDL_Window *win);
+NK_API bool nk_sdl3_font_stash_begin(struct nk_font_atlas **atlas);
+NK_API bool nk_sdl3_font_stash_end(void);
+NK_API void nk_sdl3_font_stash_abort(void);
+NK_API void nk_sdl3_font_stash_clear(void);
+NK_API int nk_sdl3_handle_event(SDL_Event *evt);
+NK_API void nk_sdl3_render(enum nk_anti_aliasing AA, int max_vertex_buffer, int max_element_buffer);
+NK_API void nk_sdl3_shutdown(void);
+NK_API void nk_sdl3_device_destroy(void);
+NK_API bool nk_sdl3_device_create(void);
+NK_API void nk_sdl3_handle_grab(void);
+NK_API void nk_sdl3_set_ui_scale(float scale);
+
+/*
+ * Единая таблица соответствия SDL-клавиш ключам Nuklear (0.9.1 §1).
+ * Бэкенд кормит nk_input_key по ней; маска prevent_default в core берёт
+ * тот же набор через forma_platform_key_nk_mask для обнуления кадровой
+ * активности ключа. Возвращает число пар (0..2); effective down повторяет
+ * семантику бэкенда (down && ctrl/shift), набор ключей от down не зависит.
+ * R03: таблица задаёт отображение только для KEY-DOWN; KEY-UP освобождает
+ * записанное в key_track бэкенда отображение.
+ */
+int nk_sdl3_key_map(int keycode, unsigned int mod, int down,
+                    int out_keys[2], int out_downs[2]);
+
+#endif
+
+#ifdef NK_SDL3_GL3_IMPLEMENTATION
+
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include "../../platform/forma_gl_unpack_internal.h"
+#include "../../rendering/forma_nuklear_effect_bridge_internal.h"
+
+/* OpenGL-ресурсы renderer backend. */
+struct nk_sdl3_device {
+    struct nk_buffer cmds;
+    struct nk_buffer vertices, elements;
+    struct nk_draw_null_texture tex_null;
+    GLuint vbo, vao, ebo;
+    GLuint prog, vert_shdr, frag_shdr;
+    GLint attrib_pos, attrib_uv, attrib_col;
+    GLint uniform_tex, uniform_proj;
+};
+
+/* Формат вершины, генерируемой Nuklear. */
+struct nk_sdl3_vertex {
+    float position[2];
+    float uv[2];
+    nk_byte col[4];
+};
+
+/*
+ * Один физический slot font atlas.
+ *
+ * Backend держит два независимых slot: один active, второй используется
+ * как staging во время transactional rebuild.
+ */
+struct nk_sdl3_font_slot {
+    struct nk_font_atlas atlas;
+    struct nk_draw_null_texture tex_null;
+    GLuint texture;
+    bool initialized;
+};
+
+/* Backend обслуживает один SDL window/context. */
+#define NK_SDL3_KEY_TRACK_MAX 16
+static struct nk_sdl {
+    SDL_Window *win;
+    struct nk_sdl3_device ogl;
+    struct nk_context ctx;
+    struct nk_sdl3_font_slot fonts[2];
+    int active_font_slot;
+    int staging_font_slot;
+    float ui_scale;
+    /* R03: логическое отображение, установленное физическим key-down
+     * (keycode -> до 2 ключей Nuklear). Key-up освобождает записанную
+     * пару независимо от текущих модификаторов; repeat шлёт down по
+     * записи. code == 0 - слот свободен. */
+    struct {
+        int code;
+        int keys[2];
+        int count;
+    } key_track[NK_SDL3_KEY_TRACK_MAX];
+    /* A07: счётчик физических владельцев логического ключа. RETURN и
+     * KP_ENTER оба держат NK_KEY_ENTER; down уходит только при переходе
+     * 0->1, up - только при возврате в 0, чтобы второй down не удваивал
+     * clicked и первый key-up не отпускал ещё удерживаемый ключ. */
+    int key_down_count[NK_KEY_MAX];
+} sdl;
+
+#define NK_SHADER_VERSION "#version 330 core\n"
+
+/* Освобождает OpenGL-ресурсы backend. */
+NK_API void nk_sdl3_device_destroy(void) {
+    struct nk_sdl3_device *dev = &sdl.ogl;
+
+    forma_nuklear_effect_bridge_destroy();
+    if (dev->prog && dev->vert_shdr) glDetachShader(dev->prog, dev->vert_shdr);
+    if (dev->prog && dev->frag_shdr) glDetachShader(dev->prog, dev->frag_shdr);
+    if (dev->vert_shdr) glDeleteShader(dev->vert_shdr);
+    if (dev->frag_shdr) glDeleteShader(dev->frag_shdr);
+    if (dev->prog) glDeleteProgram(dev->prog);
+    if (dev->vbo) glDeleteBuffers(1, &dev->vbo);
+    if (dev->ebo) glDeleteBuffers(1, &dev->ebo);
+    if (dev->vao) glDeleteVertexArrays(1, &dev->vao);
+
+    forma_nuklear_effect_bridge_clear();
+    nk_buffer_free(&dev->cmds);
+    nk_buffer_free(&dev->vertices);
+    nk_buffer_free(&dev->elements);
+    memset(dev, 0, sizeof(*dev));
+}
+
+/* Создаёт shader program и OpenGL buffers. */
+NK_API bool nk_sdl3_device_create(void) {
+    static const GLchar *vertex_shader =
+        NK_SHADER_VERSION
+        "uniform mat4 ProjMtx;\n"
+        "in vec2 Position;\n"
+        "in vec2 TexCoord;\n"
+        "in vec4 Color;\n"
+        "out vec2 Frag_UV;\n"
+        "out vec4 Frag_Color;\n"
+        "void main() {\n"
+        "   Frag_UV = TexCoord;\n"
+        "   Frag_Color = Color;\n"
+        "   gl_Position = ProjMtx * vec4(Position.xy, 0, 1);\n"
+        "}\n";
+    static const GLchar *fragment_shader =
+        NK_SHADER_VERSION
+        "uniform sampler2D Texture;\n"
+        "in vec2 Frag_UV;\n"
+        "in vec4 Frag_Color;\n"
+        "out vec4 Out_Color;\n"
+        "void main(){\n"
+        "   Out_Color = Frag_Color * texture(Texture, Frag_UV.st);\n"
+        "}\n";
+
+    struct nk_sdl3_device *dev = &sdl.ogl;
+    GLint status;
+    GLint previous_vao = 0, previous_array_buffer = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previous_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_array_buffer);
+
+    memset(dev, 0, sizeof(*dev));
+    nk_buffer_init_default(&dev->cmds);
+    nk_buffer_init_default(&dev->vertices);
+    nk_buffer_init_default(&dev->elements);
+
+    dev->prog = glCreateProgram();
+    if (!dev->prog) goto fail;
+
+    dev->vert_shdr = glCreateShader(GL_VERTEX_SHADER);
+    if (!dev->vert_shdr) goto fail;
+
+    dev->frag_shdr = glCreateShader(GL_FRAGMENT_SHADER);
+    if (!dev->frag_shdr) goto fail;
+
+    glShaderSource(dev->vert_shdr, 1, &vertex_shader, NULL);
+    glCompileShader(dev->vert_shdr);
+    glGetShaderiv(dev->vert_shdr, GL_COMPILE_STATUS, &status);
+    if (status != GL_TRUE) goto fail;
+
+    glShaderSource(dev->frag_shdr, 1, &fragment_shader, NULL);
+    glCompileShader(dev->frag_shdr);
+    glGetShaderiv(dev->frag_shdr, GL_COMPILE_STATUS, &status);
+    if (status != GL_TRUE) goto fail;
+
+    glAttachShader(dev->prog, dev->vert_shdr);
+    glAttachShader(dev->prog, dev->frag_shdr);
+    glLinkProgram(dev->prog);
+    glGetProgramiv(dev->prog, GL_LINK_STATUS, &status);
+    if (status != GL_TRUE) goto fail;
+
+    dev->uniform_tex = glGetUniformLocation(dev->prog, "Texture");
+    dev->uniform_proj = glGetUniformLocation(dev->prog, "ProjMtx");
+    dev->attrib_pos = glGetAttribLocation(dev->prog, "Position");
+    dev->attrib_uv = glGetAttribLocation(dev->prog, "TexCoord");
+    dev->attrib_col = glGetAttribLocation(dev->prog, "Color");
+
+    if (dev->uniform_tex < 0 || dev->uniform_proj < 0 || dev->attrib_pos < 0 || dev->attrib_uv < 0 || dev->attrib_col < 0) goto fail;
+
+    GLsizei vs = sizeof(struct nk_sdl3_vertex);
+    size_t vp = offsetof(struct nk_sdl3_vertex, position);
+    size_t vt = offsetof(struct nk_sdl3_vertex, uv);
+    size_t vc = offsetof(struct nk_sdl3_vertex, col);
+
+    glGenBuffers(1, &dev->vbo);
+    glGenBuffers(1, &dev->ebo);
+    glGenVertexArrays(1, &dev->vao);
+    if (!dev->vbo || !dev->ebo || !dev->vao) goto fail;
+
+    glBindVertexArray(dev->vao);
+    glBindBuffer(GL_ARRAY_BUFFER, dev->vbo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, dev->ebo);
+    glEnableVertexAttribArray((GLuint)dev->attrib_pos);
+    glEnableVertexAttribArray((GLuint)dev->attrib_uv);
+    glEnableVertexAttribArray((GLuint)dev->attrib_col);
+    glVertexAttribPointer((GLuint)dev->attrib_pos, 2, GL_FLOAT, GL_FALSE, vs, (void*)vp);
+    glVertexAttribPointer((GLuint)dev->attrib_uv, 2, GL_FLOAT, GL_FALSE, vs, (void*)vt);
+    glVertexAttribPointer((GLuint)dev->attrib_col, 4, GL_UNSIGNED_BYTE, GL_TRUE, vs, (void*)vc);
+
+    glBindVertexArray((GLuint)previous_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, (GLuint)previous_array_buffer);
+    return true;
+
+fail:
+    glBindVertexArray((GLuint)previous_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, (GLuint)previous_array_buffer);
+    nk_sdl3_device_destroy();
+    return false;
+}
+
+/*
+ * Создаёт новую OpenGL texture для font atlas.
+ *
+ * Существующая active texture здесь не изменяется. Это необходимо для
+ * transactional rebuild: новая texture становится active только после
+ * успешного завершения staging atlas.
+ */
+NK_INTERN GLuint nk_sdl3_device_create_atlas_texture(const void *image, int width, int height) {
+    if (!image || width <= 0 || height <= 0) return 0;
+
+    GLint max_texture_size = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
+    if (max_texture_size <= 0 || width > max_texture_size || height > max_texture_size) return 0;
+
+    GLint old_active_texture = 0, old_texture = 0;
+    FormaGLUnpackState unpack;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &old_active_texture);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture);
+    forma_gl_unpack_begin(&unpack);
+
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    bool success = texture != 0 && texture <= INT32_MAX;
+    if (success) {
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        /* B08: монохромный атлас GL_R8 - 1 байт на пиксель вместо 4.
+         * Шейдер семплирует полный RGBA; swizzle (1,1,1,R) восстанавливает
+         * прежний вид запечки RGBA32 (белые пиксели, покрытие в альфе),
+         * поэтому результат текстурирования бит-в-бит совпадает. */
+        const GLint swizzle_mask[4] = { GL_ONE, GL_ONE, GL_ONE, GL_RED };
+        glTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, swizzle_mask);
+        while (glGetError() != GL_NO_ERROR) {} /* Отделяем ошибки предшествующих операций. */
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, (GLsizei)width, (GLsizei)height, 0, GL_RED, GL_UNSIGNED_BYTE, image);
+        success = glGetError() == GL_NO_ERROR;
+    }
+
+    forma_gl_unpack_end(&unpack);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)old_texture);
+    glActiveTexture((GLenum)old_active_texture);
+    if (!success) { if (texture) glDeleteTextures(1, &texture); return 0; }
+    return texture;
+}
+
+/*
+ * Освобождает один font slot.
+ */
+NK_INTERN void nk_sdl3_font_slot_clear(struct nk_sdl3_font_slot *slot) {
+    if (!slot) return;
+    if (slot->initialized) nk_font_atlas_clear(&slot->atlas);
+    if (slot->texture) glDeleteTextures(1, &slot->texture);
+    memset(slot, 0, sizeof(*slot));
+}
+
+/* Конвертирует command queue Nuklear и рисует её через OpenGL. */
+NK_API void nk_sdl3_render(enum nk_anti_aliasing AA, int max_vertex_buffer, int max_element_buffer) {
+    struct nk_sdl3_device *dev = &sdl.ogl;
+    (void)max_vertex_buffer;
+    (void)max_element_buffer;
+    int width, height, display_width, display_height;
+    float logical_width, logical_height;
+    struct nk_vec2 scale;
+    GLfloat ortho[4][4] = {
+        { 2.0f, 0.0f, 0.0f, 0.0f },
+        { 0.0f, -2.0f, 0.0f, 0.0f },
+        { 0.0f, 0.0f, -1.0f, 0.0f },
+        { -1.0f, 1.0f, 0.0f, 1.0f },
+    };
+
+    if (!SDL_GetWindowSize(sdl.win, &width, &height)) goto clear;
+    if (!SDL_GetWindowSizeInPixels(sdl.win, &display_width, &display_height)) goto clear;
+    if (width <= 0 || height <= 0 || display_width <= 0 || display_height <= 0) goto clear;
+
+    logical_width = (float)width / sdl.ui_scale;
+    logical_height = (float)height / sdl.ui_scale;
+
+    ortho[0][0] /= logical_width;
+    ortho[1][1] /= logical_height;
+
+    scale.x = (float)display_width / logical_width;
+    scale.y = (float)display_height / logical_height;
+
+    GLint old_program, old_vao, old_array_buffer;
+    GLint old_active_texture, old_texture_2d, old_texture_0;
+    GLint old_viewport[4], old_scissor_box[4];
+    GLint old_blend_src_rgb, old_blend_dst_rgb, old_blend_src_alpha, old_blend_dst_alpha;
+    GLint old_blend_equation_rgb, old_blend_equation_alpha;
+    GLboolean old_blend = glIsEnabled(GL_BLEND);
+    GLboolean old_cull_face = glIsEnabled(GL_CULL_FACE);
+    GLboolean old_depth_test = glIsEnabled(GL_DEPTH_TEST);
+    GLboolean old_scissor_test = glIsEnabled(GL_SCISSOR_TEST);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &old_program);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &old_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &old_array_buffer);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &old_active_texture);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture_2d);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture_0);
+    glGetIntegerv(GL_VIEWPORT, old_viewport);
+    glGetIntegerv(GL_SCISSOR_BOX, old_scissor_box);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &old_blend_src_rgb);
+    glGetIntegerv(GL_BLEND_DST_RGB, &old_blend_dst_rgb);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &old_blend_src_alpha);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &old_blend_dst_alpha);
+    glGetIntegerv(GL_BLEND_EQUATION_RGB, &old_blend_equation_rgb);
+    glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &old_blend_equation_alpha);
+
+    glViewport(0, 0, display_width, display_height);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    /* A11: RGB-факторы прежние, alpha-канал кадрового буфера копится как
+     * у straight-alpha composite (ONE, ONE_MINUS_SRC_ALPHA); glBlendFunc
+     * здесь портил dst_a на (src_a*src_a + (1-src_a)*dst_a) и весь кадр
+     * уходил с искажённым alpha при полупрозрачном UI. */
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_SCISSOR_TEST);
+    glActiveTexture(GL_TEXTURE0);
+    glUseProgram(dev->prog);
+    glUniform1i(dev->uniform_tex, 0);
+    glUniformMatrix4fv(dev->uniform_proj, 1, GL_FALSE, &ortho[0][0]);
+
+    const struct nk_draw_command *cmd;
+    size_t offset = 0;
+    nk_flags convert_result;
+
+    struct nk_convert_config config;
+    static const struct nk_draw_vertex_layout_element vertex_layout[] = {
+        { NK_VERTEX_POSITION, NK_FORMAT_FLOAT, NK_OFFSETOF(struct nk_sdl3_vertex, position) },
+        { NK_VERTEX_TEXCOORD, NK_FORMAT_FLOAT, NK_OFFSETOF(struct nk_sdl3_vertex, uv) },
+        { NK_VERTEX_COLOR, NK_FORMAT_R8G8B8A8, NK_OFFSETOF(struct nk_sdl3_vertex, col) },
+        { NK_VERTEX_LAYOUT_END }
+    };
+
+    memset(&config, 0, sizeof(config));
+    config.vertex_layout = vertex_layout;
+    config.vertex_size = sizeof(struct nk_sdl3_vertex);
+    config.vertex_alignment = NK_ALIGNOF(struct nk_sdl3_vertex);
+    config.tex_null = dev->tex_null;
+    config.circle_segment_count = 32;
+    config.curve_segment_count = 32;
+    config.arc_segment_count = 32;
+    config.global_alpha = 1.0f;
+    config.shape_AA = AA;
+    config.line_AA = AA;
+    /* A14: один физический пиксель, выраженный в координатах draw list.
+     * Кватование позиций глифов этой величиной устраняет фракционный
+     * сдвиг семплинга атласа (главный источник размытия мелкого текста). */
+    config.pixel_round = (float)logical_width / (float)display_width;
+
+    nk_buffer_clear(&dev->vertices);
+    nk_buffer_clear(&dev->elements);
+    convert_result = nk_convert(&sdl.ctx, &dev->cmds, &dev->vertices, &dev->elements, &config);
+    if (convert_result != NK_CONVERT_SUCCESS) goto cleanup;
+
+    glBindVertexArray(dev->vao);
+    glBindBuffer(GL_ARRAY_BUFFER, dev->vbo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, dev->ebo);
+    /* G01: конвертация аллоцирует vertices/elements только с FRONT-стороны,
+     * AA-скретч (normals) снимается mark/reset до конца конвертации, а все
+     * аллокации кратны выравниванию (без паддинга), поэтому buffer->allocated
+     * равен точно используемым байтам, на которые ссылается elem_count команд.
+     * nk_buffer_total() вернул бы размер блока (ёмкость, сохраняющуюся между
+     * кадрами после роста) - лишний перенос всей ёмкости в GPU каждый кадр. */
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)dev->vertices.allocated, nk_buffer_memory(&dev->vertices), GL_STREAM_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)dev->elements.allocated, nk_buffer_memory(&dev->elements), GL_STREAM_DRAW);
+
+    nk_draw_foreach(cmd, &sdl.ctx, &dev->cmds) {
+        if (!cmd->elem_count) continue;
+        if (forma_nuklear_effect_bridge_draw(cmd, scale.x, scale.y, display_width, display_height)) {
+            offset += (size_t)cmd->elem_count * sizeof(nk_draw_index);
+            continue;
+        }
+
+        float x0f = cmd->clip_rect.x * scale.x;
+        float y0f = cmd->clip_rect.y * scale.y;
+        float x1f = (cmd->clip_rect.x + cmd->clip_rect.w) * scale.x;
+        float y1f = (cmd->clip_rect.y + cmd->clip_rect.h) * scale.y;
+
+        int left = (int)floorf(x0f);
+        int top = (int)floorf(y0f);
+        int right = (int)ceilf(x1f);
+        int bottom = (int)ceilf(y1f);
+
+        if (left < 0) left = 0;
+        if (top < 0) top = 0;
+        if (right > display_width) right = display_width;
+        if (bottom > display_height) bottom = display_height;
+
+        if (right <= left || bottom <= top) {
+            offset += (size_t)cmd->elem_count * sizeof(nk_draw_index);
+            continue;
+        }
+
+        glBindTexture(GL_TEXTURE_2D, (GLuint)cmd->texture.id);
+        glScissor(left, display_height - bottom, right - left, bottom - top);
+        glDrawElements(GL_TRIANGLES, (GLsizei)cmd->elem_count, sizeof(nk_draw_index) == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, (const void *)(uintptr_t)offset);
+        offset += (size_t)cmd->elem_count * sizeof(nk_draw_index);
+    }
+
+cleanup:
+    glUseProgram((GLuint)old_program);
+    glBindVertexArray((GLuint)old_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, (GLuint)old_array_buffer);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)old_texture_0);
+    glActiveTexture((GLenum)old_active_texture);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)old_texture_2d);
+    glBlendEquationSeparate((GLenum)old_blend_equation_rgb, (GLenum)old_blend_equation_alpha);
+    glBlendFuncSeparate((GLenum)old_blend_src_rgb, (GLenum)old_blend_dst_rgb, (GLenum)old_blend_src_alpha, (GLenum)old_blend_dst_alpha);
+    glViewport(old_viewport[0], old_viewport[1], old_viewport[2], old_viewport[3]);
+    glScissor(old_scissor_box[0], old_scissor_box[1], old_scissor_box[2], old_scissor_box[3]);
+    if (old_blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (old_cull_face) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+    if (old_depth_test) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    if (old_scissor_test) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+
+clear:
+    forma_nuklear_effect_bridge_clear();
+    nk_clear(&sdl.ctx);
+    nk_buffer_clear(&dev->cmds);
+    nk_buffer_clear(&dev->vertices);
+    nk_buffer_clear(&dev->elements);
+}
+
+/* Системный clipboard -> Nuklear editor. */
+static void nk_sdl3_clipboard_paste(nk_handle usr, struct nk_text_edit *edit) {
+    const char *text = SDL_GetClipboardText();
+    if (text) {
+        nk_textedit_paste(edit, text, nk_strlen(text));
+        SDL_free((void*)text);
+    }
+    (void)usr;
+}
+
+/* Nuklear editor -> системный clipboard. */
+static void nk_sdl3_clipboard_copy(nk_handle usr, const char *text, int len) {
+    (void)usr;
+    if (!len) return;
+
+    char *str = malloc((size_t)len + 1);
+    if (!str) return;
+
+    memcpy(str, text, (size_t)len);
+    str[len] = '\0';
+    SDL_SetClipboardText(str);
+    free(str);
+}
+
+/* Создаёт Nuklear context и renderer backend. */
+NK_API struct nk_context* nk_sdl3_init(SDL_Window *win) {
+    if (!win) return NULL;
+
+    memset(&sdl, 0, sizeof(sdl));
+    sdl.ui_scale = 1.0f;
+    sdl.active_font_slot = -1;
+    sdl.staging_font_slot = -1;
+    sdl.win = win;
+
+    if (!nk_init_default(&sdl.ctx, 0)) goto fail;
+
+    sdl.ctx.clip.copy = nk_sdl3_clipboard_copy;
+    sdl.ctx.clip.paste = nk_sdl3_clipboard_paste;
+    sdl.ctx.clip.userdata = nk_handle_ptr(0);
+
+    if (!nk_sdl3_device_create()) goto fail_context;
+    if (!SDL_StartTextInput(sdl.win)) goto fail_device;
+    return &sdl.ctx;
+
+fail_device:
+    nk_sdl3_device_destroy();
+fail_context:
+    nk_free(&sdl.ctx);
+fail:
+    memset(&sdl, 0, sizeof(sdl));
+    return NULL;
+}
+
+NK_API void nk_sdl3_set_ui_scale(float scale) {
+    sdl.ui_scale = isfinite(scale) && scale > 0.0f ? scale : 1.0f;
+}
+
+/*
+ * Уничтожает оба поколения font atlas.
+ *
+ * Используется только при shutdown backend. Обычный rebuild управляет
+ * active/staging slot независимо и не вызывает эту функцию.
+ */
+NK_API void nk_sdl3_font_stash_clear(void) {
+    nk_sdl3_font_slot_clear(&sdl.fonts[0]);
+    nk_sdl3_font_slot_clear(&sdl.fonts[1]);
+    sdl.active_font_slot = -1;
+    sdl.staging_font_slot = -1;
+    memset(&sdl.ogl.tex_null, 0, sizeof(sdl.ogl.tex_null));
+}
+
+/*
+ * Начинает transactional font atlas rebuild.
+ *
+ * Active atlas остаётся полностью нетронутым. Новый atlas создаётся во
+ * втором slot и становится staging generation.
+ *
+ * Одновременно может существовать только один staging rebuild.
+ */
+NK_API bool nk_sdl3_font_stash_begin(struct nk_font_atlas **atlas) {
+    if (!atlas || sdl.staging_font_slot >= 0) return false;
+
+    int slot_index = sdl.active_font_slot == 0 ? 1 : 0;
+    struct nk_sdl3_font_slot *slot = &sdl.fonts[slot_index];
+
+    /*
+     * Неактивный slot обычно уже пуст после предыдущего commit.
+     * Очистка здесь также делает begin устойчивым к ранее прерванной
+     * незавершённой staging generation.
+     */
+    nk_sdl3_font_slot_clear(slot);
+    nk_font_atlas_init_default(&slot->atlas);
+    nk_font_atlas_begin(&slot->atlas);
+
+    slot->initialized = true;
+    sdl.staging_font_slot = slot_index;
+    *atlas = &slot->atlas;
+    return true;
+}
+
+/*
+ * Отменяет текущий transactional rebuild.
+ *
+ * Active atlas, его texture, tex_null и текущий Nuklear font остаются
+ * неизменными.
+ */
+NK_API void nk_sdl3_font_stash_abort(void) {
+    if (sdl.staging_font_slot < 0) return;
+    nk_sdl3_font_slot_clear(&sdl.fonts[sdl.staging_font_slot]);
+    sdl.staging_font_slot = -1;
+}
+
+/*
+ * Завершает transactional rebuild и атомарно переключает generation.
+ *
+ * До успешного bake и создания новой GL texture active atlas не изменяется.
+ * После успешной подготовки staging generation:
+ *
+ * 1. завершается новый Nuklear atlas;
+ * 2. staging становится active;
+ * 3. renderer получает новый tex_null;
+ * 4. Nuklear style переключается на default нового atlas;
+ * 5. только затем уничтожается старое поколение.
+ */
+NK_API bool nk_sdl3_font_stash_end(void) {
+    if (sdl.staging_font_slot < 0) return false;
+
+    int new_index = sdl.staging_font_slot;
+    struct nk_sdl3_font_slot *new_slot = &sdl.fonts[new_index];
+    const void *image;
+    int width, height;
+
+    image = nk_font_atlas_bake(&new_slot->atlas, &width, &height, NK_FONT_ATLAS_ALPHA8);
+    if (!image || width <= 0 || height <= 0) {
+        nk_sdl3_font_stash_abort();
+        return false;
+    }
+
+    GLuint texture = nk_sdl3_device_create_atlas_texture(image, width, height);
+    if (!texture) {
+        nk_sdl3_font_stash_abort();
+        return false;
+    }
+
+    new_slot->texture = texture;
+    nk_font_atlas_end(&new_slot->atlas, nk_handle_id((int)new_slot->texture), &new_slot->tex_null);
+
+    int old_index = sdl.active_font_slot;
+    sdl.active_font_slot = new_index;
+    sdl.staging_font_slot = -1;
+    sdl.ogl.tex_null = new_slot->tex_null;
+
+    if (new_slot->atlas.default_font) nk_style_set_font(&sdl.ctx, &new_slot->atlas.default_font->handle);
+
+    /*
+     * Старое поколение уничтожается только после полного переключения
+     * renderer и Nuklear context на новое.
+     */
+    if (old_index >= 0 && old_index != new_index) nk_sdl3_font_slot_clear(&sdl.fonts[old_index]);
+    return true;
+}
+
+/* Обрабатывает grab/ungrab мыши, запрошенный Nuklear. */
+NK_API void nk_sdl3_handle_grab(void) {
+    struct nk_context *ctx = &sdl.ctx;
+
+    if (ctx->input.mouse.grab) {
+        SDL_SetWindowRelativeMouseMode(sdl.win, true);
+    } else if (ctx->input.mouse.ungrab) {
+        SDL_SetWindowRelativeMouseMode(sdl.win, false);
+        SDL_WarpMouseInWindow(sdl.win, ctx->input.mouse.prev.x * sdl.ui_scale, ctx->input.mouse.prev.y * sdl.ui_scale);
+    } else if (ctx->input.mouse.grabbed) {
+        ctx->input.mouse.pos.x = ctx->input.mouse.prev.x;
+        ctx->input.mouse.pos.y = ctx->input.mouse.prev.y;
+    }
+}
+
+NK_INTERN void nk_sdl3_key_track_reset(void) {
+    for (int i = 0; i < NK_SDL3_KEY_TRACK_MAX; i++) {
+        sdl.key_track[i].code = 0;
+        sdl.key_track[i].count = 0;
+    }
+}
+
+/* Сбрасывает удерживаемые Nuklear input states при потере фокуса. */
+NK_INTERN void nk_sdl3_release_input(struct nk_context *ctx) {
+    int i;
+    int x = (int)ctx->input.mouse.pos.x;
+    int y = (int)ctx->input.mouse.pos.y;
+
+    for (i = 0; i < NK_KEY_MAX; i++) nk_input_key(ctx, (enum nk_keys)i, 0);
+    for (i = 0; i < NK_BUTTON_MAX; i++) nk_input_button(ctx, (enum nk_buttons)i, x, y, 0);
+    nk_sdl3_key_track_reset();
+    /* A07: записи владельцев сброшены вместе с key_track. */
+    for (i = 0; i < NK_KEY_MAX; i++) sdl.key_down_count[i] = 0;
+
+    ctx->input.mouse.grab = 0;
+    ctx->input.mouse.grabbed = 0;
+    ctx->input.mouse.ungrab = 0;
+    SDL_SetWindowRelativeMouseMode(sdl.win, false);
+}
+
+/*
+ * Единая таблица соответствия SDL-клавиш ключам Nuklear - единственный
+ * источник истины для KEY-DOWN (декларация в шапке файла; компилируется в
+ * TU NK_SDL3_GL3_IMPLEMENTATION). Бэкенд кормит nk_input_key по ней, маска
+ * prevent_default (0.9.1 §1) берёт тот же набор для обнуления кадровой
+ * активности ключа.
+ * Эксклюзивность обязательна: один SDL-переход - ровно одна пара
+ * (ключ, down). Маскированные пары (down && ctrl / down && !ctrl)
+ * запрещены: nk_input_key увеличивает clicked безусловно, и неактивный
+ * вариант срабатывает на plain-тапе через (!down && clicked >= 2)
+ * (до 0.9.1 это был форк-баг: plain Left прыгал по словам, plain
+ * z/a давали UNDO/SELECT_ALL).
+ * R03: KEY-UP в таблицу не смотрит - он освобождает отображение,
+ * записанное key-down в key_track (модификаторы могли измениться, пока
+ * клавиша удерживалась).
+ */
+int nk_sdl3_key_map(int keycode, unsigned int mod, int down,
+                    int out_keys[2], int out_downs[2]) {
+    int ctrl_down = (mod & SDL_KMOD_CTRL) != 0;
+    int shift_down = (mod & SDL_KMOD_SHIFT) != 0;
+    int n = 0;
+    switch (keycode) {
+        case SDLK_RSHIFT:
+        case SDLK_LSHIFT: out_keys[n] = NK_KEY_SHIFT; out_downs[n] = shift_down; n++; break;
+        case SDLK_DELETE: out_keys[n] = NK_KEY_DEL; out_downs[n] = down; n++; break;
+        case SDLK_KP_ENTER:
+        case SDLK_RETURN: out_keys[n] = NK_KEY_ENTER; out_downs[n] = down; n++; break;
+        case SDLK_TAB: out_keys[n] = NK_KEY_TAB; out_downs[n] = down; n++; break;
+        case SDLK_BACKSPACE: out_keys[n] = NK_KEY_BACKSPACE; out_downs[n] = down; n++; break;
+        case SDLK_HOME:
+            out_keys[n] = NK_KEY_TEXT_START; out_downs[n] = down; n++;
+            out_keys[n] = NK_KEY_SCROLL_START; out_downs[n] = down; n++;
+            break;
+        case SDLK_END:
+            out_keys[n] = NK_KEY_TEXT_END; out_downs[n] = down; n++;
+            out_keys[n] = NK_KEY_SCROLL_END; out_downs[n] = down; n++;
+            break;
+        case SDLK_PAGEDOWN: out_keys[n] = NK_KEY_SCROLL_DOWN; out_downs[n] = down; n++; break;
+        case SDLK_PAGEUP: out_keys[n] = NK_KEY_SCROLL_UP; out_downs[n] = down; n++; break;
+        case SDLK_Z: if (ctrl_down) { out_keys[n] = NK_KEY_TEXT_UNDO; out_downs[n] = down; n++; } break;
+        case SDLK_R: if (ctrl_down) { out_keys[n] = NK_KEY_TEXT_REDO; out_downs[n] = down; n++; } break;
+        case SDLK_C: if (ctrl_down) { out_keys[n] = NK_KEY_COPY; out_downs[n] = down; n++; } break;
+        case SDLK_V: if (ctrl_down) { out_keys[n] = NK_KEY_PASTE; out_downs[n] = down; n++; } break;
+        case SDLK_X: if (ctrl_down) { out_keys[n] = NK_KEY_CUT; out_downs[n] = down; n++; } break;
+        case SDLK_B: if (ctrl_down) { out_keys[n] = NK_KEY_TEXT_LINE_START; out_downs[n] = down; n++; } break;
+        case SDLK_E: if (ctrl_down) { out_keys[n] = NK_KEY_TEXT_LINE_END; out_downs[n] = down; n++; } break;
+        case SDLK_UP: out_keys[n] = NK_KEY_UP; out_downs[n] = down; n++; break;
+        case SDLK_DOWN: out_keys[n] = NK_KEY_DOWN; out_downs[n] = down; n++; break;
+        case SDLK_ESCAPE: out_keys[n] = NK_KEY_TEXT_RESET_MODE; out_downs[n] = down; n++; break;
+        case SDLK_INSERT: out_keys[n] = NK_KEY_TEXT_INSERT_MODE; out_downs[n] = down; n++; break;
+        case SDLK_A: if (ctrl_down) { out_keys[n] = NK_KEY_TEXT_SELECT_ALL; out_downs[n] = down; n++; } break;
+        case SDLK_LEFT:
+            out_keys[n] = ctrl_down ? NK_KEY_TEXT_WORD_LEFT : NK_KEY_LEFT;
+            out_downs[n] = down; n++;
+            break;
+        case SDLK_RIGHT:
+            out_keys[n] = ctrl_down ? NK_KEY_TEXT_WORD_RIGHT : NK_KEY_RIGHT;
+            out_downs[n] = down; n++;
+            break;
+    }
+    return n;
+}
+
+/* R03: логическая запись key-down. Отображение count>0 записывается или
+ * перезаписывается; count == 0 (буква без Ctrl) прежнюю запись сохраняет -
+ * её ключ остаётся нажатым в Nuklear и должен быть поднят физическим
+ * key-up. */
+NK_INTERN int nk_sdl3_key_track_find(int code) {
+    for (int i = 0; i < NK_SDL3_KEY_TRACK_MAX; i++)
+        if (sdl.key_track[i].code == code) return i;
+    return -1;
+}
+
+/* A07: владелец логического ключа теряется (реальный key-up по записи,
+ * вытеснение при переполнении таблицы): счётчик уменьшается, up уходит
+ * только когда физических владельцев не осталось. */
+NK_INTERN void nk_sdl3_key_owner_release(struct nk_context *ctx, int key) {
+    if (key < 0 || key >= NK_KEY_MAX) return;
+    if (sdl.key_down_count[key] > 0) sdl.key_down_count[key]--;
+    if (sdl.key_down_count[key] > 0) return;
+    if (!ctx->input.keyboard.keys[key].down) return;
+    nk_input_key(ctx, (enum nk_keys)key, 0);
+}
+
+NK_INTERN void nk_sdl3_key_track_down(int code, const int keys[2], int count) {
+    int slot;
+    if (count <= 0) return;
+    slot = nk_sdl3_key_track_find(code);
+    if (slot < 0) {
+        for (int i = 0; i < NK_SDL3_KEY_TRACK_MAX; i++)
+            if (sdl.key_track[i].code == 0) { slot = i; break; }
+        if (slot < 0) {
+            /* Переполнение: вытесняем слот 0. Запись теряется, будущий
+             * key-up вытесненной клавиши ничего не поднимет, поэтому её
+             * логические ключи освобождаются сейчас (A07). */
+            struct nk_context *ctx = &sdl.ctx;
+            for (int i = 0; i < sdl.key_track[0].count && i < 2; i++)
+                nk_sdl3_key_owner_release(ctx, sdl.key_track[0].keys[i]);
+            slot = 0;
+        }
+    }
+    sdl.key_track[slot].code = code;
+    for (int i = 0; i < count && i < 2; i++) sdl.key_track[slot].keys[i] = keys[i];
+    sdl.key_track[slot].count = count;
+}
+
+/* Логический key-up: ровно записанное отображение, запись освобождается. */
+NK_INTERN int nk_sdl3_key_track_up(int code, int out_keys[2]) {
+    int slot = nk_sdl3_key_track_find(code);
+    int count;
+    if (slot < 0) return 0;
+    count = sdl.key_track[slot].count;
+    for (int i = 0; i < count && i < 2; i++) out_keys[i] = sdl.key_track[slot].keys[i];
+    sdl.key_track[slot].code = 0;
+    sdl.key_track[slot].count = 0;
+    return count;
+}
+
+/* Переводит SDL3 events в Nuklear input. */
+NK_API int nk_sdl3_handle_event(SDL_Event *evt) {
+    struct nk_context *ctx = &sdl.ctx;
+
+    switch (evt->type) {
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            nk_sdl3_release_input(ctx);
+            return 1;
+
+        case SDL_EVENT_KEY_UP:
+        case SDL_EVENT_KEY_DOWN: {
+            int keys[2], downs[2] = {0, 0};
+            int count = 0;
+            int down = evt->type == SDL_EVENT_KEY_DOWN;
+            int repeat_tracked = 0;
+            if (down) {
+                if (evt->key.repeat) {
+                    /* Повтор удержания: down по записи key-down, не по
+                     * текущим модификаторам - отпущенный Ctrl не
+                     * перемаппирует удерживаемую клавишу (R03). */
+                    int slot = nk_sdl3_key_track_find((int)evt->key.key);
+                    if (slot >= 0 && sdl.key_track[slot].count > 0) {
+                        repeat_tracked = 1;
+                        count = sdl.key_track[slot].count;
+                        for (int i = 0; i < count && i < 2; i++) {
+                            keys[i] = sdl.key_track[slot].keys[i];
+                            downs[i] = 1;
+                        }
+                    } else {
+                        /* Повтор без записи (потеря фокуса при удержании):
+                         * plain-отображение с записью, чтобы физический
+                         * key-up поднял ключ. */
+                        count = nk_sdl3_key_map((int)evt->key.key, 0, 1, keys, downs);
+                        nk_sdl3_key_track_down((int)evt->key.key, keys, count);
+                    }
+                } else {
+                    count = nk_sdl3_key_map((int)evt->key.key, (unsigned)evt->key.mod, 1, keys, downs);
+                    nk_sdl3_key_track_down((int)evt->key.key, keys, count);
+                }
+            } else {
+                count = nk_sdl3_key_track_up((int)evt->key.key, keys);
+            }
+            for (int i = 0; i < count; i++) {
+                int key = keys[i];
+                if (down) {
+                    if (repeat_tracked) {
+                        /* Повтор по записи: владелец учтён исходным
+                         * key-down, шлётся только авторепит down. */
+                        nk_input_key(ctx, (enum nk_keys)key, 1);
+                        continue;
+                    }
+                    {
+                        int was = sdl.key_down_count[key]++;
+                        if (was > 0 && !evt->key.repeat) {
+                            /* A07: второй физический владелец (RETURN +
+                             * KP_ENTER -> ENTER) не удваивает clicked и
+                             * не перезапускает down. */
+                            continue;
+                        }
+                        /* Повтор без записи создаёт нового владельца и
+                         * шлёт down для авторепита независимо от чужих
+                         * владельцев того же логического ключа. */
+                    }
+                } else {
+                    if (sdl.key_down_count[key] > 0) sdl.key_down_count[key]--;
+                    /* A07: логический ключ отпускается, когда отпустил
+                     * последний физический владелец, а не первый. */
+                    if (sdl.key_down_count[key] > 0) continue;
+                    /* Два физических источника одного логического ключа
+                     * или потеря фокуса: лишний up без перехода не
+                     * генерирует (clicked++ безусловно). */
+                    if (!ctx->input.keyboard.keys[key].down) continue;
+                }
+                nk_input_key(ctx, (enum nk_keys)key, downs[i]);
+            }
+            return 1;
+        }
+
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+            int down = evt->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            const int x = (int)(evt->button.x / sdl.ui_scale);
+            const int y = (int)(evt->button.y / sdl.ui_scale);
+
+            switch (evt->button.button) {
+                case SDL_BUTTON_LEFT:
+                    if (evt->button.clicks > 1) nk_input_button(ctx, NK_BUTTON_DOUBLE, x, y, down);
+                    nk_input_button(ctx, NK_BUTTON_LEFT, x, y, down);
+                    break;
+                case SDL_BUTTON_MIDDLE: nk_input_button(ctx, NK_BUTTON_MIDDLE, x, y, down); break;
+                case SDL_BUTTON_RIGHT: nk_input_button(ctx, NK_BUTTON_RIGHT, x, y, down); break;
+            }
+            return 1;
+        }
+
+        case SDL_EVENT_MOUSE_MOTION:
+            if (ctx->input.mouse.grabbed) {
+                float x = ctx->input.mouse.prev.x + evt->motion.xrel / sdl.ui_scale;
+                float y = ctx->input.mouse.prev.y + evt->motion.yrel / sdl.ui_scale;
+                nk_input_motion(ctx, (int)x, (int)y);
+            } else {
+                nk_input_motion(ctx, (int)(evt->motion.x / sdl.ui_scale), (int)(evt->motion.y / sdl.ui_scale));
+            }
+            return 1;
+
+        case SDL_EVENT_TEXT_INPUT:
+            /* Текст в Nuklear при pump не поступает (0.9.1 §1): платформа
+             * staged-ит текстовые события кадра, а очередь текста Nuklear
+             * собирается после dispatch с гранулярностью per-event
+             * (prevent_default подписчика). */
+            return 1;
+
+        case SDL_EVENT_MOUSE_WHEEL: {
+            float x = evt->wheel.x;
+            float y = evt->wheel.y;
+            if (evt->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
+                x = -x;
+                y = -y;
+            }
+            nk_input_scroll(ctx, nk_vec2(x, y));
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Завершает text input и освобождает Nuklear/OpenGL ресурсы. */
+NK_API void nk_sdl3_shutdown(void) {
+    if (!sdl.win) return;
+    SDL_StopTextInput(sdl.win);
+    nk_sdl3_font_stash_clear();
+    nk_free(&sdl.ctx);
+    nk_sdl3_device_destroy();
+    memset(&sdl, 0, sizeof(sdl));
+}
+
+#endif

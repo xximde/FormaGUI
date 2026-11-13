@@ -1,0 +1,4 @@
+# Бинарные ассеты: исключить любые трансформации EOL/фильтрами git
+*.png binary
+*.ttf binary
+*.otf binary

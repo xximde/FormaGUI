@@ -1,0 +1,512 @@
+# Тесты FormaGUI. Два класса потребителей — по архитектурному дополнению:
+#
+# 1. Black-box: линкуются с FormaGUI::FormaGUI и в рантайме грузят
+#    FormaGUI.dll как обычное приложение. Используют только публичные
+#    заголовки <forma/forma.h>.
+#    (Проверено эмпирически: компиляция -Isrc/includes + nm -u против
+#    111-символьного списка экспорта DLL не даёт внутренних символов.)
+#
+# 2. White-box (единственное допустимое исключение): линкуются со
+#    статической инструментированной копией library-исходников
+#    (forma_test_instrumented), собранной здесь же, в tests/, с FORMA_BUILD,
+#    внутренними заголовками src/ и внутренними хуками аллокатора.
+#    DLL внутренних символов не экспортирует, поэтому такие проверки
+#    возможны только через инструментированную сборку. Копия production-
+#    кода существует ТОЛЬКО внутри tests/ и никогда не попадает ни в
+#    библиотеку, ни в демо, ни в install.
+
+# --- Black-box: тестирование DLL как реального потребителя ----------------
+# Классификация эмпирическая: чёрно-ящичный тест не включает ни внутренних
+# заголовков src/, ни SDL3/SDL.h — только <forma/forma.h> и libc.
+# Требуют SHARED-вариант; без него эти тесты пропускаются.
+
+set(FORMA_TESTS_BLACKBOX
+    test_font_atlas_cost
+    test_forma_deep_nesting
+    test_ui_bench
+)
+
+if(FORMA_BUILD_SHARED)
+foreach(t IN LISTS FORMA_TESTS_BLACKBOX)
+    add_executable(${t} ${t}.c)
+    target_link_libraries(${t} PRIVATE FormaGUI::Shared)
+    forma_target_flags(${t})
+    forma_link_sanitizers(${t})
+    forma_copy_runtime_dlls(${t})
+    add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(${t} PROPERTIES TIMEOUT 300)
+endforeach()
+endif()
+
+# --- White-box: инструментированная статическая сборка (исключение) -------
+
+add_library(forma_test_instrumented STATIC ${FORMA_LIBRARY_SOURCES_ABS})
+target_include_directories(forma_test_instrumented PUBLIC
+    "${PROJECT_SOURCE_DIR}/src/includes"
+    "${PROJECT_SOURCE_DIR}/src")
+# FORMA_BUILD нужен и тестовым TU: публичный API тогда вызывается напрямую,
+# а не через dllimport-транспортиры, которых у статической сборки нет.
+target_compile_definitions(forma_test_instrumented PUBLIC FORMA_BUILD)
+target_link_libraries(forma_test_instrumented PUBLIC
+    ${FORMA_SDL_TARGET}
+    $<$<PLATFORM_ID:Windows>:opengl32>
+    $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+forma_target_flags(forma_test_instrumented)
+# Инструментирование копии production-кода должно совпадать с FormaGUI,
+# иначе бело-ящичные тесты линкуют инструментированные TU вперемешку
+# с неинструментированными.
+forma_link_sanitizers(forma_test_instrumented)
+
+#    Проверено эмпирически по #include: остальные 21 тест используют
+#    внутренние заголовки src/ (типы/хуки аллокатора) и/или <SDL3/SDL.h>
+#    для инжекции событий, поэтому чёрно-ящичными быть не могут.
+
+set(FORMA_TESTS_WHITEBOX
+    test_api_thread_guards
+    test_background_state
+    bench_gaussian
+    test_box_cross_positions
+    test_box_fill_solver
+    test_box_scroll_padding
+    test_drag
+    test_dynamic_tree
+    test_effect_markers
+    test_effect_render
+    test_event_core
+    test_event_lifetime
+    test_event_semantics
+    test_focus
+    test_font_batch
+    test_gaussian_radius
+    test_hit_region_oom
+    test_hit_testing
+    test_idmap
+    test_input_consistency
+    test_input_caret
+    test_input_identity
+    test_input_idle_work
+    test_input_overlay
+    test_key_track
+    test_keyboard_widgets
+    test_label_wrap
+    test_layout_geometry
+    test_layout_completion
+    test_multiline_scrollbar
+    test_namemap
+    test_numeric_bounds
+    test_overlay_bookkeeping
+    test_popup
+    test_popup_focus
+    test_popup_registry_fail
+    test_raw_events
+    test_recycler
+    test_recycler_destruction_protocol
+    test_recycler_refresh_hit
+    test_recycler_scrollbar
+    test_recycler_self_destroy
+    test_recycler_sync_scale
+    test_recycler_template
+    test_recycler_uniform
+    test_runtime_ownership
+    test_scroll_core
+    test_scroll_geometry
+    test_scroll_routing
+    test_scrollbar
+    test_size_constraints
+    test_spinner_virtual
+    test_subscriptions
+    test_tree_arrays
+    test_tree_tail
+    test_text_buffer_churn
+    test_text_ellipsize
+    test_ui
+    test_widget_bounds
+    test_widget_names
+    test_widget_names_oom
+    test_widgets_text
+    test_window_events
+    test_window_post
+    test_window_wait
+    test_zero_size
+)
+
+foreach(t IN LISTS FORMA_TESTS_WHITEBOX)
+    add_executable(${t} ${t}.c)
+    target_link_libraries(${t} PRIVATE forma_test_instrumented)
+    forma_target_flags(${t})
+    forma_link_sanitizers(${t})
+    # SDL3.dll при FORMA_SDL_STATIC=OFF приходит через PUBLIC-зависимость
+    # forma_test_instrumented; при статической SDL список пуст (no-op).
+    forma_copy_runtime_dlls(${t})
+    add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(${t} PROPERTIES TIMEOUT 300)
+endforeach()
+
+# --- B02: переносимый свип отказов аллокатора ------------------------------
+# Тест линкуется с -Wl,--wrap=malloc/calloc/realloc/free (GNU ld/lld: MinGW,
+# Linux) и отказывает библиотеке в N-й аллокации каждого сценария. Механика
+# неприменима к MSVC-фронтенду (clang-cl) — там тест не регистрируется.
+
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+    add_executable(test_alloc_sweep test_alloc_sweep.c)
+    target_link_libraries(test_alloc_sweep PRIVATE forma_test_instrumented)
+    forma_target_flags(test_alloc_sweep)
+    forma_link_sanitizers(test_alloc_sweep)
+    target_link_options(test_alloc_sweep PRIVATE
+        "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
+        "-Wl,--wrap=realloc" "-Wl,--wrap=free")
+    # Фиксированный образ: атрибуция [LEAK]-сайтов через addr2line
+    # требует статичных адресов (как в раннерах oom_hardening).
+    # Флаги PE-образа — только Windows; на Linux ELF ld их не знает.
+    if(WIN32)
+        target_link_options(test_alloc_sweep PRIVATE
+            "-Wl,--disable-dynamicbase" "-Wl,--image-base,0x140000000")
+    endif()
+    forma_copy_runtime_dlls(test_alloc_sweep)
+    add_test(NAME test_alloc_sweep
+        COMMAND test_alloc_sweep
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(test_alloc_sweep PROPERTIES TIMEOUT 900)
+endif()
+
+# --- B02: бенчмарк-харнес W01-W14 (вручную, не CTest) ------------------------
+# Запускается в отдельном Release-каталоге сборки; в Debug-числах смысла нет.
+# -Wl,--wrap даёт счётчики аллокаций на секцию измерения (для P-фаз). В CTest
+# не регистрируется: времена зависят от машины.
+
+add_executable(bench_forma bench_forma.c)
+target_link_libraries(bench_forma PRIVATE forma_test_instrumented)
+forma_target_flags(bench_forma)
+forma_link_sanitizers(bench_forma)
+target_compile_definitions(bench_forma PRIVATE
+    BENCH_BUILD_TYPE="${CMAKE_BUILD_TYPE}" BENCH_COMPILER="${CMAKE_C_COMPILER_ID}")
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+    target_link_options(bench_forma PRIVATE
+        "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
+        "-Wl,--wrap=realloc" "-Wl,--wrap=free")
+endif()
+forma_copy_runtime_dlls(bench_forma)
+
+# --- Автономные Nuklear-тесты: только заголовок форка, без API FormaGUI ---
+
+foreach(t test_font_atlas_overflow test_style_stack_stress test_nuklear_short_domain test_buffer_used_bytes test_nuklear_text_pixel_round
+    test_nuklear_a01_userdata_relocation test_nuklear_a02_build_before_begin
+    test_nuklear_a03_utf_boundary test_nuklear_a08_input_spill
+    test_nuklear_a09_keyed_edit_gc test_nuklear_a10_rect_radius
+    test_nuklear_a12_no_input_movable
+    test_nuklear_a13_text_clamp test_nuklear_b01_clamp_linear test_nuklear_b03_vertex_fast
+    test_nuklear_b05_add_clip
+    test_nuklear_b04_add_text_batch
+    test_nuklear_b08_atlas_alpha8
+    test_nuklear_b09_locate_coord
+    test_nuklear_convert_alloc_failures)
+    add_executable(${t} ${t}.c)
+    target_include_directories(${t} PRIVATE
+        "${PROJECT_SOURCE_DIR}/src/includes"
+        "${PROJECT_SOURCE_DIR}/src/includes/nuklear")
+    forma_target_flags(${t})
+    forma_link_sanitizers(${t})
+    if(NOT WIN32)
+        target_link_libraries(${t} PRIVATE m)
+    endif()
+endforeach()
+
+add_test(NAME test_font_atlas_overflow
+    COMMAND test_font_atlas_overflow
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_style_stack_stress_static
+    COMMAND test_style_stack_stress new-static 2
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_style_stack_stress_scroll
+    COMMAND test_style_stack_stress new-scroll 2 300
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_short_domain
+    COMMAND test_nuklear_short_domain
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_buffer_used_bytes
+    COMMAND test_buffer_used_bytes
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_text_pixel_round
+    COMMAND test_nuklear_text_pixel_round
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_a01_userdata_relocation
+    COMMAND test_nuklear_a01_userdata_relocation
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_a02_build_before_begin
+    COMMAND test_nuklear_a02_build_before_begin
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_a03_utf_boundary
+    COMMAND test_nuklear_a03_utf_boundary
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_a08_input_spill
+    COMMAND test_nuklear_a08_input_spill
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_a09_keyed_edit_gc
+    COMMAND test_nuklear_a09_keyed_edit_gc
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_a10_rect_radius
+    COMMAND test_nuklear_a10_rect_radius
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_a12_no_input_movable
+    COMMAND test_nuklear_a12_no_input_movable
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_a13_text_clamp
+    COMMAND test_nuklear_a13_text_clamp
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_b01_clamp_linear
+    COMMAND test_nuklear_b01_clamp_linear
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_b03_vertex_fast
+    COMMAND test_nuklear_b03_vertex_fast
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_b05_add_clip
+    COMMAND test_nuklear_b05_add_clip
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_b04_add_text_batch
+    COMMAND test_nuklear_b04_add_text_batch
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_b08_atlas_alpha8
+    COMMAND test_nuklear_b08_atlas_alpha8
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_b09_locate_coord
+    COMMAND test_nuklear_b09_locate_coord
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_convert_alloc_failures
+    COMMAND test_nuklear_convert_alloc_failures
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_font_atlas_overflow test_style_stack_stress_static
+    test_style_stack_stress_scroll test_nuklear_short_domain test_buffer_used_bytes
+    test_nuklear_text_pixel_round test_nuklear_a01_userdata_relocation
+    test_nuklear_a02_build_before_begin test_nuklear_a03_utf_boundary
+    test_nuklear_a08_input_spill test_nuklear_a09_keyed_edit_gc
+    test_nuklear_a10_rect_radius test_nuklear_a12_no_input_movable test_nuklear_a13_text_clamp
+    test_nuklear_b01_clamp_linear
+    test_nuklear_b03_vertex_fast
+    test_nuklear_b05_add_clip
+    test_nuklear_b04_add_text_batch
+    test_nuklear_b08_atlas_alpha8
+    test_nuklear_b09_locate_coord
+    test_nuklear_convert_alloc_failures PROPERTIES TIMEOUT 300)
+
+# --- A07: бэкенд-тест владельцев логических ключей (SDL3) -------------------
+# TU сам определяет GLAD_GL_IMPLEMENTATION (ровно один на программу) и
+# заглушки моста эффектов. SDL_KeyboardEvent собирается вручную и скармливается
+# nk_sdl3_handle_event: key-путь SDL-функций не вызывает, поэтому SDL/GL не
+# инициализируются, окно не нужно.
+add_executable(test_nuklear_sdl3_key_owners test_nuklear_sdl3_key_owners.c)
+target_include_directories(test_nuklear_sdl3_key_owners PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/includes"
+    "${PROJECT_SOURCE_DIR}/src/includes/nuklear")
+target_link_libraries(test_nuklear_sdl3_key_owners PRIVATE
+    ${FORMA_SDL_TARGET}
+    $<$<PLATFORM_ID:Windows>:opengl32>
+    $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+forma_target_flags(test_nuklear_sdl3_key_owners)
+forma_link_sanitizers(test_nuklear_sdl3_key_owners)
+# SDL3.dll при FORMA_SDL_STATIC=OFF приходит через INTERFACE SDL3::SDL3-static.
+forma_copy_runtime_dlls(test_nuklear_sdl3_key_owners)
+add_test(NAME test_nuklear_sdl3_key_owners
+    COMMAND test_nuklear_sdl3_key_owners
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_nuklear_sdl3_key_owners PROPERTIES TIMEOUT 300)
+
+# --- Специализированные питон-раннеры (не нужны для сборки библиотеки) ----
+# run_oom_tests.py: 4 OOM-харнесса x 2 режима, ~380 argv-кейсов с
+#   управляемыми отказами аллокатора (guard pages + VEH + owner registry).
+# run_nuklear_tests.py: 6 Nuklear-аудит-тестов x 2 режима с классификацией
+#   диагностики. Оба раннера сами компилируют свои харнессы компилятором
+#   из PATH, поэтому запускаются как обычные CTest-тесты.
+# Опции санитайзеров CMake на них не влияют: это независимые инструментированные
+# харнесс-сборки, а не потребители FormaGUI::FormaGUI.
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+    # Харнесссы обоих раннеров используют guard pages + VEH + owner registry
+    # и MinGW-специфичные флагы линкера — это Windows-only механика (этап E4).
+    # На других платформах тесты не регистрируются вовсе: неподдерживаемый
+    # тест не объявляется ни пройденным, ни пропущенным; сами раннеры при
+    # ручном запуске вне Windows завершаются с ненулевым кодом.
+    if(WIN32)
+        add_test(NAME nuklear_audit
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_nuklear_tests.py"
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+        set_tests_properties(nuklear_audit PROPERTIES TIMEOUT 1800)
+        add_test(NAME oom_hardening
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_oom_tests.py"
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+        set_tests_properties(oom_hardening PROPERTIES TIMEOUT 3600)
+    else()
+        message(STATUS "Non-Windows platform: nuklear_audit and oom_hardening are not registered (VEH/guard-page harnesses are Windows-only)")
+    endif()
+else()
+    message(STATUS "Python3 not found: nuklear_audit and oom_hardening CTest entries are skipped")
+endif()
+
+# --- Интеграционный smoke-тест STATIC-варианта -----------------------------
+# Полный цикл публичного API со статической библиотекой: без FormaGUI.dll,
+# зависимости SDL3 приходят транзитивно через INTERFACE FormaGUIStatic.
+
+if(FORMA_BUILD_STATIC)
+    add_executable(static_smoke static_smoke.c)
+    target_link_libraries(static_smoke PRIVATE FormaGUI::Static)
+    forma_target_flags(static_smoke)
+    forma_link_sanitizers(static_smoke)
+    add_test(NAME static_smoke
+        COMMAND static_smoke
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(static_smoke PROPERTIES TIMEOUT 300)
+endif()
+
+# --- Контракт runtime-зависимостей SDK (самодостаточность) ------------------
+# Shared: FormaGUI.dll/.so и SDK-потребители импортируют только системные
+# библиотеки целевой платформы; любая сторонняя (libgcc_s_seh-1.dll,
+# SDL3.dll, libwinpthread-1.dll, libstdc++-6.dll и прочие) — ошибка теста.
+# Static: потребитель FormaGUI::Static не получает сторонних shared-
+# зависимостей через SDK. Проверка по фактическим PE imports / ELF DT_NEEDED
+# построенного образа, а не по декларациям CMake.
+
+if(WIN32)
+    set(FORMA_SDK_DEPS_MODE PE)
+    set(FORMA_SDK_DEPS_LIST
+        kernel32.dll user32.dll gdi32.dll shell32.dll advapi32.dll
+        ole32.dll oleaut32.dll imm32.dll version.dll winmm.dll
+        setupapi.dll opengl32.dll "api-ms-win-crt-*")
+    if(CMAKE_OBJDUMP)
+        set(FORMA_SDK_DEPS_TOOL "${CMAKE_OBJDUMP}")
+    else()
+        find_program(FORMA_SDK_DEPS_TOOL objdump)
+    endif()
+    set(FORMA_SDK_DEPS_TOOL_OPT "-DOBJDUMP=${FORMA_SDK_DEPS_TOOL}")
+else()
+    set(FORMA_SDK_DEPS_MODE ELF)
+    set(FORMA_SDK_DEPS_LIST
+        "ld-linux-*" "libc.so*" "libm.so*" "libdl.so*" "libpthread.so*"
+        "librt.so*" "libGL.so*" "libEGL.so*")
+    if(CMAKE_READELF)
+        set(FORMA_SDK_DEPS_TOOL "${CMAKE_READELF}")
+    else()
+        find_program(FORMA_SDK_DEPS_TOOL readelf)
+    endif()
+    set(FORMA_SDK_DEPS_TOOL_OPT "-DREADELF=${FORMA_SDK_DEPS_TOOL}")
+endif()
+
+if(FORMA_BUILD_SHARED AND FORMA_SDK_DEPS_TOOL)
+    add_test(NAME forma_sdk_deps_dll
+        COMMAND ${CMAKE_COMMAND}
+            -DMODE=${FORMA_SDK_DEPS_MODE}
+            ${FORMA_SDK_DEPS_TOOL_OPT}
+            -DFILE=$<TARGET_FILE:FormaGUI>
+            "-DALLOWED=${FORMA_SDK_DEPS_LIST}"
+            -P ${CMAKE_SOURCE_DIR}/cmake/forma_check_runtime_deps.cmake)
+    set_tests_properties(forma_sdk_deps_dll PROPERTIES TIMEOUT 120)
+
+    # Минимальный SDK-потребитель SHARED: реальная линковка FormaGUI::Shared.
+    add_executable(sdk_consumer_shared sdk_consumer.c)
+    target_link_libraries(sdk_consumer_shared PRIVATE FormaGUI::Shared)
+    forma_target_flags(sdk_consumer_shared)
+    forma_copy_runtime_dlls(sdk_consumer_shared)
+
+    add_test(NAME forma_sdk_deps_consumer_shared
+        COMMAND ${CMAKE_COMMAND}
+            -DMODE=${FORMA_SDK_DEPS_MODE}
+            ${FORMA_SDK_DEPS_TOOL_OPT}
+            -DFILE=$<TARGET_FILE:sdk_consumer_shared>
+            "-DALLOWED=${FORMA_SDK_DEPS_LIST};formagui.dll"
+            -P ${CMAKE_SOURCE_DIR}/cmake/forma_check_runtime_deps.cmake)
+    set_tests_properties(forma_sdk_deps_consumer_shared PROPERTIES TIMEOUT 120)
+endif()
+
+if(FORMA_BUILD_STATIC)
+    if(FORMA_SDK_DEPS_TOOL)
+        # Потребитель STATIC: сторонних DLL быть не должно вовсе — FormaGUI.dll
+        # в списке разрешённых отсутствует намеренно.
+        add_executable(sdk_consumer_static sdk_consumer.c)
+        target_link_libraries(sdk_consumer_static PRIVATE FormaGUI::Static)
+        forma_target_flags(sdk_consumer_static)
+
+        add_test(NAME forma_sdk_deps_consumer_static
+            COMMAND ${CMAKE_COMMAND}
+                -DMODE=${FORMA_SDK_DEPS_MODE}
+                ${FORMA_SDK_DEPS_TOOL_OPT}
+                -DFILE=$<TARGET_FILE:sdk_consumer_static>
+                "-DALLOWED=${FORMA_SDK_DEPS_LIST}"
+                -P ${CMAKE_SOURCE_DIR}/cmake/forma_check_runtime_deps.cmake)
+        set_tests_properties(forma_sdk_deps_consumer_static PROPERTIES TIMEOUT 120)
+    endif()
+
+    # Install + find_package roundtrip: полный цикл SDK (install →
+    # find_package(FormaGUI) → линковка Shared и Static потребителем).
+    add_test(NAME forma_sdk_install
+        COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR}
+            --prefix ${CMAKE_BINARY_DIR}/sdk-stage)
+    set_tests_properties(forma_sdk_install PROPERTIES TIMEOUT 600)
+
+    add_test(NAME forma_sdk_find_package
+        COMMAND ${CMAKE_COMMAND}
+            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/sdk_find_package_consumer
+            -DBINARY_DIR=${CMAKE_BINARY_DIR}/sdk-find-package-consumer
+            -DPREFIX=${CMAKE_BINARY_DIR}/sdk-stage
+            -DGENERATOR=${CMAKE_GENERATOR}
+            -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+            -DC_COMPILER=${CMAKE_C_COMPILER}
+            -P ${CMAKE_SOURCE_DIR}/cmake/forma_sdk_find_package_check.cmake)
+    set_tests_properties(forma_sdk_find_package PROPERTIES
+        DEPENDS forma_sdk_install
+        TIMEOUT 600)
+endif()
+
+# --- B01: матрица упаковки SDK ---------------------------------------------
+# Полный цикл configure → build → install → find_package → run для каждой
+# поддерживаемой комбинации вариантов FormaGUI и линковки SDL3, плюс
+# configure-отказ для единственной неподдерживаемой (guard в корневом
+# CMakeLists.txt). Каждый тест — отдельное чистое дерево сборки и
+# install-префикс, эквивалент чистой машины; комбинации описаны в
+# cmake/forma_sdk_matrix.cmake.
+
+set(FORMA_SDK_MATRIX_COMMON
+    -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
+    -DCONSUMER_DIR=${CMAKE_CURRENT_SOURCE_DIR}/sdk_find_package_consumer
+    -DGENERATOR=${CMAKE_GENERATOR}
+    -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+    -DC_COMPILER=${CMAKE_C_COMPILER}
+    -P ${CMAKE_SOURCE_DIR}/cmake/forma_sdk_matrix.cmake)
+
+add_test(NAME forma_sdk_matrix_guard
+    COMMAND ${CMAKE_COMMAND}
+        -DBINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-guard
+        -DPREFIX=${CMAKE_BINARY_DIR}/sdk-matrix-guard-prefix
+        -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-guard-consumer
+        -DEXPECT_CONFIG_FAIL=1
+        -DOPT_SHARED=ON -DOPT_STATIC=OFF -DOPT_SDL_STATIC=OFF
+        ${FORMA_SDK_MATRIX_COMMON})
+set_tests_properties(forma_sdk_matrix_guard PROPERTIES TIMEOUT 600)
+
+add_test(NAME forma_sdk_matrix_dynamic_sdl
+    COMMAND ${CMAKE_COMMAND}
+        -DBINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-dynamic
+        -DPREFIX=${CMAKE_BINARY_DIR}/sdk-matrix-dynamic-prefix
+        -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-dynamic-consumer
+        -DEXPECT_CONSUMERS=4
+        -DOPT_SHARED=ON -DOPT_STATIC=ON -DOPT_SDL_STATIC=OFF
+        ${FORMA_SDK_MATRIX_COMMON})
+set_tests_properties(forma_sdk_matrix_dynamic_sdl PROPERTIES TIMEOUT 1800)
+
+add_test(NAME forma_sdk_matrix_shared_only
+    COMMAND ${CMAKE_COMMAND}
+        -DBINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-shared-only
+        -DPREFIX=${CMAKE_BINARY_DIR}/sdk-matrix-shared-only-prefix
+        -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-shared-only-consumer
+        -DEXPECT_CONSUMERS=2
+        -DOPT_SHARED=ON -DOPT_STATIC=OFF -DOPT_SDL_STATIC=ON
+        ${FORMA_SDK_MATRIX_COMMON})
+set_tests_properties(forma_sdk_matrix_shared_only PROPERTIES TIMEOUT 1800)
+
+add_test(NAME forma_sdk_matrix_static_only
+    COMMAND ${CMAKE_COMMAND}
+        -DBINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-static-only
+        -DPREFIX=${CMAKE_BINARY_DIR}/sdk-matrix-static-only-prefix
+        -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-static-only-consumer
+        -DEXPECT_CONSUMERS=2
+        -DOPT_SHARED=OFF -DOPT_STATIC=ON -DOPT_SDL_STATIC=OFF
+        ${FORMA_SDK_MATRIX_COMMON})
+set_tests_properties(forma_sdk_matrix_static_only PROPERTIES TIMEOUT 1800)

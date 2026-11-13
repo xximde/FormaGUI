@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Владение объектами и жизненный цикл — документация FormaGUI">
+    <title>Владение объектами и жизненный цикл — FormaGUI</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="resources-lifecycle.html">
+    <div class="layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+            <label for="search-input" class="small-note">Глобальный поиск</label>
+            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div id="search-results" class="search-results"></div>
+            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
+            <nav aria-label="Основная навигация">
+                <div class="nav-heading">Руководство</div>
+                <a href="index.html">Обзор</a>
+                <a href="getting-started.html">Начало работы</a>
+                <a href="window.html">Окно</a>
+                <a href="architecture.html">Архитектура</a>
+                <a href="layout.html">Компоновка и размеры</a><a href="containers.html">Вложенные контейнеры</a>
+                <a href="widgets.html">Виджеты</a>
+                <a href="declarative.html">Декларативный UI</a>
+                <a href="screens-overlays.html">Экраны и всплывающие элементы</a>
+                <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
+                <a href="examples.html">Примеры</a>
+                <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">Справочник API</a>
+                <a href="known-issues.html">Известные проблемы</a>
+            </nav>
+        </aside>
+        <main><div class="content"><section id="lifetime" data-search="ownership lifetime owner window widget font image screen manager object identity borrow destroy">
+            <h2 id="lifetime-title">Владение объектами и жизненный цикл</h2>
+            <p>В FormaGUI всего один владелец памяти — <a href="api.html#types-opaque">окно</a>. Библиотека не отдаёт наружу освобождение виджетов, шрифтов и изображений: вызывающий код не вызывает <code>free()</code> ни для одного объекта, созданного функциями <code>forma_*_create</code> или <code>forma_*_load</code>. Единственный объект, за память которого отвечаете вы, — само окно, и только через <a href="api.html#forma_window_destroy">forma_window_destroy</a>.</p>
+            <div class="callout danger"><strong>Владение переходит окну в момент создания, а не присоединения.</strong> Удачный <code>forma_box_create</code> сразу регистрирует виджет в реестре окна (<code>forma_widget.c:51-93, 23-30</code>), поэтому виджет живёт и будет освобождён вместе с окном, даже если вы никуда его не добавили. Это же означает: виджет, созданный в неудачной ветке кода, нельзя «просто забыть» — он остаётся в реестре окна до <code>forma_window_destroy</code>.</div>
+            <p>Модель удобна ровно тремя вещами: не нужно считать ссылки, не нужно помнить, кто освобождает, и указатель остаётся валидным всё время, пока объект не удалён явным вызовом. Плата за это — одно правило, которое нельзя нарушать: <em>после успешного удаления объекта любой указатель на него становится мусором</em>, а при отложенном удалении (следующий раздел) мусор появляется не в момент вызова, а позже, что легко пропустить.</p>
+            <h3 id="ownership-model">Кто чем владеет</h3>
+            <table>
+                <thead><tr><th>Объект</th><th>Владелец</th><th>Точка перехода владения</th><th>Чем удаляется</th><th>Что делает <code>forma_window_destroy</code></th></tr></thead>
+                <tbody>
+                    <tr><td><code>FormaWindow</code></td><td>Вызывающий код</td><td><code>forma_window_create</code></td><td><code>forma_window_destroy</code></td><td>Освобождает всё, включая себя</td></tr>
+                    <tr><td>Виджет в дереве</td><td>Дерево окна</td><td><code>forma_widget_add</code> / назначение root</td><td><a href="api.html#forma_widget_delete">forma_widget_delete</a></td><td>Уничтожает всё поддерево, затем реестр</td></tr>
+                    <tr><td>Виджет, ни к чему не прикреплённый (создан, но не добавлен в дерево)</td><td>Реестр окна (<code>widgets_head</code>)</td><td>Удачный <code>forma_*_create</code></td><td><a href="api.html#forma_widget_destroy">forma_widget_destroy</a></td><td>Уничтожает после дерева</td></tr>
+                    <tr><td>Корень зарегистрированного экрана</td><td>Дерево окна + запись менеджера</td><td><code>forma_widget_add</code> и <code>forma_screen_manager_register</code></td><td>Отмена регистрации или <code>forma_widget_delete</code></td><td>Записи экранов освобождаются вместе с менеджером</td></tr>
+                    <tr><td><code>FormaFont</code></td><td>Реестр шрифтов окна</td><td><code>forma_font_load</code></td><td><code>forma_font_destroy</code></td><td>Освобождает все шрифты окна</td></tr>
+                    <tr><td><code>FormaImage</code></td><td>Реестр изображений окна</td><td><code>forma_image_load</code></td><td><code>forma_image_destroy</code></td><td>Освобождает все изображения окна</td></tr>
+                    <tr><td><code>FormaScreenManager</code></td><td>Реестр менеджеров окна</td><td><code>forma_screen_manager_create</code></td><td><code>forma_screen_manager_destroy</code></td><td>Уничтожает все менеджеры</td></tr>
+                    <tr><td>Строки, массивы и <code>effects.items</code> из <code>*_get</code></td><td>Виджет или менеджер</td><td>—</td><td>ничем</td><td>Становятся недействительными</td></tr>
+                </tbody>
+            </table>
+            <p>Практические выводы из таблицы: <code>forma_widget_destroy</code> применим только к виджету, которого нет в дереве, а <code>forma_widget_delete</code> — только к виджету, который в дереве есть. Ни одна из них не является «универсальным удалителем», и библиотека не пытается угадать: обе вернут <code>false</code> при неверном состоянии. </p><p>Отсюда неочевидное правило: <strong>detached-виджет уничтожается только через <code>forma_widget_delete</code></strong>. <code>forma_widget_detach</code> меняет лишь флаг узла, узел остаётся в дереве (<code>forma_tree.c:452-456</code>), а <code>forma_widget_destroy</code> отказывает, пока узел найден (<code>forma_widget.c:216</code>). Попытка «скрыть, а потом уничтожить по указателю» оставляет виджет в реестре окна навсегда: это утечка, а не ошибка API, и освободится он только вместе с окном.</p>
+            <h3 id="single-window">Одно окно и один runtime</h3>
+            <p>Runtime FormaGUI — единственный глобальный экземпляр (<code>forma.c:19-24</code>), и <code>forma_runtime_start</code> отказывает, если окно уже привязано (<code>forma.c:32-38</code>). Поэтому второй <code>forma_window_create</code> в процессе не получит platform-бэкенд: типичное следствие — <code>forma_window_create</code> вернёт <code>NULL</code> (<a href="known-issues.html#single-window">известная проблема</a>). Пока живёт первое окно, все объекты принадлежат ему; переносить виджет, шрифт или изображение между окнами некуда и незачем.</p>
+            <p>Все функции, принимающие объект, сверяют его окно и отказывают при несовпадении: <code>forma_widget_add</code> требует <code>parent->window == child->window</code> (<code>forma_widget.c:224</code>), <code>forma_window_set_font</code> и <code>forma_widget_set_font</code> требуют того же окна у шрифта (<code>forma_window.c:183</code>, <code>forma_widget.c:524-535</code>), <code>forma_window_set_root</code> проверяет <code>root->window != window</code> (<code>forma_window.c:157</code>), менеджер экранов — окно корня (<code>forma_screen.c:138</code>). Смешивание объектов из разных окон никогда не приводит к повреждению памяти — оно приводит к <code>false</code>/<code>NULL</code>.</p>
+            <h3 id="object-identity">ObjectId как настоящее имя объекта</h3>
+            <p>Идентификатор <code>FormaObjectId</code> есть только у виджетов: он выдаётся в <code>forma_widget_init</code> (<code>forma_widget.c:51-53</code>, <code>forma_object.c:6-14</code>). Шрифт и изображение собственного идентификатора не имеют: они живут только в связных списках владельца (<code>owner_next</code>), а записи менеджера экранов ключуются по <code>ObjectId</code> своего корневого виджета (<code>forma_screen.c:18, 140</code>). Идентификатор выдаётся монотонным счётчиком, <code>0</code> зарезервирован как «нет объекта», и <strong>ObjectId никогда не переиспользуется</strong> (<code>forma.c:52-61</code>). Внутренние структуры, которые должны переживать перемещения памяти, хранят именно его: хеш-индекс дерева, владельцы и якоря всплывающих элементов. Позиция виджета к таким записям не относится — это два поля самого виджета, а не таблица размещений контейнера.</p>
+            <p>Отсюда два неочевидных следствия. Первое: слоты узлов дерева переиспользуются из free-list (<code>forma_tree.c:59-85</code>), поэтому <code>FormaNodeIndex</code> — нестабильный идентификатор, а <code>FormaObjectId</code> стабилен; внутри traversal передавайте индекс, наружу — никогда. Второе: указатель <code>FormaWidget *</code> не имеет к идентичности отношения — освобождённая память может быть занята новым виджетом другого класса, и разыменование старого указателя не «просто» неверно, а приводит к чтению чужих полей. Единственная защита — не хранить указатели дольше жизни объекта.</p>
+            <h3 id="ownership-transfer">Пример: владение с первого вызова</h3>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+/* Возвращает готовую панель или NULL. Виджеты уже принадлежат окну с момента create. */
+FormaWidget *build_status_panel(FormaWindow *window) {
+    FormaWidget *panel = forma_box_create(window, &amp;(FormaBoxConfig){
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(),
+        .height = forma_size_auto(),
+        .padding = forma_metric(8.0f),
+        .spacing = forma_metric(4.0f)
+    });
+    if (!panel) return NULL;
+
+    FormaWidget *label = forma_label_create(window, &amp;(FormaLabelConfig){
+        .text = "Готово",
+        .width = forma_size_fill(),
+        .height = forma_size_auto()
+    });
+    if (!label) {
+        /* panel остался в реестре окна: явное destroy вне кадра обязано быть. */
+        forma_widget_destroy(panel);
+        return NULL;
+    }
+
+    if (!forma_widget_add(panel, label)) {
+        forma_widget_destroy(label);
+        forma_widget_destroy(panel);
+        return NULL;
+    }
+
+    return panel;   /* освобождать не нужно: всё живёт до forma_window_destroy */
+}</code></pre>
+            <p><code>forma_widget_destroy</code> здесь законен, потому что <code>panel</code> и <code>label</code> не находятся в дереве (<code>forma_widget.c:209-221</code>) и потому что код выполняется вне кадра. Тот же вызов внутри обработчика клика вернул бы <code>false</code>: для виджета в дереве существует только <code>forma_widget_delete</code>.</p>
+            <details>
+                <summary>Что именно делает create, если что-то пошло не так</summary>
+                <p>Каждый <code>forma_*_create</code> сначала валидирует конфигурацию, затем выделяет память, и только потом вызывает <code>forma_widget_init</code>, который регистрирует виджет в окне. Ошибки инициализации поэтому не оставляют «полувиджета»: при неудачном <code>forma_widget_init</code> только что выделенный блок освобождается на месте (<code>forma_label.c:147-198</code>, <code>forma_image.c:353-371</code>). Если после регистрации падает более поздний шаг (например, не удалось собрать layout), функция откатывается через внутренний <code>forma_widget_destroy_unchecked</code> — то есть виджет успевает побыть владельцем окна ровно на время одного вызова и выходит из него уже освобождённым. У контейнеров Box и Float позднего шага нет: после неудачного <code>forma_widget_init</code> они освобождают блок и возвращают <code>NULL</code> (<code>forma_box.c:620-642</code>, <code>forma_float.c:348-371</code>). Публичному коду откат не виден: он получает <code>NULL</code> и ничего не должен доделывать сам.</p>
+            </details>
+        </section>
+<section id="removals" data-search="detach hide delete destroy subtree children parent removal clip">
+            <h2 id="removals-title">Три способа убрать виджет: detach, delete, destroy</h2>
+            <p>Глагол «убрать» в FormaGUI означает три разных операции с разной глубиной. Перепутать их — самый частый источник утечек и зависших указателей.</p>
+            <table>
+                <thead><tr><th>Операция</th><th>Что происходит с деревом</th><th>Что происходит с памятью</th><th>Можно ли вернуть обратно</th><th>Условия отказа</th></tr></thead>
+                <tbody>
+                    <tr><td><a href="api.html#forma_widget_detach">forma_widget_detach</a></td><td>Топология не меняется; у узла ставится флаг <code>detached</code></td><td>Не освобождается ничего: виджет и все потомки продолжают жить и владеть окном</td><td>Да, <a href="api.html#forma_widget_attach">forma_widget_attach</a></td><td>Window root и корень зарегистрированного экрана; окно с <code>destroy_pending</code>; узел не найден</td></tr>
+                    <tr><td><a href="api.html#forma_widget_delete">forma_widget_delete</a></td><td>Узел изымается вместе со всем поддеревом</td><td>Память всего поддерева освобождается — сразу или в конце кадра</td><td>Нет: нужен новый <code>create</code></td><td>Виджет не в дереве; <code>destroy_pending</code></td></tr>
+                    <tr><td><a href="api.html#forma_widget_destroy">forma_widget_destroy</a></td><td>Ничего: применим только к тому, кого нет в дереве</td><td>Освобождает только этот объект (потомков у него по определению нет в дереве)</td><td>Нет</td><td>Виджет в дереве; идёт кадр; <code>destroy_pending</code></td></tr>
+                </tbody>
+            </table>
+            <h3 id="detach-vs-hide">Скрытие вместо удаления</h3>
+            <p><code>detach</code> — это и есть «скрыть». Traversal пропускает detached-узел вместе со всем его поддеревом (<code>forma_tree.c:256-290</code>), поэтому скрытый контейнер не участвует в layout, не рисуется и не создаёт hit-областей, но остаётся полноценным объектом: свойства читаются и пишутся, память занята, <code>forma_widget_get_layout</code> по-прежнему возвращает его layout. Флаг ставится только самому узлу: у потомков он не меняется, они становятся невидимыми «через предка» (<code>forma_tree.c:458-462</code>), и именно поэтому <code>forma_widget_is_detached</code> проверяет собственный флаг, а внутренняя <code>forma_tree_is_visible</code> идёт по цепочке parents (<code>forma_tree.c:493-502</code>).</p>
+            <div class="callout warning">Дважды detached-не-бывает, а вот attach потомка скрытого родителя — да. Если потомок скрытого узла имеет <code>detached == false</code>, он всё равно невидим; после <code>forma_widget_attach</code> у родителя он снова появится. Чтобы надёжно проверить фактическую видимость, сравнивайте не <code>forma_widget_is_detached(child)</code>, а видимость корня цепочки.</div>
+            <h3 id="children-when-parent-removed">Что происходит с детьми при удалении родителя</h3>
+            <p><code>forma_widget_delete(родитель)</code> удаляет всё поддерево, причём в <strong>post-order</strong>: сначала уничтожаются все потомки, затем сам родитель (<code>forma_tree.c:96-117</code>). Перед вызовом деструктора узел уже изъят из хеш-индекса и возвращён в free-list, так что к моменту работы <code>klass->destroy</code> дерево не ссылается на уничтожаемый объект. Detached-состояние на уничтожение не влияет: скрытое поддерево — обычная часть топологии и удаляется целиком (<code>forma_tree.c:87-95</code>).</p>
+            <p>Отсюда следует то, что чаще всего ломают: удаляя контейнер, вы обязаны считать недействительными указатели <em>всех</em> его потомков, а не только контейнера. Если где-то сохранён указатель на Label внутри панели, его надо обнулить в том же месте, где вы вызываете <code>forma_widget_delete(панель)</code>.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+static FormaWidget *panel;      /* корень скрываемой панели */
+static FormaWidget *panel_label;/* потомок — указатель тоже надо чистить */
+
+void hide_panel(void) {
+    forma_widget_detach(panel);   /* память жива, panel_label остаётся валидным */
+}
+
+void show_panel(void) {
+    forma_widget_attach(panel);
+}
+
+void close_panel(void) {
+    if (!panel) return;
+    forma_widget_delete(panel);   /* удаляет panel и panel_label вместе с поддеревом */
+    panel = NULL;
+    panel_label = NULL;           /* оба указателя теперь мусор */
+}</code></pre>
+            <details>
+                <summary>Побочные эффекты реального освобождения (destroy_unchecked)</summary>
+                <p>Независимо от того, каким путём объект дошёл до деструктора, внутренний <code>forma_widget_destroy_unchecked</code> выполняет фиксированный набор расчисток (<code>forma_widget.c:184-208</code>): сбрасывает <code>window->root_id</code>, если уничтожался root; закрывает всплывающие элементы, где виджет был владельцем или якорем; снимает запись менеджера экранов; если уничтожался custom titlebar — очищает ссылку и возвращает нативные decorations окна; выводит виджет из реестра окна и только потом вызывает <code>klass->destroy</code>. Именно этот набор объясняет, почему <code>forma_window_get_root</code> после удаления root возвращает <code>NULL</code>, а manager экранов — не «сломанный» объект.</p>
+            </details>
+            <h3 id="reparent">Перенос поддерева: forma_widget_reparent</h3>
+            <p>Перенести живое поддерево к другому родителю можно без destroy/add-цикла: <a href="api.html#forma_widget_reparent">forma_widget_reparent</a> переписывает узел последним ребёнком нового родителя, и всё поддерево переезжает целиком вместе со своим detached-состоянием. Владение не меняется — виджет по-прежнему принадлежит окну; отказывают root окна и корни экранов, разные окна, родитель без детей (<code>accepts_children</code> false), узлы вне дерева и цикл (перенос предка внутрь собственного поддерева). Сохранённый bounds с момента переноса недействителен: <code>forma_widget_get_bounds</code> возвращает <code>false</code> до следующего кадра.</p>
+            <pre><code>static FormaWidget *toolbar;
+
+void park_button(FormaWidget *button) {
+    if (!forma_widget_reparent(button, toolbar)) return;
+    /* До следующего forma_window_render bounds кнопки недоступны. */
+}</code></pre>
+            <div class="callout warning">Из callback во время кадра перенос ставится в очередь и применяется после обхода вместе с отложенными удалениями и скрытиями — раньше физического удаления. Отсюда два следствия: перенос узла в независимую ветку дерева <strong>спасает</strong> его из поддерева, удаление которого запрошено в том же кадре (при любом порядке вызовов); а удаление нового родителя в том же кадре унесёт и перенесённый узел.</div>
+        </section>
+<section id="deferred" data-search="deferred deletion mutation scope pending delete commit frame callback self delete logical physical memory">
+            <h2 id="deferred-title">Отложенное удаление: логическое против фактического</h2>
+            <p>Изменения дерева живут в двух режимах. Вне кадра каждый вызов работает сразу: <code>forma_widget_delete</code> доходит до <code>forma_tree_remove_now</code>, память освобождается до возврата из функции (<code>forma_tree.c:510-514</code>, <code>forma_tree.c:124-143</code>). Внутри кадра — отложенном: вызов только ставит запись в очередь <code>pending_mutations</code> и возвращает <code>true</code>, а дерево не меняется ни на байт.</p>
+            <p>Область изменений открывает единственный участок кода — <a href="api.html#forma_window_render">forma_window_render</a> (<code>forma_window.c:143-206</code>), плюс счётчик обхода <code>visit_depth</code>, который растёт во время traversal (<code>forma_tree.c:567-575</code>). Значит, правило простое: <strong>если вызов пришёл из обработчика, callback'а виджета или любого кода, выполняемого внутри <code>forma_window_render</code>, — он отложен; если из вашего основного цикла — он немедленный.</strong> Никакого другого способа попасть в отложенный режим нет.</p>
+            <h3 id="frame-timeline">Таймлайн одного кадра</h3>
+            <table>
+                <thead><tr><th>#</th><th>Фаза <code>forma_window_render</code></th><th>Строки</th><th>Что уже можно / нельзя</th></tr></thead>
+                <tbody>
+                    <tr><td>1</td><td>Проверки: окно открыто, не уничтожается, кадр ещё не идёт</td><td><code>forma_window.c:93</code></td><td>Рекурсивный вызов render из обработчика просто ничего не делает</td></tr>
+                    <tr><td>2</td><td><code>render_depth++</code></td><td><code>forma_window.c:94</code></td><td>С этого момента запрещены <code>forma_widget_add</code>, <code>forma_widget_destroy</code>, <code>forma_font_load</code>/<code>forma_font_destroy</code>, <code>forma_image_destroy</code>, <code>forma_window_set_root</code>, <code>forma_window_set_custom_titlebar</code> (<code>forma_window.c:190</code>) и весь API менеджера экранов, кроме <code>switch</code>. Присваивание шрифта (<code>forma_window_set_font</code>, <code>forma_widget_set_font</code>) кадр не блокирует: эти функции смотрят только <code>destroy_pending</code> (<code>forma_window.c:182</code>, <code>forma_widget.c:524-535</code>)</td></tr>
+                    <tr><td>3</td><td>Кэш измерений и область изменений открываются</td><td><code>forma_window.c:95-96</code></td><td><code>delete</code>/<code>detach</code>/<code>attach</code> переходят в отложенный режим</td></tr>
+                    <tr><td>4</td><td>Обход поддерева root, обработчики указателя и кликов</td><td><code>forma_window.c:106-119</code></td><td>Код виджетов и ваши callback'и; изменения свойств разрешены, изменения дерева — откладываются</td></tr>
+                    <tr><td>5</td><td><code>nk_end</code> и снятие style, затем overlay, hit-области, проверка запроса на закрытие</td><td><code>forma_window.c:120-127</code></td><td><code>nk_end</code> и оба <code>nk_style_pop_*</code> выполняются всегда; при <code>destroy_pending</code> пропускаются только overlay, публикация hit-областей и опрос <code>should_close</code> (<code>forma_window.c:123-127</code>)</td></tr>
+                    <tr><td>6</td><td><code>forma_tree_mutation_scope_end</code></td><td><code>forma_window.c:131</code></td><td><strong>Здесь очередь применяется и память реально освобождается</strong> — всё ещё внутри того же кадра, до <code>render_depth--</code></td></tr>
+                    <tr><td>7</td><td><code>render_depth--</code>, затем коммит переключений экранов</td><td><code>forma_window.c:132-133</code></td><td>Отложенный <code>forma_screen_manager_switch</code> применяется после удалений дерева</td></tr>
+                </tbody>
+            </table>
+            <div class="callout danger"><strong>Логическое удаление ≠ освобождение памяти.</strong> Возврат <code>true</code> из <code>forma_widget_delete</code> внутри обработчика означает «запрос принят», а не «объекта больше нет». Между вызовом и фазой 6 объект формально ещё существует: он занимает память, его поля читаются, он даже был нарисован в этом кадре. После фазы 6 указатель становится висячим, а второй <code>forma_widget_delete</code> по нему — неопределённым поведением, причём часто тихо «работающим» до следующего <code>create</code>, который займёт тот же блок. Планируйте жизнь указателей по фазе 6, а не по моменту вызова.</div>
+            <h3 id="logical-vs-physical">Состояния одного объекта в отложенном режиме</h3>
+            <table>
+                <thead><tr><th>Момент</th><th>Узел в дереве</th><th>Виден / рисуется</th><th>Указатель валиден</th><th>Что делает API</th></tr></thead>
+                <tbody>
+                    <tr><td>Сразу после <code>forma_widget_delete</code> в обработчике</td><td>Да, топология не тронута</td><td>Да: traversal читает только флаг <code>detached</code> и не смотрит в очередь удалений (<code>forma_tree.c:256-290</code>)</td><td>Да</td><td><code>forma_widget_get_*</code>/<code>set</code> работают; повторный <code>delete</code> вернёт <code>true</code> (<code>forma_tree.c:184-193</code>)</td></tr>
+                    <tr><td>После кадра, если это был root</td><td>Нет</td><td>Нет</td><td><strong>Нет</strong></td><td><code>forma_window_get_root</code> вернул <code>NULL</code> уже на этапе 4 (<code>forma_window.c:136-144</code>)</td></tr>
+                    <tr><td>Между вызовом и фазой 6 для потомков</td><td>Да</td><td>Да</td><td>Да</td><td>Потомки помечены через предка: <code>forma_tree_is_pending_delete</code> идёт по цепочке parents (<code>forma_tree.c:162-170</code>)</td></tr>
+                </tbody>
+            </table>
+            <h3 id="delete-from-callback">Удаление из собственного обработчика</h3>
+            <p>Да, виджет может удалить сам себя, своего родителя или любой другой узел прямо из callback'а — для этого и существует отложенный режим. Ограничения другие: присоединить новый виджет из обработчика нельзя (<code>forma_widget_add</code> отказывает из-за <code>render_depth</code>, <code>forma_widget.c:222-236</code>), а <code>forma_widget_destroy</code> для узла, который ещё в дереве, отказывает всегда (<code>forma_widget.c:209-221</code>).</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+typedef struct {
+    FormaWindow *window;
+    FormaWidget *card;
+} CardState;
+
+static void on_close(FormaWidget *button, void *userdata) {
+    CardState *state = userdata;
+
+    /* Кадр идёт: запрос принят, память освободится в конце forma_window_render. */
+    forma_widget_delete(state->card);
+
+    /* button и card в этом же вызове ещё целы, но сохранять их дальше нельзя. */
+    state->card = NULL;
+    (void)button;
+}
+
+FormaWidget *make_card(FormaWindow *window, CardState *state) {
+    FormaWidget *card = forma_box_create(window, &amp;(FormaBoxConfig){
+        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+        .width = forma_size_fill(),
+        .height = forma_size_auto(),
+        .spacing = forma_metric(6.0f)
+    });
+    if (!card) return NULL;
+
+    FormaWidget *close = forma_button_create(window, &amp;(FormaButtonConfig){
+        .text = "Закрыть",
+        .width = forma_size_auto(),
+        .height = forma_size_auto()
+    });
+    if (!close) {
+        forma_widget_destroy(card);
+        return NULL;
+    }
+
+    if (!forma_widget_add(card, close)) {
+        forma_widget_destroy(close);
+        forma_widget_destroy(card);
+        return NULL;
+    }
+
+    state->window = window;
+    state->card = card;
+    forma_button_set_on_click(close, on_close, state);
+    return card;
+}</code></pre>
+            <p>Обратите внимание на порядок в <code>make_card</code>: виджет создаётся и присоединяется вне кадра, а обработчик срабатывает внутри. Поэтому <code>forma_widget_destroy</code> уместен только в ветках отказа <code>forma_widget_add</code>, где объекты ещё не попали в дерево.</p>
+            <h3 id="pending-delete-effects">Что ещё влечёт запрос на удаление</h3>
+            <ul>
+                <li><strong>Кадры-обманки.</strong> Поддерево, обещанное удалению, всё ещё рисуется в текущем кадре: traversal проверяет только <code>detached</code> (<code>forma_tree.c:256-290</code>). Спрятать его «мгновенно» можно двумя вызовами — сначала <code>forma_widget_detach</code>, затем <code>forma_widget_delete</code>. Оба попадают в одну и ту же запись очереди: второй вызов превращает запрос видимости в DELETE (<code>forma_tree.c:184-193</code>), поэтому фактически применяется только удаление — узел исчезает на коммите, а не «сначала скрывается, потом удаляется». Обратный порядок тоже безопасен: <code>detach</code> для уже ожидающего удаления узла отклоняется (<code>forma_tree.c:172-182</code>).</li>
+                <li><strong>DELETE сильнее VISIBILITY.</strong> Одна запись очереди соответствует одному объекту; если для уже ожидающего удаления узла запросить <code>detach</code> или <code>attach</code>, вызов вернёт <code>false</code> (<code>forma_tree.c:172-182</code>). Если сначала был поставлен <code>detach</code>, а затем <code>delete</code>, запись превращается в удаление (<code>forma_tree.c:184-193</code>).</li>
+                <li><strong>Сначала удаления, потом видимость.</strong> Коммит проходит по очереди дважды: сначала все DELETE, затем все изменения видимости (<code>forma_tree.c:196-212</code>). Поэтому <code>attach</code> потомка, чей родитель удаляется в том же кадре, не «воскрешает» ветку: к моменту второго прохода узла уже нет.</li>
+                <li><strong>Root окна исчезает раньше памяти.</strong> <code>forma_window_get_root</code> возвращает <code>NULL</code> для root, ожидающего удаления, ещё до коммита (<code>forma_window.c:141</code>), а render пропускает обход дерева.</li>
+                <li><strong>Переключение экрана может молча отмениться.</strong> Запрос <code>forma_screen_manager_switch</code> применяется после коммита удалений (<code>forma_window.c:131-133</code>); если целевой корень удалён в том же кадре, запись просто выбрасывается (<code>forma_screen.c:221-230</code>).</li>
+                <li><strong>Удаление окна из обработчика.</strong> <code>forma_window_destroy</code> внутри кадра не освобождает память, а лишь ставит флаги; остаток кадра досчитывается с пропусками (<code>forma_window.c:65-73, 111, 126-130</code>).</li>
+            </ul>
+            <details>
+                <summary>Как устроена очередь изменений</summary>
+                <p>Очередь — динамический массив <code>pending_mutations</code>, где запись хранит <code>target_id</code> (ObjectId), тип (DELETE или VISIBILITY) и желаемое состояние видимости. Поиск существующей записи линейный (<code>forma_tree.c:152-155</code>), поэтому очередь рассчитана на десятки изменений за кадр, а не на тысячи: в горячем обработчике, трогая сотни виджетов, вы платите O(n) на каждый запрос. Применение возможно только когда оба счётчика обнулены (<code>forma_tree.c:214-216</code>), поэтому вложенный traversal или незакрытая область изменений отодвигают коммит наружу — до ближайшего безопасного момента. Коммит не реентерабелен и не вызывает пользовательских callback'ов, так что перенести удаление «на тот же кадр» изнутри деструктора нельзя.</p>
+            </details>
+            <details>
+                <summary>Почему нельзя отложить добавление</summary>
+                <p>Добавление меняет топологию, а значит порядок обхода и семантику уже идущего кадра: parent мог быть измерен и разложить детей по другой ширине, sibling-цепочка уже пройдена, layout-контейнер уже зафиксировал число children. Поэтому <code>forma_widget_add</code> просто отказывает, пока идёт кадр (<code>forma_widget.c:228</code>), вместо того чтобы придумывать недоказуемую семантику «когда-нибудь потом». Правильный паттерн — создать виджет в обработчике (это разрешено), положить указатель в свою очередь приложения и добавить его в дереве между кадрами.</p>
+            </details>
+        </section>
+<section id="window-lifecycle" data-search="window create destroy cleanup order root titlebar open pending loop leak">
+            <h2 id="window-lifecycle-title">Жизненный цикл окна</h2>
+            <p>Окно — единственный объект, который вы создаёте и уничтожаете напрямую. Всё остальное либо живёт внутри него, либо является заимствованной ссылкой.</p>
+            <h3 id="window-creation">Что происходит при <code>forma_window_create</code></h3>
+            <p>Порядок строго фиксирован (<code>forma_window.c:48-63</code>): сначала валидация конфигурации (нулевые или отрицательные размеры, несовместимые min/max), затем <code>calloc</code>, затем запуск runtime с привязкой окна, инициализация менеджера overlay и дерева, и только потом создание платформенного окна. Любая неудача после <code>calloc</code> уходит на общую метку <code>fail</code>, то есть в тот же <code>forma_window_cleanup</code>, что и нормальное закрытие: вы получаете <code>NULL</code> и не должны ничего доочирать. Отдельный случай — отказ runtime, когда окно уже привязано: он освобождает только что выделенную структуру, не трогая чужое живое окно (<code>forma_window.c:52</code>).</p>
+            <h3 id="window-root-lifetime">Root окна</h3>
+            <p>Назначенный root — единственный верхний узел пользовательского дерева и собственный объект окна. Его нельзя ни отсоединить, ни присоединить вручную: <code>forma_widget_detach</code> и <code>forma_widget_attach</code> сравнивают ObjectId узла с <code>window->root_id</code> и возвращают <code>false</code> (<code>forma_widget.c:245-266</code>). Способов «временно спрятать» root нет вообще: <code>detach</code> запрещён, а любое снятие или замена root уничтожают поддерево. Для переключаемых экранов служит отдельный механизм — см. <a href="#screens-lifecycle">ниже</a>.</p>
+            <ul>
+                <li><code>forma_widget_delete(root)</code> допустим: вне кадра это немедленное уничтожение всего поддерева root, из обработчика — отложенный запрос. <code>forma_window_get_root</code> начинает возвращать <code>NULL</code> сразу, как root попал в очередь удалений (<code>forma_window.c:136-144</code>).</li>
+                <li><code>forma_window_set_root(window, new_root)</code> вне кадра присоединяет новый корень и уничтожает прежний вместе со всем поддеревом (<code>forma_window.c:164-178</code>). Все указатели на старый root и его потомков становятся недействительными немедленно — «замена» означает уничтожение целой ветки, а не только отвязку.</li>
+                <li>Повторный вызов с тем же root идемпотентен: возвращает <code>true</code>, если корень всё ещё в дереве и не ожидает удаления (<code>forma_window.c:150-153</code>).</li>
+                <li><code>forma_window_set_root(window, NULL)</code> тоже уничтожает прежний корень со всем поддеревом: ветка <code>if (old_id)</code> выполняется независимо от того, передали вы новый root или <code>NULL</code> (<code>forma_window.c:173-176</code>). Если root уже сброшен, повторный вызов с <code>NULL</code> — пустая операция, возвращающая <code>true</code> (<code>forma_window.c:154</code>).</li>
+                <li>Новым root может стать только виджет, который поддерживает внутреннюю возможность layout-root (Box и Float), принадлежит этому окну и ещё не находится в дереве (<code>forma_window.c:156-162</code>).</li>
+            </ul>
+            <p>Все операции с root запрещены во время кадра: <code>forma_window_set_root</code> отказывает при любом ненулевом <code>render_depth</code>, <code>visit_depth</code> или <code>mutation_scope_depth</code> (<code>forma_window.c:147</code>). Заменить экран «на лету» из обработчика нельзя — для этого служит менеджер экранов (<a href="#screens-lifecycle">ниже</a> и <a href="screens-overlays.html#screens-overlays">Экраны и всплывающие элементы</a>).</p>
+            <h3 id="destroy-during-render">Уничтожение окна во время отрисовки</h3>
+            <p><code>forma_window_destroy</code>, вызванный из обработчика, не освобождает память: он лишь ставит <code>destroy_pending</code> и снимает <code>open</code> (<code>forma_window.c:65-73</code>). Остаток кадра дочитывается с пропусками фаз, следующие вызовы <code>forma_window_render</code> не делают ничего (<code>forma_window.c:93</code>), а <code>forma_window_is_open</code> уже возвращает <code>false</code> — то есть цикл отрисовки корректно завершится сам.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+int main(void) {
+    FormaWindow *window = forma_window_create(&amp;(FormaWindowConfig){
+        .title = "FormaGUI",
+        .width = 900,
+        .height = 600,
+        .resizable = true
+    });
+    if (!window) return 1;
+
+    FormaWidget *root = forma_box_create(window, &amp;(FormaBoxConfig){
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(),
+        .height = forma_size_fill()
+    });
+    if (!root || !forma_window_set_root(window, root)) {
+        forma_window_destroy(window); /* иначе и окно, и root останутся в памяти */
+        return 1;
+    }
+
+    while (forma_window_is_open(window)) forma_window_render(window);
+
+    /* Обязательный второй вызов: именно он освобождает окно и все его объекты. */
+    forma_window_destroy(window);
+    return 0;
+}</code></pre>
+            <div class="callout warning">Если обработчик «закрыл» окно, а вы забыли повторить <code>forma_window_destroy</code> после цикла, утечка тихая: программа завершится без ошибки, но окно, его виджеты, шрифты и изображения останутся в памяти. Никакая другая функция окно не освобождает — <code>forma_window_render</code> не освобождает ни окно, ни его содержимое (<a href="api.html#forma_window_destroy">forma_window_destroy</a>).</div>
+            <p>Пока окно помечено уничтожаемым, почти все изменяющие API отказывают: <code>forma_widget_init</code> и <code>forma_widget_add</code> (<code>forma_widget.c:51, 222</code>), <code>forma_widget_delete</code>, <code>forma_widget_detach</code> и <code>forma_widget_attach</code> (<code>forma_widget.c:288, 237, 258</code>); <code>forma_widget_destroy</code> дополнительно смотрит и на <code>render_depth</code> (<code>forma_widget.c:213</code>), <code>forma_window_set_root</code> и <code>forma_window_set_font</code> (<code>forma_window.c:147, 182</code>), а также операции с ресурсами — все они проверяют <code>destroy_pending</code> (<code>forma_widget.c:52, 213, 228, 292, 241, 262</code>, <code>forma_window.c:147, 182</code>). Указатель на окно формально ещё жив, но использовать его для изменений бессмысленно.</p>
+            <h3 id="cleanup-order">Порядок освобождения при закрытии</h3>
+            <ol>
+                <li>Менеджер всплывающих элементов (<code>forma_window.c:36</code>) — структуры overlay'ев первыми, пока ссылки на виджеты ещё целы.</li>
+                <li>Дерево целиком, включая detached-корни, в post-order (<code>forma_window.c:39</code>, <code>forma_tree.c:320-330</code>).</li>
+                <li>Все менеджеры экранов и их записи (<code>forma_window.c:38</code>) — к этому моменту записи уже частично сняты через уведомление об уничтожении виджета.</li>
+                <li>Виджеты, которые остались только в реестре окна, то есть никогда не были присоединены (<code>forma_window.c:32, 39</code>).</li>
+                <li>Изображения, затем шрифты (<code>forma_window.c:40-41</code>) — после виджетов, чтобы виджеты успели «забыть» указатели, хотя они всё равно обнуляются своими <code>destroy</code>.</li>
+                <li>Буфер hit-областей, платформенное окно, остановка runtime и освобождение самой структуры окна (<code>forma_window.c:42-45</code>).</li>
+            </ol>
+            <p>Порядок важен для вас в одном месте: после <code>forma_window_destroy</code> недействительны указатели <em>на все</em> объекты этого окна — виджеты, <code>FormaFont *</code>, <code>FormaImage *</code>, <code>FormaScreenManager *</code>. Хранить их «на потом» через закрытие окна нельзя.</p>
+            <h3 id="titlebar-lifetime">Custom titlebar</h3>
+            <p><a href="api.html#forma_window_set_custom_titlebar">forma_window_set_custom_titlebar</a> принимает виджет, который уже находится в дереве и фактически видим, и отказывает во время кадра (<code>forma_window.c:190-203</code>). Ссылка на titlebar — заимствованная: окно не делает виджет «своим» дважды и не удаляет его вместе с собой раньше ordinary-порядка.</p>
+            <ul>
+                <li>Уничтожение виджета, назначенного titlebar, очищает ссылку и возвращает нативные украшения окна (<code>forma_widget.c:196-199</code>) — восстанавливать decorations вручную не нужно.</li>
+                <li><code>forma_widget_detach</code> для titlebar ссылку <em>не</em> сбрасывает: окно продолжит считать этот виджет своим custom titlebar, пока он жив. Но скрытый виджет не обходится traversal, поэтому в этом кадре он вообще не публикует hit-область (<code>forma_widget.c:819-840</code>) — перетаскивание окна через него перестаёт работать, а после <code>forma_widget_attach</code> возвращается само. Снимайте назначение явно через <code>forma_window_set_custom_titlebar(window, NULL)</code>.</li>
+                <li>Titlebar не участвует в переключении экранов: при <code>forma_screen_manager_switch</code> он остаётся видимым, только если размещён вне переключаемого контейнера (<a href="screens-overlays.html#screen-rules">правила менеджера экранов</a>).</li>
+            </ul>
+        </section>
+<section id="resources" data-search="font image resource atlas destroy during render effects lifetime source">
+            <h2 id="resources-title">Шрифты, изображения и эффекты</h2>
+            <h3 id="font-image-lifetime">Время жизни ресурсов</h3>
+            <p>Шрифт и изображение — объекты окна, а не виджета. <a href="api.html#forma_font_load">forma_font_load</a> копирует путь к файлу (<code>forma_font.c:13-22</code>), регистрирует шрифт в реестре окна и перестраивает атлас всех шрифтов окна (<code>forma_font.c:71-89</code>). Ваш буфер пути можно освобождать сразу после возврата. <a href="api.html#forma_image_load">forma_image_load</a> создаёт платформенную текстуру и запоминает её пиксельные размеры (<code>forma_image.c:119-142</code>).</p>
+            <ul>
+                <li><strong>Неудачная загрузка не оставляет мусора.</strong> Если не удалось скопировать путь или перестроить атлас, шрифт снимается с реестра и освобождается на месте, функция возвращает <code>NULL</code> (<code>forma_font.c:74-88</code>). У изображения аналогично: невозможность загрузить текстуру или нулевые размеры уничтожают и запись, и текстуру (<code>forma_image.c:122-138</code>).</li>
+                <li><strong>Неудачное уничтожение откатывается.</strong> Если перестройка атласа после удаления шрифта не удалась, шрифт возвращается в реестр на прежнюю позицию и остаётся полностью пригодным (<code>forma_font.c:95-109</code>). <code>false</code> из <code>forma_font_destroy</code> — это «ничего не изменилось», а не «половина сделана».</li>
+                <li><strong>Успешное уничтожение чистит ссылки.</strong> Окно сбрасывает свой текущий шрифт, а все виджеты этого окна, ссылавшиеся на него, получают <code>font = NULL</code> (<code>forma_font.c:110-113</code>); дальше они используют шрифт окна, то есть возвращаются к встроенному. Уничтожение изображения обнуляет <code>source</code> у всех Image-виджетов окна (<code>forma_image.c:151-154</code>), и такой виджет измеряется как 0×0 (<code>forma_image.c:187-200</code>) — вместо «битой картинки» вы получаете схлопнутый блок, что заметно сразу.</li>
+                <li><strong>Ресурсы нельзя переносить.</strong> <code>forma_widget_set_font</code> и <code>forma_image_set</code>/<code>forma_image_create</code> сверяют окно ресурса и отказывают при несовпадении (<code>forma_widget.c:524-535</code>, <code>forma_image.c:99, 351, 381</code>).</li>
+            </ul>
+            <h3 id="resource-during-render">Что разрешено и запрещено внутри кадра</h3>
+            <table>
+                <thead><tr><th>Операция</th><th>Вне кадра</th><th>Внутри кадра (из обработчика)</th><th>Окно помечено на уничтожение</th></tr></thead>
+                <tbody>
+                    <tr><td><code>forma_box_create</code> и другие <code>forma_*_create</code></td><td>Да</td><td>Да, объект попадёт в реестр окна</td><td><code>NULL</code></td></tr>
+                    <tr><td><code>forma_widget_add</code></td><td>Да</td><td><strong>Нет</strong>, <code>false</code></td><td><code>false</code></td></tr>
+                    <tr><td><code>forma_widget_delete</code> / <code>detach</code> / <code>attach</code></td><td>Немедленно</td><td>Отложенно, возврат <code>true</code> = «принято»</td><td><code>false</code></td></tr>
+                    <tr><td><code>forma_widget_destroy</code></td><td>Только для виджета вне дерева</td><td><strong>Нет</strong>, <code>false</code></td><td><code>false</code></td></tr>
+                    <tr><td><code>forma_*_set</code> / <code>forma_*_get</code>, <code>forma_*_set_on_*</code></td><td>Да</td><td>Да; запись обработчика — обычное присваивание указателя (<code>forma_input.c:370-384</code>)</td><td>Нет</td></tr>
+                    <tr><td><code>forma_font_load</code> / <code>forma_font_destroy</code></td><td>Да</td><td><strong>Нет</strong> (<code>forma_font.c:73, 98</code>)</td><td>Нет</td></tr>
+                    <tr><td><code>forma_image_load</code></td><td>Да</td><td>Формально не отклоняется (<code>forma_image.c:119-120</code>): фаза кадра не проверяется, но декодирование и загрузка текстуры в GL выполняются прямо сейчас</td><td><code>NULL</code> (<code>forma_image.c:120</code>)</td></tr>
+                    <tr><td><code>forma_image_destroy</code></td><td>Да</td><td><strong>Нет</strong> (<code>forma_image.c:147-150</code>)</td><td>Нет</td></tr>
+                    <tr><td><code>forma_screen_manager_switch</code></td><td>Немедленно</td><td>Отложенно до конца кадра</td><td><code>false</code></td></tr>
+                    <tr><td><code>forma_screen_manager_create</code>/<code>_destroy</code>/<code>_register</code>/<code>_unregister</code></td><td>Да</td><td><strong>Нет</strong> (<code>forma_screen.c:114, 123, 138, 175</code>)</td><td><code>false</code>/<code>NULL</code></td></tr>
+                    <tr><td><code>forma_window_set_root</code>, <code>forma_window_set_custom_titlebar</code></td><td>Да</td><td><strong>Нет</strong> (<code>forma_window.c:147, 194</code>)</td><td>Нет</td></tr>
+                </tbody>
+            </table>
+            <div class="callout warning">Асимметрия между созданием и уничтожением ресурсов — не недосмотр, а следствие того, что загрузка шрифта перестраивает общий атлас, а текстуры создаются на GPU-контексте. Планируйте загрузку и выгрузку шрифтов и изображений на этап инициализации и на явные «точки между кадрами», а не внутри обработчиков. В последнем столбце подразумевается окно с <code>destroy_pending</code> (например, уничтоженное во время кадра): операции возвращают <code>false</code>/<code>NULL</code>. Если <code>forma_window_destroy</code> уже отработал вне кадра и память окна освобождена, вызов со старым указателем — это неопределённое поведение, а не обещанный <code>false</code>: держать указатель окна дольше самого окна нельзя.</div>
+            <h3 id="effects-lifetime">Эффекты живут внутри виджета</h3>
+            <p>Массив <code>effects.items</code> в конфигурации — временный вход: <code>forma_*_set</code> копирует значения в собственный слот виджета (<code>forma_effect.h:26-31</code>, <code>forma_effect_state_internal.h:19-36</code>). Поэтому литерал из макроса <a href="api.html#c-forma_effects">forma_effects(...)</a> не нужно сохранять, а композитный <code>FormaEffects</code> из <code>forma_box_get</code> указывает на память самого виджета — см. <a href="#borrowed-pointers">заимствованные указатели</a>.</p>
+            <ul>
+                <li>Нулевая структура (<code>set == false</code>) означает «не менять»: снять эффект можно только явно через <a href="api.html#forma_effects_clear">forma_effects_clear</a>.</li>
+                <li>Эффект с радиусом <code>0</code> валиден, но неактивен: состояние хранит признак «включено» по условию <code>radius &gt; 0</code> (<code>forma_effect_state_internal.h:32-34</code>).</li>
+                <li>При смене содержимого под виджетом ничего перестраивать не надо — backdrop берёт то, что уже нарисовано раньше в том же кадре; подробности и ограничения по z-order см. в <a href="configurations.html#effects">разделе об эффектах</a>.</li>
+                <li>Радиус проверяется по логическим пикселям (<code>0…64</code>), но в ход размытия входят физические пиксели: при превынении предела шейдера эффект молча пропускается (<code>forma_gaussian_gl.c:130-133</code>, подробности — в <a href="configurations.html#effects-limits">ограничениях эффектов</a>).</li>
+            </ul>
+        </section>
+<section id="borrowed-pointers" data-search="borrowed pointer get config text values effects items userdata invalidated snapshot copy">
+            <h2 id="borrowed-pointers-title">Заимствованные указатели: что возвращают <code>*_get</code></h2>
+            <p>Функции чтения заполняют переданную вами структуру. Скалярные и optional-поля (<code>FormaSize</code>, <code>FormaMetric</code>, <code>FormaColor</code>, флаги, перечисления) копируются по значению — ими вы владеете полностью. Поля-указатели копируются как адреса: библиотека остаётся их владельцем, а вы получаете право только на чтение.</p>
+            <div class="callout danger"><strong>Заимствованное нельзя освобождать и нельзя хранить дольше объекта.</strong> Ни для <code>config.text</code>, ни для <code>config.values.items</code>, ни для <code>config.effects.items</code> не существует <code>free</code> — они указывают на память виджета или менеджера. Единственная безопасная стратегия: скопировать нужное сразу, пока вы точно знаете, что объект жив.</div>
+            <h3 id="borrowed-table">Что кому принадлежит</h3>
+            <table>
+                <thead><tr><th>Поле / функция</th><th>Куда указывает</th><th>Кто владеет</th><th>Становится недействительным после</th></tr></thead>
+                <tbody>
+                    <tr><td><code>FormaLabelConfig.text</code> из <a href="api.html#forma_label_get">forma_label_get</a></td><td>Внутренняя строка виджета (<code>forma_label.c:255</code>)</td><td>Label</td><td>любой <code>forma_label_set</code> с новым <code>text</code>, <code>forma_widget_delete</code>/<code>destroy</code>, закрытие окна</td></tr>
+                    <tr><td><code>FormaButtonConfig.text</code> из <a href="api.html#forma_button_get">forma_button_get</a></td><td>Внутренняя строка виджета (<code>forma_button.c:281</code>)</td><td>Button</td><td>как у Label</td></tr>
+                    <tr><td><code>FormaInputConfig.text</code>, <code>.placeholder</code></td><td>Редактируемый буфер виджета фиксированной ёмкости (<code>forma_input.c:344-345</code>)</td><td>Input</td><td>любой набор текста пользователем во время кадра (буфер меняется на месте, <code>forma_input.c:149-153</code>), <code>forma_input_set</code> с новой строкой, удаление виджета</td></tr>
+                    <tr><td><code>FormaSpinnerConfig.values.items</code></td><td>Живой массив <code>char *</code> виджета (<code>forma_spinner.c:803</code>)</td><td>Spinner</td><td><code>forma_spinner_set</code> с <code>values.set == true</code>, удаление виджета (<code>forma_spinner.c:427</code>)</td></tr>
+                    <tr><td><code>FormaSpinnerConfig.placeholder</code></td><td>Внутренняя строка виджета, либо статический <code>""</code>, если не задан (<code>forma_spinner.c:805</code>)</td><td>Spinner</td><td><code>forma_spinner_set</code> с новым placeholder</td></tr>
+                    <tr><td><code>.effects.items</code> у Box, Float, Label, Button</td><td>Внутренний слот эффекта виджета (<code>forma_box.c:679</code>, <code>forma_effect_state_internal.h:40</code>)</td><td>виджет</td><td>любой <code>forma_*_set</code> с <code>effects.set == true</code>, удаление виджета</td></tr>
+                    <tr><td><code>FormaImageConfig.source</code></td><td>Объект <code>FormaImage</code> (<code>forma_image.c:415</code>)</td><td>реестр изображений окна</td><td><code>forma_image_destroy</code> (ссылки виджетов обнуляются), закрытие окна</td></tr>
+                    <tr><td><code>forma_widget_get_font</code>, <code>forma_window_get_font</code></td><td>Объект <code>FormaFont</code> (<code>forma_widget.h:236-244</code>)</td><td>реестр шрифтов окна</td><td>успешный <code>forma_font_destroy</code> — все ссылки становятся <code>NULL</code> (<code>forma_font.c:110-113</code>)</td></tr>
+                    <tr><td><code>forma_window_get_root</code>, <code>forma_window_get_custom_titlebar</code></td><td>Виджет окна</td><td>дерево/реестр окна</td><td>удаление виджета, замена root, закрытие окна</td></tr>
+                    <tr><td><code>forma_screen_manager_get_active</code></td><td>Имя записи менеджера (<code>forma_screen.c:196-200</code>)</td><td>менеджер экранов</td><td>отмена регистрации этого экрана, <code>forma_screen_manager_destroy</code>, удаление корня</td></tr>
+                </tbody>
+            </table>
+            <p>Отдельный подвох: <a href="api.html#forma_button_get">forma_button_get</a> и <a href="api.html#forma_slider_get">forma_slider_get</a> всегда возвращают <code>on_click = NULL</code> и <code>userdata = NULL</code> (<code>forma_button.c:299-300</code>, <code>forma_slider.c:475-476</code>), хотя виджет их помнит. Это сделано намеренно: чтение не должно создавать иллюзию, что «snapshot» можно передать обратно в <code>set</code> и сохранить обработчик. Если обработчик нужен вашему коду — держите его собственную копию.</p>
+            <h3 id="get-snapshots">Снимок состояния: правильный и неправильный</h3>
+            <pre><code>#include &lt;forma/forma.h&gt;
+#include &lt;string.h&gt;
+
+/* Правильно: копируем заимствованную строку сразу, пока виджет точно жив. */
+bool copy_label_text(FormaWidget *label, char *buffer, size_t buffer_size) {
+    FormaLabelConfig config;
+    if (!label || !buffer || !forma_label_get(label, &amp;config)) return false;
+    if (!config.text || strlen(config.text) + 1 &gt; buffer_size) return false;
+
+    memcpy(buffer, config.text, strlen(config.text) + 1);
+    return true;
+}
+
+/* Неправильно: config.text переживает следующую же операцию с виджетом. */
+const char *broken_label_text(FormaWidget *label) {
+    FormaLabelConfig config;
+    forma_label_get(label, &amp;config);
+    return config.text;   /* указатель на память, которую forma_label_set перезапишет */
+}</code></pre>
+            <p>Ошибка в <code>broken_label_text</code> тонкая: функция возвращает ненулевой указатель, он читается, и всё «работает» ровно до ближайшего <code>forma_label_set</code> с новым текстом, который освобожляет прежнюю строку (<code>forma_label.c:230-235</code>). Типичные корректные схемы: копировать в свой буфер, использовать указатель только до конца текущей функции, или заново читать состояние перед каждым использованием.</p>
+            <h3 id="config-literals">Обратная сторона: входные данные копируются</h3>
+            <p>Все строки и массивы, которые вы передаёте в API, копируются во время вызова, поэтому временные буферы, литералы и stack-массивы безопасны:</p>
+            <ul>
+                <li><code>config-&gt;text</code> в <code>forma_label_create</code>/<code>forma_label_set</code> копируется вместе с буфером многоточия (<code>forma_label.c:168-178, 219-235</code>).</li>
+                <li><code>config-&gt;values.items</code> у Spinner копируется построчно (<code>forma_spinner.c:164-180</code>); <code>items</code> обязан быть валиден, если <code>set == true</code>, и элементы не могут быть <code>NULL</code> — иначе <code>set</code> вернёт <code>false</code>, а состояние виджета не изменится.</li>
+                <li><code>config-&gt;effects.items</code> копируется в слот виджета (<code>forma_effect.h:26-31</code>), литерал из <code>forma_effects(...)</code> живёт только до возврата из вызова.</li>
+                <li>Путь шрифта копируется (<code>forma_font.c:13-22</code>); <code>FormaWindowConfig.title</code> используется только во время создания окна.</li>
+            </ul>
+            <h3 id="callback-userdata">Обработчики и userdata</h3>
+            <p>Библиотека хранит <code>userdata</code> как невладеющий указатель: она его не копирует, не освобождает и не передаёт никому кроме вашего callback'а. Значит, его жизнь — ваша ответственность: объект должен переживать и виджет, и все вызовы обработчика. Сброс обработчика — <code>forma_*_set_on_*(widget, NULL, NULL)</code>, и он разрешён даже внутри кадра, потому что это обычное присваивание указателя (<code>forma_input.c:370-384</code>).</p>
+            <ul>
+                <li>Если <code>userdata</code> — выделенная во времени выполнения структура, освобождать её нужно после удаления виджета (для отложенного удаления — после кадра), иначе обработчик может прочесть освобождённую память.</li>
+                <li>Удаление виджета не сбрасывает <code>userdata</code> наружу: освободив структуру, не забудьте <code>forma_widget_delete</code>/<code>destroy</code> самого виджета или снять обработчик.</li><li><strong>Поля <code>on_*</code> в конфигурации работают только в <code>create()</code>.</strong> Ни один <code>forma_*_set</code> не читает callback-поля (<code>forma_button.c:206-207</code>, <code>forma_checkbox.c:281</code>, <code>forma_input.c:244-245</code>, <code>forma_slider.c:432-433</code>, <code>forma_spinner.c:747</code>, <code>forma_switch.c:199</code> — присваивание только в create), а все геттеры возвращают в них <code>NULL</code> (<code>forma_button.c:299-300</code>, <code>forma_slider.c:475</code>). Отсюда практичное правило: связка <code>get → set</code> обработчик сохраняет (поле просто игнорируется), а <code>get → create</code> создаёт виджет без него.</li>
+                <li>Переиспользование одного и того же <code>userdata</code> для нескольких виджетов законно, но лишает вас возможности понять, кто именно вызвал обработчик, — передавайте в нём указатель на владельца.</li>
+            </ul>
+        </section>
+<section id="screens-lifecycle" data-search="screen manager register unregister switch active entry name borrowed destroy">
+            <h2 id="screens-lifecycle-title">Время жизни экранов</h2>
+            <p>Менеджер экранов — единственный механизм, который меняет видимость root'ов целиком, не трогая владение. Он владеет списком записей, но не корнями: корни остаются обычными узлами дерева окна и удаляются только обычными средствами. Механика переключения описана в <a href="screens-overlays.html#screens-overlays">Экранах и всплывающих элементах</a>, здесь — только вопросы владения.</p>
+            <ul>
+                <li><code>forma_screen_manager_create</code> регистрирует менеджер в реестре окна (<code>forma_screen.c:113-120</code>); освобождается <code>forma_screen_manager_destroy</code> или вместе с окном.</li>
+                <li>Запись экрана владеет копией имени (<code>forma_screen.c:147-151</code>), поэтому строку, переданную в <code>register</code>, можно не беречь.</li>
+                <li><code>forma_screen_manager_unregister</code> освобождает запись и возвращает корню видимость (<code>forma_screen.c:174-182</code>, <code>forma_screen.c:104-107</code>). Если снимался активный экран, менеджер молча переключается на следующий или предыдущий (<code>forma_screen.c:98, 110</code>).</li>
+                <li><code>forma_screen_manager_destroy</code> делает всех бывших экранов видимыми (<code>forma_screen.c:122-133</code>) — после уничтожения менеджера в дереве остаётся столько root'ов, сколько было зарегистрировано, и видно всё сразу.</li>
+                <li>Уничтожение корня (через <code>forma_widget_delete</code> родителя или через <code>forma_window_set_root</code>) снимает запись <em>без</em> восстановления видимости (<code>forma_screen.c:209-219</code>), потому что объекта уже нет. Оставшиеся экраны продолжают работать; <code>switch</code> по имени удалённого экрана вернёт <code>false</code>.</li>
+                <li>Отказ <code>register</code> не оставляет записей: при нехватке памяти или неверной структуре дерева уже созданные структуры откатываются и освобождаются (<code>forma_screen.c:145-171</code>).</li>
+            </ul>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+static FormaScreenManager *screens;
+
+/* host уже находится в дереве и содержит два соседних Box-экрана. */
+bool setup_screens(FormaWindow *window, FormaWidget *host) {
+    FormaBoxConfig screen_config = {
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(),
+        .height = forma_size_fill()
+    };
+
+    FormaWidget *home = forma_box_create(window, &amp;screen_config);
+    FormaWidget *settings = forma_box_create(window, &amp;screen_config);
+    if (!home || !settings) {
+        /* Ещё не в дереве — destroy законен и освобождает то, что создано. */
+        forma_widget_destroy(home);
+        forma_widget_destroy(settings);
+        return false;
+    }
+
+    if (!forma_widget_add(host, home) || !forma_widget_add(host, settings)) {
+        /* Уже в дереве — только delete; для неприсоединённого он безопасно вернёт false. */
+        forma_widget_delete(home);
+        forma_widget_delete(settings);
+        return false;
+    }
+
+    screens = forma_screen_manager_create(window);
+    if (!screens) return false;
+    if (!forma_screen_manager_register(screens, "home", home) ||
+        !forma_screen_manager_register(screens, "settings", settings)) {
+        forma_screen_manager_destroy(screens);
+        screens = NULL;
+        return false;
+    }
+    return true;   /* активен первый зарегистрированный экран — "home" */
+}
+
+void teardown_screens(void) {
+    if (!screens) return;
+    forma_screen_manager_destroy(screens);   /* оба экрана снова видимы */
+    screens = NULL;
+}</code></pre>
+            <div class="callout danger"><strong>Менеджер без активного экрана оставляет окно визуально пустым.</strong> Если удалить корень текущего экрана и других экранов не осталось, <code>forma_screen_manager_get_active</code> вернёт <code>NULL</code>, а дерево при этом цело — вы увидите пустой клиент, а не ошибку. То же происходит, если отложенный <code>switch</code> указывает на экран, удалённый в том же кадре: запрос просто отбрасывается (<code>forma_screen.c:221-230</code>).</div>
+            <details>
+                <summary>Почему <code>switch</code> откладывается, а <code>register</code> — нет</summary>
+                <p><code>switch</code> меняет только флаги видимости двух узлов и потому может быть безопасен из обработчика: запрос хранится в менеджере и применяется после завершения кадра (<code>forma_screen.c:184-194</code>, <code>forma_window.c:133</code>). <code>register</code>/<code>unregister</code> анализируют топологию (общий parent, смежность соседей) и могут её менять, поэтому вне кадра просто запрещены (<code>forma_screen.c:135-144</code>). Коммит переключений выполняется после применения очереди удалений, что и даёт описанное выше «тихое» поведение: целевой узел к моменту коммита уже не найден.</p>
+            </details>
+        </section>
+<section id="lifecycle-matrix" data-search="matrix allowed operations state detached pending destroy allowed forbidden">
+            <h2 id="lifecycle-matrix-title">Матрица допустимых операций</h2>
+            <table>
+                <thead><tr><th>Состояние объекта</th><th>Допустимо</th><th>Недопустимо и что вернётся</th></tr></thead>
+                <tbody>
+                    <tr><td>Окно ещё не создано</td><td><code>forma_window_create</code></td><td>Любая функция с <code>FormaWindow *</code> при <code>NULL</code>: <code>false</code>/<code>NULL</code></td></tr>
+                    <tr><td>Новый виджет вне дерева</td><td><code>forma_widget_destroy</code>; <code>forma_widget_add</code> к уже присоединённому контейнеру; назначение root</td><td><code>forma_widget_delete</code> → <code>false</code> (узла нет), <code>forma_widget_detach</code>/<code>attach</code> → <code>false</code></td></tr>
+                    <tr><td>Виджет в дереве, вне кадра</td><td>Чтение и изменение свойств, <code>detach</code>/<code>attach</code>, <code>delete</code> (немедленно), смена root</td><td><code>forma_widget_destroy</code> → <code>false</code></td></tr>
+                    <tr><td>Виджет в дереве, внутри кадра</td><td>Свойства, <code>delete</code>/<code>detach</code>/<code>attach</code> как отложенный запрос, <code>forma_*_set_on_*</code></td><td><code>forma_widget_add</code>, <code>forma_widget_destroy</code>, <code>forma_window_set_root</code> → <code>false</code></td></tr>
+                    <tr><td>Detached-поддерево</td><td>Те же операции, что и для обычного; уничтожение удаляет скрытую ветку полностью</td><td><code>forma_widget_is_detached</code> не показывает, что потомок скрыт предком</td></tr>
+                    <tr><td>Window root</td><td>Свойства; <code>delete</code>; замена через <code>set_root</code> вне кадра</td><td><code>detach</code>/<code>attach</code> → <code>false</code>; <code>set_root</code> в кадре → <code>false</code></td></tr>
+                    <tr><td>Корень зарегистрированного экрана</td><td><code>switch</code> (в кадре — отложенно), <code>unregister</code>, <code>delete</code></td><td><code>detach</code>/<code>attach</code> → <code>false</code> из-за проверки менеджера (<code>forma_widget.c:245-266</code>); <code>register</code>/<code>unregister</code> в кадре → <code>false</code></td></tr>
+                    <tr><td>Виджет, ожидающий удаления</td><td>Чтение свойств до конца кадра</td><td><code>detach</code>/<code>attach</code> → <code>false</code> (<code>forma_tree.c:172-182</code>); второй <code>delete</code> → <code>true</code>, без эффекта</td></tr>
+                    <tr><td>Окно с <code>destroy_pending</code></td><td>Возврат из обработчика; повторный <code>forma_window_destroy</code> вне кадра</td><td>Почти все изменяющие функции → <code>false</code>/<code>NULL</code></td></tr>
+                    <tr><td>Уже освобождённый объект</td><td>Ничего</td><td>Любой вызов — неопределённое поведение, а не <code>false</code></td></tr>
+                </tbody>
+            </table>
+            <h3 id="subtree-removal">Механика удаления поддерева</h3>
+            <p>Последовательность на один узел фиксирована (<code>forma_tree.c:96-117</code>): узел исключается из sibling-цепочки родителя, рекурсивно уничтожаются потомки, затем собственный ObjectId изымается из хеш-индекса, слот возвращается в free-list, и лишь потом вызывается <code>klass->destroy</code>. Перед деструктором также уведомляются overlay-менеджер и менеджеры экранов (<code>forma_widget.c:192-194</code>). Держите в уме одно следствие: <code>destroy</code> конкретного класса видит уже «мёртвое» дерево, поэтому из собственного деструктора нельзя читать соседей или родителя через tree-API.</p>
+            <h3 id="resource-registry-cleanup">Реестры окна при закрытии</h3>
+            <p>Закрытие окна проходит по реестрам, а не по дереву: виджеты, которые никогда не присоединялись, всё равно освобождаются (<code>forma_window.c:32, 39</code>), изображения и шрифты удаляются массово (<code>forma_window.c:40-41</code>). При этом <code>forma_font_destroy_all</code> не перестраивает атлас поштучно (<code>forma_font.c:119-129</code>) — он только освобождает описания, а сам атлас и GL-контекст уничтожаются вместе с платформенным окном (<code>forma_window.c:43</code>). Именно поэтому массовое освобождение ресурсов работает O(n), а не O(n²), как серия отдельных <code>forma_font_destroy</code>.</p>
+        </section>
+<section id="failure-handling" data-search="allocation failure partial initialization rollback all-or-nothing guarantee OOM">
+            <h2 id="failure-handling-title">Частичная инициализация и сбои выделения памяти</h2>
+            <p>API даёт два обещания, и оба выполняются в коде, а не «по замыслу».</p>
+            <ol>
+                <li><strong>Отказ = «ничего не изменилось».</strong> Все <code>forma_*_set</code> сначала валидируют всю конфигурацию целиком и только потом применяют её (<code>forma_label.c:200-248</code>, <code>forma_box.c:644-660</code>, <code>forma_float.c:373-389</code>). Если проверка или выделение копий не удались, виджет сохраняет прежнее состояние — смешать «половину новых» и «половину старых» значений из неудачного вызова нельзя.</li>
+                <li><strong>Частично созданный объект не остаётся в реестре.</strong> Ошибки после регистрации виджета откатываются через внутренний <code>forma_widget_destroy_unchecked</code> (<code>forma_image.c:367-370</code>), ошибки загрузки шрифта снимают регистрацию и освобождают память (<code>forma_font.c:82-87</code>), а неудачная перестройка атласа при уничтожении возвращает шрифт в реестр (<code>forma_font.c:102-109</code>).</li>
+            </ol>
+            <table>
+                <thead><tr><th>Точка отказа</th><th>Что делает библиотека</th><th>Что обязан сделать вызывающий код</th></tr></thead>
+                <tbody>
+                    <tr><td>Невалидная конфигурация в <code>create</code></td><td><code>NULL</code>, ничего не выделено и не зарегистрировано (<code>forma_label.c:147-166</code>)</td><td>Проверить <code>NULL</code></td></tr>
+                    <tr><td><code>forma_widget_init</code> не смог (окно уничтожается или счётчик ObjectId исчерпан)</td><td>Освобождает блок виджета, <code>create</code> возвращает <code>NULL</code> (<code>forma_widget.c:32-43</code>, <code>forma_box.c:629-632</code>, <code>forma.c:52-61</code>)</td><td>Ничего; это единственный путь, при котором «переизбыток» объектов в одном окне заканчивается отказом создания</td></tr>
+                    <tr><td>Поздний шаг <code>create</code> не удался</td><td>Откат через <code>destroy_unchecked</code> (<code>forma_image.c:367-370</code>)</td><td>Ничего сверх проверки <code>NULL</code></td></tr>
+                    <tr><td><code>set</code>: не хватило памяти на строку</td><td><code>false</code>, состояние не изменилось (<code>forma_label.c:216-228</code>)</td><td>Оставить старый текст; повторить позже</td></tr>
+                    <tr><td><code>forma_spinner_set</code>: сбой на середине применения</td><td>Откат полей и освобождение новых копий (<code>forma_spinner.c:776-795</code>)</td><td>Проверять возврат</td></tr>
+                    <tr><td><code>forma_font_load</code>: сбой перестройки атласа</td><td>Шрифт снят с реестра и освобождён, <code>NULL</code> (<code>forma_font.c:82-87</code>)</td><td>Не сохранять указатель</td></tr>
+                    <tr><td><code>forma_font_destroy</code>: сбой перестройки атласа</td><td><code>false</code>, шрифт остаётся в реестре и полностью пригоден (<code>forma_font.c:102-109</code>)</td><td>Продолжать использовать объект или повторить позже</td></tr>
+                    <tr><td>Hit-области: <code>realloc</code> не хватило</td><td>Новая область молча не добавлена (<code>forma_window.c:80-89</code>)</td><td>Ничего; влияние — только на точность кликов под окном</td></tr>
+                    <tr><td>Эффект: <code>malloc</code> метки не хватило</td><td>Размытие пропущено, остальной кадр рисуется (<code>forma_box.c:340</code>, <code>forma_effect_state_internal.h:46-49</code>, <code>forma_nuklear_effect_bridge.c:41-44</code>)</td><td>Ничего</td></tr>
+                    <tr><td>Рост массива узлов дерева, очереди отложенных изменений, индекса <code>ObjectId → узел</code> или индекса имён</td><td>Аллоцирует только резерв ёмкости (<code>forma_tree.c:23</code>, <code>forma_idmap.c:55</code>, <code>forma_namemap.c:67</code>); при отказе <code>forma_widget_add</code>, <code>forma_widget_detach</code> и <code>forma_widget_delete</code> возвращают <code>false</code>, <code>forma_widget_set_name</code> — <code>false</code>, <code>forma_window_create</code> — <code>NULL</code>, причём содержимое, ёмкость и указатели контейнеров не меняются</td><td>Оставить прежние имя и состояние, повторить операцию, когда память освободится</td></tr>
+                    <tr><td>Смена имени: компакция tombstone'ов после массовых удалений</td><td><code>false</code> из <code>forma_widget_set_name</code> (<code>forma_widget.c:559-577</code>); прежнее имя и его запись в индексе сохранены</td><td>Повторить позже либо отказаться от переименования</td></tr>
+                    <tr><td>Удаление виджета и снятие имени</td><td>Не аллоцируют вовсе: слот возвращается во free-list (<code>forma_tree.c:79-85</code>), запись индекса помечается tombstone'ом (<code>forma_namemap.c:159-167</code>)</td><td>Ничего: операция проходит и при исчерпании памяти</td></tr>
+                </tbody>
+            </table>
+            <div class="callout">Собственные контейнеры FormaGUI — массивы дерева, очередь отложенных изменений, индекс <code>ObjectId</code> и индекс имён — не завершают процесс при нехватке памяти: резерв ёмкости является единственной аллоцирующей операцией каждого контейнера, а остальной путь возвращает <code>false</code>/<code>NULL</code>, оставляя состояние прежним. Удаления и снятие имени от выделения памяти не зависят вовсе. Таблица описывает контейнеры библиотеки; выделения внутри сторонней Nuklear в неё не входят (<a href="known-issues.html#error-diagnostics">известные проблемы</a>).</div>
+        </section>
+<section id="lifecycle-mistakes" data-search="mistakes pitfalls leak dangling pointer use after free symptom cause fix failure scenarios">
+            <h2 id="lifecycle-mistakes-title">Типичные ошибки: симптом, причина, исправление</h2>
+            <table>
+                <thead><tr><th>Симптом</th><th>Причина</th><th>Исправление</th></tr></thead>
+                <tbody>
+                    <tr><td>Память растёт от кадра к кадру, хотя «панель удаляется»</td><td>Результат <code>forma_widget_delete</code> не проверялся, а виджет в этот момент уже не в дереве (он никогда не был присоединён или удалён ранее вне кадра) — функция вернула <code>false</code>. Внутри того же кадра повторный <code>delete</code> безвреден и возвращает <code>true</code> (<code>forma_tree.c:184-193</code>)</td><td>Проверять возврат; для виджета, которого нет в дереве, использовать <code>forma_widget_destroy</code></td></tr><tr><td>Скрытую панель «удалили», но память не вернулась</td><td><code>forma_widget_detach</code> + <code>forma_widget_destroy</code>: у скрытого узла всё ещё есть запись в дереве, поэтому destroy отказывает (<code>forma_widget.c:216</code>), а виджет остаётся в реестре окна</td><td>Для detached-виджета — <code>forma_widget_delete</code>; destroy применим только к виджету, который никогда не был в дереве</td></tr>
+                    <tr><td>Общий краш через некоторое время после закрытия панели</td><td>Указатель не обнулён, и по нему вызываются API повторно; память уже занята новым объектом</td><td>Сразу после удаления присвоить <code>NULL</code> всем сохранённым указателям на узел и его потомков</td></tr>
+                    <tr><td>Окно стало полностью пустым</td><td>Удалён корень активного экрана, других экранов не осталось, либо передан <code>NULL</code> в <code>forma_window_set_root</code> (это уничтожает поддерево)</td><td>Переключать экраны через менеджер; root сбрасывать только при завершении работы с окном</td></tr>
+                    <tr><td>Из обработчика удаление «не применилось»</td><td>Ожидание немедленного эффекта: вызов лишь поставил запрос в очередь</td><td>Считать объект удалённым с конца текущего кадра (<a href="#frame-timeline">фаза 6</a>)</td></tr>
+                    <tr><td>Экран не переключился, возврата нет</td><td>Отложенный <code>switch</code> указывает на корень, удалённый в том же кадре; коммит переключений идёт после коммита удалений</td><td>Не удалять и не переключать на один и тот же экран в одном кадре; проверять активный экран на следующем кадре</td></tr>
+                    <tr><td>Текст из <code>forma_label_get</code> через время показывает мусор</td><td>Сохранён заимствованный <code>config.text</code>, а затем выполнен <code>forma_label_set</code> с новым текстом</td><td>Копировать строку сразу (<a href="#get-snapshots">пример</a>)</td></tr>
+                    <tr><td>Набранный пользователем текст «исчез» или обрезался</td><td>Указатель <code>config.text</code> из <code>forma_input_get</code> передали обратно в <code>set</code> либо держали дольше: Input редактирует буфер на месте во время кадра</td><td>Чтение — копировать в свой буфер; запись — передавать собственный буфер, а не тот, что вернул <code>get</code></td></tr>
+                    <tr><td>Картинка пропала, контейнер схлопнулся</td><td>Вызван <code>forma_image_destroy</code>, а <code>source</code> виджетов обнулён; Image с пустым source измеряется как 0×0</td><td>Не уничтожать изображение, пока на него есть ссылки; для «заменить» используйте <code>forma_image_set</code> с новым source</td></tr>
+                    <tr><td>Шрифт «вернулся к встроенному» после уничтожения другого шрифта</td><td>Ожидаемо: при успешном <code>forma_font_destroy</code> все ссылки этого окна сбрасываются в <code>NULL</code></td><td>Уничтожайте шрифт только после того, как виджеты переведены на другой, или не уничтожайте вовсе</td></tr>
+                    <tr><td>Загрузка шрифта из обработчика вернула <code>NULL</code></td><td><code>forma_font_load</code> запрещена во время кадра</td><td>Загружать на инициализации или между кадрами</td></tr>
+                    <tr><td>Утечка при частичном построении UI</td><td>В ветке отказа забыли освободить уже созданные (но не присоединённые) виджеты; они живут до закрытия окна</td><td><code>forma_widget_destroy</code> для каждого созданного объекта в обратном порядке создания</td></tr>
+                    <tr><td>Окно «закрыто», но процесс не освобождает память</td><td><code>forma_window_destroy</code> вызывался только из обработчика — были выставлены флаги, память не освобождена</td><td>Повторить <code>forma_window_destroy</code> после выхода из цикла отрисовки</td></tr>
+                    <tr><td>Размытие фона пропало после изменения другого свойства</td><td>В <code>set</code> попал <code>effects</code> с <code>set == true</code> и <code>count == 0</code> — это явное снятие эффекта, а не «не менять»</td><td>Для частичного обновления оставляйте <code>effects</code> нулевой структурой; снимать эффект нужно только осознанно через <a href="api.html#forma_effects_clear">forma_effects_clear()</a></td></tr>
+                    <tr><td>Не кликается область, где только что был виджет</td><td>Hit-области пересобираются каждый кадр из реального дерева; после скрытия/удаления старой области нет</td><td>Не кешировать hit-геометрию между кадрами</td></tr>
+                    <tr><td>Смешивание объектов двух окон даёт сплошные <code>false</code></td><td>Проверки <code>window</code> везде обязательны, а второй <code>forma_window_create</code> в процессе не удаётся</td><td>Держите один runtime на одно окно (<a href="known-issues.html#single-window">известная проблема</a>)</td></tr>
+                </tbody>
+            </table>
+            <h3 id="failure-scenarios">Ошибочные сценарии в формате «нельзя»</h3>
+            <ul>
+                <li>Передача одной функции объектов из разных окон.</li>
+                <li>Назначение root, уже находящегося в дереве, либо листового виджета без возможности layout-root.</li>
+                <li>Повторное присоединение виджета, который уже в дереве, и присоединение к контейнеру, который сам ещё не в дереве.</li>
+                <li>Вызов <code>forma_widget_destroy</code> для виджета в дереве вместо <code>forma_widget_delete</code> (и наоборот).</li>
+                <li>Ручное отсоединение Window root или корня зарегистрированного экрана.</li>
+                <li>Использование сохранённого указателя после замены root, уничтожения шрифта или изображения.</li>
+                <li>Освобождение <code>free()</code> строк и массивов, полученных из <code>*_get</code>.</li>
+                <li>Ожидание, что <code>forma_window_render</code> освободит закрытое окно: освобождает только явный <code>forma_window_destroy</code> вне кадра.</li>
+                <li>Загрузка или уничтожение шрифта либо изображения из обработчика события.</li>
+                <li>Повторный <code>forma_widget_delete</code> по указателю, который уже был передан в этот вызов ранее.</li>
+            </ul>
+            <div class="callout danger"><strong>Ни одна ошибка этого раздела не «безопасна».</strong> API, выполняющий проверки состояния, защищает вас от неверного порядка вызовов, но не от работы с уже освобождённой памятью: <code>forma_widget_delete</code>, <code>forma_label_get</code> или <code>forma_widget_add</code> по висячему указателю почти всегда возвращают успех и повреждают чужие данные. Единственная защита — обнулять указатели в момент удаления и не хранить заимствованные значения дольше, чем живёт владелец.</div>
+        </section>
+<section id="python-ffi" data-search="Python ctypes DLL so ABI callback CFUNCTYPE asyncio ownership">
+            <h2 id="python-ffi-title">Python FFI через ctypes</h2>
+            <p>Загружайте <code>FormaGUI.dll</code> через <code>ctypes.CDLL</code> на Windows и <code>libFormaGUI.so</code> на Linux. Непрозрачные типы представляются <code>c_void_p</code>; структуры должны точно повторять размещение полей C с <code>c_bool</code>, <code>c_float</code>, <code>c_size_t</code> и точным порядком полей.</p>
+            <pre><code>from ctypes import CDLL, POINTER, Structure, c_bool, c_char_p, c_int, c_uint8, c_void_p
+
+lib = CDLL("./FormaGUI.dll")  # Linux: ./libFormaGUI.so
+
+class FormaColor(Structure):
+    _fields_ = [
+        ("r", c_uint8), ("g", c_uint8),
+        ("b", c_uint8), ("a", c_uint8),
+        ("set", c_bool),
+    ]
+
+class FormaWindowConfig(Structure):
+    _fields_ = [
+        ("title", c_char_p),
+        ("width", c_int), ("height", c_int),
+        ("min_width", c_int), ("min_height", c_int),
+        ("max_width", c_int), ("max_height", c_int),
+        ("resizable", c_bool),
+        ("root_color", FormaColor),
+    ]
+
+lib.forma_window_create.argtypes = [POINTER(FormaWindowConfig)]
+lib.forma_window_create.restype = c_void_p
+lib.forma_window_set_root.argtypes = [c_void_p, c_void_p]
+lib.forma_window_set_root.restype = c_bool
+lib.forma_window_get_root.argtypes = [c_void_p]
+lib.forma_window_get_root.restype = c_void_p
+lib.forma_window_destroy.argtypes = [c_void_p]
+lib.forma_window_destroy.restype = None</code></pre>
+            <div class="callout warning">Проверяйте <code>sizeof</code>, выравнивание и соглашение о вызовах для той же архитектуры и того же ABI компилятора, которыми собрана библиотека. FormaGUI не экспортирует функцию версии ABI или описание размеров структур (<a href="known-issues.html#python-abi">известная проблема</a>).</div>
+            <p>Обработчики создаются через <code>CFUNCTYPE</code>. Python должен хранить объект обработчика и <code>userdata</code> до отключения обработчика или уничтожения виджета. Строки передаются как UTF-8 <code>bytes</code>; входные буферы должны оставаться доступными как минимум до возврата функции, а строки, полученные из C, нельзя освобождать. Цикл интерфейса должен выполняться в одном потоке ОС. При совместной работе с <code>asyncio</code> вызывайте <code>forma_window_render</code> кооперативно и не блокируйте цикл событий.</p>
+            <h3 id="python-ownership">Владение из Python</h3>
+            <p>ctypes не знает о правилах FormaGUI: сборщик мусора не освобождает C-объекты и не сохраняет ваши указатели на них. Отсюда три обязательных привычки.</p>
+            <ul>
+                <li><strong>Храните ссылки, а не полагайтесь на них.</strong> <code>c_void_p</code>, полученный из <code>forma_box_create</code>, — только число. Виджет при этом уже принадлежит окну, поэтому удалять его через <code>forma_widget_destroy</code> нужно явно (вне кадра) или не удалять вовсе; <code>__del__</code> для этого непригоден, момент вызова не предсказуем.</li>
+                <li><strong>Обнуляйте сразу после удаления.</strong> После <code>forma_widget_delete</code> присвойте <code>None</code> всем Python-переменным с этим значением, включая обработчики и <code>userdata</code>-структуры, которые его содержали.</li>
+                <li><strong>Заимствованное копируйте.</strong> <code>restype = c_char_p</code> для <code>forma_label_get</code> неприменим: строка лежит в памяти виджета. Читают конфигурацию целиком через <code>byref(config)</code>, а <code>bytes</code> из <code>config.text</code> копируют немедленно (<code>.decode("utf-8", "replace")</code>), до любых последующих <code>*_set</code>.</li>
+            </ul>
+            <p>Правило «что можно в кадре» из <a href="#resource-during-render">матрицы</a> действует и здесь: загрузка шрифтов и изменение топологии разрешены только между вызовами <code>forma_window_render</code>, поэтому планировщик <code>asyncio</code> не должен выполнять их из callback'а, который сам был запущен из <code>render</code>.</p>
+        </section>
+<section id="lifecycle-internals" data-search="internals post-order queue pointer stability objectid position measure cache overlay pending destroy counters">
+            <h2 id="lifecycle-internals-title">Технические детали владения</h2>
+            <details>
+                <summary>Почему слот узла освобождается до деструктора</summary>
+                <p>В <code>forma_tree_remove_subtree</code> (<code>forma_tree.c:96-117</code>) порядок такой: сначала рекурсия по детям, затем <code>forma_idmap_remove</code> из индекса по ObjectId, затем возврат слота в free-list, затем <code>forma_widget_destroy_unchecked</code>. Так деструктор гарантированно не видит удаляемый объект в дереве и не может «случайно» получить его через <code>forma_tree_find</code>. Обратная сторона: внутри собственного <code>destroy</code> уже нельзя определить своё место в топологии — все ссылки на соседей нужно захватывать до удаления.</p>
+            </details>
+            <details>
+                <summary>Семантика очереди изменений</summary>
+                <p>Очередь — массив записей <code>{target_id, type, detached}</code>, поиск по нему линейный (<code>forma_tree.c:152-155</code>). На один объект приходится максимум одна запись: повторный <code>delete</code> помеченного узла возвращает <code>true</code> без изменений (<code>forma_tree.c:184-193</code>), а запрос видимости для удаляемого узла или его потомка отклоняется (<code>forma_tree.c:162-182</code>). Коммит проходит двумя проходами — сначала все удаления, потом все изменения видимости — и очищает массив (<code>forma_tree.c:196-212</code>). Коммит возможен только когда <code>visit_depth == 0</code> и <code>mutation_scope_depth == 0</code> (<code>forma_tree.c:214-216</code>).</p>
+            </details>
+            <details>
+                <summary>Что стабильно и что нет</summary>
+                <p>Указатель <code>FormaWidget *</code> стабилен по определению: каждый виджет — отдельный <code>calloc</code>, который никогда не перемещается, пока объект жив. Перемещаются только внутренние структуры: <code>tree->nodes</code> — динамический массив, растущий <code>realloc</code>'ом (<code>forma_tree.c:23-39</code>), поэтому <code>FormaNodeIndex</code> действителен ровно до следующей операции над деревом, а ссылка на <code>FormaTreeNode</code> через пользовательские callback'и не передаётся никогда (<code>forma_tree.c:256-290</code>). Слоты узла переиспользуются из free-list, ObjectId — нет (<code>forma.c:52-61</code>).</p>
+            </details>
+            <details>
+                <summary>Позиция принадлежит виджету, а не контейнеру</summary>
+                <p>Обе оси хранятся двумя полями самого виджета (<a href="api.html#forma_widget_set_position">forma_widget_set_position</a>, <code>forma_widget.c:336-341</code>); отдельной таблицы размещений у контейнера нет. Поэтому hint переживает <a href="api.html#forma_widget_detach">forma_widget_detach</a> и <a href="api.html#forma_widget_attach">forma_widget_attach</a>, не сбрасывается при перестройке дерева и исчезает только вместе с самим виджетом. <a href="api.html#forma_widget_get_position">forma_widget_get_position</a> возвращает именно сохранённые hint'ы: разрешённые координаты существуют только внутри раскладки и наружу не отдаются.</p>
+            </details>
+            <details>
+                <summary>Кэш измерений не продлевает жизнь виджету</summary>
+                <p>Кэш — статический массив на 4096 записей, ключом служит сам указатель <code>FormaWidget *</code> плюс context и шрифт (<code>forma_widget.c:636-653</code>). Он активен только внутри кадра и обнуляется в начале и в конце кадра (<code>forma_widget.c:606-614</code>), а «поколение» меняется дважды вокруг enter-колбэка каждого узла (<code>forma_widget.c:866-873</code>), поэтому запись не может пережить удаление виджета или перейти на другой кадр. Коллизии разрешаются linear probing с перезаписью записи — то есть просроченных измерений не бывает, бывают лишние вызовы <code>measure</code>.</p>
+            </details>
+            <details>
+                <summary>Overlay живут по тем же правилам, но скрытно</summary>
+                <p>Всплывающий список — внутренний объект окна, его публичного API нет; пользователь видит его через Spinner (<a href="screens-overlays.html#spinner-popup">описание</a>). Удаление overlay отложено так же, как удаление узлов: <code>forma_overlay_remove</code> ставит <code>pending_remove</code>, а реальное <code>free</code> выполняет <code>forma_overlay_collect</code>, который отказывается что-либо освобождать, пока идёт отрисовка overlay (<code>forma_overlay.c:23-37, 70-78, 163-202</code>). Уничтожение виджета закрывает все overlay, где он был владельцем или якорем (<code>forma_overlay.c:152-161</code>), а невидимый или ожидающий удаления якорь делает overlay недействительным, поэтому он не откроется (<code>forma_overlay.c:39-43</code>). Spinner снимает свой overlay в деструкторе (<code>forma_spinner.c:424-430</code>).</p>
+            </details>
+            <details>
+                <summary>Три счётчика «идёт кадр»</summary>
+                <p><code>render_depth</code> считается по верхним вызовам <code>forma_window_render</code>, <code>visit_depth</code> — по вложенности обхода дерева, <code>mutation_scope_depth</code> — по ширине области изменений (<code>forma_tree_internal.h:92-93</code>, <code>forma_window.c:94-96, 130-132</code>). Функции виджетов проверяют только <code>render_depth</code> и <code>destroy_pending</code>: этого достаточно, потому что и обход, и область изменений существуют только внутри render. А <code>forma_window_destroy</code> и <code>forma_window_set_root</code> проверяют все три (<code>forma_window.c:67, 147</code>) — они работают с окном и root'ом в целом и обязаны отказывать на любой глубине.</p>
+            </details>
+            <details>
+                <summary>Почему изображение можно загрузить в кадре, а шрифт — нет</summary>
+                <p><code>forma_image_load</code> не проверяет <code>render_depth</code> (<code>forma_image.c:119-120</code>), потому что создаёт отдельную текстуру и не трогает общее состояние окна, тогда как <code>forma_font_load</code> перестраивает общий атлас всех шрифтов (<code>forma_font.c:71-89</code>) и потому прямо запрещён во время кадра. Разрешение — не гарантия безопасности: текстурные загрузки внутри кадра остаются на платформенном контексте, который уже используется отрисовкой. Ориентируйтесь на запрет для шрифтов как на правило и для изображений: загружайте ресурсы между кадрами.</p>
+            </details>
+        </section>
+            <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
+        </div></main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+    <script src="search-index.js"></script>
+    <script src="ui.js"></script>
+    <script src="search.js"></script>
+</body>
+</html>

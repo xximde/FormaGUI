@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Виджеты — документация FormaGUI">
+    <title>Виджеты — FormaGUI</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="widgets.html">
+    <div class="layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+            <label for="search-input" class="small-note">Глобальный поиск</label>
+            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div id="search-results" class="search-results"></div>
+            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
+            <nav aria-label="Основная навигация">
+                <div class="nav-heading">Руководство</div>
+                <a href="index.html">Обзор</a>
+                <a href="getting-started.html">Начало работы</a>
+                <a href="window.html">Окно</a>
+                <a href="architecture.html">Архитектура</a>
+                <a href="layout.html">Компоновка и размеры</a><a href="containers.html">Вложенные контейнеры</a>
+                <a href="widgets.html">Виджеты</a>
+                <a href="declarative.html">Декларативный UI</a>
+                <a href="screens-overlays.html">Экраны и всплывающие элементы</a>
+                <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
+                <a href="examples.html">Примеры</a>
+                <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">Справочник API</a>
+                <a href="known-issues.html">Известные проблемы</a>
+            </nav>
+        </aside>
+        <main><div class="content"><section id="widgets" data-search="виджеты box float label button input slider separator checkbox switch progress spinner image">
+                    <h2 id="widgets-title">Виджеты</h2>
+                    <p>Каждая функция создания получает окно, которому будет принадлежать новый виджет. Конфигурационный макрос возвращает указатель на составной литерал C; такой указатель безопасно использовать только до конца полного выражения.</p>
+                    <table><thead><tr><th>Виджет</th><th>Назначение и особенности</th><th>Обработчики</th></tr></thead><tbody>
+                        <tr><td><code>Box</code></td><td>Вертикальный/горизонтальный контейнер; padding, spacing, background, radius, прокрутка.</td><td>—</td></tr>
+                        <tr><td><code>Float</code></td><td>Контейнер с логическими координатами дочерних виджетов относительно области содержимого; умеет прокручиваться.</td><td>—</td></tr>
+                        <tr><td><code>Label</code></td><td>Текст, выравнивание по двум осям, overflow, padding и фон.</td><td>—</td></tr>
+                        <tr><td><code>Button</code></td><td>Текстовая кнопка с отдельным оформлением обычного состояния, наведения и нажатия.</td><td><code>FormaButtonClickFn</code></td></tr>
+                        <tr><td><code>Input</code></td><td>Однострочное поле ввода с подсказкой, фильтрами, ограничением длины и режимом только для чтения.</td><td>Изменение, подтверждение</td></tr>
+                        <tr><td><code>Slider</code></td><td>Выбор числа между минимумом и максимумом с заданным шагом.</td><td><code>FormaSliderChangeFn</code></td></tr>
+                        <tr><td><code>Separator</code></td><td>Горизонтальная или вертикальная сплошная, штриховая либо точечная линия.</td><td>—</td></tr>
+                        <tr><td><code>Checkbox</code></td><td>Логическое состояние с индикатором; подпись создаётся отдельным Label.</td><td><code>FormaCheckboxChangeFn</code></td></tr>
+                        <tr><td><code>Switch</code></td><td>Логический переключатель с дорожкой и подвижным индикатором.</td><td><code>FormaSwitchChangeFn</code></td></tr>
+                        <tr><td><code>Progress</code></td><td>Неинтерактивный индикатор значения в заданном диапазоне.</td><td>—</td></tr>
+                        <tr><td><code>Spinner</code></td><td>Выбор одной строки из списка; значения копируются при настройке.</td><td><code>FormaSpinnerSelectFn</code></td></tr>
+                        <tr><td><code>Image</code></td><td>Изображение с настройкой масштабирования, выравнивания, исходной области и оттенка.</td><td>—</td></tr>
+                    </tbody></table>
+                    <h3 id="property-update">Изменение свойств</h3>
+                    <p><code>*_set</code> применяет только явно заданные необязательные поля. Нулевая структура означает «ничего не менять» для значений <code>FormaBool</code>, <code>FormaFloat</code>, <code>FormaMetric</code>, <code>FormaColor</code> и <code>FormaSize</code>; строки обычно меняются только при ненулевом указателе. Обработчики задаются отдельными функциями <code>*_set_on_*</code>. <code>*_get</code> записывает текущие настройки, но не передаёт вызывающему коду право освобождать строки и ресурсы.</p>
+                    <pre><code>FormaBoxConfig update = {0};
+update.padding = forma_metric(12.0f);
+update.background = forma_rgb(32, 34, 40);
+if (!forma_box_set(box, &amp;update)) { /* неверный класс/поле */ }
+
+/* Ноль тоже нужно задавать явно: */
+FormaLabelConfig no_padding = { .padding_x = forma_metric(0.0f) };
+forma_label_set(label, &amp;no_padding);</code></pre>
+                    <p>У каждого класса есть соответствующая пара: <code>forma_box_set/get</code>, <code>forma_float_set/get</code>, <code>forma_label_set/get</code>, <code>forma_button_set/get</code>, <code>forma_input_set/get</code>, <code>forma_slider_set/get</code>, <code>forma_separator_set/get</code>, <code>forma_checkbox_set/get</code>, <code>forma_switch_set/get</code>, <code>forma_progress_set/get</code>, <code>forma_spinner_set/get</code> и <code>forma_image_set/get</code>. Полный смысл каждого поля, значения по умолчанию и ограничения собраны в <a href="configurations.html#config-index">справочнике конфигураций</a>.</p>
+                    <p class="see-also">Поле <code>effects</code> (<a href="api.html#t-FormaEffects">FormaEffects</a>) есть только у Box, Float, Label и Button: не более одного Gaussian Backdrop с радиусом до 64 логических пикселей, размывается фон, нарисованный <em>до</em> этого виджета. Снимается эффект только явно — <a href="api.html#forma_effects_clear">forma_effects_clear()</a>. Что именно попадает в размытие и какие есть пределы — в <a href="configurations.html#effects">разделе об эффектах</a>. При чтении <code>*_get</code> поле <code>effects.items</code> указывает на память самого виджета: его нельзя освобождать, и он перестаёт быть действующим после ближайшего <code>set()</code> или удаления виджета — см. <a href="resources-lifecycle.html#borrowed-pointers">заимствованные указатели</a>.</p>
+                    <h3 id="attach-rules">Прикрепление детей и позиционирование</h3>
+                    <p>Виджет создаётся неприсоединённым: он уже принадлежит окну, но ещё не занимает места в дереве. Прикрепить его можно только к родителю, который сам уже находится в дереве (или является root). Для этого есть одна функция, а координаты — отдельное свойство ребёнка:</p>
+                    <ul>
+                        <li><a href="api.html#forma_widget_add">forma_widget_add(parent, child)</a> — универсальное прикрепление. Работает с любым родителем, у которого класс объявляет <code>accepts_children == true</code>, то есть с Box и с Float. Координат ребёнок не получает: в Float он встанет в <code>(0, 0)</code> внутренней области.</li>
+                        <li><a href="api.html#forma_widget_set_position">forma_widget_set_position(child, x, y)</a> — позиционный hint <em>самого ребёнка</em>, а не контейнера. Вызывать её можно как до прикрепления, так и после: Float читает hint во время раскладки (<code>forma_float.c:271-297</code>), Box — только по поперечной оси (<code>forma_box.c:535-545</code>).</li>
+                    </ul>
+                    <p>Порядок вызовов не важен, но логически удобнее сначала прикрепить, потом позиционировать: прикреплённый без позиции ребёнок Float стоит в начале внутренней области, пока для него не вызовут <code>forma_widget_set_position</code>. Отдельной «add-с-координатами» функции нет — <code>FormaPos</code> живёт в виджете, поэтому он переживает <a href="api.html#forma_widget_detach">forma_widget_detach</a> / <a href="api.html#forma_widget_attach">forma_widget_attach</a> и не «теряется» при перестроении дерева.</p>
+                    <p>Ограничения:</p>
+                    <ul>
+                        <li>родитель обязан принимать детей — для Label, Button, Input и остальных листовых виджетов <code>forma_widget_add</code> вернёт <code>false</code>;</li>
+                        <li>родитель и ребёнок должны принадлежать одному окну; <code>parent == child</code> недопустим;</li>
+                        <li>виджет, уже находящийся в дереве, повторно не прикрепляется: <code>forma_widget_add</code> в ту же или другую пару «родитель/ребёнок» вернёт <code>false</code> (<code>forma_tree.c:347-351</code>). Перемещение между контейнерами не предусмотрено: <code>forma_widget_detach</code> лишь ставит флаг скрытия и оставляет слот в дереве (<code>forma_tree.c:452-456</code>), поэтому повторное прикрепление по-прежнему отклоняется, а <code>forma_widget_delete</code> уничтожает виджет вместе с поддеревом. Сменить контейнер можно только пересоздав виджет;</li>
+                        <li><code>forma_widget_add</code> запрещён во время кадра: <a href="api.html#forma_window_render">forma_window_render</a> оборачивает весь кадр в <a href="resources-lifecycle.html#delete-from-callback">область изменений</a>, поэтому прикрепление из обработчика вернёт <code>false</code> (<code>forma_widget.c:222-236</code>). Позиционирование кадр не блокирует — hint это обычное поле виджета;</li>
+                        <li>дочерние виджеты ставятся в конец списка, то есть порядок прикрепления = порядок обхода = порядок наложения в Float.</li>
+                    </ul>
+                    <p>Отсоединение и удаление описаны в <a href="resources-lifecycle.html#lifecycle-matrix">матрице времени жизни</a>: <code>forma_widget_detach</code> скрывает поддерево, не освобождая память, <a href="api.html#forma_widget_delete">forma_widget_delete</a> убирает виджет из дерева и освобождает его вместе со всем поддеревом (<code>forma_tree.c:103</code> → <code>forma_tree.c:59-85</code>), <a href="api.html#forma_widget_destroy">forma_widget_destroy</a> освобождает виджет, который уже вне дерева. Корневой виджет окна отсоединить нельзя — для него отказывает и <code>forma_widget_detach</code>, и <code>forma_widget_attach</code>; root снимается только через <a href="api.html#forma_window_set_root">forma_window_set_root</a> или удаление самого root. То же касается root, закреплённого за менеджером экранов.</p>
+                    <pre><code>#include &lt;forma/forma.h&gt;
+
+/* Ряд кнопок и свободная область: оба способа прикрепления корректны. */
+int main(void) {
+    FormaWindow *window = forma_window_create(forma_window_config(
+        .title = "Attach", .width = 480, .height = 240));
+    if (!window) return 1;
+
+    FormaWidget *row = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+        .width = forma_size_fill(),
+        .height = forma_size_fixed(44.0f),
+        .spacing = forma_metric(8.0f),
+        .padding = forma_metric(6.0f)));
+    if (!row || !forma_window_set_root(window, row)) return 1;
+
+    /* Box: вдоль главной оси дети идут по порядку прикрепления. */
+    FormaWidget *ok = forma_button_create(window, forma_button_config(.text = "OK"));
+    FormaWidget *cancel = forma_button_create(window, forma_button_config(.text = "Cancel"));
+    if (ok) forma_widget_add(row, ok);
+    if (cancel) forma_widget_add(row, cancel);
+
+    /* Float: координаты — отдельное свойство самого ребёнка. */
+    FormaWidget *canvas = forma_float_create(window, forma_float_config(
+        .width = forma_size_fill(), .height = forma_size_fill()));
+    if (!canvas || !forma_widget_add(row, canvas)) return 1;
+
+    FormaWidget *title = forma_label_create(window, forma_label_config(.text = "Title"));
+    if (title && forma_widget_add(canvas, title))
+        forma_widget_set_position(title, forma_pos_px(12.0f), forma_pos_px(8.0f));
+
+    /* Прикреплён без координат — стоит в (0, 0), пока не выставите позицию. */
+    FormaWidget *badge = forma_label_create(window, forma_label_config(.text = "NEW"));
+    if (badge) forma_widget_add(canvas, badge);
+
+    while (forma_window_is_open(window)) forma_window_render(window);
+    forma_window_destroy(window);   /* освобождает и row, и canvas, и все дети */
+    return 0;
+}</code></pre>
+                </section>
+<section id="widget-guide"><h2 id="widget-guide-title">Подробный справочник виджетов</h2><article class="widget-guide" id="widget-box" data-search="Box"><h3>Box</h3><p>Располагает дочерние виджеты столбцом или строкой. Подходит для большинства форм и панелей.</p><h4>Поля <code>FormaBoxConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaBoxDirectionValue direction;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaMetric padding;</code></td></tr><tr><td><code>FormaMetric spacing;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaBool scrollable;</code></td></tr><tr><td><code>FormaEffects effects;</code></td></tr><tr><td><code>const char *name;</code></td></tr><tr><td><code>FormaBoxJustifyValue justify;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Только Box и Float принимают дочерние виджеты. Прокрутка включается полем <code>scrollable</code>. Поле <code>justify</code> распределяет свободное место вдоль главной оси (<a href="api.html#t-FormaBoxJustify">FormaBoxJustify</a>); отступы и веса детей задаются отдельно через <a href="api.html#forma_widget_set_margin">forma_widget_set_margin</a> и <a href="api.html#forma_widget_set_weight">forma_widget_set_weight</a>.</p><pre><code>FormaWidget *column = forma_box_create(window, forma_box_config(
+    .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+    .width = forma_size_fill(),
+    .height = forma_size_fill(),
+    .padding = forma_metric(16.0f),
+    .spacing = forma_metric(8.0f)
+));</code></pre><p>После успешного создания назначьте Box root Window или присоедините его к уже присоединённому контейнеру. Если создание вернуло <code>NULL</code>, не передавайте этот указатель другим функциям.</p></article><article class="widget-guide" id="widget-float" data-search="Float"><h3>Float</h3><p>Размещает дочерние виджеты по координатам внутри своей области.</p><h4>Поля <code>FormaFloatConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaMetric padding;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaBool scrollable;</code></td></tr><tr><td><code>FormaEffects effects;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Позицию задаёт сам ребёнок — <code>forma_widget_set_position</code> с <code>forma_pos_px</code>, <code>forma_pos_percent</code> или <code>forma_pos_center</code>; отсчёт идёт от внутренней области после padding. По осям, где ребёнок не занимает всю область, позиция не влияет на его размер: <code>FILL</code> в Float равен всей доступной области, а не остатку от координаты до края. <a href="layout.html#float-semantics">Подробно о Float</a>.</p><pre><code>FormaWidget *canvas = forma_float_create(window, forma_float_config(
+    .width = forma_size_fill(),
+    .height = forma_size_fixed(240.0f),
+    .padding = forma_metric(8.0f)
+));
+FormaWidget *label = forma_label_create(window, forma_label_config(.text = &quot;Точка&quot;));
+if (canvas &amp;&amp; label &amp;&amp; forma_window_set_root(window, canvas) &amp;&amp; forma_widget_add(canvas, label))
+    forma_widget_set_position(label, forma_pos_px(24.0f), forma_pos_px(32.0f));</code></pre><p>После успешного создания назначьте Float root Window или присоедините его к уже присоединённому контейнеру. Если создание вернуло <code>NULL</code>, не передавайте этот указатель другим функциям.</p></article><article class="widget-guide" id="widget-label" data-search="Label"><h3>Label</h3><p>Показывает текст с выбранным выравниванием, фоном и обработкой переполнения.</p><h4>Поля <code>FormaLabelConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>const char *text;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor text_color;</code></td></tr><tr><td><code>FormaMetric padding_x;</code></td></tr><tr><td><code>FormaMetric padding_y;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaTextAlign alignment;</code></td></tr><tr><td><code>FormaTextVerticalAlign vertical_alignment;</code></td></tr><tr><td><code>FormaTextOverflow overflow;</code></td></tr><tr><td><code>FormaEffects effects;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Текст копируется при создании и изменении. Длинный текст можно обрезать (<code>CLIP</code>), сократить с многоточием (<code>ELLIPSIS</code>) или включить перенос по словам (<code>WRAP</code>): высота должна вмещать строки, строки за нижней границей не рисуются, <code>\n</code> в WRAP переносом не считается. Режим <code>VISIBLE</code> отклоняется — см. <a href="known-issues.html#dead-enum-values">известные проблемы</a>.</p><pre><code>FormaWidget *label = forma_label_create(window, forma_label_config(
+    .text = &quot;Состояние: готово&quot;,
+    .width = forma_size_fill(),
+    .alignment = FORMA_TEXT_ALIGN_LEFT,
+    .overflow = FORMA_TEXT_OVERFLOW_ELLIPSIS
+));</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article><article class="widget-guide" id="widget-button" data-search="Button"><h3>Button</h3><p>Показывает текстовую кнопку и вызывает назначенный обработчик при нажатии.</p><h4>Поля <code>FormaButtonConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>const char *text;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor hover_background;</code></td></tr><tr><td><code>FormaColor active_background;</code></td></tr><tr><td><code>FormaColor text_color;</code></td></tr><tr><td><code>FormaColor hover_text_color;</code></td></tr><tr><td><code>FormaColor active_text_color;</code></td></tr><tr><td><code>FormaColor border_color;</code></td></tr><tr><td><code>FormaMetric border_width;</code></td></tr><tr><td><code>FormaMetric padding_x;</code></td></tr><tr><td><code>FormaMetric padding_y;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaButtonAlign alignment;</code></td></tr><tr><td><code>FormaTextOverflow overflow;</code></td></tr><tr><td><code>FormaBool disabled;</code></td></tr><tr><td><code>FormaEffects effects;</code></td></tr><tr><td><code>FormaButtonClickFn on_click;</code></td></tr><tr><td><code>void *userdata;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> <code>FormaButtonClickFn</code> вызывается при нажатии.</p><p><strong>Особенности:</strong> Передайте <code>forma_bool(true)</code> в <code>disabled</code>, чтобы запретить нажатия.</p><pre><code>static void on_save(FormaWidget *widget, void *userdata) {
+    (void)widget; (void)userdata;
+}
+
+void add_save_button(FormaWindow *window, FormaWidget *parent) {
+    FormaWidget *button = forma_button_create(window, forma_button_config(
+        .text = &quot;Сохранить&quot;,
+        .width = forma_size_fixed(140.0f),
+        .padding_x = forma_metric(12.0f),
+        .padding_y = forma_metric(8.0f)
+    ));
+    if (!button) return;
+    forma_button_set_on_click(button, on_save, NULL);
+    forma_widget_add(parent, button);
+}</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article><article class="widget-guide" id="widget-input" data-search="Input"><h3>Input</h3><p>Принимает текст в одну строку либо многострочно (<code>.multiline</code>), показывает текст-подсказку и умеет фильтровать ввод.</p><h4>Поля <code>FormaInputConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>const char *text;</code></td></tr><tr><td><code>const char *placeholder;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor hover_background;</code></td></tr><tr><td><code>FormaColor focus_background;</code></td></tr><tr><td><code>FormaColor text_color;</code></td></tr><tr><td><code>FormaColor placeholder_color;</code></td></tr><tr><td><code>FormaColor border_color;</code></td></tr><tr><td><code>FormaColor cursor_color;</code></td></tr><tr><td><code>FormaColor selection_color;</code></td></tr><tr><td><code>FormaColor selected_text_color;</code></td></tr><tr><td><code>FormaMetric border_width;</code></td></tr><tr><td><code>FormaMetric padding_x;</code></td></tr><tr><td><code>FormaMetric padding_y;</code></td></tr><tr><td><code>FormaMetric cursor_width;</code></td></tr><tr><td><code>FormaInputCaret caret;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>size_t max_length;</code></td></tr><tr><td><code>FormaBool read_only;</code></td></tr><tr><td><code>FormaBool select_all_on_focus;</code></td></tr><tr><td><code>FormaBool multiline;</code></td></tr><tr><td><code>FormaInputFilter filter;</code></td></tr><tr><td><code>FormaInputChangeFn on_change;</code></td></tr><tr><td><code>FormaInputSubmitFn on_submit;</code></td></tr><tr><td><code>void *userdata;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> <code>FormaInputChangeFn</code> сообщает об изменении, <code>FormaInputSubmitFn</code> — о подтверждении.</p><p><strong>Особенности:</strong> Обработчики задаются отдельными функциями. Ноль в <code>max_length</code> при обновлении означает «не менять». <code>.multiline = true</code> включает многострочный режим: Enter вставляет перевод строки вместо подтверждения, <code>on_submit</code> не вызывается; высоту задавайте так, чтобы вмещались строки — <a href="configurations.html#input-config">подробнее в конфигурации</a>. Стиль каретки задаётся полем <code>caret</code> (<code>FormaInputCaret</code>): по умолчанию LINE — тонкая вертикальная линия шириной <code>cursor_width</code>; BLOCK — прямоугольный курсор с инверсией глифа. Логика редактирования от стиля не зависит. В многострочном режиме избыток строк скроллит встроенный вертикальный scrollbar в едином стиле FormaGUI (hover-reveal: прозрачный трек, светлый бегунок при наведении); колесо прокручивает текст, только пока указатель над полем, и не дублируется в родительский контейнер.</p><pre><code>static void on_name_submitted(FormaWidget *widget, void *userdata) {
+    (void)widget; (void)userdata;
+}
+
+void add_name_input(FormaWindow *window, FormaWidget *parent) {
+    FormaWidget *input = forma_input_create(window, forma_input_config(
+        .placeholder = &quot;Введите имя&quot;,
+        .width = forma_size_fill(),
+        .max_length = 64,
+        .filter = FORMA_INPUT_FILTER_TEXT
+    ));
+    if (!input) return;
+    forma_input_set_on_submit(input, on_name_submitted, NULL);
+    forma_widget_add(parent, input);
+}</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article><article class="widget-guide" id="widget-slider" data-search="Slider"><h3>Slider</h3><p>Позволяет выбрать число в заданном диапазоне, перетаскивая ползунок.</p><h4>Поля <code>FormaSliderConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaFloat min;</code></td></tr><tr><td><code>FormaFloat max;</code></td></tr><tr><td><code>FormaFloat value;</code></td></tr><tr><td><code>FormaFloat step;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor hover_background;</code></td></tr><tr><td><code>FormaColor active_background;</code></td></tr><tr><td><code>FormaColor fill_color;</code></td></tr><tr><td><code>FormaColor fill_hover_color;</code></td></tr><tr><td><code>FormaColor fill_active_color;</code></td></tr><tr><td><code>FormaColor thumb_color;</code></td></tr><tr><td><code>FormaColor thumb_hover_color;</code></td></tr><tr><td><code>FormaColor thumb_active_color;</code></td></tr><tr><td><code>FormaColor thumb_border_color;</code></td></tr><tr><td><code>FormaMetric track_height;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaMetric thumb_width;</code></td></tr><tr><td><code>FormaMetric thumb_height;</code></td></tr><tr><td><code>FormaMetric thumb_radius;</code></td></tr><tr><td><code>FormaMetric thumb_border_width;</code></td></tr><tr><td><code>FormaBool disabled;</code></td></tr><tr><td><code>FormaSliderChangeFn on_change;</code></td></tr><tr><td><code>void *userdata;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> <code>FormaSliderChangeFn</code> получает новое значение.</p><p><strong>Особенности:</strong> Минимум, максимум, значение и шаг должны образовывать допустимый конечный диапазон. Intrinsic width равен <code>0</code>, поэтому ширину необходимо задавать явно — см. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p><pre><code>static void on_volume(FormaWidget *widget, float value, void *userdata) {
+    (void)widget; (void)value; (void)userdata;
+}
+
+void add_volume_slider(FormaWindow *window, FormaWidget *parent) {
+    FormaWidget *slider = forma_slider_create(window, forma_slider_config(
+        .min = forma_float(0.0f),
+        .max = forma_float(100.0f),
+        .value = forma_float(50.0f),
+        .step = forma_float(1.0f),
+        .width = forma_size_fill()
+    ));
+    if (!slider) return;
+    forma_slider_set_on_change(slider, on_volume, NULL);
+    forma_widget_add(parent, slider);
+}</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article><article class="widget-guide" id="widget-separator" data-search="Separator"><h3>Separator</h3><p>Рисует горизонтальную или вертикальную линию между частями интерфейса.</p><h4>Поля <code>FormaSeparatorConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor color;</code></td></tr><tr><td><code>FormaMetric thickness;</code></td></tr><tr><td><code>FormaMetric dash_length;</code></td></tr><tr><td><code>FormaMetric gap_length;</code></td></tr><tr><td><code>FormaSeparatorStyle style;</code></td></tr><tr><td><code>FormaSeparatorOrientation orientation;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Доступны сплошной, штриховой и точечный стили. По длинной оси intrinsic-размер равен <code>0</code>, поэтому горизонтальной линии нужно задавать ширину, а вертикальной — высоту: см. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p><pre><code>FormaWidget *line = forma_separator_create(window, forma_separator_config(
+    .orientation = FORMA_SEPARATOR_HORIZONTAL,
+    .style = FORMA_SEPARATOR_STYLE_SOLID,
+    .thickness = forma_metric(1.0f),
+    .width = forma_size_fill()
+));</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article><article class="widget-guide" id="widget-checkbox" data-search="Checkbox"><h3>Checkbox</h3><p>Хранит логическое состояние: при включении внутри индикатора рисуется закрашенный квадрат цвета <code>mark_color</code>, уменьшенный на <code>mark_inset</code> (<code>forma_checkbox.c:184-200</code>).</p><h4>Поля <code>FormaCheckboxConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaBool checked;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor hover_background;</code></td></tr><tr><td><code>FormaColor active_background;</code></td></tr><tr><td><code>FormaColor checked_background;</code></td></tr><tr><td><code>FormaColor mark_color;</code></td></tr><tr><td><code>FormaMetric indicator_size;</code></td></tr><tr><td><code>FormaMetric mark_inset;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaBool disabled;</code></td></tr><tr><td><code>FormaCheckboxChangeFn on_change;</code></td></tr><tr><td><code>void *userdata;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> <code>FormaCheckboxChangeFn</code> получает новое состояние.</p><p><strong>Особенности:</strong> У Checkbox нет встроенной подписи; разместите рядом отдельный Label. По обеим осям intrinsic-размер равен <code>indicator_size</code> — см. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p><pre><code>static void on_enabled(FormaWidget *widget, bool checked, void *userdata) {
+    (void)widget; (void)checked; (void)userdata;
+}
+
+void add_enabled_checkbox(FormaWindow *window, FormaWidget *parent) {
+    FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(
+        .checked = forma_bool(false),
+        .indicator_size = forma_metric(20.0f)
+    ));
+    if (!checkbox) return;
+    forma_checkbox_set_on_change(checkbox, on_enabled, NULL);
+    forma_widget_add(parent, checkbox);
+}</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article><article class="widget-guide" id="widget-switch" data-search="Switch"><h3>Switch</h3><p>Показывает логический переключатель с дорожкой и подвижным индикатором.</p><h4>Поля <code>FormaSwitchConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaBool checked;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor hover_background;</code></td></tr><tr><td><code>FormaColor active_background;</code></td></tr><tr><td><code>FormaColor checked_background;</code></td></tr><tr><td><code>FormaColor thumb_color;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaMetric thumb_padding;</code></td></tr><tr><td><code>FormaBool disabled;</code></td></tr><tr><td><code>FormaSwitchChangeFn on_change;</code></td></tr><tr><td><code>void *userdata;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> <code>FormaSwitchChangeFn</code> получает новое состояние.</p><p><strong>Особенности:</strong> Поле <code>disabled</code> запрещает изменение мышью, но не мешает менять состояние через API. Intrinsic-размер — постоянные 42 × 22, поэтому <code>AUTO</code> не зависит от каких-либо полей конфигурации: см. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p><pre><code>static void on_theme_changed(FormaWidget *widget, bool checked, void *userdata) {
+    (void)widget; (void)checked; (void)userdata;
+}
+
+void add_theme_switch(FormaWindow *window, FormaWidget *parent) {
+    FormaWidget *toggle = forma_switch_create(window, forma_switch_config(
+        .checked = forma_bool(true),
+        .width = forma_size_fixed(48.0f),
+        .height = forma_size_fixed(24.0f),
+        .thumb_padding = forma_metric(2.0f)
+    ));
+    if (!toggle) return;
+    forma_switch_set_on_change(toggle, on_theme_changed, NULL);
+    forma_widget_add(parent, toggle);
+}</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article><article class="widget-guide" id="widget-progress" data-search="Progress"><h3>Progress</h3><p>Показывает, какая часть числового диапазона уже пройдена.</p><h4>Поля <code>FormaProgressConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaFloat min;</code></td></tr><tr><td><code>FormaFloat max;</code></td></tr><tr><td><code>FormaFloat value;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor fill_color;</code></td></tr><tr><td><code>FormaMetric track_height;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Виджет не принимает ввод; значение меняется через <code>forma_progress_set</code>. Диапазон требует <code>max &gt; min</code>, а <code>value</code> при записи прижимается к границам диапазона. Intrinsic width равен <code>0</code>, поэтому ширину необходимо задавать явно — см. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p><pre><code>FormaWidget *progress = forma_progress_create(window, forma_progress_config(
+    .min = forma_float(0.0f),
+    .max = forma_float(1.0f),
+    .value = forma_float(0.35f),
+    .width = forma_size_fill()
+));</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article><article class="widget-guide" id="widget-spinner" data-search="Spinner"><h3>Spinner</h3><p>Позволяет выбрать одну строку из раскрывающегося списка.</p><h4>Поля <code>FormaSpinnerConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaSpinnerValues values;</code></td></tr><tr><td><code>FormaSpinnerSelection selected;</code></td></tr><tr><td><code>const char *placeholder;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor hover_background;</code></td></tr><tr><td><code>FormaColor active_background;</code></td></tr><tr><td><code>FormaColor open_background;</code></td></tr><tr><td><code>FormaColor text_color;</code></td></tr><tr><td><code>FormaColor placeholder_color;</code></td></tr><tr><td><code>FormaColor border_color;</code></td></tr><tr><td><code>FormaMetric border_width;</code></td></tr><tr><td><code>FormaMetric padding_x;</code></td></tr><tr><td><code>FormaMetric padding_y;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaSpinnerAlign alignment;</code></td></tr><tr><td><code>FormaBool disabled;</code></td></tr><tr><td><code>FormaColor indicator_color;</code></td></tr><tr><td><code>FormaMetric indicator_size;</code></td></tr><tr><td><code>FormaMetric indicator_spacing;</code></td></tr><tr><td><code>FormaColor popup_background;</code></td></tr><tr><td><code>FormaColor popup_border_color;</code></td></tr><tr><td><code>FormaMetric popup_border_width;</code></td></tr><tr><td><code>FormaMetric popup_padding;</code></td></tr><tr><td><code>FormaMetric popup_offset;</code></td></tr><tr><td><code>FormaMetric popup_radius;</code></td></tr><tr><td><code>FormaColor item_background;</code></td></tr><tr><td><code>FormaColor item_hover_background;</code></td></tr><tr><td><code>FormaColor item_active_background;</code></td></tr><tr><td><code>FormaColor selected_item_background;</code></td></tr><tr><td><code>FormaColor item_text_color;</code></td></tr><tr><td><code>FormaColor item_hover_text_color;</code></td></tr><tr><td><code>FormaColor selected_item_text_color;</code></td></tr><tr><td><code>FormaMetric item_height;</code></td></tr><tr><td><code>FormaMetric item_padding_x;</code></td></tr><tr><td><code>FormaMetric item_spacing;</code></td></tr><tr><td><code>FormaMetric item_radius;</code></td></tr><tr><td><code>size_t max_visible_items;</code></td></tr><tr><td><code>FormaSpinnerSelectFn on_select;</code></td></tr><tr><td><code>void *userdata;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> <code>FormaSpinnerSelectFn</code> получает индекс и текст выбранного пункта.</p><p><strong>Особенности:</strong> Spinner копирует массив и строки. <code>forma_spinner_no_selection()</code> снимает выбор.</p><pre><code>static void on_level(FormaWidget *widget, size_t index, const char *value, void *userdata) {
+    (void)widget; (void)index; (void)value; (void)userdata;
+}
+
+void add_level_spinner(FormaWindow *window, FormaWidget *parent) {
+    static const char *const levels[] = {&quot;Низкий&quot;, &quot;Средний&quot;, &quot;Высокий&quot;};
+    FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
+        .values = forma_spinner_values(levels, FORMA_COUNT_OF(levels)),
+        .selected = forma_spinner_selection(1),
+        .max_visible_items = 3
+    ));
+    if (!spinner) return;
+    forma_spinner_set_on_select(spinner, on_level, NULL);
+    forma_widget_add(parent, spinner);
+}</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article><article class="widget-guide" id="widget-image" data-search="Image"><h3>Image</h3><p>Показывает загруженное изображение с выбранным масштабированием и выравниванием.</p><h4>Поля <code>FormaImageConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaImage *source;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaImageFit fit;</code></td></tr><tr><td><code>FormaImageHorizontalAlign horizontal_alignment;</code></td></tr><tr><td><code>FormaImageVerticalAlign vertical_alignment;</code></td></tr><tr><td><code>FormaImageRegion region;</code></td></tr><tr><td><code>FormaColor tint;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Ресурс изображения и виджет должны принадлежать одному окну. Если одна ось задана как <code>FIXED</code>, а вторая оставлена <code>AUTO</code>, вторая ось вычисляется с сохранением пропорций источника — см. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p><pre><code>FormaImage *source = forma_image_load(window, &quot;assets/logo.png&quot;);
+FormaWidget *picture = source ? forma_image_create(window, forma_image_config(
+    .source = source,
+    .fit = FORMA_IMAGE_FIT_CONTAIN,
+    .width = forma_size_fixed(200.0f),
+    .height = forma_size_fixed(120.0f)
+)) : NULL;</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article><article class="widget-guide" id="widget-recycler" data-search="RecyclerView список virtualization"><h3>RecyclerView</h3><p>Виртуализированный список: физически существуют только экземпляры видимой области плюс overscan, логические записи описываются высотой и переиспользуемым экземпляром шаблона.</p><h4>Поля <code>FormaRecyclerConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>const char *name;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaMetric default_item_height;</code></td></tr><tr><td><code>FormaRecyclerHeightFn height_fn;</code></td></tr><tr><td><code>void *height_userdata;</code></td></tr><tr><td><code>FormaRecyclerTemplateFn template_fn;</code></td></tr><tr><td><code>void *template_userdata;</code></td></tr><tr><td><code>uint32_t max_instances;</code></td></tr><tr><td><code>FormaMetric overscan;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr></tbody></table><p><strong>События:</strong> Собственных событий нет: содержимое экземпляров заполняет bind-функция шаблона, события детей работают как обычно.</p><p><strong>Особенности:</strong> Intrinsic-высоты нет — задавайте <code>height</code> как <code>FILL</code> или <code>FIXED</code>. Записи не являются виджетами: обращение к данным идёт через <code>forma_recycler_set_count</code>, <code>notify_inserted/removed/changed</code> и <code>refresh</code> (<a href="api.html#header-forma_recycler">справочник</a>, <a href="configurations.html#recycler-config">конфигурация</a>). Bind обязан задавать состояние экземпляра целиком — экземпляры переиспользуются между записями. Полный пример — <a href="examples.html#recycler-example">RecyclerView: виртуализированный список</a>. При переполнении RecyclerView показывает вертикальный scrollbar в едином стиле FormaGUI (hover-reveal: прозрачный трек, светлый бегунок при наведении, перетаскивание мышью); полоса целиком живёт внутри клипа recycler'а, колесо прокручивает список, пока указатель над ним.</p><pre><code>FormaWidget *list = forma_recycler_create(window, &amp;(FormaRecyclerConfig){
+    .height = forma_size_fill(),
+    .default_item_height = forma_metric(28.0f)
+});
+if (list &amp;&amp; parent) forma_widget_add(parent, list);</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="#attach-rules">прикрепление и ограничения</a>.</p></article></section>
+<footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
+        </div></main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+    <script src="search-index.js"></script>
+    <script src="ui.js"></script>
+    <script src="search.js"></script>
+</body>
+</html>

@@ -1,0 +1,240 @@
+#ifndef FORMA_WINDOW_INTERNAL_H
+#define FORMA_WINDOW_INTERNAL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include <forma/forma_types.h>
+
+#include "core/overlay/forma_overlay_internal.h"
+#include "core/events/forma_event_internal.h"
+#include "core/focus/forma_focus_internal.h"
+#include "core/forma_namemap.h"
+#include "core/tree/forma_tree_internal.h"
+#include "platform/platform_types.h"
+
+typedef struct FormaFont FormaFont;
+typedef struct FormaImage FormaImage;
+typedef struct FormaPlatformWindow FormaPlatformWindow;
+typedef struct FormaPlatformLock FormaPlatformLock;
+typedef struct FormaScreenManager FormaScreenManager;
+typedef struct FormaWidget FormaWidget;
+typedef struct FormaPopup FormaPopup;
+
+/* T1: узел cross-thread task-очереди Window (forma_window_post). */
+typedef struct FormaWindowTask {
+	void (*fn)(FormaWindow *window, void *userdata);
+	void *userdata;
+	struct FormaWindowTask *next;
+} FormaWindowTask;
+
+/*
+ * Индекс имён виджетов Window - FormaNameMap (core/forma_namemap.h).
+ *
+ * Ключом каждой записи служит собственный буфер widget->name: индекс строки
+ * не копирует и не освобождает. Запись удаляется в единой точке уничтожения
+ * widget до free буфера, а при переименовании новая запись вставляется до
+ * удаления старой - так в индексе никогда не остаётся висячего указателя.
+ */
+
+/*
+ * Per-frame состояние маршрутизации прокрутки (этап 2), сбрасывается в
+ * начале каждого кадра в forma_window_render.
+ *
+ * Wheel-цель кадра не хранится: forma_scroll_route_apply разрешает её в
+ * момент применения - верхний hit-регион текущего кадра под курсором,
+ * затем первый прокручиваемый контейнер по ancestor chain (0.9.0-D3).
+ * Изменение offset отображается в следующем кадре через
+ * forma_scroll_sync_native() в enter().
+ */
+typedef struct {
+	bool text_edit_active;     /* активен текстовый ввод: клавиатурная прокрутка подавлена */
+	/* F2: активный edit принадлежит многострочному Input — Tab уходит
+	 * редактору (вставка \t) вместо обхода фокуса. */
+	bool text_edit_multiline;
+	FormaObjectId scrollbar_scope; /* верхний scrollbar под курсором кадра (leave, post-order); 0 = нет */
+	/* R01: верхняя полоса кадра зарегистрирована в overlay render (полоса
+	 * popup-контента рисуется НА своей панели, а не под ней). */
+	bool scrollbar_scope_overlay;
+} FormaWindowScrollRouting;
+
+struct FormaWindow {
+	FormaPlatformWindow *platform;
+	FormaTree tree;
+	FormaOverlayManager overlays;
+
+	FormaObjectId root_id;
+
+	FormaWidget *widgets_head;
+	FormaFont *fonts_head;
+	FormaImage *images_head;
+	FormaFont *font;
+	FormaWidget *custom_titlebar;
+
+	/* Имена → widget; уникальность имён глобальна в пределах Window. */
+	FormaNameMap name_index;
+
+	FormaScreenManager *screen_managers_head;
+	FormaScreenManager *screen_managers_tail;
+
+	/* Реестр popup-компонентов окна: topmost-Escape (F3), modal-scope
+	 * фокуса (F1). Интрузивный список, owner — окно. */
+	FormaPopup *popups_head;
+
+	/* T1: cross-thread task-очередь (forma_window_post). FIFO под
+	 * task_lock; flush в UI-потоке в начале forma_window_render. */
+	FormaPlatformLock *task_lock;
+	FormaWindowTask *task_head;
+	FormaWindowTask *task_tail;
+
+	FormaColor root_color;
+
+	/*
+	 * Hit-test snapshot текущего GUI frame.
+	 *
+	 * Regions записываются в traversal order, совпадающем с порядком
+	 * отрисовки (регистрация в enter до отрисовки виджета): последний
+	 * регион, содержащий точку, - верхний. Platform проверяет их в обратном
+	 * порядке, target resolution - тоже. Overlay-регионы (id == 0)
+	 * добавляются после traversal и потому перекрывают основное дерево.
+	 *
+	 * Buffer сохраняется между frames и увеличивается только тогда,
+	 * когда текущей capacity недостаточно.
+	 */
+	FormaPlatformHitRegion *hit_regions;
+	size_t hit_region_count;
+	size_t hit_region_capacity;
+
+	FormaWindowScrollRouting scroll_routing;
+
+	/*
+	 * Scrollbar-взаимодействие (этап 3); персистентны между кадрами.
+	 * hover_scope — верхний scrollbar под курсором прошлого кадра: по его
+	 * геометрии свежий клик перехватывается до traversal; drag_scope —
+	 * активный захват thumb, каждый кадр валидируется поиском по дереву.
+	 * *_overlay (R01) — соответствующая полоса зарегистрирована в overlay
+	 * render (popup-контент): её панель не блокирует собственный клик/drag.
+	 */
+	FormaObjectId scrollbar_hover_scope;
+	bool scrollbar_hover_overlay;
+	FormaObjectId scrollbar_drag_scope;
+	bool scrollbar_drag_overlay;
+
+	/* Event Core (этап 3): identity-состояния и diagnostic sink, см.
+	 * core/events/forma_event_internal.h. */
+	FormaEventCore event_core;
+
+	/* Focus manager (0.9.1 §4): identity фокуса и порядок Tab-обхода, см.
+	 * core/focus/forma_focus_internal.h. */
+	FormaFocusManager focus;
+
+	/*
+	 * Счётчик layout-проходов геометрии. layout_frame инкрементируется в
+	 * начале traversal кадра; layout_frame_done принимает его значение по
+	 * завершении traversal. forma_widget_get_bounds считает геометрию
+	 * актуальной, когда bounds_frame виджета равен одному из двух: проход
+	 * завершён (штатное чтение между кадрами) или проход ещё идёт и виджет
+	 * уже разложен в нём (чтение из callback во время traversal). Виджеты,
+	 * пропущенные последним завершённым проходом (SKIP_CHILDREN, detached),
+	 * отсеиваются: их stamp старше layout_frame_done.
+	 */
+	uint64_t layout_frame;
+	uint64_t layout_frame_done;
+
+	unsigned render_depth;
+	/* P12: кадр нужен (форма изменена с прошлого рендера: ввод прошлого
+	 * кадра, колбэки, invalidate). Снимается в начале каждого render. */
+	bool needs_render;
+	bool destroy_pending;
+	bool open;
+
+	/*
+	 * S07: глубина активной декларативной сборки (forma_ui_build/forma_ui_add/
+	 * forma_ui_popup). Общий бюджет рекурсии компонент-колбэков: вложенные
+	 * сборки продолжают счёт вместо перезапуска с нуля, само-рекурсия
+	 * компоненты упирается в FORMA_UI_MAX_DEPTH. Ноль — сборки нет.
+	 */
+	uint32_t ui_build_depth;
+
+	/*
+	 * D02: глубина области фабрики Recycler. Внутри fill-колбэка шаблона
+	 * forma_widget_add разрешён в render-фазе: корень экземпляра уже
+	 * attach к viewport, traversal в этот момент не итерирует его детей
+	 * (их ещё нет). Ноль — области нет.
+	 */
+	uint32_t factory_depth;
+};
+
+/*
+ * Target resolution для будущего Event Core (этап 2): верхний живой виджет
+ * под точкой по hit-регионам последнего завершённого кадра.
+ */
+typedef enum {
+	FORMA_HIT_TEST_NONE = 0,  /* региона под точкой нет */
+	FORMA_HIT_TEST_BLOCKED,   /* точка под overlay/popup: цель - нативный Nuklear */
+	FORMA_HIT_TEST_WIDGET     /* цель - виджет ядра, см. id/enabled */
+} FormaHitTestKind;
+
+typedef struct {
+	FormaHitTestKind kind;
+	FormaObjectId id;   /* WIDGET: identity цели; 0 иначе */
+	bool enabled;       /* WIDGET: доступен ли виджет для ввода */
+} FormaHitTestTarget;
+
+/*
+ * Разрешает target по координатам logical space (те же координаты, что у
+ * hit-регионов и raw-событий после деления на ui_scale). Регионы
+ * destroyed/pending delete/detached пропускаются с провалом к нижележащему;
+ * идентичность валидируется поиском по дереву в момент вызова, небезопасных
+ * указателей интерфейс не возвращает. Вызывать вне построения регионов.
+ */
+FormaHitTestTarget forma_window_hit_test(const FormaWindow *window, float x, float y);
+
+/*
+ * Жив ли виджет с такой identity: attached, видим, не pending delete.
+ * Валидация id, хранящегося между кадрами (скролл routing, Event Core).
+ */
+bool forma_window_widget_valid(const FormaWindow *window, FormaObjectId id);
+
+/*
+ * Видимость для фокус- и keyboard-путей (F1): widget_valid плюс требование,
+ * чтобы корень леса виджета был главным root окна либо открытым overlay
+ * (content-хост popup). Виджеты закрытых popup (корень леса есть, overlay
+ * закрыт) фокус не получают. Активный экран — часть главного дерева.
+ */
+bool forma_window_widget_effectively_visible(const FormaWindow *window, FormaObjectId id);
+
+/*
+ * Указатель виджета всё ещё зарегистрирован в окне (не освобождён):
+ * проверка ownership-списка по указателю. Для компонентов, хранящих
+ * FormaWidget* и чей виджет пользователь может удалить публичным
+ * forma_widget_delete в обход компонента (popup content-хост).
+ */
+bool forma_window_widget_alive(const FormaWindow *window, const FormaWidget *widget);
+
+/*
+ * Регистрирует hit-регион кадра. false - регион не зарегистрирован:
+ * невалидные аргументы либо отказ роста буфера при нехватке памяти. Отказ
+ * не меняет состояние окна. Буфер персистентен между кадрами, а регистрация
+ * начинается заново каждым кадром, поэтому после освобождения памяти кадры
+ * восстанавливаются автоматически; render-path вызывающие места пропускают
+ * регион сознательно - альтернативной обработки в середине traversal нет,
+ * деградация ограничена одним кадром.
+ */
+bool forma_window_add_hit_region(FormaWindow *window, float x, float y, float width, float height, bool draggable, FormaObjectId id);
+
+/*
+ * Хук fault-injection тестов: подменяет realloc при росте буфера hit-регионов.
+ * NULL означает штатный realloc; сигнатура совпадает с ним.
+ */
+extern void *(*forma_window_hit_region_alloc_hook)(void *ptr, size_t size);
+
+/*
+ * Хук fault-injection тестов: подменяет malloc узла task-очереди
+ * forma_window_post. NULL означает штатный malloc; сигнатура совпадает с ним.
+ */
+extern void *(*forma_window_task_alloc_hook)(size_t size);
+
+bool forma_window_is_rendering(const FormaWindow *window);
+
+#endif

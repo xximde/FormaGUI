@@ -1,0 +1,302 @@
+#include <stdlib.h>
+#include "nuklear_config.h"
+#include <nuklear/nuklear.h>
+#include <forma/forma_switch.h>
+#include <forma/forma_widget.h>
+#include "core/forma_validate_internal.h"
+#include "core/focus/forma_focus_internal.h"
+#include "core/widgets/forma_nuklear_internal.h"
+#include "core/overlay/forma_overlay_internal.h"
+#include "core/widgets/forma_toggle_internal.h"
+#include "core/widgets/forma_widget_internal.h"
+
+#include "core/forma_internal.h"
+
+#define FORMA_SWITCH_DEFAULT_WIDTH 42.0f
+#define FORMA_SWITCH_DEFAULT_HEIGHT 22.0f
+#define FORMA_SWITCH_DEFAULT_RADIUS 11.0f
+#define FORMA_SWITCH_DEFAULT_THUMB_PADDING 3.0f
+#define FORMA_SWITCH_DISABLED_ALPHA 0.5f
+
+typedef struct {
+	FormaWidget widget;
+	bool checked;
+	bool disabled;
+	FormaColor hover_background;
+	FormaColor active_background;
+	FormaColor checked_background;
+	FormaColor thumb_color;
+	float thumb_padding;
+	FormaToggleInteraction interaction;
+	FormaSwitchChangeFn on_change;
+	void *userdata;
+} FormaSwitch;
+
+typedef struct {
+	bool checked;
+	bool disabled;
+	FormaSize width;
+	FormaSize height;
+	FormaColor background;
+	FormaColor hover_background;
+	FormaColor active_background;
+	FormaColor checked_background;
+	FormaColor thumb_color;
+	float radius;
+	float thumb_padding;
+	FormaConstraints constraints;
+} FormaSwitchState;
+
+static const FormaWidgetClass forma_switch_class;
+static FormaSwitch *forma_switch_from_widget(FormaWidget *widget) { return widget && widget->klass == &forma_switch_class ? (FormaSwitch *)widget : NULL; }
+static const FormaSwitch *forma_switch_from_widget_const(const FormaWidget *widget) { return widget && widget->klass == &forma_switch_class ? (const FormaSwitch *)widget : NULL; }
+
+static struct nk_color forma_switch_dim(struct nk_color color, bool disabled) {
+	if (!disabled) return color;
+	color.a = (nk_byte)((float)color.a * FORMA_SWITCH_DISABLED_ALPHA);
+	return color;
+}
+
+static void forma_switch_destroy(FormaWidget *widget) { free((FormaSwitch *)widget); }
+static FormaWidgetSize forma_switch_measure(FormaWidget *widget, void *context) {
+	(void)widget;
+	(void)context;
+	return (FormaWidgetSize){.width = FORMA_SWITCH_DEFAULT_WIDTH, .height = FORMA_SWITCH_DEFAULT_HEIGHT};
+}
+
+static FormaSwitchState forma_switch_state(const FormaSwitch *toggle) {
+	return (FormaSwitchState){
+		.checked = toggle->checked,
+		.disabled = toggle->disabled,
+		.width = toggle->widget.layout.width,
+		.height = toggle->widget.layout.height,
+		.background = toggle->widget.background,
+		.hover_background = toggle->hover_background,
+		.active_background = toggle->active_background,
+		.checked_background = toggle->checked_background,
+		.thumb_color = toggle->thumb_color,
+		.radius = toggle->widget.radius,
+		.thumb_padding = toggle->thumb_padding,
+		.constraints = forma_widget_stored_constraints(&toggle->widget)
+	};
+}
+
+static bool forma_switch_state_valid(const FormaSwitchState *state) {
+	if (!state) return false;
+	return forma_float_nonnegative_valid(state->radius) && forma_float_nonnegative_valid(state->thumb_padding) &&
+		forma_widget_constraints_state_valid(state->constraints);
+}
+
+static void forma_switch_merge(FormaSwitchState *state, const FormaSwitchConfig *config) {
+	if (forma_bool_is_set(config->checked)) state->checked = config->checked.value;
+	if (forma_bool_is_set(config->disabled)) state->disabled = config->disabled.value;
+	if (forma_size_is_set(config->width)) state->width = config->width;
+	if (forma_size_is_set(config->height)) state->height = config->height;
+	if (forma_color_is_set(config->background)) state->background = config->background;
+	if (forma_color_is_set(config->hover_background)) state->hover_background = config->hover_background;
+	if (forma_color_is_set(config->active_background)) state->active_background = config->active_background;
+	if (forma_color_is_set(config->checked_background)) state->checked_background = config->checked_background;
+	if (forma_color_is_set(config->thumb_color)) state->thumb_color = config->thumb_color;
+	if (forma_metric_is_set(config->radius)) state->radius = config->radius.value;
+	if (forma_metric_is_set(config->thumb_padding)) state->thumb_padding = config->thumb_padding.value;
+	if (forma_metric_is_set(config->min_width)) state->constraints.min_width = config->min_width;
+	if (forma_metric_is_set(config->max_width)) state->constraints.max_width = config->max_width;
+	if (forma_metric_is_set(config->min_height)) state->constraints.min_height = config->min_height;
+	if (forma_metric_is_set(config->max_height)) state->constraints.max_height = config->max_height;
+}
+
+static bool forma_switch_commit(FormaSwitch *toggle, const FormaSwitchState *state) {
+	FormaLayout old_layout = toggle->widget.layout;
+	FormaColor old_background = toggle->widget.background;
+	if (!forma_widget_set_layout(&toggle->widget, (FormaLayout){.width = state->width, .height = state->height})) return false;
+	/* Unset background (создание без фона, clear_background) — допустимое
+	 * состояние: шаг пропускается, текущее значение widget не трогается,
+	 * иначе частичный set после clear падал бы на unset-цвете. */
+	if (forma_color_is_set(state->background) &&
+		!forma_widget_set_background(&toggle->widget, state->background)) {
+		(void)forma_widget_set_layout(&toggle->widget, old_layout);
+		return false;
+	}
+	if (!forma_widget_set_radius(&toggle->widget, state->radius)) {
+		(void)forma_widget_set_background(&toggle->widget, old_background);
+		(void)forma_widget_set_layout(&toggle->widget, old_layout);
+		return false;
+	}
+	toggle->checked = state->checked;
+	toggle->disabled = state->disabled;
+	toggle->hover_background = state->hover_background;
+	toggle->active_background = state->active_background;
+	toggle->checked_background = state->checked_background;
+	toggle->thumb_color = state->thumb_color;
+	toggle->thumb_padding = state->thumb_padding;
+	forma_widget_constraints_apply(&toggle->widget, &state->constraints);
+	if (toggle->disabled) toggle->interaction.pressed = false;
+	return true;
+}
+
+static struct nk_color forma_switch_background(const FormaSwitch *toggle, bool hovered, bool active) {
+	FormaColor color = toggle->checked ? toggle->checked_background : toggle->widget.background;
+	if (!toggle->checked) {
+		if (active) color = toggle->active_background;
+		else if (hovered) color = toggle->hover_background;
+	}
+	return forma_switch_dim(forma_nuklear_color(color), toggle->disabled);
+}
+
+static void forma_switch_draw(const FormaSwitch *toggle, struct nk_context *nk, struct nk_rect bounds, bool hovered, bool active) {
+	if (bounds.w <= 0.0f || bounds.h <= 0.0f) return;
+	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	float radius = toggle->widget.radius;
+	float max_radius = bounds.h * 0.5f;
+	if (radius > max_radius) radius = max_radius;
+	nk_fill_rect(canvas, bounds, radius, forma_switch_background(toggle, hovered, active));
+	float inset = toggle->thumb_padding;
+	float max_inset = bounds.h * 0.5f;
+	if (inset > max_inset) inset = max_inset;
+	float thumb_size = bounds.h - inset * 2.0f;
+	if (thumb_size <= 0.0f) return;
+	if (thumb_size > bounds.w) thumb_size = bounds.w;
+	float min_x = bounds.x + inset;
+	float max_x = bounds.x + bounds.w - inset - thumb_size;
+	if (max_x < min_x) { min_x = bounds.x + (bounds.w - thumb_size) * 0.5f; max_x = min_x; }
+	float thumb_x = toggle->checked ? max_x : min_x;
+	struct nk_rect thumb = nk_rect(thumb_x, bounds.y + (bounds.h - thumb_size) * 0.5f, thumb_size, thumb_size);
+	nk_fill_circle(canvas, thumb, forma_switch_dim(forma_nuklear_color(toggle->thumb_color), toggle->disabled));
+}
+
+static FormaVisitResult forma_switch_enter(FormaWidget *widget, void *context) {
+	FormaSwitch *toggle = (FormaSwitch *)widget;
+	struct nk_context *nk = context;
+	struct nk_rect bounds = nk_widget_bounds(nk);
+	nk_spacer(nk);
+	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	bool input_allowed = forma_widget_input_allowed(widget, nk, toggle->disabled);
+	bool release_allowed = forma_widget_input_release_allowed(widget, nk, toggle->disabled);
+	FormaToggleInteractionResult interaction = forma_toggle_interaction_update(&toggle->interaction, &nk->input, bounds, canvas->clip, toggle->disabled, input_allowed, release_allowed);
+	if (interaction.activated) toggle->checked = !toggle->checked;
+	/* F2: focused switch без hover использует hover-визуал. */
+	bool focused = forma_focus_is_focused(widget->window, forma_object_id(&widget->object));
+	forma_switch_draw(toggle, nk, bounds, interaction.hovered || focused, interaction.active);
+	if (focused) forma_widget_draw_focus_ring(nk, bounds, toggle->widget.radius, toggle->thumb_color);
+	if (interaction.activated && toggle->on_change) {
+		FormaSwitchChangeFn callback = toggle->on_change;
+		void *userdata = toggle->userdata;
+		bool checked = toggle->checked;
+		callback(widget, checked, userdata);
+		return FORMA_VISIT_CHILDREN;
+	}
+	return FORMA_VISIT_CHILDREN;
+}
+
+static bool forma_switch_is_enabled(const FormaWidget *widget) {	return widget && !forma_switch_from_widget_const(widget)->disabled;
+}
+
+/* Клавиатурная активация focused switch (Enter/Space, 0.9.1 §4): тот же
+ * flip + on_change, что и click-путь traversal. */
+static void forma_switch_activate(FormaWidget *widget) {
+	FormaSwitch *toggle = forma_switch_from_widget(widget);
+	if (!toggle || toggle->disabled) return;
+	toggle->checked = !toggle->checked;
+	if (toggle->on_change) {
+		FormaSwitchChangeFn callback = toggle->on_change;
+		void *userdata = toggle->userdata;
+		bool checked = toggle->checked;
+		callback(widget, checked, userdata);
+	}
+}
+
+static const FormaWidgetClass forma_switch_class = {
+	.accepts_children = false,
+	.enter = forma_switch_enter,
+	.measure = forma_switch_measure,
+	.destroy = forma_switch_destroy,
+	.is_enabled = forma_switch_is_enabled,
+	.focusable = true,
+	.activate = forma_switch_activate
+};
+
+FormaWidget *forma_switch_create(FormaWindow *window, const FormaSwitchConfig *config) {
+	FORMA_THREAD_REJECT(NULL);
+	if (!window) return NULL;
+	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	FormaSwitch *toggle = calloc(1, sizeof(*toggle));
+	if (!toggle) return NULL;
+	if (!forma_widget_init(&toggle->widget, window, &forma_switch_class)) { free(toggle); return NULL; }
+	FormaSwitchState state = {
+		.checked = false,
+		.disabled = false,
+		.width = forma_size_auto(),
+		.height = forma_size_auto(),
+		.background = forma_rgb(45, 47, 55),
+		.hover_background = forma_rgb(50, 52, 60),
+		.active_background = forma_rgb(55, 57, 65),
+		.checked_background = forma_rgb(68, 105, 165),
+		.thumb_color = forma_rgb(245, 247, 252),
+		.radius = FORMA_SWITCH_DEFAULT_RADIUS,
+		.thumb_padding = FORMA_SWITCH_DEFAULT_THUMB_PADDING
+	};
+	if (config) forma_switch_merge(&state, config);
+	if (!forma_switch_state_valid(&state) || !forma_switch_commit(toggle, &state)) { forma_widget_destroy_unchecked(&toggle->widget); return NULL; }
+	if (config) { toggle->on_change = config->on_change; toggle->userdata = config->userdata; }
+	if (config && !forma_widget_name_register(&toggle->widget, config->name)) {
+		forma_widget_destroy_unchecked(&toggle->widget);
+		return NULL;
+	}
+	return &toggle->widget;
+}
+
+bool forma_switch_set(FormaWidget *widget, const FormaSwitchConfig *config) {
+	FORMA_THREAD_REJECT(false);
+	FormaSwitch *toggle = forma_switch_from_widget(widget);
+	if (!toggle || !config) return false;
+
+	char *staged_name = NULL;
+	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+
+	FormaSwitchState state = forma_switch_state(toggle);
+	forma_switch_merge(&state, config);
+	if (!forma_switch_state_valid(&state)) {
+		free(staged_name);
+		return false;
+	}
+	if (!forma_switch_commit(toggle, &state)) {
+		free(staged_name);
+		return false;
+	}
+	if (staged_name) forma_widget_name_commit(widget, staged_name);
+	return true;
+}
+
+bool forma_switch_get(const FormaWidget *widget, FormaSwitchConfig *config) {
+	FORMA_THREAD_REJECT(false);
+	const FormaSwitch *toggle = forma_switch_from_widget_const(widget);
+	if (!toggle || !config) return false;
+	*config = (FormaSwitchConfig){
+		.checked = forma_bool(toggle->checked),
+		.width = toggle->widget.layout.width,
+		.height = toggle->widget.layout.height,
+		.min_width = toggle->widget.min_width,
+		.max_width = toggle->widget.max_width,
+		.min_height = toggle->widget.min_height,
+		.max_height = toggle->widget.max_height,
+		.background = toggle->widget.background,
+		.hover_background = toggle->hover_background,
+		.active_background = toggle->active_background,
+		.checked_background = toggle->checked_background,
+		.thumb_color = toggle->thumb_color,
+		.radius = forma_metric(toggle->widget.radius),
+		.thumb_padding = forma_metric(toggle->thumb_padding),
+		.disabled = forma_bool(toggle->disabled),
+		.name = toggle->widget.name
+	};
+	return true;
+}
+
+bool forma_switch_set_on_change(FormaWidget *widget, FormaSwitchChangeFn callback, void *userdata) {
+	FORMA_THREAD_REJECT(false);
+	FormaSwitch *toggle = forma_switch_from_widget(widget);
+	if (!toggle) return false;
+	toggle->on_change = callback;
+	toggle->userdata = userdata;
+	return true;
+}

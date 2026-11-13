@@ -1,0 +1,264 @@
+#ifndef FORMA_WINDOW_H
+#define FORMA_WINDOW_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "forma_api.h"
+#include "forma_event.h"
+#include "forma_types.h"
+
+FORMA_EXTERN_C_BEGIN
+
+typedef struct FormaWindow FormaWindow;
+typedef struct FormaWidget FormaWidget;
+typedef struct FormaFont FormaFont;
+
+/*
+ * Конфигурация создаваемого Window.
+ *
+ * min_width/min_height и max_width/max_height задают ограничения размера
+ * client area в window coordinates. 0 означает отсутствие ограничения
+ * по соответствующей оси.
+ *
+ * root_color задаёт цвет фона корневого GUI window.
+ *
+ * Если root_color не задан (set == false), используется стандартный
+ * background Window.
+ */
+typedef struct {
+	const char *title;
+	int width, height;
+	int min_width, min_height;
+	int max_width, max_height;
+	bool resizable;
+	FormaColor root_color;
+} FormaWindowConfig;
+
+#ifdef __cplusplus
+#define forma_window_config(...) (&static_cast<const FormaWindowConfig&>(FormaWindowConfig{__VA_ARGS__}))
+#else
+#define forma_window_config(...) (&(FormaWindowConfig){__VA_ARGS__})
+#endif
+
+/*
+ * Window принадлежит вызывающему коду.
+ *
+ * forma_window_destroy() вне render и mutation scope
+ * освобождает Window и все принадлежащие ему ресурсы.
+ *
+ * Вызов из callback во время render только устанавливает
+ * destroy_pending и закрывает Window для следующих кадров.
+ * Фактическое освобождение выполняется повторным вызовом
+ * forma_window_destroy() после возврата из render.
+ *
+ * forma_window_render() никогда не освобождает Window.
+ * После фактического уничтожения указатель недействителен.
+ */
+
+FORMA_API FormaWindow *forma_window_create(const FormaWindowConfig *config);
+FORMA_API void forma_window_destroy(FormaWindow *window);
+FORMA_API bool forma_window_is_open(const FormaWindow *window);
+FORMA_API void forma_window_render(FormaWindow *window);
+
+/*
+ * P12: помечает форму изменённой: следующий forma_window_wait_event()
+ * завершится немедленно и кадр будет отрисован при следующем render.
+ *
+ * Обязательна после любых вызовов FormaGUI между кадрами, изменяющих
+ * видимое состояние (свойства виджетов, перестроения declarative-слоя,
+ * пересборка fonts, экраны), если основной цикл использует
+ * forma_window_wait_event(). Изменения внутри render (колбэки) и ввод
+ * помечают кадр нужным автоматически.
+ */
+FORMA_API void forma_window_invalidate(FormaWindow *window);
+
+/*
+ * P12: блокирует поток до появления события окна либо до отметки
+ * invalidate. События не доставляются и не потребляются: их обработает
+ * следующий forma_window_render().
+ *
+ * Возвращает true, если рендер сейчас нужен: есть событие в очереди SDL
+ * либо форма помечена изменённой (invalidate, ввод или колбэки прошлого
+ * кадра). false - истёк timeout_ms без событий: приложение может
+ * пропустить forma_window_render() и подождать снова.
+ *
+ * timeout_ms == FORMA_WINDOW_WAIT_FOREVER ждёт неограниченно долго,
+ * timeout_ms == 0 проверяет состояние без ожидания. Ожидание блокирующее
+ * (E1): возврат по появлению события в очереди, wakeup из
+ * forma_window_post() либо invalidate в этом же потоке; регулярных
+ * просыпающихся и опроса нет. Приложения с самыми низкими
+ * требованиями к задержке ввода могут по-прежнему рендерить каждый кадр.
+ *
+ * Ожидание и рендер независимы: возврат false не изменяет состояние
+ * Window. Дежурный цикл: while (open) { if (wait(...)) render(); }.
+ */
+#define FORMA_WINDOW_WAIT_FOREVER 0xFFFFFFFFu
+FORMA_API bool forma_window_wait_event(FormaWindow *window, uint32_t timeout_ms);
+
+/*
+ * Потоковая модель FormaGUI: Window и всё его содержимое принадлежат
+ * одному UI-потоку — тому, который вызывает forma_window_render().
+ * Прямые вызовы любого другого API Window из другого потока не
+ * поддерживаются (результат не определён, включая разрушение объекта).
+ * Единственный потокобезопасный вход — forma_window_post().
+ *
+ * T1: ставит задачу в потокобезопасную очередь Window из любого потока.
+ * Задача выполняется в UI-потоке в начале следующего forma_window_render()
+ * (до dispatch событий кадра и traversal): callback получает полный доступ
+ * к API Window, как обычный колбэк рендера. Очередь FIFO; порядок постов
+ * сохраняется. Выполнение задач помечает кадр нужным.
+ *
+ * Ограничения: (1) задача не должна уничтожать Window синхронно —
+ * forma_window_destroy() из задачи откладывается штатным образом
+ * (destroy_pending), оставшиеся задачи кадра пропускаются; (2) владелец
+ * приложения обязан завершить (join) все worker-потоки до вызова
+ * forma_window_destroy() — пост в уже уничтоженное окно не определён;
+ * (3) задача не может отменить своё выполнение: очередь не очищается
+ * API пользователя.
+ *
+ * Возвращает true при постановке; false — NULL window/task, окно
+ * уничтожается, OOM узла очереди (задача не выполняется ни в каком кадре).
+ */
+typedef void (*FormaWindowTaskFn)(FormaWindow *window, void *userdata);
+FORMA_API bool forma_window_post(FormaWindow *window, FormaWindowTaskFn task, void *userdata);
+
+/*
+ * Назначает единственный корневой layout-контейнер Window.
+ *
+ * Root должен принадлежать этому Window, поддерживать
+ * FORMA_WIDGET_CAP_LAYOUT_ROOT и ещё не находиться в дереве.
+ * В текущей реализации допустимы FormaBox и FormaFloat.
+ *
+ * Window предоставляет root всю логическую клиентскую область.
+ * Собственные width/height root при этом не изменяются, но
+ * не определяют размер его корневого layout slot.
+ *
+ * При успешной замене предыдущий root уничтожается вместе
+ * со всеми дочерними виджетами.
+ *
+ * Повторное назначение того же root возвращает true.
+ * Передача NULL уничтожает текущий root и оставляет Window
+ * без пользовательского содержимого.
+ *
+ * При ошибке текущий root сохраняется.
+ * Во время render или уничтожения Window вызов запрещён.
+ *
+ * Возвращает true при успехе, иначе false.
+ */
+FORMA_API bool forma_window_set_root(FormaWindow *window, FormaWidget *root);
+
+/*
+ * Возвращает текущий корневой контейнер Window.
+ *
+ * NULL означает отсутствие root, его ожидающееся удаление
+ * либо уничтожение Window.
+ *
+ * Возвращаемый указатель принадлежит Window.
+ * Он становится недействительным после удаления или замены root.
+ */
+FORMA_API FormaWidget *forma_window_get_root(const FormaWindow *window);
+
+/*
+ * Ищет виджет по имени в пределах Window.
+ *
+ * Имя задаётся через config-поле name конкретного виджета либо
+ * forma_widget_set_name(). Имена уникальны в пределах Window. Функция
+ * находит и attached, и detached виджет: имя существует до фактического
+ * уничтожения виджета, включая время в состоянии отложенного удаления.
+ *
+ * Поиск не выделяет памяти. NULL window, NULL, пустая строка либо
+ * неизвестное имя возвращают NULL.
+ *
+ * Возвращаемый указатель принадлежит Window и подчиняется обычным
+ * правилам времени жизни виджета.
+ */
+FORMA_API FormaWidget *forma_window_find_widget(FormaWindow *window, const char *name);
+
+FORMA_API bool forma_window_set_font(FormaWindow *window, FormaFont *font);
+FORMA_API FormaFont *forma_window_get_font(const FormaWindow *window);
+
+/*
+ * Назначает widget custom titlebar текущего Window.
+ *
+ * Widget должен принадлежать этому Window, находиться в его дереве
+ * и быть видимым на момент назначения.
+ *
+ * При назначении native window decorations отключаются. Область самого
+ * titlebar используется как native draggable region.
+ *
+ * Children titlebar не наследуют draggable-состояние и перекрывают его
+ * собственными hit-test regions. Поэтому interactive child по умолчанию
+ * остаётся обычным interactive widget.
+ *
+ * Для включения drag над конкретным child следует использовать
+ * forma_widget_set_draggable().
+ *
+ * Последующее скрытие titlebar не изменяет режим native decorations.
+ *
+ * Передача NULL отключает custom titlebar и возвращает native decorations.
+ * Уничтожение назначенного titlebar также восстанавливает decorations.
+ *
+ * Layout и rendering содержимого Window функция не изменяет.
+ */
+FORMA_API bool forma_window_set_custom_titlebar(FormaWindow *window, FormaWidget *widget);
+
+/*
+ * Возвращает назначенный custom titlebar.
+ *
+ * NULL означает, что Window использует native decorations.
+ */
+FORMA_API FormaWidget *forma_window_get_custom_titlebar(const FormaWindow *window);
+
+/*
+ * Подписывает callback на window-level события Window (0.9.1 §2):
+ * FORMA_EVENT_KEY_DOWN, FORMA_EVENT_KEY_UP, FORMA_EVENT_TEXT_INPUT,
+ * FORMA_EVENT_WINDOW_FOCUS, FORMA_EVENT_WINDOW_RESIZED,
+ * FORMA_EVENT_WINDOW_CLOSE_REQUESTED. Widget-level типы отклоняются -
+ * их подписка выполняется через forma_widget_on.
+ *
+ * Доставка: в порядке регистрации вместе с доставкой событий кадра
+ * (до traversal). Подписчики виджета и window-level подписчики -
+ * независимые уровни; bubbling между ними отсутствует. WINDOW_RESIZED
+ * передаёт логический размер клиентской области; TEXT_INPUT - UTF-8
+ * текст платформенного ввода (указатель валиден только внутри callback);
+ * WINDOW_CLOSE_REQUESTED - запрос закрытия: подписчик отменяет его через
+ * default_prevented, окно остаётся открытым (см. forma_event.h).
+ *
+ * Подписка во время доставки события не получает уже обрабатываемое
+ * событие, но действует со следующего. Отписка во время доставки
+ * отложена до конца dispatch.
+ *
+ * Возврат: id подписки; 0 - отказ (NULL window/callback, недопустимый
+ * тип, окно уничтожается, OOM). Полузарегистрированной подписки при OOM
+ * не остаётся. Heap-аллокация - один массив на окно, растёт по мере
+ * подписок.
+ */
+FORMA_API FormaSubscription forma_window_on(FormaWindow *window, FormaEventType type,
+	FormaEventCallbackFn callback, void *userdata);
+
+/*
+ * Отменяет window-level подписку по id, полученному из forma_window_on.
+ *
+ * Семантика совпадает с forma_widget_off: вне доставки - немедленно,
+ * во время доставки callback текущего события - отложена до конца кадра.
+ * Повторная отписка того же id возвращает false. Подписки виджетов
+ * отменяются только forma_widget_off.
+ *
+ * Возврат: true - подписка деактивирована; false - NULL window/id либо
+ * подписка не существует или уже отменена.
+ */
+FORMA_API bool forma_window_off(FormaWindow *window, FormaSubscription id);
+
+/*
+ * Возвращает виджет с keyboard-фокусом Window (0.9.1 §4).
+ *
+ * Указатель разрешается поиском по дереву в момент вызова; NULL - фокуса
+ * нет. Указатель принадлежит Window и подчиняется обычным правилам
+ * времени жизни виджета: хранить его между кадрами запрещено.
+ */
+FORMA_API FormaWidget *forma_window_get_focused(FormaWindow *window);
+
+FORMA_EXTERN_C_END
+
+#endif

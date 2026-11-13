@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Getting Started — документация FormaGUI">
+    <title>Getting Started — FormaGUI</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="getting-started.html">
+    <div class="layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+            <label for="search-input" class="small-note">Глобальный поиск</label>
+            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div id="search-results" class="search-results"></div>
+            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
+            <nav aria-label="Основная навигация">
+                <div class="nav-heading">Руководство</div>
+                <a href="index.html">Обзор</a>
+                <a href="getting-started.html">Начало работы</a>
+                <a href="window.html">Окно</a>
+                <a href="architecture.html">Архитектура</a>
+                <a href="layout.html">Компоновка и размеры</a><a href="containers.html">Вложенные контейнеры</a>
+                <a href="widgets.html">Виджеты</a>
+                <a href="declarative.html">Декларативный UI</a>
+                <a href="screens-overlays.html">Экраны и всплывающие элементы</a>
+                <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
+                <a href="examples.html">Примеры</a>
+                <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">Справочник API</a>
+                <a href="known-issues.html">Известные проблемы</a>
+            </nav>
+        </aside>
+        <main><div class="content"><section id="getting-started" data-search="сборка Windows Linux gcc SDL3 подключение главный цикл">
+                    <h2 id="getting-started-title">Начало работы</h2>
+                    <h3>Требования</h3>
+                    <p>Нужны CMake ≥ 3.21, Ninja и компилятор C17 (GCC или Clang). Исходники SDL3 распакуйте в <code>vendor/SDL</code> — CMake собирает их сам через <code>add_subdirectory(vendor/SDL)</code>.</p>
+                    <h3>Сборка</h3>
+                    <pre><code>cmake --preset windows-debug        # или windows-release на Windows
+cmake --preset linux-debug          # или linux-release / linux-clang на Linux
+cmake --build build/windows-debug
+ctest --preset windows-debug</code></pre>
+                    <p>Библиотека собирается в двух вариантах: разделяемая <code>FormaGUI::Shared</code> (<code>FormaGUI.dll</code> / <code>libFormaGUI.so</code>, SDL3 статически внутрь) и статическая <code>FormaGUI::Static</code> (<code>libFormaGUI.a</code>, зависимости транслируются потребителю). Рядом с EXE у динамического потребителя нужен только <code>FormaGUI.dll</code>: <code>SDL3.dll</code> не требуется; статический потребитель не зависит от библиотечного файла. Использовать оба варианта внутри одного процесса нельзя — это две копии глобального состояния фреймворка. Демо собираются в <code>bin/</code> рядом с копией DLL, шрифтами и ассетами.</p>
+                    <p>Вариант линковки выбирается на уровне потребителя: <code>target_link_libraries(my_demo PRIVATE FormaGUI::Shared)</code> или <code>FormaGUI::Static</code>. У каждой демки своя cache-опция: <code>FORMA_DEMO_BASIC_LINK</code> и <code>FORMA_DEMO_DRAG_STUDIO_LINK</code> (по умолчанию <code>SHARED</code>, значения <code>SHARED</code>/<code>STATIC</code>).</p>
+                    <p>Приложение подключает публичные заголовки <code>&lt;forma/forma.h&gt;</code> (самодостаточны: типов Nuklear/GLAD/SDL в них нет) и не собирает и не линкует SDL3/GLAD/Nuklear само. Подключение стороннего проекта — через <code>find_package(FormaGUI CONFIG REQUIRED)</code> после <code>cmake --install</code> (для статического потребителя конфиг сам подтянет SDL3 из того же префикса) либо через <code>add_subdirectory</code> с корнем репозитория.</p>
+                    <div class="callout warning"><strong>Единый список исходников — корневой <code>CMakeLists.txt</code>.</strong> Все 34 translate units заданы явно, без glob-поиска: новый <code>.c</code>-файл добавляется в список <code>FORMA_LIBRARY_SOURCES</code> в корневом <code>CMakeLists.txt</code>, иначе он молча не попадёт в сборку ни на одной платформе.</div>
+                    <h3 id="sdk-package">Дистрибутив SDK</h3>
+                    <p>Готовый архив пакуется CPack из той же конфигурации (ZIP на Windows, TGZ на Linux): <code>cmake --preset windows-release</code>, сборка, <code>ctest --preset windows-release</code> и затем <code>cd build/windows-release &amp;&amp; cpack</code>. Результат — <code>FormaGUI-&lt;версия&gt;-windows-AMD64.zip</code>. В архиве: заголовки <code>include/forma</code> и <code>include/SDL3</code>, <code>bin/FormaGUI.dll</code>, <code>lib/libFormaGUI.dll.a</code>; при сборке по умолчанию (<code>FORMA_BUILD_STATIC=ON</code>) рядом ставятся <code>lib/libFormaGUIStatic.a</code>, <code>lib/libSDL3.a</code>, CMake-пакеты <code>lib/cmake/FormaGUI</code> и <code>lib/cmake/SDL3</code>, <code>lib/pkgconfig/sdl3.pc</code> и лицензия SDL3 (при <code>FORMA_SDL_STATIC=OFF</code> — ещё и <code>bin/SDL3.dll</code>). Комбинация <code>FORMA_BUILD_STATIC=OFF</code> + <code>FORMA_SDL_STATIC=OFF</code> не поддерживается: конфигурация падает с явной ошибкой, потому что установленный SDK не доставляет рантайм-зависимость разделяемой библиотеки. Исходников, тестов и демок в архиве нет. Архив переносим: распаковывать можно в любую директорию, CMake-пакеты резолвят пути относительно себя (исключение — <code>sdl3.pc</code>: его префикс фиксируется при установке, что стандартно для pkg-config).</p>
+                    <h3 id="no-cmake">Использование без CMake</h3>
+                    <p>Нужны только заголовки и библиотеки из архива — исходники FormaGUI, Nuklear, GLAD и SDL не требуются. Проверенные команды GCC (MinGW-w64):</p>
+                    <pre><code>gcc -std=c17 -I&lt;sdk&gt;/include app.c -L&lt;sdk&gt;/lib -lFormaGUI -o app.exe
+gcc -std=c17 -DFORMA_STATIC -I&lt;sdk&gt;/include app.c \
+    &lt;sdk&gt;/lib/libFormaGUIStatic.a &lt;sdk&gt;/lib/libSDL3.a \
+    -lopengl32 -lgdi32 -luser32 -lwinmm -limm32 -lole32 -loleaut32 \
+    -lversion -ladvapi32 -lsetupapi -lshell32 -luuid -ldxguid -ldinput8 \
+    -o app.exe</code></pre>
+                    <p>Первая команда — SHARED-вариант (SDL3 вкомпонован в DLL; рядом с exe нужен <code>FormaGUI.dll</code> из <code>bin/</code>). Вторая — STATIC: <code>-DFORMA_STATIC</code> обязателен, без него заголовок <code>forma_api.h</code> выбирает dllimport-подключение; системные библиотеки в команде — транзитивные зависимости статической SDL3. Linux — те же схемы (<code>-lFormaGUI</code> либо <code>libFormaGUI.a libSDL3.a -lGL -lm -ldl -lpthread</code>).</p>
+                    <h3>Распространение готового приложения</h3>
+                    <p>SHARED-приложение: рядом с exe кладутся <code>FormaGUI.dll</code> (из <code>bin/</code> SDK) и, если сборка шла с <code>FORMA_SDL_STATIC=OFF</code>, ещё <code>SDL3.dll</code>. STATIC-приложение со статически вкомпонованной SDL3 (вариант по умолчанию): достаточно exe. MinGW-runtime (<code>libgcc_s_seh-1.dll</code>, <code>libwinpthread-1.dll</code>) поставляется тулчейном GCC. CMake-потребитель может копировать рантайм-DLL автоматически: <code>add_custom_command(TARGET my_app POST_BUILD COMMAND ${CMAKE_COMMAND} -E $&lt;IF:$&lt;BOOL:$&lt;TARGET_RUNTIME_DLLS:my_app&gt;&gt;,copy_if_different,true&gt; $&lt;TARGET_RUNTIME_DLLS:my_app&gt; $&lt;TARGET_FILE_DIR:my_app&gt; COMMAND_EXPAND_LISTS)</code> — так переносятся и <code>FormaGUI.dll</code>, и <code>SDL3.dll</code> при динамической SDL.</p>
+                    <h3>Тесты</h3>
+                    <pre><code>ctest --preset windows-debug        # или любой другой настроенный пресет</code></pre>
+                    <p><code>ctest</code> прогоняет библиотечные тесты (<code>tests/test_*.c</code>: чёрно-ящичные линкуются с <code>FormaGUI::Shared</code>, бело-ящичные — со статической инструментированной сборкой внутри <code>tests/</code>), интеграционный <code>static_smoke</code> для <code>FormaGUI::Static</code>, два Nuklear audit-гейта (<code>test_font_atlas_overflow</code> и <code>test_style_stack_stress</code> в режимах <code>new-static</code>/<code>new-scroll</code>) и Python-раннеры OOM-сценариев (<code>tests/run_oom_tests.py</code>, <code>tests/run_nuklear_tests.py</code>; при отсутствии Python эти два теста пропускаются). Подробные отчёты раннеров пишутся в <code>tests/*_results.txt</code>.</p>
+                    <h3>Порядок работы</h3>
+                    <ol>
+                        <li>Создайте <code>FormaWindow</code>.</li>
+                        <li>Создайте виджеты с тем же <code>window</code>.</li>
+                        <li>Создайте один корневой <code>FormaBox</code> или <code>FormaFloat</code> и назначьте его через <code>forma_window_set_root</code>.</li>
+                        <li>После назначения root соберите его дочернее дерево через <code>forma_widget_add</code>: parent должен уже находиться в дереве.</li>
+                        <li>Назначьте callbacks; храните userdata дольше callback.</li>
+                        <li>Вызывайте <code>forma_window_render</code>, пока окно открыто.</li>
+                        <li>Вызовите <code>forma_window_destroy</code>: окно освободит поддерево root, оставшиеся неприсоединённые виджеты, изображения и шрифты.</li>
+                    </ol>
+                </section>
+            <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
+        </div></main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+    <script src="search-index.js"></script>
+    <script src="ui.js"></script>
+    <script src="search.js"></script>
+</body>
+</html>

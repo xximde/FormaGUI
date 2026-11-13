@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Архитектура — документация FormaGUI">
+    <title>Архитектура — FormaGUI</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body data-page="architecture.html">
+    <div class="layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+            <label for="search-input" class="small-note">Глобальный поиск</label>
+            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div id="search-results" class="search-results"></div>
+            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
+            <nav aria-label="Основная навигация">
+                <div class="nav-heading">Руководство</div>
+                <a href="index.html">Обзор</a>
+                <a href="getting-started.html">Начало работы</a>
+                <a href="window.html">Окно</a>
+                <a href="architecture.html">Архитектура</a>
+                <a href="layout.html">Компоновка и размеры</a><a href="containers.html">Вложенные контейнеры</a>
+                <a href="widgets.html">Виджеты</a>
+                <a href="declarative.html">Декларативный UI</a>
+                <a href="screens-overlays.html">Экраны и всплывающие элементы</a>
+                <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
+                <a href="examples.html">Примеры</a>
+                <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">Справочник API</a>
+                <a href="known-issues.html">Известные проблемы</a>
+            </nav>
+        </aside>
+        <main><div class="content"><section id="architecture" data-search="runtime window object widget class tree rendering platform architecture">
+                    <h2 id="architecture-title">Архитектура</h2>
+                    <div class="diagram" aria-label="Схема архитектуры"><div class="flow"><div class="flow-node">Приложение<br><small>публичный API C</small></div><span class="flow-arrow">→</span><div class="flow-node">Окно<br><small>дерево · экраны · всплывающие элементы</small></div><span class="flow-arrow">→</span><div class="flow-node">Виджеты<br><small>измерение · отрисовка</small></div><span class="flow-arrow">→</span><div class="flow-node">Nuklear</div><span class="flow-arrow">→</span><div class="flow-node">SDL3 + OpenGL</div></div></div>
+                    <h3>Среда выполнения и окно</h3>
+                    <p>Создание первого окна запускает общую среду выполнения. Реализация хранит единственный <code>runtime.root</code>, поэтому одновременно может существовать только одно окно FormaGUI. Оно отвечает за платформенное окно, дерево интерфейса, менеджеры и реестры виджетов, шрифтов и изображений.</p>
+                    <h3>Объекты, виджеты и их классы</h3>
+                    <p><code>FormaObject</code>, стабильные идентификаторы и <code>FormaWidgetClass</code> используются только внутри библиотеки. Публичный тип <code>FormaWidget</code> непрозрачен. Класс виджета определяет его возможности, допустимость дочерних элементов, измерение, участие в обходе дерева и освобождение ресурсов.</p>
+                    <h3>Дерево, компоновка и отрисовка</h3>
+                    <p>Связи между виджетами хранятся отдельно от самих объектов. Window хранит идентификатор единственного назначенного root layout-контейнера; сейчас эту роль поддерживают Box и Float. Каждый кадр состоит из подготовки графического слоя, обхода поддерева root, отрисовки всплывающих элементов и применения отложенных изменений. Кеш результатов измерения действует только до конца текущего кадра.</p>
+                    <h3>Платформенный слой</h3>
+                    <p><code>src/platform/sdl3.c</code> скрывает работу с окном, событиями, контекстом OpenGL, масштабированием DPI, шрифтами, изображениями и системной проверкой области перетаскивания собственной строки заголовка. Типы этого слоя не входят в публичный API.</p>
+                </section>
+<section id="render-cycle">
+    <h2 id="render-cycle-title">Кадр и обработка событий</h2>
+    <ol>
+        <li><code>forma_window_render</code> отклоняет рекурсивный вызов и увеличивает <code>render_depth</code>.</li>
+        <li>Открывается кеш измерений и начинается область, в которой изменения дерева откладываются.</li>
+        <li>Платформенный слой начинает кадр SDL/Nuklear и получает логический размер окна.</li>
+        <li>Главное Nuklear window открывается на всю логическую клиентскую область, а его внутренний отступ <code>style.window.padding</code> временно обнуляется (<code>forma_window.c:105</code>), чтобы дети получили точно измеренные координаты. Единственному root выделяется весь content region через статический layout-space; его собственные width/height размер области root не определяют.</li>
+        <li>Для root и его видимого поддерева вызываются внутренние этапы класса виджета: вход, подготовка children, обработка перед дочерним элементом и выход. Дальнейший layout выполняет сам Box или Float.</li>
+        <li>После основного дерева рисуются всплывающие элементы, затем обновляются системные области перетаскивания собственной строки заголовка.</li>
+        <li>Платформенный слой обходит команды кадра: команды-метки Gaussian Backdrop (их положили виджеты на шаге 5) не рисуются, а заменяются размытием уже нарисованной к этому моменту области; затем кадр завершается, кеш очищается, а отложенные изменения дерева и переключение экрана применяются.</li>
+    </ol>
+    <p>Это описание внутренней реализации помогает понять момент вызова обработчиков. Публичный API не позволяет подключаться к отдельным стадиям кадра.</p>
+</section>
+<section id="threading">
+    <h2 id="threading-title">Потоки и повторный вход</h2>
+    <div class="callout warning">Публичный API не гарантирует потокобезопасность. Среда выполнения общая, платформенное окно и контекст OpenGL привязаны к потоку, а внутренние структуры не защищены мьютексами.</div>
+    <p>Создавайте окно, отрисовывайте кадры и изменяйте интерфейс из одного потока. Не вызывайте <code>forma_window_render</code> рекурсивно: реализация просто вернётся при ненулевом <code>render_depth</code>. Для фоновой работы передавайте результаты в GUI-поток средствами приложения.</p>
+</section>
+            <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
+        </div></main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+    <script src="search-index.js"></script>
+    <script src="ui.js"></script>
+    <script src="search.js"></script>
+</body>
+</html>

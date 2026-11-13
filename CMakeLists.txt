@@ -1,0 +1,376 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(FormaGUI
+    VERSION 1.0.0
+    DESCRIPTION "Immediate-mode C GUI framework with a retained widget tree (Nuklear fork + SDL3 + OpenGL 3.3)"
+    LANGUAGES C)
+
+# --- Опции конфигурации -------------------------------------------------
+#
+# Библиотека собирается в двух вариантах из одного канонического списка
+# production-исходников:
+#   FormaGUI::Shared  — FormaGUI.dll / libFormaGUI.so (SDL3 статически внутрь);
+#   FormaGUI::Static  — libFormaGUI.a (зависимости транслируются потребителю).
+# Оба варианта могут сосуществовать в одной конфигурации, каждый можно
+# отключить. Демо независимо выбирают вариант линковки (по умолчанию SHARED).
+# Использовать SHARED и STATIC одновременно ВНУТРИ ОДНОГО ПРОЦЕССА нельзя —
+# это две копии глобального состояния фреймворка.
+
+option(FORMA_BUILD_SHARED "Build the shared library FormaGUI::Shared (FormaGUI.dll / libFormaGUI.so)" ON)
+option(FORMA_BUILD_STATIC "Build the static library FormaGUI::Static (libFormaGUI.a)" ON)
+option(FORMA_SDL_STATIC "Link the vendored SDL3 statically into FormaGUI (OFF: SDL3::SDL3-shared)" ON)
+option(FORMA_BUILD_DEMOS "Build demo applications from demos/" ON)
+option(FORMA_SANITIZE_ADDRESS "Instrument FormaGUI and tests with AddressSanitizer (toolchain support is probed)" OFF)
+option(FORMA_SANITIZE_UNDEFINED "Instrument FormaGUI and tests with UndefinedBehaviorSanitizer (toolchain support is probed)" OFF)
+option(FORMA_SANITIZE_LEAK "Instrument FormaGUI and tests with LeakSanitizer (toolchain support is probed)" OFF)
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+# --- Единый список production translation units -------------------------
+# Источник истины один: этот список. Не дублировать его в tests/ или demos/.
+
+set(FORMA_LIBRARY_SOURCES
+    src/core/forma.c
+    src/core/forma_idmap.c
+    src/core/forma_namemap.c
+    src/core/forma_version.c
+    src/core/object/forma_object.c
+    src/core/tree/forma_tree.c
+    src/core/window/forma_window.c
+    src/core/overlay/forma_overlay.c
+    src/core/screen/forma_screen.c
+    src/core/events/forma_event.c
+    src/core/focus/forma_focus.c
+    src/core/scroll/forma_scroll.c
+    src/core/scroll/forma_scroll_route.c
+    src/core/scroll/forma_scrollbar.c
+    src/core/resources/forma_font.c
+    src/core/layouts/forma_box.c
+    src/core/layouts/forma_float.c
+    src/core/widgets/forma_widget.c
+    src/core/widgets/forma_widget_events.c
+    src/core/widgets/forma_text.c
+    src/core/widgets/button/forma_button.c
+    src/core/widgets/label/forma_label.c
+    src/core/widgets/checkbox/forma_checkbox.c
+    src/core/widgets/switch/forma_switch.c
+    src/core/widgets/slider/forma_slider.c
+    src/core/widgets/progress/forma_progress.c
+    src/core/widgets/spinner/forma_spinner.c
+    src/core/widgets/input/forma_input.c
+    src/core/widgets/image/forma_image.c
+    src/core/widgets/separator/forma_separator.c
+    src/core/components/recycler/forma_recycler.c
+    src/core/components/popup/forma_popup.c
+    src/core/ui/forma_ui.c
+    src/rendering/forma_nuklear_effect_bridge.c
+    src/shaders/forma_gaussian_gl.c
+    src/platform/forma_stb_image.c
+    src/platform/glad.c
+    src/platform/nuklear.c
+    src/platform/sdl3.c
+)
+
+# Абсолютные пути: список используется и в tests/ (инструментированная
+# сборка), где относительные пути резолвились бы от tests/, а не от корня.
+set(FORMA_LIBRARY_SOURCES_ABS "")
+foreach(s IN LISTS FORMA_LIBRARY_SOURCES)
+    list(APPEND FORMA_LIBRARY_SOURCES_ABS "${CMAKE_CURRENT_SOURCE_DIR}/${s}")
+endforeach()
+
+# --- Санитайзеры: probe toolchain, затем INTERFACE-цель с флагами --------
+# Флаги идут и в компиляцию, и в линковку каждого потребителя, поэтому
+# ASan/UBSan runtime попадает в итоговый образ, а FormaGUI SHARED
+# инструментируется целиком.
+
+set(FORMA_SANITIZE_FLAGS "")
+if(FORMA_SANITIZE_ADDRESS)
+    list(APPEND FORMA_SANITIZE_FLAGS "-fsanitize=address")
+endif()
+if(FORMA_SANITIZE_UNDEFINED)
+    list(APPEND FORMA_SANITIZE_FLAGS "-fsanitize=undefined")
+endif()
+if(FORMA_SANITIZE_LEAK)
+    list(APPEND FORMA_SANITIZE_FLAGS "-fsanitize=leak")
+endif()
+
+if(FORMA_SANITIZE_FLAGS)
+    include(CheckCSourceCompiles)
+    string(JOIN " " FORMA_SANITIZE_FLAGS_STR ${FORMA_SANITIZE_FLAGS})
+    set(CMAKE_REQUIRED_FLAGS "${FORMA_SANITIZE_FLAGS_STR}")
+    check_c_source_compiles("int main(void){return 0;}" FORMA_HAVE_SANITIZERS)
+    unset(CMAKE_REQUIRED_FLAGS)
+    if(NOT FORMA_HAVE_SANITIZERS)
+        message(FATAL_ERROR
+            "Sanitizer set [${FORMA_SANITIZE_FLAGS_STR}] is not supported by this toolchain "
+            "(${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}). "
+            "Known limitation: MinGW-w64 GCC ships no libasan/libubsan. "
+            "Disable FORMA_SANITIZE_* or use a toolchain with sanitizer runtime support.")
+    endif()
+    add_library(forma_sanitizers INTERFACE)
+    target_compile_options(forma_sanitizers INTERFACE ${FORMA_SANITIZE_FLAGS})
+    target_link_options(forma_sanitizers INTERFACE ${FORMA_SANITIZE_FLAGS})
+endif()
+
+# --- SDL3: официальный CMake из vendor/SDL -------------------------------
+# SDL_INSTALL и остальные install-правила SDL автоматически выключаются,
+# когда SDL добавляется через add_subdirectory (SDL3_MAINPROJECT = false),
+# поэтому `cmake --install` проекта не затрагивает SDL.
+
+if(FORMA_SDL_STATIC)
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+else()
+    set(SDL_SHARED ON CACHE BOOL "" FORCE)
+    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+endif()
+# SDL3_test FormaGUI не использует (проверено по ссылкам targets): не собираем
+# и не устанавливаем. Install-правило SDL3_test у SDL находится внутри
+# if(SDL_TEST_LIBRARY), а SDL3Config умеет жить без SDL3testTargets.cmake,
+# поэтому отключение безопасно.
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+# STATIC-вариант транслирует SDL3-зависимость конечному приложению, поэтому
+# SDL3 должен устанавливаться рядом с FormaGUI (наш Config вызывает
+# find_dependency(SDL3)); в SHARED-only конфигурации потребителям SDL не нужен.
+if(FORMA_BUILD_STATIC)
+    set(SDL_INSTALL ON CACHE BOOL "" FORCE)
+endif()
+# EXCLUDE_FROM_ALL здесь нельзя: он вырезает install-правила SDL из общего
+# скрипта установки, а FormaGUI::Static обязана ставить SDL3-пакет рядом
+# с собой (его требует FormaGUIConfig через find_dependency). SDL всё равно
+# всегда собирается как зависимость библиотеки.
+add_subdirectory(vendor/SDL)
+if(FORMA_SDL_STATIC)
+    set(FORMA_SDL_TARGET SDL3::SDL3-static)
+else()
+    set(FORMA_SDL_TARGET SDL3::SDL3-shared)
+endif()
+
+# SHARED-only сборка с динамической SDL3 не поддерживается: FormaGUI.dll
+# импортировала бы SDL3.dll, а install-правила SDL в этой комбинации
+# выключены (SDL_INSTALL ставится только ради статического варианта), то
+# есть установленный SDK не доставляет рантайм-зависимость. Тест
+# forma_sdk_deps_dll запрещает SDL3.dll в импортах FormaGUI.dll по той же
+# причине. Ошибка конфигурации вместо сломанного SDK после установки.
+if(FORMA_BUILD_SHARED AND NOT FORMA_BUILD_STATIC AND NOT FORMA_SDL_STATIC)
+    message(FATAL_ERROR
+        "FORMA_BUILD_SHARED=ON with FORMA_BUILD_STATIC=OFF requires FORMA_SDL_STATIC=ON: "
+        "a shared-only FormaGUI must link SDL3 statically, otherwise the installed SDK "
+        "does not deliver the SDL3.dll / libSDL3.so runtime that FormaGUI imports.")
+endif()
+
+# SDL3-static собирается без PIC; на Linux её объекты не линкуются в
+# FormaGUI.so без позиционно-независимого кода. Windows x86_64 требования
+# не имеет (статика SDL уже живёт в FormaGUI.dll).
+if(FORMA_SDL_STATIC AND FORMA_BUILD_SHARED AND NOT WIN32)
+    set_target_properties(SDL3-static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
+# --- Общие флаги предупреждений и Debug-профиля --------------------------
+
+function(forma_target_flags target)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${target} PRIVATE
+            -Wall -Wextra -Wpedantic
+            "$<$<CONFIG:Debug>:-O0;-g3;-fno-omit-frame-pointer;-DFORMA_THREAD_DIAG>")
+    endif()
+endfunction()
+
+function(forma_link_sanitizers target)
+    if(TARGET forma_sanitizers)
+        target_link_libraries(${target} PRIVATE forma_sanitizers)
+    endif()
+endfunction()
+
+# Копирует рядом с exe все runtime-DLL транзитивных динамических зависимостей
+# (FormaGUI.dll и — при FORMA_SDL_STATIC=OFF — SDL3.dll). Для статических
+# потребителей список пуст: $<IF:$<BOOL:...>> подменяет copy_if_different на
+# no-op `true`, чтобы команда не упала на пустом списке.
+function(forma_copy_runtime_dlls target)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E $<IF:$<BOOL:$<TARGET_RUNTIME_DLLS:${target}>>,copy_if_different,true>
+                $<TARGET_RUNTIME_DLLS:${target}>
+                $<TARGET_FILE_DIR:${target}>
+        COMMAND_EXPAND_LISTS)
+endfunction()
+
+# --- Библиотека FormaGUI: SHARED и STATIC из одного списка исходников ----
+# Отдельная компиляция исходников для каждого варианта разрешена и нужна:
+# SHARED определяет FORMA_BUILD (dllexport/visibility), STATIC — FORMA_STATIC
+# (без экспортно-импортных декораций). OBJECT-библиотеки не используются.
+
+if(FORMA_BUILD_SHARED)
+    add_library(FormaGUI SHARED ${FORMA_LIBRARY_SOURCES_ABS})
+    add_library(FormaGUI::Shared ALIAS FormaGUI)
+    # Обратная совместимость со старыми потребителями.
+    add_library(FormaGUI::FormaGUI ALIAS FormaGUI)
+
+    target_include_directories(FormaGUI
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/includes>
+            $<INSTALL_INTERFACE:include>
+        PRIVATE
+            # Внутренние заголовки подключаются как "core/…/*.h" от корня src/.
+            ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+    target_compile_definitions(FormaGUI PRIVATE FORMA_BUILD)
+
+    # SDL3 и GL прячутся внутрь DLL: потребителям ничего из этого не нужно.
+    target_link_libraries(FormaGUI
+        PRIVATE
+            ${FORMA_SDL_TARGET}
+            $<$<PLATFORM_ID:Windows>:opengl32>
+            $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+
+    forma_link_sanitizers(FormaGUI)
+    forma_target_flags(FormaGUI)
+
+    # GCC резолвит _Thread_local через emutls: без этого флага FormaGUI.dll
+    # импортирует libgcc_s_seh-1.dll (единственный сторонний runtime), а .so
+    # получает libgcc_s.so.1 в DT_NEEDED. Флаг PRIVATE: политика линковки
+    # потребителя не затрагивается.
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        target_link_options(FormaGUI PRIVATE -static-libgcc)
+    endif()
+
+    # Windows: рантайм-артефакт называется FormaGUI.dll (MinGW по умолчанию
+    # добавляет префикс "lib" даже к DLL). На non-Windows остаётся libFormaGUI.so.
+    if(WIN32)
+        set_target_properties(FormaGUI PROPERTIES PREFIX "")
+    endif()
+
+    set_target_properties(FormaGUI PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        OUTPUT_NAME FormaGUI
+        EXPORT_NAME Shared
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR})
+endif()
+
+if(FORMA_BUILD_STATIC)
+    add_library(FormaGUIStatic STATIC ${FORMA_LIBRARY_SOURCES_ABS})
+    add_library(FormaGUI::Static ALIAS FormaGUIStatic)
+
+    target_include_directories(FormaGUIStatic
+        PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/includes>
+            $<INSTALL_INTERFACE:include>
+        PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+    # FORMA_STATIC убирает dllexport/dllimport и у самой библиотеки, и у
+    # статических потребителей, поэтому PUBLIC.
+    target_compile_definitions(FormaGUIStatic PUBLIC FORMA_STATIC)
+
+    # Статическая библиотека обязана транслировать зависимости конечному
+    # приложению: SDL3 (статический), GL и системные библиотеки SDL.
+    target_link_libraries(FormaGUIStatic
+        PUBLIC
+            ${FORMA_SDL_TARGET}
+            $<$<PLATFORM_ID:Windows>:opengl32>
+            $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+
+    forma_link_sanitizers(FormaGUIStatic)
+    forma_target_flags(FormaGUIStatic)
+
+    # Windows: импорт-библиотека SHARED-варианта называется
+    # libFormaGUI.dll.a; у статической .a собственное имя, чтобы ни при
+    # каком генераторе имена не столкнулись. На non-Windows — libFormaGUI.a.
+    set_target_properties(FormaGUIStatic PROPERTIES
+        C_VISIBILITY_PRESET hidden
+        EXPORT_NAME Static)
+    if(WIN32)
+        set_target_properties(FormaGUIStatic PROPERTIES OUTPUT_NAME FormaGUIStatic)
+    endif()
+endif()
+
+# --- Демо и тесты ---------------------------------------------------------
+
+if(FORMA_BUILD_DEMOS)
+    add_subdirectory(demos)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
+
+# --- Install: публичный пакет FormaGUI ------------------------------------
+# Публичный API — заголовки src/includes/forma; внутренних типов Nuklear,
+# GLAD и SDL в публичных заголовках нет, поэтому потребителям достаточно
+# include/forma. Экспорт содержит только включённые варианты (EXPORT_NAME
+# задаёт имена FormaGUI::Shared / FormaGUI::Static).
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+set(FORMA_INSTALL_TARGETS "")
+if(FORMA_BUILD_SHARED)
+    list(APPEND FORMA_INSTALL_TARGETS FormaGUI)
+endif()
+if(FORMA_BUILD_STATIC)
+    list(APPEND FORMA_INSTALL_TARGETS FormaGUIStatic)
+endif()
+
+install(TARGETS ${FORMA_INSTALL_TARGETS} EXPORT FormaGUITargets
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+
+install(DIRECTORY src/includes/forma/
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/forma
+    FILES_MATCHING PATTERN "*.h")
+
+set(FORMA_INSTALL_CMAKEDIR "${CMAKE_INSTALL_LIBDIR}/cmake/FormaGUI")
+
+install(EXPORT FormaGUITargets
+    FILE FormaGUITargets.cmake
+    NAMESPACE FormaGUI::
+    DESTINATION ${FORMA_INSTALL_CMAKEDIR})
+
+# Флаг подставляется в FormaGUIConfig: включает find_dependency(SDL3) для
+# потребителей FormaGUI::Static (см. комментарий в FormaGUIConfig.cmake.in).
+if(FORMA_BUILD_STATIC)
+    set(FORMA_CONFIG_HAS_STATIC TRUE)
+endif()
+
+configure_package_config_file(
+    cmake/FormaGUIConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/FormaGUIConfig.cmake"
+    INSTALL_DESTINATION ${FORMA_INSTALL_CMAKEDIR})
+
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/FormaGUIConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion)
+
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/FormaGUIConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/FormaGUIConfigVersion.cmake"
+    DESTINATION ${FORMA_INSTALL_CMAKEDIR})
+
+# --- CPack: дистрибутив SDK -----------------------------------------------
+# `cpack` пакует ровно то, что ставит `cmake --install`: публичные заголовки,
+# SHARED/STATIC, CMake-пакет (с SDL3 для статических потребителей) и
+# runtime-DLL. Install-правил для исходников, тестов и демок не существует,
+# поэтому в архив они попасть не могут.
+# Файл: FormaGUI-<версия>-<система>-<архитектура>.zip / .tar.gz
+
+if(WIN32)
+    set(CPACK_GENERATOR "ZIP")
+else()
+    set(CPACK_GENERATOR "TGZ")
+endif()
+
+string(TOLOWER "${CMAKE_SYSTEM_NAME}" FORMA_CPACK_SYSTEM)
+set(CPACK_PACKAGE_NAME "FormaGUI")
+set(CPACK_PACKAGE_VENDOR "FormaGUI project")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+    "FormaGUI C17 SDK: immediate-mode GUI framework with a retained widget tree (Nuklear fork + SDL3 + OpenGL 3.3)")
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_PACKAGE_FILE_NAME
+    "FormaGUI-${PROJECT_VERSION}-${FORMA_CPACK_SYSTEM}-${CMAKE_SYSTEM_PROCESSOR}")
+
+include(CPack)

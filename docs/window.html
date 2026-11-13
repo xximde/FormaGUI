@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Окно FormaGUI: FormaWindowConfig, DPI, render loop и custom titlebar"><title>Окно — FormaGUI</title><link rel="stylesheet" href="styles.css"></head>
+<body data-page="window.html"><div class="layout"><aside class="sidebar" id="sidebar"><div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+<label for="search-input" class="small-note">Глобальный поиск</label><input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…"><div class="search-status" id="search-status" aria-live="polite"></div><div id="search-results" class="search-results"></div><div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
+<nav aria-label="Основная навигация"><div class="nav-heading">Руководство</div><a href="index.html">Обзор</a><a href="getting-started.html">Начало работы</a><a href="window.html">Окно</a><a href="architecture.html">Архитектура</a><a href="layout.html">Компоновка и размеры</a><a href="containers.html">Вложенные контейнеры</a><a href="widgets.html">Виджеты</a>
+                <a href="declarative.html">Декларативный UI</a><a href="screens-overlays.html">Экраны и всплывающие элементы</a><a href="resources-lifecycle.html">Владение и жизненный цикл</a><a href="examples.html">Примеры</a><div class="nav-heading">Справочник</div><a href="configurations.html">Конфигурации</a><a href="api.html">Справочник API</a><a href="known-issues.html">Известные проблемы</a></nav></aside>
+<main><div class="content"><h1>Окно и <code>FormaWindowConfig</code></h1>
+<p>Окно — владелец ресурсов и поверхность для одного пользовательского root layout-контейнера. Все виджеты, изображения и шрифты создаются для конкретного <code>FormaWindow</code>. В отличие от конфигураций виджетов, <code>FormaWindowConfig</code> не является partial-update: он читается целиком только при создании.</p>
+<h2 id="window-config">Поля конфигурации</h2>
+<table><thead><tr><th>Поле</th><th>Назначение и допустимые значения</th><th>Ноль / значение по умолчанию</th></tr></thead><tbody>
+<tr><td><code id="cf-FormaWindowConfig-title">const char *title</code></td><td>Заголовок native-окна; передаётся платформенному слою при создании окна, FormaGUI его не копирует и не хранит.</td><td><code>NULL</code> не проверяется и не отвергается: SDL3 в этом случае заголовок вовсе не устанавливает, и читаемый заголовок остаётся пустым. Любая непустая строка безопаснее для переносимости.</td></tr>
+<tr><td><code id="cf-FormaWindowConfig-width">int width</code>, <code id="cf-FormaWindowConfig-height">int height</code></td><td>Начальный размер клиентской области в логических window coordinates. Оба значения обязаны быть строго положительными и попадать в min/max.</td><td>Обязательны; ноль и отрицательные значения приводят к <code>NULL</code>.</td></tr>
+<tr><td><code id="cf-FormaWindowConfig-min_width">int min_width</code>, <code id="cf-FormaWindowConfig-min_height">int min_height</code></td><td>Нижняя граница клиентской области по каждой оси. Неотрицательна и не больше соответствующего max, если max задан.</td><td><code>0</code> — ограничения нет.</td></tr>
+<tr><td><code id="cf-FormaWindowConfig-max_width">int max_width</code>, <code id="cf-FormaWindowConfig-max_height">int max_height</code></td><td>Верхняя граница клиентской области. Неотрицательна, не меньше min и начального размера.</td><td><code>0</code> — ограничения нет.</td></tr>
+<tr><td><code id="cf-FormaWindowConfig-resizable">bool resizable</code></td><td>Добавляет native-флаг изменяемого размера. Ограничения min/max всё равно передаются платформе.</td><td><code>false</code> после нулевой инициализации.</td></tr>
+<tr><td><code id="cf-FormaWindowConfig-root_color">FormaColor root_color</code></td><td>Фон корневой GUI-области. Учитывается только при <code>root_color.set == true</code>.</td><td>Если не задан: <code>forma_rgb(24, 24, 24)</code>. Прозрачный или чёрный цвет задавайте через конструктор, а не нулевой структурой.</td></tr>
+</tbody></table>
+<div class="callout warning"><strong>Проверка атомарна до создания backend.</strong> <code>forma_window_create</code> вернёт <code>NULL</code>, если config равен <code>NULL</code>, размер неположителен, граница отрицательна, min больше max или начальный размер выходит за заданные границы. После этого возможны также ошибки среды выполнения, памяти, SDL/OpenGL или инициализации дерева.</div>
+<h2 id="dpi-client-area">DPI и клиентская область</h2>
+<p><code>width</code>, <code>height</code> и границы задаются для клиентской области, без системной рамки и заголовка, в логических координатах окна. Платформенный слой создаёт окно с высокой плотностью пикселей и переводит эти размеры в физические по масштабу дисплея. Компоновка, метрики и позиции Float остаются в логических GUI-пикселях; буфер кадра и атлас глифов масштабируются отдельно. При изменении DPI backend обновляет viewport и при необходимости перестраивает шрифты.</p>
+<h2 id="minimal-window">Минимальное приложение</h2>
+<pre><code>#include &lt;forma/forma.h&gt;
+
+int main(void) {
+    FormaWindow *window = forma_window_create(forma_window_config(
+        .title = "FormaGUI",
+        .width = 960,
+        .height = 640,
+        .min_width = 480,
+        .min_height = 320,
+        .resizable = true,
+        .root_color = forma_rgb(24, 24, 24)
+    ));
+    if (!window) return 1;
+
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(),
+        .height = forma_size_fill(),
+        .padding = forma_metric(16.0f),
+        .spacing = forma_metric(8.0f)
+    ));
+    FormaWidget *label = forma_label_create(window, forma_label_config(
+        .text = "Приложение запущено"
+    ));
+    if (!root || !label || !forma_window_set_root(window, root) ||
+        !forma_widget_add(root, label)) {
+        forma_window_destroy(window);
+        return 1;
+    }
+
+    while (forma_window_is_open(window)) forma_window_render(window);
+    forma_window_destroy(window); /* освобождает оставшиеся объекты окна */
+    return 0;
+}</code></pre>
+<h2 id="window-root">Единственный root</h2>
+<p><code>forma_window_set_root</code> назначает единственный корневой layout-контейнер. Root должен быть создан для того же Window, поддерживать роль корневого контейнера (layout root) и ещё не находиться в дереве. В текущей реализации такой признак подтверждён у <code>FormaBox</code> и <code>FormaFloat</code>; листовой виджет назначить root нельзя.</p>
+<p>Window выделяет root всю логическую клиентскую область. Внешние padding, spacing и border Nuklear к области root не добавляются. Значения <code>width</code> и <code>height</code> самого root не переписываются, но размер области root не определяют. Внутреннюю компоновку выполняет сам контейнер: свойства Box/Float, включая padding, background, radius и доступные конкретному классу spacing или scrolling, продолжают действовать по его обычному контракту.</p>
+<p>Повторное назначение того же живого root успешно и ничего не меняет. При успешном назначении другого root прежний root и всё его поддерево уничтожаются; сохранённые указатели на них становятся недействительными. Передача <code>NULL</code> уничтожает текущий root и оставляет окно без пользовательского содержимого. Новый root сначала присоединяется к дереву, поэтому ошибка назначения сохраняет прежний root.</p>
+<p><code>forma_window_get_root</code> возвращает принадлежащий Window указатель на текущий root. Он возвращает <code>NULL</code>, если root отсутствует, Window ожидает уничтожения или root уже ожидает удаления. Во время render <code>forma_window_set_root</code> возвращает <code>false</code>; удаление root через <code>forma_widget_delete</code> разрешено и может быть отложено до конца кадра.</p>
+<div class="callout warning"><strong>Root нельзя отсоединять или присоединять.</strong> <code>forma_widget_detach</code> и <code>forma_widget_attach</code> отклоняют Window root. Для удаления используйте <code>forma_widget_delete(root)</code> или <code>forma_window_set_root(window, NULL)</code>; для замены — <code>forma_window_set_root(window, new_root)</code>.</div>
+<h2 id="lifecycle">Runtime и время жизни</h2>
+<p>Текущая реализация допускает только одно живое окно процесса: попытка создать второе возвращает <code>NULL</code>. <code>forma_window_destroy(NULL)</code> безопасен. Уничтожение окна освобождает его всплывающие элементы, дерево, менеджеров экранов, оставшиеся виджеты, изображения, шрифты и platform window. Не используйте их указатели после этого.</p>
+<p><code>forma_window_render</code> обрабатывает события и рисует один кадр. Повторный вход игнорируется. Событие <code>SDL_EVENT_QUIT</code> закрывает окно так же, как запрос закрытия заголовка: устанавливается тот же флаг close_requested, поэтому QUIT и запрос закрытия в одной пачке событий дают одно закрытие. События мыши, клавиатуры, текста, фокуса, ресайза и закрытия, пришедшие от других SDL-окон процесса (ненулевой windowID, не совпадающий с окном), пропускаются целиком и не доходят ни до маршрутизации, ни до Nuklear. Вызванное во время отрисовки или из обработчика уничтожение Window только ставит флаги: <code>destroy_pending = true</code> и <code>open = false</code> (<code>forma_window.c:94-105</code>), поэтому цикл на <code>forma_window_is_open</code> завершается немедленно. Память при этом не освобождается: <code>forma_window_render</code> при <code>destroy_pending</code> выходит, ничего не убирая, а настоящий cleanup делает повторный вызов <code>forma_window_destroy</code> уже вне кадра (<code>forma_window.c:90-107</code>, пример цикла — <code>demos/basic/main.c</code>). Назначение или замена root и назначение titlebar во время отрисовки возвращают <code>false</code>.</p>
+<h2 id="thread-model">Потоковая модель</h2>
+<p>FormaGUI держит один runtime на процесс, а runtime — одного потока-владельца (owner-thread). Владелец закрепляется в момент успешного <a href="api.html#forma_window_create">forma_window_create</a> — это поток, из которого окно было создано. Перенос владельца на другой поток отсутствует: после полного shutdown (уничтожение окна) владелец сбрасывается, и новый <code>forma_window_create</code> из любого потока закрепляет его заново.</p>
+<p>Все UI-only входы публичного API — конструкторы, setter'ы, getter'ы, подписки, popup/recycler/screen/declarative-входы, <code>forma_window_render</code>/<code>forma_window_wait_event</code>/<code>forma_window_invalidate</code>/<code>forma_window_destroy</code> — обязаны вызываться из потока-владельца. Проверка выполняется до первого доступа к GUI-объектам: указатели Window/виджетов не разыменовываются, конфигурации и out-параметры не читаются, аллокаций нет, колбэки не вызываются, SDL/GL не затрагивается. Формы отказа фиксированы: <code>bool</code>-входы возвращают <code>false</code>, возвращающие указатель — <code>NULL</code>, подписки — <code>0</code>, числовые getter'ы — задокументированный fallback (например, <code>forma_recycler_get_count</code> — <code>0</code>), структурные getter'ы — задокументированный default (<code>forma_widget_get_layout</code> — <code>auto/auto</code>, как для NULL-виджета), <code>void</code>-входы — no-op, конструкторы — отказ без аллокаций, деструкторы — отказ без освобождения. Declarative UI возвращает <code>FormaUIResult</code> с кодом <a href="api.html#v-FORMA_UI_ERR_THREAD">FORMA_UI_ERR_THREAD</a>. Проверка активна и в Release-сборке; в Debug-сборке отказ дополнительно печатает имя API и ID потоков в stderr (лимит 32 сообщений на процесс).</p>
+<p>Исключения по потокам:</p>
+<ul>
+<li><a href="api.html#forma_window_post">forma_window_post</a> — единственный явно разрешённый межпоточный вход: ставит задачу <code>FormaWindowTaskFn</code> в потокобезопасную очередь Window из любого потока. Задача выполняется в потоке-владельце в начале следующего рендера, до dispatch событий кадра и traversal, и имеет полный доступ к API Window. Очередь FIFO, порядок постов сохраняется; выполнение задач помечает кадр нужным, поэтому цикл на <a href="api.html#forma_window_wait_event">forma_window_wait_event</a> просыпается для такого кадра (wakeup через платформенное событие). Задача не должна уничтожать Window синхронно — разрушение из задачи откладывается штатным образом, а оставшиеся задачи кадра пропускаются. Контракт не изменился: приложение обязано остановить продюсеров и дождаться их завершения (join) до <code>forma_window_destroy</code>; конкурентный post во время уничтожения не делает destroy безопасным — это запрещённое использование.</li>
+<li><code>forma_window_create</code> — точка допуска lifecycle: попытка создания окна из конкурентных потоков разрешает ровно один вызов (первый), остальные немедленно получают <code>NULL</code> без ожидания и без обращения к состоянию чужого старта. Пока runtime активен, любой новый <code>forma_window_create</code> (в том числе из потока-владельца) возвращает <code>NULL</code> — одно окно на процесс.</li>
+<li>Чистые функции — <code>forma_version</code>, <code>forma_version_string</code>, <code>forma_ui_error_name</code>, <code>forma_widget_name_valid</code> — не трогают GUI-состояние и разрешены из любого потока.</li>
+</ul>
+<p>Требования к shutdown: worker-потоки, постящие задачи, останавливаются и присоединяются (join) до <code>forma_window_destroy</code> — сами окна не сигнализируют продюсерам и не ждут их. Уничтожать окно, вызывать render/wait_event и любые UI-only входы из чужого потока нельзя; после уничтожения owner сброшен, любые UI-вызовы (в том числе со старыми указателями) безопасно отклоняются по потоку, но это не делает произвольные висячие указатели безопасными в остальном.</p>
+<p>Время жизни указателей: указатели на виджеты, popup, font и image заимствованы у Window и действительны до уничтожения соответствующего объекта через API или до уничтожения Window. Указатели на строки, возвращаемые getter'ами (<code>forma_widget_get_name</code>, <code>forma_screen_manager_get_active</code>), и конфигурации, возвращаемые <code>*_get</code>-входами, заимствованы/копируются по правилам соответствующего API и недействительны после изменения или уничтожения источника. <code>forma_window_post</code> не берёт владение задачей и <code>userdata</code>: к моменту выполнения задачи оба должны оставаться живы — window не управляет их временем жизни.</p>
+<p>Пределы гарантий: проверка потока защищает от межпоточного вызова публичного UI API — она не делает безопасным произвольный некорректный C-код (использование указателя после освобождения на потоке-владельце, уничтожение объекта из его собственного колбэка вне предусмотренных механизмов отложенного уничтожения и т.п.). TSan-проверка конкурентных путей на Windows недоступна; race-free допуска построен на C17-атомиках и проверен тестами конкурентного bootstrap.</p>
+<h2 id="custom-titlebar">Custom titlebar</h2>
+<p>Сначала добавьте видимый виджет того же окна в дерево, затем передайте его в <code>forma_window_set_custom_titlebar</code>. Успех отключает системные декорации, а прямоугольник виджета становится native draggable region. Интерактивные дочерние виджеты перекрывают область; для перетаскивания над конкретным дочерним виджетом вызовите <code>forma_widget_set_draggable(child, true)</code>. Передача <code>NULL</code> или уничтожение titlebar возвращает native decorations. Скрытие titlebar само по себе decorations не возвращает.</p>
+<pre><code>FormaWidget *root = forma_box_create(window, forma_box_config(
+    .direction = forma_box_direction(FORMA_BOX_VERTICAL)
+));
+FormaWidget *bar = forma_box_create(window, forma_box_config(
+    .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+    .width = forma_size_fill(), .height = forma_size_fixed(36.0f)
+));
+if (root &amp;&amp; bar &amp;&amp; forma_window_set_root(window, root) &amp;&amp;
+    forma_widget_add(root, bar)) {
+    if (!forma_window_set_custom_titlebar(window, bar)) { /* обработать отказ */ }
+}</code></pre>
+<p>См. также <a href="configurations.html">конфигурационные типы</a>, <a href="widgets.html">создание виджетов</a>, <a href="resources-lifecycle.html">ownership</a> и <a href="api.html#header-forma_window">точные контракты функций Window</a>.</p>
+<footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer></div></main><aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside></div><button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button><script src="search-index.js"></script><script src="ui.js"></script><script src="search.js"></script></body></html>

@@ -1,0 +1,1193 @@
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <limits.h>
+#include <stdint.h>
+
+#include <SDL3/SDL.h>
+#include <glad/gl.h>
+#include "platform/forma_gl_unpack_internal.h"
+
+#include "nuklear_config.h"
+#include <nuklear/nuklear.h>
+#include <nuklear/nuklear_sdl3_gl3.h>
+
+#include "platform/platform.h"
+
+#include <stb/stb_image.h>
+
+#define FORMA_WINDOW_RESIZE_BORDER 6
+
+#define FORMA_SCROLLBAR_DEFAULT_SIZE 10.0f
+#define FORMA_SCROLLBAR_DEFAULT_THICKNESS 4.0f
+#define FORMA_SCROLLBAR_DEFAULT_END_PADDING 8.0f
+#define FORMA_SCROLLBAR_DEFAULT_TRACK_RADIUS 5.0f
+#define FORMA_SCROLLBAR_DEFAULT_CURSOR_RADIUS 2.0f
+
+#define FORMA_SLIDER_DEFAULT_HEIGHT 4.0f
+#define FORMA_SLIDER_DEFAULT_CURSOR_SIZE 16.0f
+#define FORMA_SLIDER_DEFAULT_TRACK_RADIUS 4.0f
+
+/* Кадровый staging текстового события (0.9.1 §1): полный текст целиком в
+ * границах FORMA_TEXT_STAGE_BYTES (raw-снапшот режет длинные тексты),
+ * captured - вошла ли запись в снапшот. Усечение длинных коммитов - только
+ * по границе UTF-8 (R04). */
+#define FORMA_TEXT_STAGE_BYTES 256
+typedef struct {
+	char text[FORMA_TEXT_STAGE_BYTES];
+	unsigned length;
+	bool captured;
+} FormaStagedText;
+
+struct FormaPlatformFont {
+	struct nk_font *font;
+	/* P11: членство поколения — font_set проверяет owner+generation за O(1)
+	 * вместо прохода по массиву fonts. */
+	FormaPlatformWindow *owner;
+	uint64_t generation;
+};
+
+struct FormaPlatformImage {
+	GLuint texture;
+	struct nk_image image;
+	int width;
+	int height;
+};
+
+struct FormaPlatformWindow {
+	SDL_Window *handle;
+	SDL_GLContext context;
+	struct nk_context *nk;
+
+	float ui_scale;
+	int min_width, min_height, max_width, max_height;
+
+	FormaPlatformFont *fonts;
+	size_t font_count;
+	FormaPlatformFontConfig *font_configs;
+	float font_raster_scale;
+	struct nk_font *default_font;
+	/* P11: поколение набора fonts — растёт на каждом успешном build. */
+	uint64_t fonts_generation;
+
+	FormaPlatformHitRegion *hit_regions;
+	size_t hit_region_count;
+	size_t hit_region_capacity;
+
+	FormaRawEvent *raw_events;
+	size_t raw_event_count;
+	size_t raw_event_capacity;
+	bool raw_event_oom;
+	/* Предыдущее SDL-событие потока было motion: коалесценция допустима
+	 * только для смежных в SDL-потоке motion; любое другое событие
+	 * (записываемое или нет) разрывает серию. */
+	bool raw_event_stream_last_move;
+
+	/*
+	 * Кадровый staging текстового ввода (0.9.1 §1): текстовые события
+	 * больше не кормятся в Nuklear при pump - очередь текста собирается
+	 * после dispatch (per-event prevent). Полный текст хранится независимо
+	 * от raw-снапшота (тот режет длинные тексты); captured - вошла ли
+	 * запись в raw-снапшот и потому подвержена prevent (записи вне
+	 * снапшота вставляются всегда). Записи сверх FORMA_TEXT_STAGE_MAX
+	 * не staged и не вставляются (снапшотный лимит кадра); R04: усечённые
+	 * и вытесненные записи считаются в staged_text_overflow - переполнение
+	 * не теряется молча. Счётчики кадровые, сбрасываются в frame_begin.
+	 */
+	FormaStagedText staged_texts[FORMA_TEXT_STAGE_MAX];
+	size_t staged_text_count;
+	unsigned staged_text_overflow;
+
+	Uint64 last_frame_ticks;
+
+	bool resizable;
+	bool custom_titlebar;
+	bool close_requested;
+
+	/*
+	 * E1: событие, потреблённое блокирующим wait_event. frame_begin
+	 * обрабатывает его первым — порядок очереди сохраняется без
+	 * пере-постановки в хвост. wakeup_event_type — зарегистрированный
+	 * SDL_RegisterEvents тип для forma_platform_wakeup (0 — wakeup
+	 * недоступен).
+	 */
+	SDL_Event pending_event;
+	bool pending_valid;
+	Uint32 wakeup_event_type;
+};
+
+struct FormaPlatformLock {
+	SDL_Mutex *mutex;
+};
+
+/*
+ * Текстовые диапазоны запекаются для каждого font. Icon-диапазоны добавляются
+ * только к font'ам, загруженным с FORMA_FONT_GLYPHS_ICONS: иначе каждый
+ * текстовый font платит за ~11k иконочных глифов в atlas.
+ */
+static const nk_rune forma_platform_font_ranges_text[] = {
+	0x0020, 0x00FF,   /* Latin */
+	0x0400, 0x052F,   /* Cyrillic */
+	0x2000, 0x206F,   /* General Punctuation */
+
+	0
+};
+
+static const nk_rune forma_platform_font_ranges_icons[] = {
+	0x0020, 0x00FF,   /* Latin */
+	0x0400, 0x052F,   /* Cyrillic */
+	0x2000, 0x206F,   /* General Punctuation */
+
+	0xE5FA, 0xE6B7,   /* Seti-UI + Custom */
+	0xE700, 0xE8EF,   /* Devicons */
+	0xEA60, 0xEC1E,   /* Codicons */
+	0xED00, 0xF2FF,   /* Font Awesome, Octicons и другие */
+	0xF300, 0xF381,   /* Weather Icons */
+	0xF400, 0xF533,   /* Octicons */
+	0xF0001, 0xF1AF0, /* Material Design Icons */
+
+	0
+};
+
+static bool forma_platform_make_context_current(FormaPlatformWindow *window) {
+	if (!window || !window->handle || !window->context) return false;
+	if (SDL_GL_GetCurrentWindow() == window->handle && SDL_GL_GetCurrentContext() == window->context) return true;
+	return SDL_GL_MakeCurrent(window->handle, window->context);
+}
+
+static float forma_platform_get_ui_scale(SDL_Window *handle) {
+	float display_scale = SDL_GetWindowDisplayScale(handle);
+	float pixel_density = SDL_GetWindowPixelDensity(handle);
+
+	if (!isfinite(display_scale) || !isfinite(pixel_density) || display_scale <= 0.0f || pixel_density <= 0.0f) return 1.0f;
+
+	float scale = display_scale / pixel_density;
+	return isfinite(scale) && scale > 0.0f ? scale : 1.0f;
+}
+
+static float forma_platform_font_raster_scale(SDL_Window *handle) {
+	float density = SDL_GetWindowPixelDensity(handle);
+	float display_scale = SDL_GetWindowDisplayScale(handle);
+	if (!isfinite(density) || density <= 0.0f || !isfinite(display_scale) || display_scale <= 0.0f) return 1.0f;
+	return display_scale;
+}
+
+static void forma_platform_font_configs_free(FormaPlatformFontConfig *configs, size_t count) {
+	if (!configs) return;
+	for (size_t i = 0; i < count; i++) free((void *)configs[i].path);
+	free(configs);
+}
+
+static FormaPlatformFontConfig *forma_platform_font_configs_copy(const FormaPlatformFontConfig *configs, size_t count) {
+	if (!count) return NULL;
+	if (count > SIZE_MAX / sizeof(*configs)) return NULL;
+	FormaPlatformFontConfig *copy = calloc(count, sizeof(*copy));
+	if (!copy) return NULL;
+	for (size_t i = 0; i < count; i++) {
+		size_t length = strlen(configs[i].path);
+		if (length == SIZE_MAX) { forma_platform_font_configs_free(copy, count); return NULL; }
+		char *path = malloc(length + 1);
+		if (!path) { forma_platform_font_configs_free(copy, count); return NULL; }
+		memcpy(path, configs[i].path, length + 1);
+		copy[i].path = path;
+		copy[i].size = configs[i].size;
+		copy[i].glyphs = configs[i].glyphs;
+	}
+	return copy;
+}
+
+static void forma_platform_font_apply_scale(struct nk_font *font, float logical_size, float raster_scale) {
+	font->scale = 1.0f / raster_scale;
+	font->handle.height = logical_size;
+}
+
+static SDL_HitTestResult SDLCALL forma_platform_hit_test(SDL_Window *handle, const SDL_Point *point, void *userdata) {
+	FormaPlatformWindow *window = userdata;
+	if (!window || !window->custom_titlebar || !point) return SDL_HITTEST_NORMAL;
+
+	if (window->resizable) {
+		int width;
+		int height;
+
+		if (SDL_GetWindowSize(handle, &width, &height)) {
+			const int border = FORMA_WINDOW_RESIZE_BORDER;
+
+			bool left = point->x >= 0 && point->x < border;
+			bool right = point->x >= width - border && point->x < width;
+			bool top = point->y >= 0 && point->y < border;
+			bool bottom = point->y >= height - border && point->y < height;
+
+			if (top && left) return SDL_HITTEST_RESIZE_TOPLEFT;
+			if (top && right) return SDL_HITTEST_RESIZE_TOPRIGHT;
+			if (bottom && left) return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+			if (bottom && right) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+			if (top) return SDL_HITTEST_RESIZE_TOP;
+			if (bottom) return SDL_HITTEST_RESIZE_BOTTOM;
+			if (left) return SDL_HITTEST_RESIZE_LEFT;
+			if (right) return SDL_HITTEST_RESIZE_RIGHT;
+		}
+	}
+
+	float x = (float)point->x / window->ui_scale;
+	float y = (float)point->y / window->ui_scale;
+
+
+	for (size_t i = window->hit_region_count; i > 0; i--) {
+		const FormaPlatformHitRegion *region = &window->hit_regions[i - 1];
+
+		if (x < region->x || y < region->y || x >= region->x + region->width || y >= region->y + region->height) continue;
+		return region->draggable ? SDL_HITTEST_DRAGGABLE : SDL_HITTEST_NORMAL;
+	}
+
+	return SDL_HITTEST_NORMAL;
+}
+
+static void forma_platform_apply_scrollbar_defaults(struct nk_style_scrollbar *style, struct nk_vec2 padding) {
+	struct nk_color transparent = nk_rgba(0, 0, 0, 0);
+
+	style->normal = nk_style_item_color(transparent);
+	style->hover = nk_style_item_color(transparent);
+	style->active = nk_style_item_color(transparent);
+
+	style->cursor_normal = nk_style_item_color(transparent);
+	style->cursor_hover = nk_style_item_color(nk_rgba(130, 130, 144, 205));
+	style->cursor_active = nk_style_item_color(nk_rgba(155, 155, 170, 240));
+
+	style->border = 0.0f;
+	style->rounding = FORMA_SCROLLBAR_DEFAULT_TRACK_RADIUS;
+	style->border_cursor = 0.0f;
+	style->rounding_cursor = FORMA_SCROLLBAR_DEFAULT_CURSOR_RADIUS;
+	style->padding = padding;
+	style->show_buttons = nk_false;
+}
+
+static void forma_platform_apply_slider_defaults(struct nk_style_slider *style) {
+	struct nk_color transparent = nk_rgba(0, 0, 0, 0);
+
+	style->normal = nk_style_item_color(transparent);
+	style->hover = nk_style_item_color(transparent);
+	style->active = nk_style_item_color(transparent);
+
+	style->bar_normal = nk_rgb(48, 48, 48);
+	style->bar_hover = nk_rgb(48, 48, 48);
+	style->bar_active = nk_rgb(48, 48, 48);
+	style->bar_filled = nk_rgb(80, 100, 220);
+
+	style->cursor_normal = nk_style_item_color(nk_rgb(160, 160, 160));
+	style->cursor_hover = nk_style_item_color(nk_rgb(92, 112, 232));
+	style->cursor_active = nk_style_item_color(nk_rgb(68, 88, 208));
+
+	style->border = 0.0f;
+	style->rounding = FORMA_SLIDER_DEFAULT_TRACK_RADIUS;
+	style->bar_height = FORMA_SLIDER_DEFAULT_HEIGHT;
+	style->padding = nk_vec2(0.0f, 0.0f);
+	style->spacing = nk_vec2(0.0f, 0.0f);
+	style->cursor_size = nk_vec2(FORMA_SLIDER_DEFAULT_CURSOR_SIZE, FORMA_SLIDER_DEFAULT_CURSOR_SIZE);
+}
+
+static void forma_platform_apply_defaults(struct nk_context *nk) {
+	float inset = (FORMA_SCROLLBAR_DEFAULT_SIZE - FORMA_SCROLLBAR_DEFAULT_THICKNESS) * 0.5f;
+
+	nk->style.window.scrollbar_size = nk_vec2(FORMA_SCROLLBAR_DEFAULT_SIZE, FORMA_SCROLLBAR_DEFAULT_SIZE);
+	forma_platform_apply_scrollbar_defaults(&nk->style.scrollv, nk_vec2(inset, FORMA_SCROLLBAR_DEFAULT_END_PADDING));
+	forma_platform_apply_scrollbar_defaults(&nk->style.scrollh, nk_vec2(FORMA_SCROLLBAR_DEFAULT_END_PADDING, inset));
+	forma_platform_apply_slider_defaults(&nk->style.slider);
+
+	/*
+	 * Multiline edit: nk_style_default скопировал style->scrollv в
+	 * edit.scrollbar ДО применения темы, поэтому визуализация
+	 * вертикального scrollbar'а edit остаётся в stock-стиле Nuklear.
+	 * Механика (offset, wheel, thumb drag) остаётся за Nuklear —
+	 * синхронизируется только стиль. padding.y = 0: собственный
+	 * renderer FormaGUI не делает along-axis inset thumb'а, а
+	 * nk_do_scrollbarv вычитает border+padding из thumb'а.
+	 */
+	nk->style.edit.scrollbar = nk->style.scrollv;
+	nk->style.edit.scrollbar.padding.y = 0.0f;
+}
+
+bool forma_platform_runtime_start(void) { return SDL_InitSubSystem(SDL_INIT_VIDEO); }
+
+void forma_platform_runtime_stop(void) { SDL_QuitSubSystem(SDL_INIT_VIDEO); }
+
+uint64_t forma_platform_current_thread_id(void) { return (uint64_t)SDL_GetCurrentThreadID(); }
+
+static float forma_platform_initial_ui_scale(void) {
+	SDL_DisplayID display = SDL_GetPrimaryDisplay();
+	if (!display) return 1.0f;
+
+	float scale = SDL_GetDisplayContentScale(display);
+	return isfinite(scale) && scale > 0.0f ? scale : 1.0f;
+}
+
+static int forma_platform_scale_dimension(int value, float scale) {
+	if (value <= 0) return value;
+	double result = round((double)value * scale);
+	return result > INT_MAX ? INT_MAX : (int)result;
+}
+
+
+static bool forma_platform_apply_window_limits(FormaPlatformWindow *window, float scale) {
+	if (!window || !window->handle) return false;
+	int min_width = forma_platform_scale_dimension(window->min_width, scale);
+	int min_height = forma_platform_scale_dimension(window->min_height, scale);
+	int max_width = forma_platform_scale_dimension(window->max_width, scale);
+	int max_height = forma_platform_scale_dimension(window->max_height, scale);
+	if (max_width && min_width > max_width) max_width = min_width;
+	if (max_height && min_height > max_height) max_height = min_height;
+	if ((window->min_width || window->min_height) && !SDL_SetWindowMinimumSize(window->handle, min_width, min_height)) return false;
+	if ((window->max_width || window->max_height) && !SDL_SetWindowMaximumSize(window->handle, max_width, max_height)) return false;
+	return true;
+}
+
+FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *config) {
+	if (!config) return NULL;
+
+	FormaPlatformWindow *window = calloc(1, sizeof(*window));
+	if (!window) return NULL;
+
+	window->resizable = config->resizable;
+	window->min_width = config->min_width;
+	window->min_height = config->min_height;
+	window->max_width = config->max_width;
+	window->max_height = config->max_height;
+	/* E1: тип wakeup-события для forma_platform_wakeup; 0 — регистрация
+	 * не удалась (wakeup не работает, wait_event деградирует к таймауту). */
+	window->wakeup_event_type = SDL_RegisterEvents(1);
+
+	SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+	if (config->resizable) flags |= SDL_WINDOW_RESIZABLE;
+
+	if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) ||
+		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) ||
+		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) ||
+		!SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1))
+		goto fail;
+
+	float initial_scale = forma_platform_initial_ui_scale();
+
+	int width = forma_platform_scale_dimension(config->width, initial_scale);
+	int height = forma_platform_scale_dimension(config->height, initial_scale);
+
+	window->handle = SDL_CreateWindow(config->title, width, height, flags);
+	if (!window->handle) goto fail;
+
+	window->ui_scale = forma_platform_get_ui_scale(window->handle);
+
+	if (!forma_platform_apply_window_limits(window, window->ui_scale)) goto fail;
+
+	window->context = SDL_GL_CreateContext(window->handle);
+	if (!window->context) goto fail;
+	if (!forma_platform_make_context_current(window)) goto fail;
+
+	if (!gladLoadGL((GLADloadfunc)SDL_GL_GetProcAddress)) goto fail;
+
+	window->nk = nk_sdl3_init(window->handle);
+	if (!window->nk) goto fail;
+
+	nk_sdl3_set_ui_scale(window->ui_scale);
+
+	forma_platform_apply_defaults(window->nk);
+
+	struct nk_font_atlas *atlas = NULL;
+	if (!nk_sdl3_font_stash_begin(&atlas)) goto fail;
+
+	window->font_raster_scale = forma_platform_font_raster_scale(window->handle);
+	window->default_font = nk_font_atlas_add_default(atlas, 13.0f * window->font_raster_scale, NULL);
+	if (!window->default_font) {
+		nk_sdl3_font_stash_abort();
+		goto fail;
+	}
+
+	if (!nk_sdl3_font_stash_end()) {
+		window->default_font = NULL;
+		goto fail;
+	}
+
+	forma_platform_font_apply_scale(window->default_font, 13.0f, window->font_raster_scale);
+	nk_style_set_font(window->nk, &window->default_font->handle);
+	window->last_frame_ticks = SDL_GetTicks();
+	return window;
+
+fail:
+	if (window->handle) {
+		window->custom_titlebar = false;
+		window->hit_region_count = 0;
+		SDL_SetWindowHitTest(window->handle, NULL, NULL);
+	}
+
+	if (window->nk && forma_platform_make_context_current(window)) nk_sdl3_shutdown();
+	if (window->context) SDL_GL_DestroyContext(window->context);
+	if (window->handle) SDL_DestroyWindow(window->handle);
+
+	free(window->hit_regions);
+	free(window->raw_events);
+	forma_platform_font_configs_free(window->font_configs, window->font_count);
+	free(window->fonts);
+	free(window);
+	return NULL;
+}
+
+void forma_platform_window_destroy(FormaPlatformWindow *window) {
+	if (!window) return;
+
+	if (window->handle) {
+		window->custom_titlebar = false;
+		window->hit_region_count = 0;
+		SDL_SetWindowHitTest(window->handle, NULL, NULL);
+	}
+
+	if (window->nk && forma_platform_make_context_current(window)) nk_sdl3_shutdown();
+	if (window->context) SDL_GL_DestroyContext(window->context);
+	if (window->handle) SDL_DestroyWindow(window->handle);
+
+	free(window->hit_regions);
+	free(window->raw_events);
+	forma_platform_font_configs_free(window->font_configs, window->font_count);
+	free(window->fonts);
+	free(window);
+}
+
+/* P11: тестовый хук наблюдаемости — попытка перестроения atlas (успех или
+ * отказ). NULL - вызовы отсутствуют. */
+void (*forma_platform_fonts_build_hook)(void) = NULL;
+
+/* Commit only after atlas upload succeeds; the old generation stays live on failure. */
+static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaPlatformFontConfig *configs, FormaPlatformFont *target, size_t count, float raster_scale) {
+	if (!isfinite(raster_scale) || raster_scale <= 0.0f) return false;
+	if (forma_platform_fonts_build_hook) forma_platform_fonts_build_hook();
+	struct nk_font **built = count ? calloc(count, sizeof(*built)) : NULL;
+	if (count && !built) return false;
+	struct nk_font_atlas *atlas = NULL;
+	if (!nk_sdl3_font_stash_begin(&atlas)) { free(built); return false; }
+
+	struct nk_font *default_font = nk_font_atlas_add_default(atlas, 13.0f * raster_scale, NULL);
+	if (!default_font) goto abort;
+	for (size_t i = 0; i < count; i++) {
+		float bake_size = configs[i].size * raster_scale;
+		if (!isfinite(bake_size) || bake_size <= 0.0f) goto abort;
+		struct nk_font_config config = nk_font_config(bake_size);
+		config.range = configs[i].glyphs == FORMA_FONT_GLYPHS_ICONS ? forma_platform_font_ranges_icons : forma_platform_font_ranges_text;
+		built[i] = nk_font_atlas_add_from_file(atlas, configs[i].path, bake_size, &config);
+		if (!built[i]) goto abort;
+	}
+	if (!nk_sdl3_font_stash_end()) { free(built); return false; }
+
+	forma_platform_font_apply_scale(default_font, 13.0f, raster_scale);
+	/* P11: штамп поколения ставится только после успешного commit — при
+	 * отказе старые handles остаются действительными. Перестроение DPI
+	 * проходит через ту же функцию и пере-штампует тот же массив. */
+	uint64_t generation = window->fonts_generation + 1;
+	for (size_t i = 0; i < count; i++) {
+		forma_platform_font_apply_scale(built[i], configs[i].size, raster_scale);
+		target[i].font = built[i];
+		target[i].owner = window;
+		target[i].generation = generation;
+	}
+	window->default_font = default_font;
+	window->font_raster_scale = raster_scale;
+	window->fonts_generation = generation;
+	nk_style_set_font(window->nk, &default_font->handle);
+	free(built);
+	return true;
+abort:
+	nk_sdl3_font_stash_abort();
+	free(built);
+	return false;
+}
+
+bool forma_platform_fonts_rebuild(FormaPlatformWindow *window, const FormaPlatformFontConfig *configs, FormaPlatformFont **fonts, size_t count) {
+	if (!window || !window->nk || !forma_platform_make_context_current(window)) return false;
+	if (count && (!configs || !fonts)) return false;
+	for (size_t i = 0; i < count; i++) {
+		if (!configs[i].path || !configs[i].path[0] || !isfinite(configs[i].size) || configs[i].size <= 0.0f) return false;
+		if (configs[i].glyphs != FORMA_FONT_GLYPHS_TEXT && configs[i].glyphs != FORMA_FONT_GLYPHS_ICONS) return false;
+	}
+	if (count > SIZE_MAX / sizeof(FormaPlatformFont)) return false;
+	FormaPlatformFontConfig *saved = forma_platform_font_configs_copy(configs, count);
+	if (count && !saved) return false;
+	FormaPlatformFont *new_fonts = count ? calloc(count, sizeof(*new_fonts)) : NULL;
+	if (count && !new_fonts) { forma_platform_font_configs_free(saved, count); return false; }
+	float raster_scale = forma_platform_font_raster_scale(window->handle);
+	if (!forma_platform_fonts_build(window, configs, new_fonts, count, raster_scale)) {
+		free(new_fonts);
+		forma_platform_font_configs_free(saved, count);
+		return false;
+	}
+	FormaPlatformFont *old_fonts = window->fonts;
+	FormaPlatformFontConfig *old_configs = window->font_configs;
+	size_t old_count = window->font_count;
+	window->fonts = new_fonts;
+	window->font_configs = saved;
+	window->font_count = count;
+	for (size_t i = 0; i < count; i++) fonts[i] = &new_fonts[i];
+	free(old_fonts);
+	forma_platform_font_configs_free(old_configs, old_count);
+	return true;
+}
+
+static bool forma_platform_fonts_rebuild_dpi(FormaPlatformWindow *window, float raster_scale) {
+	if (!forma_platform_make_context_current(window)) return false;
+	/* Keep the FormaPlatformFont array allocated: Core holds pointers into it. */
+	return forma_platform_fonts_build(window, window->font_configs, window->fonts, window->font_count, raster_scale);
+}
+
+bool forma_platform_font_set(FormaPlatformWindow *window, const FormaPlatformFont *font) {
+	if (!window || !window->nk || !window->default_font) return false;
+
+	if (!font) {
+		nk_style_set_font(window->nk, &window->default_font->handle);
+		return true;
+	}
+
+	if (!font->font) return false;
+	/* P11: членство через поколение за O(1). Handle прежнего поколения
+	 * (после destroy/load/DPI-rebuild) отклоняется: slot мог быть занят
+	 * другим font нового набора. */
+	if (font->owner != window || font->generation != window->fonts_generation) return false;
+	nk_style_set_font(window->nk, &font->font->handle);
+	return true;
+}
+
+/*
+ * Загружает image из файла и создаёт OpenGL texture.
+ *
+ * stb_image декодирует source в RGBA8 независимо от исходного числа
+ * channels. Pixel buffer существует только во время upload и сразу после
+ * glTexImage2D() освобождается.
+ *
+ * OpenGL texture принадлежит FormaPlatformImage.
+ */
+FormaPlatformImage *forma_platform_image_load(FormaPlatformWindow *window, const char *path) {
+	if (!window || !window->handle || !window->context || !path || !path[0]) return NULL;
+	if (!forma_platform_make_context_current(window)) return NULL;
+
+	GLint max_texture_size = 0;
+	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
+	if (max_texture_size <= 0) return NULL;
+
+	int width, height;
+	stbi_uc *pixels = stbi_load(path, &width, &height, NULL, STBI_rgb_alpha);
+	if (!pixels || width <= 0 || height <= 0 || width > max_texture_size || height > max_texture_size) {
+		stbi_image_free(pixels);
+		return NULL;
+	}
+
+	if (!forma_platform_make_context_current(window)) { stbi_image_free(pixels); return NULL; }
+
+	GLint old_active_texture = 0, old_texture = 0;
+	FormaGLUnpackState unpack;
+	glGetIntegerv(GL_ACTIVE_TEXTURE, &old_active_texture);
+	glActiveTexture(GL_TEXTURE0);
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture);
+	forma_gl_unpack_begin(&unpack);
+
+	GLuint texture = 0;
+	glGenTextures(1, &texture);
+	bool success = texture != 0 && texture <= INT_MAX;
+	if (success) {
+		glBindTexture(GL_TEXTURE_2D, texture);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		while (glGetError() != GL_NO_ERROR) {} /* Ошибки предыдущих GL-вызовов не относятся к upload. */
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)width, (GLsizei)height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+		success = glGetError() == GL_NO_ERROR;
+	}
+
+	forma_gl_unpack_end(&unpack);
+	glBindTexture(GL_TEXTURE_2D, (GLuint)old_texture);
+	glActiveTexture((GLenum)old_active_texture);
+	stbi_image_free(pixels);
+
+	if (!success) {
+		if (texture) glDeleteTextures(1, &texture);
+		return NULL;
+	}
+
+	FormaPlatformImage *image = calloc(1, sizeof(*image));
+	if (!image) { glDeleteTextures(1, &texture); return NULL; }
+	image->texture = texture;
+	image->width = width;
+	image->height = height;
+	image->image = nk_image_id((int)texture);
+	return image;
+}
+
+/*
+ * Уничтожает backend image resource.
+ *
+ * Вызывается пока OpenGL context owning Window ещё существует.
+ */
+void forma_platform_image_destroy(FormaPlatformWindow *window, FormaPlatformImage *image) {
+	if (!window || !image) return;
+	if (image->texture && forma_platform_make_context_current(window)) glDeleteTextures(1, &image->texture);
+	free(image);
+}
+
+/* Возвращает натуральный размер decoded image. */
+int forma_platform_image_width(const FormaPlatformImage *image) { return image ? image->width : 0; }
+
+int forma_platform_image_height(const FormaPlatformImage *image) { return image ? image->height : 0; }
+
+/* Возвращает Nuklear image handle для drawing commands. */
+const struct nk_image *forma_platform_image_nuklear(const FormaPlatformImage *image) { return image ? &image->image : NULL; }
+
+bool forma_platform_window_size(const FormaPlatformWindow *window, int *width, int *height) {
+	if (!window || !window->handle) return false;
+
+	int current_width;
+	int current_height;
+
+	if (!SDL_GetWindowSize(window->handle, &current_width, &current_height)) return false;
+
+	if (width) *width = current_width;
+	if (height) *height = current_height;
+	return true;
+}
+
+bool forma_platform_window_logical_size(const FormaPlatformWindow *window, float *width, float *height) {
+	if (!window || !window->handle || window->ui_scale <= 0.0f) return false;
+
+	int current_width;
+	int current_height;
+
+	if (!SDL_GetWindowSize(window->handle, &current_width, &current_height)) return false;
+
+	if (width) *width = (float)current_width / window->ui_scale;
+	if (height) *height = (float)current_height / window->ui_scale;
+	return true;
+}
+
+bool forma_platform_window_set_custom_titlebar(FormaPlatformWindow *window, bool enabled) {
+	if (!window || !window->handle) return false;
+	if (window->custom_titlebar == enabled) return true;
+
+	if (enabled) {
+		if (!SDL_SetWindowHitTest(window->handle, forma_platform_hit_test, window)) return false;
+
+		if (!SDL_SetWindowBordered(window->handle, false)) {
+			SDL_SetWindowHitTest(window->handle, NULL, NULL);
+			return false;
+		}
+
+		window->custom_titlebar = true;
+		return true;
+	}
+
+	if (!SDL_SetWindowBordered(window->handle, true)) return false;
+
+	/*
+	 * Сначала делаем callback логически неактивным. Даже если SDL не сможет
+	 * снять callback, он больше не читает hit-region snapshot.
+	 */
+	window->custom_titlebar = false;
+	window->hit_region_count = 0;
+	SDL_SetWindowHitTest(window->handle, NULL, NULL);
+	return true;
+}
+
+bool forma_platform_window_set_hit_regions(FormaPlatformWindow *window, const FormaPlatformHitRegion *regions, size_t count) {
+	if (!window) return false;
+	if (count && !regions) return false;
+
+	if (count > window->hit_region_capacity) {
+		size_t new_capacity = window->hit_region_capacity ? window->hit_region_capacity : 16;
+
+		while (new_capacity < count) {
+			if (new_capacity > SIZE_MAX / 2) {
+				new_capacity = count;
+				break;
+			}
+			new_capacity *= 2;
+		}
+
+		if (new_capacity > SIZE_MAX / sizeof(*window->hit_regions)) return false;
+
+		FormaPlatformHitRegion *new_regions = realloc(window->hit_regions, new_capacity * sizeof(*new_regions));
+		if (!new_regions) return false;
+
+		window->hit_regions = new_regions;
+		window->hit_region_capacity = new_capacity;
+	}
+
+	if (count) memcpy(window->hit_regions, regions, count * sizeof(*regions));
+
+	window->hit_region_count = count;
+	return true;
+}
+
+static void forma_platform_update_ui_scale(FormaPlatformWindow *window) {
+	float scale = forma_platform_get_ui_scale(window->handle);
+	float raster_scale = forma_platform_font_raster_scale(window->handle);
+	bool geometry_changed = fabsf(scale - window->ui_scale) >= 0.0001f;
+	bool fonts_changed = fabsf(raster_scale - window->font_raster_scale) >= 0.0001f;
+	if (!geometry_changed && !fonts_changed) return;
+	if (fonts_changed && !forma_platform_fonts_rebuild_dpi(window, raster_scale)) return;
+	if (geometry_changed) {
+		if (!forma_platform_apply_window_limits(window, scale)) return;
+		window->ui_scale = scale;
+		nk_sdl3_set_ui_scale(scale);
+	}
+}
+
+/*
+ * Рост буфера raw-событий вдвое; capacity живёт между кадрами, поэтому
+ * в установившемся режиме аллокаций нет. Отказ роста не вытесняет события:
+ * кадр помечается неполным (raw_event_oom), recovery - сброс на следующем
+ * frame_begin.
+ */
+void *(*forma_platform_raw_event_alloc_hook)(void *old_ptr, size_t size) = NULL;
+
+static bool forma_platform_raw_event_grow(FormaPlatformWindow *window) {
+	size_t new_capacity = window->raw_event_capacity ? window->raw_event_capacity * 2 : 64;
+	if (new_capacity > SIZE_MAX / sizeof(*window->raw_events)) return false;
+
+	void *(*alloc)(void *, size_t) = forma_platform_raw_event_alloc_hook ? forma_platform_raw_event_alloc_hook : realloc;
+	FormaRawEvent *events = alloc(window->raw_events, new_capacity * sizeof(*window->raw_events));
+	if (!events) return false;
+
+	window->raw_events = events;
+	window->raw_event_capacity = new_capacity;
+	return true;
+}
+
+/*
+ * Подряд идущие motion схлопываются в последнее положение: позиция к моменту
+ * следующего немоушен события сохраняется, а объём памяти не зависит от
+ * частоты опроса мыши. Нажатия, отпускания, wheel и фокус не объединяются.
+ *
+ * Серия разрывается любым другим SDL-событием, включая незаписываемые
+ * (TEXT_INPUT, события окна): позиция мыши между ними семантически значима,
+ * и промежуточное наблюдение не теряется из-за отсутствия типа в
+ * FormaRawEvent.
+ */
+static bool forma_platform_raw_event_push(FormaPlatformWindow *window, const FormaRawEvent *event) {
+	if (window->raw_event_stream_last_move && window->raw_event_count &&
+		event->type == FORMA_RAW_EVENT_MOUSE_MOVE &&
+		window->raw_events[window->raw_event_count - 1].type == FORMA_RAW_EVENT_MOUSE_MOVE) {
+		window->raw_events[window->raw_event_count - 1] = *event;
+		return true;
+	}
+
+	if (window->raw_event_count == window->raw_event_capacity && !forma_platform_raw_event_grow(window)) {
+		window->raw_event_oom = true;
+		return false;
+	}
+
+	window->raw_events[window->raw_event_count++] = *event;
+	return true;
+}
+
+/*
+ * Записывает raw-событие запроса закрытия. Флаг close_requested остаётся
+ * единственным фактическим механизмом закрытия; raw-событие нужно только
+ * подписчикам WINDOW_CLOSE_REQUESTED (0.9.1). Вызывается для обоих
+ * источников: SDL_EVENT_WINDOW_CLOSE_REQUESTED (свой windowID) и
+ * глобального SDL_EVENT_QUIT.
+ */
+static void forma_platform_raw_event_push_close(FormaPlatformWindow *window) {
+	FormaRawEvent raw;
+	SDL_zero(raw);
+	raw.type = FORMA_RAW_EVENT_WINDOW_CLOSE_REQUESTED;
+	(void)forma_platform_raw_event_push(window, &raw);
+}
+
+/*
+ * Кадровый staging текстового события (0.9.1 §1): полный текст целиком,
+ * независимо от raw-снапшота. captured - результат capture (запись вошла
+ * в снапшот и потому подвержена prevent); записи вне снапшота вставляются
+ * всегда.
+ * R04: коммит длиннее буфера усекается строго по границе UTF-8 - разрыв
+ * codepoint портит последний символ; усечение и вытеснение при полном
+ * staging учитываются в staged_text_overflow (переполнение явно, не молча).
+ */
+static void forma_platform_input_text_stage(FormaPlatformWindow *window, const SDL_Event *event, bool captured) {
+	if (event->type != SDL_EVENT_TEXT_INPUT) return;
+	const char *text = event->text.text;
+	size_t length = text ? strlen(text) : 0;
+	if (!length) return;
+
+	if (window->staged_text_count == FORMA_TEXT_STAGE_MAX) {
+		window->staged_text_overflow++;
+		return;
+	}
+
+	if (length >= FORMA_TEXT_STAGE_BYTES) {
+		length = FORMA_TEXT_STAGE_BYTES - 1;
+		/* Отступ от среза к началу последовательности: продолжающие байты
+		 * UTF-8 имеют вид 10xxxxxx. length == 0 недостижим для валидного
+		 * UTF-8 (последовательность <= 4 байт) - защита от битого ввода. */
+		while (length > 0 && ((unsigned char)text[length] & 0xC0) == 0x80) length--;
+		window->staged_text_overflow++;
+		if (!length) return;
+	}
+
+	FormaStagedText *staged = &window->staged_texts[window->staged_text_count++];
+	memcpy(staged->text, text, length);
+	staged->text[length] = '\0';
+	staged->length = (unsigned)length;
+	staged->captured = captured;
+}
+
+/*
+ * Наблюдает SDL-события до передачи Nuklear и ничего не меняет в обработке.
+ * Сохраняется только то, что несёт сам event (у мыши SDL3 модификаторов нет).
+ * TEXT_INPUT копируется в ограниченный inline-буфер raw-события: подписчики
+ * 0.9.1 читают копию, Nuklear-бэкенд продолжает штатно декодировать сам
+ * SDL-event. Более длинные тексты не записываются (см. контракт снапшота).
+ */
+static bool forma_platform_raw_event_capture(FormaPlatformWindow *window, const SDL_Event *event) {
+	float scale = window->ui_scale;
+	if (!isfinite(scale) || scale <= 0.0f) scale = 1.0f;
+
+	FormaRawEvent raw;
+	SDL_zero(raw);
+
+	switch (event->type) {
+		case SDL_EVENT_MOUSE_MOTION:
+			raw.type = FORMA_RAW_EVENT_MOUSE_MOVE;
+			raw.as.mouse_move.x = event->motion.x / scale;
+			raw.as.mouse_move.y = event->motion.y / scale;
+			break;
+
+		case SDL_EVENT_MOUSE_BUTTON_DOWN:
+		case SDL_EVENT_MOUSE_BUTTON_UP:
+			raw.type = FORMA_RAW_EVENT_MOUSE_BUTTON;
+			raw.as.mouse_button.button = (int)event->button.button;
+			raw.as.mouse_button.down = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+			raw.as.mouse_button.x = event->button.x / scale;
+			raw.as.mouse_button.y = event->button.y / scale;
+			raw.as.mouse_button.clicks = event->button.clicks;
+			break;
+
+		case SDL_EVENT_MOUSE_WHEEL:
+			raw.type = FORMA_RAW_EVENT_MOUSE_WHEEL;
+			raw.as.mouse_wheel.x = event->wheel.x;
+			raw.as.mouse_wheel.y = event->wheel.y;
+			raw.as.mouse_wheel.flipped = event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED;
+			break;
+
+		case SDL_EVENT_KEY_DOWN:
+		case SDL_EVENT_KEY_UP:
+			raw.type = FORMA_RAW_EVENT_KEY;
+			raw.as.key.keycode = (unsigned)event->key.key;
+			raw.as.key.scancode = (int)event->key.scancode;
+			raw.as.key.mods = (unsigned)event->key.mod;
+			raw.as.key.down = event->type == SDL_EVENT_KEY_DOWN;
+			raw.as.key.repeat = event->key.repeat;
+			break;
+
+		case SDL_EVENT_WINDOW_FOCUS_GAINED:
+		case SDL_EVENT_WINDOW_FOCUS_LOST:
+			raw.type = FORMA_RAW_EVENT_WINDOW_FOCUS;
+			raw.as.window_focus.gained = event->type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+			break;
+
+		case SDL_EVENT_TEXT_INPUT: {
+			const char *text = event->text.text;
+			size_t length = text ? strlen(text) : 0;
+			if (!length || length + 1 > FORMA_RAW_EVENT_TEXT_MAX) return false;
+			raw.type = FORMA_RAW_EVENT_TEXT_INPUT;
+			memcpy(raw.as.text_input.text, text, length + 1);
+			raw.as.text_input.length = (unsigned)length;
+			break;
+		}
+
+		case SDL_EVENT_WINDOW_RESIZED:
+			raw.type = FORMA_RAW_EVENT_WINDOW_RESIZED;
+			raw.as.window_resized.width = (float)event->window.data1 / scale;
+			raw.as.window_resized.height = (float)event->window.data2 / scale;
+			break;
+
+		default:
+			return false;
+	}
+
+	return forma_platform_raw_event_push(window, &raw);
+}
+
+/*
+ * windowID события FormaGUI (этап E3): mouse/keyboard/text и все
+ * SDL_EVENT_WINDOW_* (focus, resize, close, DPI) адресуют окно явно.
+ * События без windowID (SDL_EVENT_QUIT и прочие глобальные, а также
+ * синтетические события с нулевым id из инъекций) возвращают 0 и
+ * фильтруются как прежде.
+ */
+static Uint32 forma_platform_event_window_id(const SDL_Event *event) {
+	switch (event->type) {
+		case SDL_EVENT_MOUSE_MOTION: return event->motion.windowID;
+		case SDL_EVENT_MOUSE_BUTTON_DOWN:
+		case SDL_EVENT_MOUSE_BUTTON_UP: return event->button.windowID;
+		case SDL_EVENT_MOUSE_WHEEL: return event->wheel.windowID;
+		case SDL_EVENT_KEY_DOWN:
+		case SDL_EVENT_KEY_UP: return event->key.windowID;
+		case SDL_EVENT_TEXT_INPUT: return event->text.windowID;
+		case SDL_EVENT_TEXT_EDITING: return event->edit.windowID;
+		default:
+			if (event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST)
+				return event->window.windowID;
+			return 0;
+	}
+}
+
+/* Тело обработки одного SDL-события кадра (E1: общее для pending-слота и
+ * poll-цикла, чтобы потреблённое wait_event событие шло первым без
+ * пере-постановки). */
+static void forma_platform_frame_process_event(FormaPlatformWindow *window, SDL_Event *event, SDL_WindowID window_id) {
+	/* SDL_EVENT_QUIT — глобальное событие приложения без windowID:
+	 * тот же флаг, что и WINDOW_CLOSE_REQUESTED. Флаг идемпотентен,
+	 * поэтому QUIT и close-request в одной пачке дают одно закрытие
+	 * без дублей. Подписчикам WINDOW_CLOSE_REQUESTED (0.9.1) пишется
+	 * raw-событие для каждого источника запроса. */
+	if (event->type == SDL_EVENT_QUIT) {
+		window->close_requested = true;
+		forma_platform_raw_event_push_close(window);
+		return;
+	}
+	/* Чужие окна не обрабатываются: события с ненулевым windowID,
+	 * не совпадающим с нашим окном, не доходят ни до raw-потока,
+	 * ни до Nuklear. */
+	Uint32 event_window_id = forma_platform_event_window_id(event);
+	if (event_window_id != 0 && event_window_id != window_id) return;
+
+	if (event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+		window->close_requested = true;
+		forma_platform_raw_event_push_close(window);
+	}
+
+	bool stream_motion = event->type == SDL_EVENT_MOUSE_MOTION;
+	bool captured = forma_platform_raw_event_capture(window, event);
+	forma_platform_input_text_stage(window, event, captured);
+	nk_sdl3_handle_event(event);
+	window->raw_event_stream_last_move = stream_motion;
+}
+
+struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
+	if (!window || !window->nk) return NULL;
+
+	Uint64 current_ticks = SDL_GetTicks();
+	Uint64 elapsed_ticks = current_ticks - window->last_frame_ticks;
+	window->last_frame_ticks = current_ticks;
+	window->nk->delta_time_seconds = (float)elapsed_ticks / 1000.0f;
+
+	nk_input_begin(window->nk);
+
+	SDL_Event event;
+	SDL_WindowID window_id = SDL_GetWindowID(window->handle);
+
+	window->raw_event_count = 0;
+	window->raw_event_oom = false;
+	window->raw_event_stream_last_move = false;
+	window->staged_text_count = 0;
+	window->staged_text_overflow = 0;
+
+	/* E1: pending-событие блокирующего wait_event обрабатывается первым —
+	 * относительный порядок очереди SDL не меняется. */
+	if (window->pending_valid) {
+		SDL_Event pending = window->pending_event;
+		window->pending_valid = false;
+		if (!window->wakeup_event_type || pending.type != window->wakeup_event_type)
+			forma_platform_frame_process_event(window, &pending, window_id);
+	}
+
+	while (SDL_PollEvent(&event)) {
+		/* E1: wakeup-событие forma_window_post — только пробуждение ожидания;
+		* в raw-поток и Nuklear не попадает. */
+		if (window->wakeup_event_type && event.type == window->wakeup_event_type) continue;
+		forma_platform_frame_process_event(window, &event, window_id);
+	}
+
+	forma_platform_update_ui_scale(window);
+
+	nk_input_end(window->nk);
+	nk_sdl3_handle_grab();
+	return window->nk;
+}
+
+struct nk_context *forma_platform_nuklear(FormaPlatformWindow *window) {
+	return window ? window->nk : NULL;
+}
+
+/* P12/E1: дежурное ожидание. Блокирующий SDL_WaitEvent(Timeout) вместо
+ * опроса SDL_Delay(2): CPU простаивающего окна падает до нуля. Потреблённое
+ * событие сохраняется в pending-слот и обрабатывается frame_begin первым —
+ * порядок очереди сохраняется без пере-постановки (старое ограничение
+ * WaitEventTimeout снято). */
+bool forma_platform_wait_event(FormaPlatformWindow *window, uint32_t timeout_ms) {
+	if (!window || !window->handle) return false;
+	if (window->pending_valid) return true;
+	Uint64 deadline = timeout_ms == UINT32_MAX ? UINT64_MAX : (Uint64)SDL_GetTicks() + timeout_ms;
+	for (;;) {
+		SDL_PumpEvents();
+		if (SDL_HasEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST)) return true;
+		Uint64 now = SDL_GetTicks();
+		if (now >= deadline) return false;
+		SDL_Event event;
+		bool got;
+		if (timeout_ms == UINT32_MAX) {
+			got = SDL_WaitEvent(&event) != 0;
+		} else {
+			int remaining = (int)(deadline - now);
+			got = remaining > 0 && SDL_WaitEventTimeout(&event, remaining) != 0;
+		}
+		if (got) {
+			window->pending_event = event;
+			window->pending_valid = true;
+			return true;
+		}
+		/* WaitEvent вернулся без события (прерывание/ошибка): короткая
+		 * пауза против спин-цикла и повтор до дедлайна. */
+		SDL_Delay(1);
+		if (SDL_GetTicks() >= deadline) return false;
+	}
+}
+
+/* E1/T1: пробуждение блокирующего wait_event из любого потока. */
+void forma_platform_wakeup(FormaPlatformWindow *window) {
+	if (!window || !window->wakeup_event_type) return;
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = window->wakeup_event_type;
+	(void)SDL_PushEvent(&event);
+}
+
+FormaPlatformLock *forma_platform_lock_create(void) {
+	SDL_Mutex *mutex = SDL_CreateMutex();
+	if (!mutex) return NULL;
+	FormaPlatformLock *lock = malloc(sizeof(*lock));
+	if (!lock) {
+		SDL_DestroyMutex(mutex);
+		return NULL;
+	}
+	lock->mutex = mutex;
+	return lock;
+}
+
+void forma_platform_lock_destroy(FormaPlatformLock *lock) {
+	if (!lock) return;
+	SDL_DestroyMutex(lock->mutex);
+	free(lock);
+}
+
+void forma_platform_lock_acquire(FormaPlatformLock *lock) {
+	if (lock) SDL_LockMutex(lock->mutex);
+}
+
+void forma_platform_lock_release(FormaPlatformLock *lock) {
+	if (lock) SDL_UnlockMutex(lock->mutex);
+}
+
+void forma_platform_frame_end(FormaPlatformWindow *window) {
+	if (!window || !window->nk || !forma_platform_make_context_current(window)) return;
+
+	nk_sdl3_render(NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+	SDL_GL_SwapWindow(window->handle);
+}
+
+FormaRawEventBatch forma_platform_raw_events(const FormaPlatformWindow *window) {
+	FormaRawEventBatch batch = {window ? window->raw_events : NULL, 0, true, 1.0f};
+	if (!window) return batch;
+	batch.count = window->raw_event_count;
+	batch.complete = !window->raw_event_oom;
+	batch.ui_scale = window->ui_scale;
+	return batch;
+}
+
+FormaKeyClass forma_platform_key_class(uint32_t keycode) {
+	switch (keycode) {
+		case SDLK_TAB: return FORMA_KEY_CLASS_TAB;
+		case SDLK_RETURN:
+		case SDLK_KP_ENTER: return FORMA_KEY_CLASS_ENTER;
+		case SDLK_SPACE: return FORMA_KEY_CLASS_SPACE;
+		case SDLK_HOME: return FORMA_KEY_CLASS_SCROLL_START;
+		case SDLK_END: return FORMA_KEY_CLASS_SCROLL_END;
+		case SDLK_PAGEUP: return FORMA_KEY_CLASS_SCROLL_UP;
+		case SDLK_PAGEDOWN: return FORMA_KEY_CLASS_SCROLL_DOWN;
+		case SDLK_LEFT: return FORMA_KEY_CLASS_NAV_LEFT;
+		case SDLK_RIGHT: return FORMA_KEY_CLASS_NAV_RIGHT;
+		case SDLK_UP: return FORMA_KEY_CLASS_NAV_UP;
+		case SDLK_DOWN: return FORMA_KEY_CLASS_NAV_DOWN;
+		default: return FORMA_KEY_CLASS_OTHER;
+	}
+}
+
+bool forma_platform_key_mod_shift(uint32_t mods) {
+	return (mods & SDL_KMOD_SHIFT) != 0;
+}
+
+bool forma_platform_window_should_close(const FormaPlatformWindow *window) { return window && window->close_requested; }
+
+void forma_platform_window_cancel_close(FormaPlatformWindow *window) {
+	if (window) window->close_requested = false;
+}
+
+size_t forma_platform_input_text_stage_count(FormaPlatformWindow *window) {
+	return window ? window->staged_text_count : 0;
+}
+
+/*
+ * R04: число записей кадра, не поместившихся в staging целиком - вытеснен-
+ * ные сверх FORMA_TEXT_STAGE_MAX и усечённые по границе буфера. Счётчик
+ * кадра; 0 в установившемся кадре означает, что staged-текст полон.
+ */
+unsigned forma_platform_input_text_overflow(const FormaPlatformWindow *window) {
+	return window ? window->staged_text_overflow : 0;
+}
+
+/*
+ * Пересобирает очередь текста Nuklear кадра (0.9.1 §1): prevented captured-
+ * записи пропускаются, остальные вставляются в исходном порядке; кап
+ * NK_INPUT_MAX применяет nk_input_glyph. Записи вне raw-снапшота вставляются
+ * всегда - prevent на них не распространяется. captured_allowed индексирует
+ * captured-записи в их порядке; NULL - все разрешены.
+ */
+void forma_platform_input_text_apply(FormaPlatformWindow *window,
+	const unsigned char *captured_allowed) {
+	if (!window || !window->nk || !window->staged_text_count) return;
+	struct nk_context *nk = window->nk;
+
+	nk->input.keyboard.text_len = 0;
+	size_t captured_seen = 0;
+	for (size_t i = 0; i < window->staged_text_count; i++) {
+		const FormaStagedText *staged = &window->staged_texts[i];
+		if (staged->captured) {
+			if (captured_seen >= FORMA_TEXT_STAGE_MAX) break; /* расхождение: safety backstop */
+			bool allowed = !captured_allowed || captured_allowed[captured_seen] != 0;
+			captured_seen++;
+			if (!allowed) continue;
+		}
+
+		int offset = 0;
+		while (offset < (int)staged->length) {
+			nk_rune rune;
+			int consumed = nk_utf_decode(staged->text + offset, &rune, (int)staged->length - offset);
+			if (consumed <= 0) break;
+			nk_input_unicode(nk, rune);
+			offset += consumed;
+		}
+	}
+}
+
+/*
+ * Карта SDL-клавиши в ключи Nuklear для маскирования предотвращённого
+ * KEY_DOWN (0.9.1 §1): та же таблица, что кормит бэкенд (nk_sdl3_key_map),
+ * поэтому расхождение невозможно. Исключения политики: Tab (фокус-семантика,
+ * 0.9.1 §2), Enter (commit-семантика Input), Shift (модификатор состояния
+ * Nuklear - маскирование ломало бы последующие комбинации). Ctrl собственного
+ * ключа Nuklear не имеет - таблица вернёт 0 сама.
+ */
+size_t forma_platform_key_nk_mask(uint32_t keycode, uint32_t mods, int *out_keys) {
+	switch ((SDL_Keycode)keycode) {
+		case SDLK_TAB:
+		case SDLK_RETURN:
+		case SDLK_KP_ENTER:
+		case SDLK_LSHIFT:
+		case SDLK_RSHIFT:
+			return 0;
+	}
+	int downs[2];
+	int count = nk_sdl3_key_map((int)keycode, (unsigned)mods, 1, out_keys, downs);
+	return (size_t)count;
+}

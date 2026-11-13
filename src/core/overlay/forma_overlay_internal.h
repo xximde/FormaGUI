@@ -1,0 +1,126 @@
+#ifndef FORMA_OVERLAY_INTERNAL_H
+#define FORMA_OVERLAY_INTERNAL_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "core/object/forma_object_internal.h"
+#include "core/forma_idmap.h"
+
+typedef struct FormaWindow FormaWindow;
+struct nk_context;
+typedef uint64_t FormaOverlayId;
+
+typedef struct {
+	float x;
+	float y;
+	float width;
+	float height;
+} FormaOverlayBounds;
+
+typedef void (*FormaOverlayRenderFn)(FormaWindow *window, struct nk_context *nk, void *userdata);
+typedef void (*FormaOverlayStyleFn)(FormaWindow *window, struct nk_context *nk, void *userdata);
+
+/* P10: узел индекса интересов — связывает widget_id (anchor или area) с
+ * оверлеем. Живёт в FormaIdMap (widget_id -> голова цепочки) либо в
+ * freelist менеджера. */
+typedef struct FormaOverlay FormaOverlay;
+
+typedef struct FormaOverlayInterest {
+	FormaOverlay *overlay;
+	struct FormaOverlayInterest *next;
+	bool is_area;
+} FormaOverlayInterest;
+
+typedef struct FormaOverlay {
+	FormaOverlayId id;
+	FormaObjectId owner_id;
+	FormaObjectId anchor_id;
+	FormaObjectId area_id;     /* Область позиционирования (0 — окно/legacy) */
+	FormaOverlayBounds bounds;
+	FormaOverlayBounds anchor_bounds;
+	FormaOverlayBounds area_bounds;
+	FormaOverlayBounds resolved_bounds;
+	FormaOverlayRenderFn render;
+	FormaOverlayStyleFn before_begin;
+	FormaOverlayStyleFn after_end;
+	void *userdata;
+	struct FormaOverlay *next;
+	struct FormaOverlay *open_next; /* P10: компактный список открытых (в порядке создания) */
+	uint64_t order_seq;             /* P10: порядок создания для z-семантики гейтинга */
+	unsigned flags;
+	bool anchor_seen;
+	bool area_seen;
+	bool resolved_valid;
+	bool open;
+	bool pending_remove;
+} FormaOverlay;
+
+/* Отложенное освобождение userdata render-фазы: компонент уничтожен из
+ * колбэка внутри forma_overlay_render, но before_begin/after_end/render
+ * этой фазы ещё вызываются с тем же userdata. Выполняется в конце
+ * forma_overlay_render (LIFO); остаток — в forma_overlay_destroy. */
+typedef struct {
+	void *object;
+	void (*destructor)(void *);
+} FormaOverlayDeferredFree;
+
+typedef struct {
+	FormaOverlay *head;
+	FormaOverlay *tail;
+	FormaOverlayId next_id;
+	bool rendering;
+	FormaOverlayDeferredFree *deferred;
+	size_t deferred_count;
+	size_t deferred_capacity;
+	/* P10: индексы. overlay_map — id -> FormaOverlay* (поиск set_open,
+	 * is_open, get_resolved_bounds без прохода по списку). interest_map —
+	 * anchor/area widget_id -> цепочка FormaOverlayInterest (capture_anchor
+	 * O(интересам), а не O(все оверлеи) на каждый виджет кадра). open_head —
+	 * компактный список открытых оверлеев в порядке создания для гейтинга. */
+	FormaIdMap overlay_map;
+	FormaIdMap interest_map;
+	FormaOverlayInterest *interest_pool;
+	FormaOverlay *open_head;
+	size_t open_count;
+	uint64_t order_counter;
+} FormaOverlayManager;
+
+void forma_overlay_init(FormaOverlayManager *manager);
+void forma_overlay_destroy(FormaOverlayManager *manager);
+FormaOverlayId forma_overlay_add(FormaOverlayManager *manager, FormaObjectId owner_id, FormaOverlayBounds bounds, FormaOverlayRenderFn render, void *userdata);
+bool forma_overlay_remove(FormaOverlayManager *manager, FormaOverlayId id);
+bool forma_overlay_set_open(FormaOverlayManager *manager, FormaOverlayId id, bool open);
+bool forma_overlay_is_open(const FormaOverlayManager *manager, FormaOverlayId id);
+bool forma_overlay_set_bounds(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds bounds);
+bool forma_overlay_set_anchor(FormaOverlayManager *manager, FormaOverlayId id, FormaObjectId anchor_id);
+/* Область позиционирования: bounds виджета задают умное размещение панели
+ * (флип у краёв, кламп, ужим размера). 0 — обычное поведение. */
+bool forma_overlay_set_area(FormaOverlayManager *manager, FormaOverlayId id, FormaObjectId area_id);
+bool forma_overlay_set_style_callbacks(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayStyleFn before_begin, FormaOverlayStyleFn after_end);
+bool forma_overlay_set_flags(FormaOverlayManager *manager, FormaOverlayId id, unsigned flags);
+bool forma_overlay_get_resolved_bounds(const FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds *bounds);
+bool forma_overlay_pointer_blocked(const FormaWindow *window, float x, float y);
+/* Открыт ли overlay с данным owner_id (content-хост popup). */
+bool forma_overlay_owner_open(const FormaOverlayManager *manager, FormaObjectId owner_id);
+/* Порядок создания открытого overlay (0 — overlay неизвестен или закрыт). */
+uint64_t forma_overlay_order_seq(const FormaOverlayManager *manager, FormaOverlayId id);
+/* Самый верхний открытый overlay (максимум order_seq среди open_head). */
+bool forma_overlay_is_topmost_open(const FormaOverlayManager *manager, FormaOverlayId id);
+/*
+ * Widget-aware вариант: точка внутри панели блокирует built-in
+ * взаимодействия всех виджетов, кроме поддерева owner самой верхней
+ * панели, содержащей точку (панель не блокирует собственный контент;
+ * вложенные панели перекрывают нижние как в hit-test). Без панели
+ * в точке возвращает false.
+ */
+bool forma_overlay_input_blocked_for(const FormaWindow *window, FormaObjectId widget_id, float x, float y);
+void forma_overlay_capture_anchor(FormaOverlayManager *manager, FormaObjectId widget_id, FormaOverlayBounds bounds, bool visible);
+/* Backfill границ anchor вне traversal: помечает anchor_seen, чтобы
+ * render того же кадра не закрыл панель по !anchor_seen. */
+bool forma_overlay_apply_anchor_bounds(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds bounds);
+/* Backfill границ области позиционирования (симметрично anchor). */
+bool forma_overlay_apply_area_bounds(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds bounds);
+void forma_overlay_on_widget_destroy(FormaOverlayManager *manager, FormaObjectId widget_id);
+void forma_overlay_render(FormaWindow *window, struct nk_context *nk);
+void forma_overlay_defer_free(FormaOverlayManager *manager, void *object, void (*destructor)(void *));
+#endif

@@ -1,0 +1,39 @@
+# Сборочные выходы (регенерируются CMake)
+build/
+tests/build/
+
+# CPack-выход пользователя (архив SDK пакуется вне канонического build/)
+build-release/
+
+# Санитайзер-харнесс предыдущих этапов (ASan/UBSan вне канонического build/)
+build-asan/
+build-ubsan/
+
+# Debug-выход пользователя (параллельно canonical build/)
+build-debug/
+
+# Python
+__pycache__/
+*.pyc
+
+# Объектные файлы
+*.o
+
+# Исполняемые файлы и DLL в репозиторий не попадают
+*.exe
+*.dll
+
+# Отчёты тестовых раннеров (регенерируются)
+tests/oom_test_results.txt
+tests/nuklear_test_results.txt
+
+# Сторонние зависимости: исходники SDL3 в репозиторий не попадают (~270 МБ).
+# Распакуйте исходники SDL3 в vendor/SDL — CMake соберёт их через
+# add_subdirectory(vendor/SDL) (по умолчанию SDL_STATIC=ON, SDL_SHARED=OFF).
+vendor/
+
+# Локальные пользовательские пресеты CMake (пути к личным тулчейнам)
+CMakeUserPresets.json
+
+# Локальные конфиги инструментов
+opencode.json
