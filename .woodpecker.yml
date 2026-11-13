@@ -1,0 +1,47 @@
+
+# FormaGUI — Linux CI
+#
+# Release blocker для FormaGUI 1.0.0:
+# GCC Debug, GCC Release и Clang ASan/UBSan должны пройти.
+#
+# SDL3/OpenGL-тесты выполняются через Xvfb + Mesa llvmpipe.
+# SDK packaging matrix запускается через CTest.
+
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+  - event: manual
+
+steps:
+  gcc-debug:
+    image: debian:trixie
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build gcc g++ pkg-config python3 libgl1-mesa-dev libegl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libxinerama-dev libxfixes-dev libxss-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev xvfb xauth libgl1-mesa-dri
+      - git submodule update --init --recursive
+      - cmake --preset linux-debug
+      - cmake --build --preset linux-debug
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a ctest --preset linux-debug --output-on-failure
+
+  gcc-release:
+    image: debian:trixie
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build gcc g++ pkg-config python3 libgl1-mesa-dev libegl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libxinerama-dev libxfixes-dev libxss-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev xvfb xauth libgl1-mesa-dri
+      - git submodule update --init --recursive
+      - cmake --preset linux-release
+      - cmake --build --preset linux-release
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a ctest --preset linux-release --output-on-failure
+
+  clang-asan-ubsan:
+    image: debian:trixie
+    environment:
+      ASAN_OPTIONS: detect_leaks=1
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build clang libclang-rt-dev gcc g++ pkg-config python3 libgl1-mesa-dev libegl1-mesa-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev libxinerama-dev libxfixes-dev libxss-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev xvfb xauth libgl1-mesa-dri
+      - git submodule update --init --recursive
+      - cmake --preset linux-clang-sanitize
+      - cmake --build --preset linux-clang-sanitize
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a ctest --preset linux-clang-sanitize --output-on-failure
