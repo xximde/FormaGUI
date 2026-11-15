@@ -9,6 +9,6 @@ steps:
     commands:
       - |
         set -eu
-        apk add --no-cache python3 gcc
+        apk add --no-cache python3 gcc musl-dev
         python3 docs/build_search_index.py
         python3 docs/validate_docs.py
