@@ -33,6 +33,7 @@ int nk_sdl3_key_map(int keycode, unsigned int mod, int down,
 #ifdef NK_SDL3_GL3_IMPLEMENTATION
 
 #include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
