@@ -36,9 +36,12 @@ set(FORMA_LIBRARY_SOURCES
     src/core/forma_idmap.c
     src/core/forma_namemap.c
     src/core/forma_version.c
+    src/core/system/forma_system.c
     src/core/object/forma_object.c
     src/core/tree/forma_tree.c
     src/core/window/forma_window.c
+    src/core/window/forma_dialog.c
+    src/core/window/forma_tray.c
     src/core/overlay/forma_overlay.c
     src/core/screen/forma_screen.c
     src/core/events/forma_event.c

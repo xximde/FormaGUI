@@ -1,29 +1,14 @@
+
 when:
   - event: push
     branch: main
 
 steps:
-  deploy-docs:
+  validate-docs:
     image: alpine:3.21
-    environment:
-      DOCS_SSH_KEY:
-        from_secret: docs_ssh_key
     commands:
       - |
         set -eu
-        apk add --no-cache openssh-client rsync python3
-
+        apk add --no-cache python3 gcc
         python3 docs/build_search_index.py
         python3 docs/validate_docs.py
-
-        mkdir -p "$$HOME/.ssh"
-        chmod 700 "$$HOME/.ssh"
-        printf '%s\n' "$$DOCS_SSH_KEY" > "$$HOME/.ssh/id_ed25519"
-        chmod 600 "$$HOME/.ssh/id_ed25519"
-
-        printf '%s\n' '[host.containers.internal]:8292 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICjs9dkQ+8WTJhu07/CxEkMzFUoNR1JgcHZPC5ryCK9D' > "$$HOME/.ssh/known_hosts"
-        chmod 600 "$$HOME/.ssh/known_hosts"
-
-        rsync -az --delete \
-          -e "ssh -i $$HOME/.ssh/id_ed25519 -p 8292 -o StrictHostKeyChecking=yes" \
-          docs/ docs-deploy@host.containers.internal:/srv/docs/forma/

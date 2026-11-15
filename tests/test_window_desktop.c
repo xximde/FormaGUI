@@ -1,0 +1,540 @@
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+#include <forma/forma.h>
+#include "core/window/forma_window_internal.h"
+#include "core/window/forma_tray_internal.h"
+
+/*
+ * Window desktop-функции Phase 3: title/progress/icon/flash, hide/show,
+ * file dialog lifetime, system tray.
+ *
+ * Диалог в тестах не открывает реального окна: SDL_HINT_FILE_DIALOG_DRIVER
+ * (непустой) заставляет SDL backend вызвать callback синхронно с ошибкой
+ * (src/dialog/windows/SDL_windowsdialog.c), что покрывает полный lifetime
+ * протокол (постановка доставки -> flush -> callback -> освобождение).
+ *
+ * Tray delivery: forma_tray_platform_callback - внутренняя точка входа SDL
+ * callback; вызывается напрямую, доставка проверяется через flush очереди.
+ * Создание tray показывает реальную иконку на время теста (SDL-контракт,
+ * самоуничтожается в forma_tray_destroy/destroy окна).
+ */
+
+#define FORMA_TEST_CALLS_MAX 64
+
+typedef struct {
+	int calls;
+	uint32_t entry_id;
+	bool checked;
+	void *userdata;
+} TrayCall;
+
+static TrayCall g_tray_calls[FORMA_TEST_CALLS_MAX];
+static int g_tray_call_count;
+static bool g_tray_reentrant_destroy;
+static bool g_dialog_flag;
+static int g_dialog_calls;
+
+static FormaWindow *forma_test_window(const char *title) {
+	return forma_window_create(forma_window_config(
+		.title = title, .width = 320, .height = 240
+	));
+}
+
+/* ---------- 1. title / progress / icon / flash ---------- */
+
+static int test_window_title(void) {
+	FormaWindow *window = forma_test_window("FormaGUI desktop title");
+	if (!window) return 1;
+
+	forma_window_set_title(window, "Renamed");
+	forma_window_set_title(window, NULL); /* очистка заголовка */
+	forma_window_set_title(NULL, "ignored");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_window_progress(void) {
+	FormaWindow *window = forma_test_window("FormaGUI desktop progress");
+	if (!window) return 1;
+
+	if (!forma_window_set_progress_state(window, FORMA_PROGRESS_NORMAL)) { forma_window_destroy(window); return 2; }
+	if (!forma_window_set_progress_value(window, 0.5f)) { forma_window_destroy(window); return 3; }
+	if (!forma_window_set_progress_state(window, FORMA_PROGRESS_INDETERMINATE)) { forma_window_destroy(window); return 4; }
+
+	if (forma_window_set_progress_state(window, (FormaProgressState)99)) { forma_window_destroy(window); return 5; }
+	if (forma_window_set_progress_value(window, -0.1f)) { forma_window_destroy(window); return 6; }
+	if (forma_window_set_progress_value(window, 1.1f)) { forma_window_destroy(window); return 7; }
+	if (forma_window_set_progress_value(window, (float)NAN)) { forma_window_destroy(window); return 8; }
+	if (forma_window_set_progress_value(window, (float)INFINITY)) { forma_window_destroy(window); return 9; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_window_icon_flash(void) {
+	FormaWindow *window = forma_test_window("FormaGUI desktop icon");
+	if (!window) return 1;
+
+	if (forma_window_set_icon(window, NULL)) { forma_window_destroy(window); return 2; }
+	if (forma_window_set_icon(window, "")) { forma_window_destroy(window); return 3; }
+	if (forma_window_set_icon(window, "fonts/no-such-file.png")) { forma_window_destroy(window); return 4; }
+
+	SDL_Surface *surface = SDL_CreateSurface(16, 16, SDL_PIXELFORMAT_RGBA32);
+	if (!surface) { forma_window_destroy(window); return 5; }
+	if (!SDL_SaveBMP(surface, "test_icon_tmp.bmp")) { SDL_DestroySurface(surface); forma_window_destroy(window); return 6; }
+	SDL_DestroySurface(surface);
+
+	if (!forma_window_set_icon(window, "test_icon_tmp.bmp")) { forma_window_destroy(window); return 7; }
+	remove("test_icon_tmp.bmp");
+
+	if (forma_window_flash(window, (FormaFlashOperation)99)) { forma_window_destroy(window); return 8; }
+	if (!forma_window_flash(window, FORMA_FLASH_CANCEL)) { forma_window_destroy(window); return 9; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* ---------- 2. hide / show ---------- */
+
+static bool g_task_ran;
+static void forma_test_task_flag(FormaWindow *window, void *userdata) {
+	(void)window; (void)userdata;
+	g_task_ran = true;
+}
+
+static void *forma_test_alloc_fail(size_t size) {
+	(void)size;
+	return NULL;
+}
+
+static void forma_test_task_hide(FormaWindow *window, void *userdata) {
+	(void)userdata;
+	forma_window_hide(window); /* render_depth > 0: отклоняется */
+}
+
+static void forma_test_task_show(FormaWindow *window, void *userdata) {
+	(void)userdata;
+	forma_window_show(window); /* render_depth > 0: отклоняется */
+}
+
+static bool g_hidden_key_seen;
+static void forma_test_hidden_key_cb(FormaEvent *event, void *userdata) {
+	(void)event; (void)userdata;
+	g_hidden_key_seen = true;
+}
+
+static bool g_close_prevented;
+static FormaSubscription g_close_subscription;
+static void forma_test_close_prevent_cb(FormaEvent *event, void *userdata) {
+	(void)userdata;
+	if (event->type == FORMA_EVENT_WINDOW_CLOSE_REQUESTED) {
+		event->default_prevented = true;
+		g_close_prevented = true;
+	}
+}
+
+static int test_hide_show_lifecycle(void) {
+	FormaWindow *window = forma_test_window("FormaGUI desktop hide");
+	if (!window) return 1;
+
+	if (forma_window_is_hidden(window)) { forma_window_destroy(window); return 2; }
+	forma_window_hide(window);
+	if (!forma_window_is_hidden(window)) { forma_window_destroy(window); return 3; }
+	forma_window_hide(window); /* повторное скрытие - no-op */
+	if (!forma_window_is_hidden(window)) { forma_window_destroy(window); return 4; }
+
+	/* Скрытое окно живо: задачи и dispatch доставляются. */
+	g_task_ran = false;
+	if (!forma_window_post(window, forma_test_task_flag, NULL)) { forma_window_destroy(window); return 5; }
+	g_hidden_key_seen = false;
+	forma_window_on(window, FORMA_EVENT_KEY_DOWN, forma_test_hidden_key_cb, NULL);
+	SDL_Event key;
+	SDL_zero(key);
+	key.type = SDL_EVENT_KEY_DOWN;
+	key.key.key = SDLK_A;
+	key.key.down = true;
+	SDL_PushEvent(&key);
+	forma_window_render(window);
+	if (!g_task_ran) { forma_window_destroy(window); return 6; }
+	if (!g_hidden_key_seen) { forma_window_destroy(window); return 7; }
+	if (!forma_window_is_open(window)) { forma_window_destroy(window); return 8; }
+
+	/* show возвращает окно, рендер помечен нужным. */
+	forma_window_show(window);
+	if (forma_window_is_hidden(window)) { forma_window_destroy(window); return 9; }
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_hide_show_render_guard(void) {
+	FormaWindow *window = forma_test_window("FormaGUI desktop hide guard");
+	if (!window) return 1;
+
+	if (!forma_window_post(window, forma_test_task_hide, NULL)) { forma_window_destroy(window); return 2; }
+	forma_window_render(window);
+	if (forma_window_is_hidden(window)) { forma_window_destroy(window); return 3; }
+
+	forma_window_hide(window);
+	if (!forma_window_post(window, forma_test_task_show, NULL)) { forma_window_destroy(window); return 4; }
+	forma_window_render(window);
+	if (!forma_window_is_hidden(window)) { forma_window_destroy(window); return 5; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_hidden_close_interception(void) {
+	FormaWindow *window = forma_test_window("FormaGUI desktop hide close");
+	if (!window) return 1;
+
+	forma_window_hide(window);
+	g_close_prevented = false;
+	g_close_subscription = forma_window_on(window, FORMA_EVENT_WINDOW_CLOSE_REQUESTED, forma_test_close_prevent_cb, NULL);
+	if (!g_close_subscription) { forma_window_destroy(window); return 2; }
+
+	SDL_Event close;
+	SDL_zero(close);
+	close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+	SDL_PushEvent(&close);
+	forma_window_render(window);
+	if (!g_close_prevented) { forma_window_destroy(window); return 3; }
+	if (!forma_window_is_open(window)) { forma_window_destroy(window); return 4; }
+
+	/* Отмена перехвата: повторный запрос закрывает окно штатно. */
+	if (!forma_window_off(window, g_close_subscription)) { forma_window_destroy(window); return 5; }
+	SDL_zero(close);
+	close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+	SDL_PushEvent(&close);
+	forma_window_render(window);
+	if (forma_window_is_open(window)) { forma_window_destroy(window); return 6; }
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_hidden_quit(void) {
+	FormaWindow *window = forma_test_window("FormaGUI desktop hide quit");
+	if (!window) return 1;
+
+	forma_window_hide(window);
+	SDL_Event quit;
+	SDL_zero(quit);
+	quit.type = SDL_EVENT_QUIT;
+	SDL_PushEvent(&quit);
+	forma_window_render(window);
+	if (forma_window_is_open(window)) { forma_window_destroy(window); return 2; }
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* ---------- 3. file dialog ---------- */
+
+static void forma_test_dialog_cb(const char *const *files, void *userdata) {
+	(void)files; /* sync-error path: files == NULL */
+	g_dialog_calls++;
+	g_dialog_flag = files == NULL && (size_t)userdata == 7;
+}
+
+static int test_dialog_rejections(void) {
+	FormaWindow *window = forma_test_window("FormaGUI dialog reject");
+	if (!window) return 1;
+
+	if (forma_window_show_file_dialog(window, NULL)) { forma_window_destroy(window); return 2; }
+	if (forma_window_show_file_dialog(NULL, forma_file_dialog_config(
+			.kind = FORMA_FILE_DIALOG_OPEN, .callback = forma_test_dialog_cb))) { forma_window_destroy(window); return 3; }
+
+	static const FormaFileDialogFilter filters[] = {
+		{ .name = "Images", .pattern = "png;jpg" }
+	};
+	if (forma_window_show_file_dialog(window, forma_file_dialog_config(
+			.kind = (FormaFileDialogKind)99, .callback = forma_test_dialog_cb))) { forma_window_destroy(window); return 4; }
+	if (forma_window_show_file_dialog(window, forma_file_dialog_config(
+			.kind = FORMA_FILE_DIALOG_OPEN, .callback = NULL))) { forma_window_destroy(window); return 5; }
+	if (forma_window_show_file_dialog(window, forma_file_dialog_config(
+			.kind = FORMA_FILE_DIALOG_OPEN, .callback = forma_test_dialog_cb,
+			.filters = filters, .filter_count = 0))) { forma_window_destroy(window); return 6; }
+	if (forma_window_show_file_dialog(window, forma_file_dialog_config(
+			.kind = FORMA_FILE_DIALOG_OPEN, .callback = forma_test_dialog_cb,
+			.filters = NULL, .filter_count = 1))) { forma_window_destroy(window); return 7; }
+	static const FormaFileDialogFilter empty_name[] = {
+		{ .name = NULL, .pattern = "png" }
+	};
+	if (forma_window_show_file_dialog(window, forma_file_dialog_config(
+			.kind = FORMA_FILE_DIALOG_OPEN, .callback = forma_test_dialog_cb,
+			.filters = empty_name, .filter_count = 1))) { forma_window_destroy(window); return 8; }
+	static const FormaFileDialogFilter empty_pattern[] = {
+		{ .name = "Images", .pattern = "" }
+	};
+	if (forma_window_show_file_dialog(window, forma_file_dialog_config(
+			.kind = FORMA_FILE_DIALOG_OPEN, .callback = forma_test_dialog_cb,
+			.filters = empty_pattern, .filter_count = 1))) { forma_window_destroy(window); return 9; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_dialog_sync_error_delivery(void) {
+	FormaWindow *window = forma_test_window("FormaGUI dialog delivery");
+	if (!window) return 1;
+
+	g_dialog_calls = 0;
+	g_dialog_flag = false;
+	if (!forma_window_show_file_dialog(window, forma_file_dialog_config(
+			.kind = FORMA_FILE_DIALOG_OPEN,
+			.title = "FormaGUI test",
+			.callback = forma_test_dialog_cb, .userdata = (void *)7))) { forma_window_destroy(window); return 2; }
+
+	/* SDL callback (sync-error) постит доставку; flush - в render. */
+	forma_window_render(window);
+	if (g_dialog_calls != 1 || !g_dialog_flag) { forma_window_destroy(window); return 3; }
+	forma_window_render(window);
+	if (g_dialog_calls != 1) { forma_window_destroy(window); return 4; }
+
+	/* Повторный запуск разрешён после завершённого цикла. */
+	g_dialog_calls = 0;
+	if (!forma_window_show_file_dialog(window, forma_file_dialog_config(
+			.kind = FORMA_FILE_DIALOG_SAVE, .callback = forma_test_dialog_cb))) { forma_window_destroy(window); return 5; }
+	forma_window_render(window);
+	if (g_dialog_calls != 1) { forma_window_destroy(window); return 6; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_dialog_destroy_pending_no_callback(void) {
+	FormaWindow *window = forma_test_window("FormaGUI dialog destroy");
+	if (!window) return 1;
+
+	g_dialog_calls = 0;
+	if (!forma_window_show_file_dialog(window, forma_file_dialog_config(
+			.kind = FORMA_FILE_DIALOG_OPEN_FOLDER, .callback = forma_test_dialog_cb))) { forma_window_destroy(window); return 2; }
+
+	/* Уничтожение до flush: доставочная задача отбрасывается - callback
+	 * не вызывается никогда; контекст освобождается cleanup'ом. */
+	forma_window_destroy(window);
+	if (g_dialog_calls != 0) return 3;
+
+	/* Окна нет - создавать нечего; новый цикл открывается чистым runtime. */
+	return 0;
+}
+
+static int test_dialog_hidden_delivery(void) {
+	FormaWindow *window = forma_test_window("FormaGUI dialog hidden");
+	if (!window) return 1;
+
+	g_dialog_calls = 0;
+	forma_window_hide(window);
+	if (!forma_window_show_file_dialog(window, forma_file_dialog_config(
+			.kind = FORMA_FILE_DIALOG_OPEN, .callback = forma_test_dialog_cb))) { forma_window_destroy(window); return 2; }
+
+	/* Диалог переживает скрытие: доставка выполняется в скрытом кадре. */
+	forma_window_render(window);
+	if (g_dialog_calls != 1) { forma_window_destroy(window); return 3; }
+	forma_window_show(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* ---------- 4. system tray ---------- */
+
+static void forma_test_tray_cb(FormaTray *tray, uint32_t entry_id, bool checked, void *userdata) {
+	if (g_tray_call_count < FORMA_TEST_CALLS_MAX) {
+		g_tray_calls[g_tray_call_count].calls = 1;
+		g_tray_calls[g_tray_call_count].entry_id = entry_id;
+		g_tray_calls[g_tray_call_count].checked = checked;
+		g_tray_calls[g_tray_call_count].userdata = userdata;
+		g_tray_call_count++;
+	}
+	if (g_tray_reentrant_destroy) {
+		g_tray_reentrant_destroy = false;
+		forma_tray_destroy(tray);
+	}
+}
+
+static int test_tray_rejections(void) {
+	FormaWindow *window = forma_test_window("FormaGUI tray reject");
+	if (!window) return 1;
+
+	if (forma_window_tray_create(window, NULL)) { forma_window_destroy(window); return 2; }
+	if (forma_window_tray_create(NULL, forma_tray_config())) { forma_window_destroy(window); return 3; }
+	if (forma_window_tray_create(window, forma_tray_config(.entry_count = 1))) { forma_window_destroy(window); return 4; }
+	static const FormaTrayEntryConfig bad_type[] = {
+		{ .type = (FormaTrayEntryType)99, .label = "A" }
+	};
+	if (forma_window_tray_create(window, forma_tray_config(.entries = bad_type, .entry_count = 1))) { forma_window_destroy(window); return 5; }
+	static const FormaTrayEntryConfig null_label[] = {
+		{ .type = FORMA_TRAY_BUTTON, .label = NULL }
+	};
+	if (forma_window_tray_create(window, forma_tray_config(.entries = null_label, .entry_count = 1))) { forma_window_destroy(window); return 6; }
+	static const FormaTrayEntryConfig empty_label[] = {
+		{ .type = FORMA_TRAY_CHECKBOX, .label = "" }
+	};
+	if (forma_window_tray_create(window, forma_tray_config(.entries = empty_label, .entry_count = 1))) { forma_window_destroy(window); return 7; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_tray_delivery(void) {
+	FormaWindow *window = forma_test_window("FormaGUI tray delivery");
+	if (!window) return 1;
+
+	static const FormaTrayEntryConfig entries[] = {
+		{ .type = FORMA_TRAY_BUTTON, .label = "Open", .callback = forma_test_tray_cb, .userdata = (void *)1 },
+		{ .type = FORMA_TRAY_CHECKBOX, .label = "Autostart", .checked = true, .callback = forma_test_tray_cb, .userdata = (void *)2 },
+		{ .type = FORMA_TRAY_SEPARATOR }
+	};
+	FormaTray *tray = forma_window_tray_create(window, forma_tray_config(
+		.tooltip = "FormaGUI tests", .entries = entries, .entry_count = 3));
+	if (!tray) { forma_window_destroy(window); return 2; }
+
+	g_tray_call_count = 0;
+	forma_tray_platform_callback(tray, 1, true);
+	forma_tray_platform_callback(tray, 0, false);
+	forma_window_render(window);
+	if (g_tray_call_count != 2) { forma_tray_destroy(tray); forma_window_destroy(window); return 3; }
+	if (g_tray_calls[0].entry_id != 1 || !g_tray_calls[0].checked || g_tray_calls[0].userdata != (void *)2) { forma_tray_destroy(tray); forma_window_destroy(window); return 4; }
+	if (g_tray_calls[1].entry_id != 0 || g_tray_calls[1].checked || g_tray_calls[1].userdata != (void *)1) { forma_tray_destroy(tray); forma_window_destroy(window); return 5; }
+
+	/* separator и чужой id: платформенный callback инвариантен. */
+	forma_tray_platform_callback(tray, 2, false);
+	forma_tray_platform_callback(tray, 3, false);
+	forma_window_render(window);
+	if (g_tray_call_count != 2) { forma_tray_destroy(tray); forma_window_destroy(window); return 6; }
+
+	if (!forma_tray_entry_set_checked(tray, 1, false)) { forma_tray_destroy(tray); forma_window_destroy(window); return 7; }
+	if (forma_tray_entry_set_checked(tray, 0, true)) { forma_tray_destroy(tray); forma_window_destroy(window); return 8; }
+	if (!forma_tray_entry_set_enabled(tray, 0, false)) { forma_tray_destroy(tray); forma_window_destroy(window); return 9; }
+	if (forma_tray_entry_set_enabled(tray, 2, true)) { forma_tray_destroy(tray); forma_window_destroy(window); return 10; }
+	if (forma_tray_entry_set_checked(tray, 3, true)) { forma_tray_destroy(tray); forma_window_destroy(window); return 11; }
+
+	forma_tray_destroy(tray); /* указатель невалиден далее (контракт free) */
+	forma_tray_destroy(NULL);
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* Уничтожение при ожидающей доставке: SDL-объект снимается немедленно,
+ * задача доставки выполняется с живым FormaTray (refs), после чего память
+ * освобождается. Повторных callback после SDL_DestroyTray не бывает. */
+static int test_tray_destroy_pending_delivery(void) {
+	FormaWindow *window = forma_test_window("FormaGUI tray destroy pending");
+	if (!window) return 1;
+
+	static const FormaTrayEntryConfig entries[] = {
+		{ .type = FORMA_TRAY_BUTTON, .label = "Pending", .callback = forma_test_tray_cb, .userdata = (void *)5 }
+	};
+	FormaTray *tray = forma_window_tray_create(window, forma_tray_config(.entries = entries, .entry_count = 1));
+	if (!tray) { forma_window_destroy(window); return 2; }
+
+	g_tray_call_count = 0;
+	forma_tray_platform_callback(tray, 0, false);
+	forma_tray_destroy(tray);
+	forma_window_render(window);
+	if (g_tray_call_count != 1) { forma_window_destroy(window); return 3; }
+	if (g_tray_calls[0].entry_id != 0 || g_tray_calls[0].userdata != (void *)5) { forma_window_destroy(window); return 4; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_tray_reentrant_destroy(void) {
+	FormaWindow *window = forma_test_window("FormaGUI tray reentrant");
+	if (!window) return 1;
+
+	static const FormaTrayEntryConfig entries[] = {
+		{ .type = FORMA_TRAY_BUTTON, .label = "Quit", .callback = forma_test_tray_cb }
+	};
+	FormaTray *tray = forma_window_tray_create(window, forma_tray_config(.entries = entries, .entry_count = 1));
+	if (!tray) { forma_window_destroy(window); return 2; }
+
+	g_tray_call_count = 0;
+	g_tray_reentrant_destroy = true;
+	forma_tray_platform_callback(tray, 0, false);
+	forma_window_render(window);
+	if (g_tray_call_count != 1) { forma_window_destroy(window); return 3; }
+	/* Память освобождена задачей доставки после callback; указатель далее
+	 * невалиден (контракт free). */
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_tray_window_cleanup(void) {
+	FormaWindow *window = forma_test_window("FormaGUI tray cleanup");
+	if (!window) return 1;
+
+	static const FormaTrayEntryConfig entries[] = {
+		{ .type = FORMA_TRAY_BUTTON, .label = "Late", .callback = forma_test_tray_cb }
+	};
+	FormaTray *tray = forma_window_tray_create(window, forma_tray_config(.entries = entries, .entry_count = 1));
+	if (!tray) { forma_window_destroy(window); return 2; }
+
+	g_tray_call_count = 0;
+	/* Доставка поставлена, но render не был: destroy отбрасывает задачу и
+	 * уничтожает tray принудительно (порядок cleanup после drop очереди). */
+	forma_tray_platform_callback(tray, 0, false);
+	forma_window_destroy(window);
+	if (g_tray_call_count != 0) return 3;
+
+	/* OOM узла доставки: refs откатываются, tray остаётся работоспособен. */
+	window = forma_window_create(forma_window_config(
+		.title = "FormaGUI tray oom", .width = 320, .height = 240));
+	if (!window) return 4;
+	tray = forma_window_tray_create(window, forma_tray_config(.entries = entries, .entry_count = 1));
+	if (!tray) { forma_window_destroy(window); return 5; }
+
+	g_tray_call_count = 0;
+	forma_window_task_alloc_hook = forma_test_alloc_fail;
+	forma_tray_platform_callback(tray, 0, false);
+	forma_window_task_alloc_hook = NULL;
+	forma_window_render(window);
+	if (g_tray_call_count != 0) { forma_tray_destroy(tray); forma_window_destroy(window); return 6; }
+
+	/* После отката refs доставка продолжает работать. */
+	forma_tray_platform_callback(tray, 0, false);
+	forma_window_render(window);
+	if (g_tray_call_count != 1) { forma_tray_destroy(tray); forma_window_destroy(window); return 7; }
+
+	forma_tray_destroy(tray);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* ---------- main ---------- */
+
+int main(void) {
+	int code;
+
+	/* Sync-error seam для dialog-тестов: непустой hint заставляет SDL
+	 * dialog backend вызвать callback синхронно с ошибкой без реального
+	 * диалога (весь lifetime-протокол детерминирован). */
+	if (!SDL_SetHint(SDL_HINT_FILE_DIALOG_DRIVER, "dummy")) {
+		fprintf(stderr, "main: SDL_SetHint FAIL\n");
+		return 1;
+	}
+
+	if ((code = test_window_title())) { fprintf(stderr, "test_window_title: FAIL %d\n", code); return code; }
+	if ((code = test_window_progress())) { fprintf(stderr, "test_window_progress: FAIL %d\n", code); return code; }
+	if ((code = test_window_icon_flash())) { fprintf(stderr, "test_window_icon_flash: FAIL %d\n", code); return code; }
+	if ((code = test_hide_show_lifecycle())) { fprintf(stderr, "test_hide_show_lifecycle: FAIL %d\n", code); return code; }
+	if ((code = test_hide_show_render_guard())) { fprintf(stderr, "test_hide_show_render_guard: FAIL %d\n", code); return code; }
+	if ((code = test_hidden_close_interception())) { fprintf(stderr, "test_hidden_close_interception: FAIL %d\n", code); return code; }
+	if ((code = test_hidden_quit())) { fprintf(stderr, "test_hidden_quit: FAIL %d\n", code); return code; }
+	if ((code = test_dialog_rejections())) { fprintf(stderr, "test_dialog_rejections: FAIL %d\n", code); return code; }
+	if ((code = test_dialog_sync_error_delivery())) { fprintf(stderr, "test_dialog_sync_error_delivery: FAIL %d\n", code); return code; }
+	if ((code = test_dialog_destroy_pending_no_callback())) { fprintf(stderr, "test_dialog_destroy_pending_no_callback: FAIL %d\n", code); return code; }
+	if ((code = test_dialog_hidden_delivery())) { fprintf(stderr, "test_dialog_hidden_delivery: FAIL %d\n", code); return code; }
+	if ((code = test_tray_rejections())) { fprintf(stderr, "test_tray_rejections: FAIL %d\n", code); return code; }
+	if ((code = test_tray_delivery())) { fprintf(stderr, "test_tray_delivery: FAIL %d\n", code); return code; }
+	if ((code = test_tray_destroy_pending_delivery())) { fprintf(stderr, "test_tray_destroy_pending_delivery: FAIL %d\n", code); return code; }
+	if ((code = test_tray_reentrant_destroy())) { fprintf(stderr, "test_tray_reentrant_destroy: FAIL %d\n", code); return code; }
+	if ((code = test_tray_window_cleanup())) { fprintf(stderr, "test_tray_window_cleanup: FAIL %d\n", code); return code; }
+	printf("test_window_desktop: OK\n");
+	return 0;
+}

@@ -47,6 +47,10 @@ static void forma_window_tasks_drop(FormaWindow *window) {
 
 static void forma_window_cleanup(FormaWindow *window) {
 	if (!window) return;
+	/* Порядок: сначала destroyed-метки диалогов (SDL callback перестаёт
+	 * постить), затем drop очереди - поставленная доставка снимается, а
+	 * pending-ref'ы уже отпущены forma_dialog_window_cleanup. */
+	forma_dialog_window_cleanup(window);
 	if (window->task_lock) {
 		forma_platform_lock_acquire(window->task_lock);
 		forma_window_tasks_drop(window);
@@ -54,6 +58,9 @@ static void forma_window_cleanup(FormaWindow *window) {
 		forma_platform_lock_destroy(window->task_lock);
 		window->task_lock = NULL;
 	}
+	/* После drop очереди: отброшенные доставочные задачи tray не выполнятся,
+	 * pump внутри cleanup отсутствует - принудительное уничтожение безопасно. */
+	forma_tray_window_cleanup(window);
 	forma_overlay_destroy(&window->overlays);
 	forma_tree_destroy(&window->tree);
 	forma_screen_manager_destroy_all(window);
@@ -230,6 +237,15 @@ void forma_window_render(FormaWindow *window) {
 	window->hit_region_count = 0;
 	window->scroll_routing = (FormaWindowScrollRouting){0};
 	window->layout_frame++;
+	if (window->hidden) {
+		/* Скрытое окно: pump, задачи и dispatch кадра выполнены (посты и
+		 * подписки живы); traversal, отрисовка и swap пропускаются - окно
+		 * невидимо и GPU не тратится. Запрос закрытия штатный: QUIT без
+		 * prevent закрывает окно так же, как у видимого. */
+		forma_platform_window_set_hit_regions(window->platform, NULL, 0);
+		if (forma_platform_window_should_close(window->platform)) window->open = false;
+		goto finish;
+	}
 	struct nk_style_item root_background = nk_style_item_color(forma_nuklear_color(window->root_color));
 	bool background_pushed = nk_style_push_style_item(nk, &nk->style.window.fixed_background, root_background);
 	bool padding_pushed = nk_style_push_vec2(nk, &nk->style.window.padding, nk_vec2(0.0f, 0.0f));
@@ -444,6 +460,66 @@ bool forma_window_set_custom_titlebar(FormaWindow *window, FormaWidget *widget) 
 }
 
 FormaWidget *forma_window_get_custom_titlebar(const FormaWindow *window) { FORMA_THREAD_REJECT(NULL); return window ? window->custom_titlebar : NULL; }
+
+bool forma_window_set_title(FormaWindow *window, const char *title) {
+	FORMA_THREAD_REJECT(false);
+	if (!window || !window->platform || window->destroy_pending) return false;
+	forma_platform_window_set_title(window->platform, title);
+	return true;
+}
+
+bool forma_window_set_progress_state(FormaWindow *window, FormaProgressState state) {
+	FORMA_THREAD_REJECT(false);
+	if (!window || !window->platform || window->destroy_pending) return false;
+	if (state < FORMA_PROGRESS_NONE || state > FORMA_PROGRESS_ERROR) return false;
+	return forma_platform_window_set_progress_state(window->platform, state);
+}
+
+bool forma_window_set_progress_value(FormaWindow *window, float value) {
+	FORMA_THREAD_REJECT(false);
+	if (!window || !window->platform || window->destroy_pending) return false;
+	if (!isfinite(value) || value < 0.0f || value > 1.0f) return false;
+	return forma_platform_window_set_progress_value(window->platform, value);
+}
+
+bool forma_window_set_icon(FormaWindow *window, const char *path) {
+	FORMA_THREAD_REJECT(false);
+	if (!window || !window->platform || window->destroy_pending) return false;
+	return forma_platform_window_set_icon(window->platform, path);
+}
+
+bool forma_window_flash(FormaWindow *window, FormaFlashOperation operation) {
+	FORMA_THREAD_REJECT(false);
+	if (!window || !window->platform || window->destroy_pending) return false;
+	if (operation < FORMA_FLASH_CANCEL || operation > FORMA_FLASH_UNTIL_FOCUSED) return false;
+	return forma_platform_window_flash(window->platform, operation);
+}
+
+void forma_window_hide(FormaWindow *window) {
+	FORMA_THREAD_REJECT_VOID();
+	if (!window || !window->platform || window->destroy_pending || window->render_depth) return;
+	if (window->hidden) return;
+	if (!forma_platform_window_set_visible(window->platform, false)) return;
+	window->hidden = true;
+	window->needs_render = false;
+}
+
+void forma_window_show(FormaWindow *window) {
+	FORMA_THREAD_REJECT_VOID();
+	if (!window || !window->platform || window->destroy_pending || window->render_depth) return;
+	if (!window->hidden) return;
+	if (!forma_platform_window_set_visible(window->platform, true)) return;
+	window->hidden = false;
+	window->needs_render = true;
+}
+
+bool forma_window_is_hidden(const FormaWindow *window) { FORMA_THREAD_REJECT(false); return window && window->hidden; }
+
+bool forma_window_show_file_dialog(FormaWindow *window, const FormaFileDialogConfig *config) {
+	FORMA_THREAD_REJECT(false);
+	if (!window || !window->platform || window->destroy_pending) return false;
+	return forma_dialog_show(window, config);
+}
 
 FORMA_API FormaSubscription forma_window_on(FormaWindow *window, FormaEventType type,
 	FormaEventCallbackFn callback, void *userdata) {

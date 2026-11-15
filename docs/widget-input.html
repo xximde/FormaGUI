@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Текстовый ввод: однострочный и multiline, фильтры">
+    <title>Input — FormaGUI</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="shared/css/site.css?v=20261116">
+</head>
+<body data-page="widget-input.html">
+    <div class="layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+            <label for="search-input" class="small-note">Глобальный поиск</label>
+            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div id="search-results" class="search-results"></div>
+            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
+<nav aria-label="Основная навигация">
+            <div class="nav-heading">Руководство</div>
+                <a href="index.html">Обзор</a>
+                <a href="getting-started.html">Начало работы</a>
+                <a href="window.html">Окно</a>
+                <a href="layout.html">Компоновка и размеры</a>
+                <a href="containers.html">Вложенные контейнеры</a>
+                <a href="widgets.html">Виджеты</a>
+                <a href="declarative.html">Декларативный UI</a>
+                <a href="events.html">События и ввод</a>
+                <a href="styling.html">Стилизация и графика</a>
+                <a href="screens-overlays.html">Экраны и overlay</a>
+                <a href="desktop.html">Интеграция с ОС</a>
+                <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
+                <a href="examples.html">Примеры</a>
+            <div class="nav-heading">Виджеты</div>
+                <a href="widget-label.html">Label</a>
+                <a href="widget-button.html">Button</a>
+                <a href="widget-checkbox.html">Checkbox</a>
+                <a href="widget-switch.html">Switch</a>
+                <a href="widget-slider.html">Slider</a>
+                <a href="widget-spinner.html">Spinner</a>
+                <a href="widget-input.html" class="active" aria-current="page">Input</a>
+                <a href="widget-progress.html">Progress</a>
+                <a href="widget-separator.html">Separator</a>
+                <a href="widget-image.html">Image</a>
+                <a href="widget-recycler.html">RecyclerView</a>
+            <div class="nav-heading">Устройство</div>
+                <a href="architecture.html">Архитектура</a>
+                <a href="internals.html">Сборка и внутренности</a>
+                <a href="known-issues.html">Известные проблемы</a>
+            <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">API: обзор</a>
+                <a href="api-types.html">API: типы</a>
+                <a href="api-values.html">API: значения</a>
+                <a href="api-window.html">API: окно</a>
+                <a href="api-widget.html">API: виджеты</a>
+                <a href="api-containers.html">API: контейнеры</a>
+                <a href="api-controls-basic.html">API: базовые контролы</a>
+                <a href="api-controls-input.html">API: ввод и значения</a>
+                <a href="api-media.html">API: шрифты и изображения</a>
+                <a href="api-screens.html">API: экраны и Popup</a>
+                <a href="api-declarative.html">API: декларативный UI</a>
+                <a href="api-recycler.html">API: RecyclerView</a>
+                <a href="api-system.html">API: система и ОС</a>
+            </nav>
+        </aside>
+        <main><header class="site-header"><span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span><span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span></header><div class="content">
+<section id="input" data-search="input ввод текст поле однострочный multiline фильтр placeholder каретка">
+<h2 id="input-title">Input</h2>
+<p>Назначение: редактируемое текстовое поле — однострочное или многострочное (<code>multiline</code>), с фильтром символов, лимитом длины и подтверждением Enter. Текст хранится в виджете; текущее состояние целиком читается <a href="api-controls-input.html#forma_input_get">forma_input_get</a>, изменения приходят в <code>on_change</code>, подтверждение — в <code>on_submit</code>.</p>
+</section>
+<section id="input-create" data-search="forma_input_create создание поля max_length 1024 INT_MAX фильтр UNSET TEXT">
+<h2 id="input-create-title">Создание</h2>
+<p><a href="api-controls-input.html#forma_input_create">forma_input_create</a>(window, config); <code>NULL</code> конфигурация допустима. <code>max_length == 0</code> при create означает 1024 по умолчанию; верхняя граница лимита — <code>INT_MAX - 1</code>, начальный <code>text</code> обязан помещаться в лимит. <code>filter</code> <code>UNSET</code> при create трактуется как TEXT. Поля <code>on_change</code>, <code>on_submit</code> и <code>userdata</code> читаются только при create — позже их меняют отдельные сеттеры. Виджет создаётся неприсоединённым — <a href="api-widget.html#forma_widget_add">forma_widget_add</a>.</p>
+<pre><code>static void on_name_submit(FormaWidget *widget, void *userdata) {
+    (void)userdata;
+    FormaInputConfig state = {0};
+    if (!forma_input_get(widget, &amp;state)) return;
+    printf("имя: %s\n", state.text); /* state.text принадлежит Input */
+}
+
+static void add_name_input(void) {
+    FormaWidget *input = forma_input_create(window, forma_input_config(
+        .placeholder = "Имя игрока",
+        .max_length = 32,
+        .on_submit = on_name_submit
+    ));
+    if (!input) return;
+    forma_widget_add(parent, input);
+}</code></pre>
+</section>
+<section id="input-config" data-search="FormaInputConfig поля конфигурация focus selection cursor caret read_only select_all_on_focus">
+<h2 id="input-config-title">Конфигурация</h2>
+<p>Значения по умолчанию всех полей — <a href="configurations.html#input-config">справочник конфигураций</a>. Полный состав полей с точными объявлениями:</p>
+<article class="widget-guide" id="widget-input" data-search="Input"><h3>Input</h3><p>Принимает текст в одну строку либо многострочно (<code>.multiline</code>), показывает текст-подсказку и умеет фильтровать ввод.</p><h4>Поля <code>FormaInputConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>const char *text;</code></td></tr><tr><td><code>const char *placeholder;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor hover_background;</code></td></tr><tr><td><code>FormaColor focus_background;</code></td></tr><tr><td><code>FormaColor text_color;</code></td></tr><tr><td><code>FormaColor placeholder_color;</code></td></tr><tr><td><code>FormaColor border_color;</code></td></tr><tr><td><code>FormaColor cursor_color;</code></td></tr><tr><td><code>FormaColor selection_color;</code></td></tr><tr><td><code>FormaColor selected_text_color;</code></td></tr><tr><td><code>FormaMetric border_width;</code></td></tr><tr><td><code>FormaMetric padding_x;</code></td></tr><tr><td><code>FormaMetric padding_y;</code></td></tr><tr><td><code>FormaMetric cursor_width;</code></td></tr><tr><td><code>FormaInputCaret caret;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>size_t max_length;</code></td></tr><tr><td><code>FormaBool read_only;</code></td></tr><tr><td><code>FormaBool select_all_on_focus;</code></td></tr><tr><td><code>FormaBool multiline;</code></td></tr><tr><td><code>FormaInputFilter filter;</code></td></tr><tr><td><code>FormaInputChangeFn on_change;</code></td></tr><tr><td><code>FormaInputSubmitFn on_submit;</code></td></tr><tr><td><code>void *userdata;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> <code>FormaInputChangeFn</code> сообщает об изменении, <code>FormaInputSubmitFn</code> — о подтверждении.</p><p><strong>Особенности:</strong> Обработчики задаются отдельными функциями. Ноль в <code>max_length</code> при обновлении означает «не менять». <code>.multiline = true</code> включает многострочный режим: Enter вставляет перевод строки вместо подтверждения, <code>on_submit</code> не вызывается; высоту задавайте так, чтобы вмещались строки — <a href="configurations.html#input-config">подробнее в конфигурации</a>. Стиль каретки задаётся полем <code>caret</code> (<code>FormaInputCaret</code>): по умолчанию LINE — тонкая вертикальная линия шириной <code>cursor_width</code>; BLOCK — прямоугольный курсор с инверсией глифа. Логика редактирования от стиля не зависит. В многострочном режиме избыток строк скроллит встроенный вертикальный scrollbar в едином стиле FormaGUI (hover-reveal: прозрачный трек, светлый бегунок при наведении); колесо прокручивает текст, только пока указатель над полем, и не дублируется в родительский контейнер.</p><pre><code>static void on_name_submitted(FormaWidget *widget, void *userdata) {
+    (void)widget; (void)userdata;
+}
+
+void add_name_input(FormaWindow *window, FormaWidget *parent) {
+    FormaWidget *input = forma_input_create(window, forma_input_config(
+        .placeholder = &quot;Введите имя&quot;,
+        .width = forma_size_fill(),
+        .max_length = 64,
+        .filter = FORMA_INPUT_FILTER_TEXT
+    ));
+    if (!input) return;
+    forma_input_set_on_submit(input, on_name_submitted, NULL);
+    forma_widget_add(parent, input);
+}</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="widgets.html#attach-rules">прикрепление и ограничения</a>.</p></article>
+<p>Пояснения:</p>
+<ul>
+<li><code>text</code>/<code>placeholder</code> копируются; <code>NULL</code> при <code>set</code> сохраняет прежнее значение.</li>
+<li>Цвета: фон normal/hover/focus, text, placeholder, border, cursor, selection и selected text.</li>
+<li><code>caret</code> (<a href="api-types.html#t-FormaInputCaret">FormaInputCaret</a>): LINE — тонкая линия шириной <code>cursor_width</code>, BLOCK — прямоугольный курсор по ширине символа с инверсией цвета глифа. Стиль не влияет на логику редактирования.</li>
+</ul>
+</section>
+<section id="input-update" data-search="forma_input_set forma_input_get частичное обновление NULL не менять max_length shrink снимок">
+<h2 id="input-update-title">Обновление и чтение</h2>
+<p><a href="api-controls-input.html#forma_input_set">forma_input_set</a> — частичное обновление: <code>NULL</code> строк, unset-поля, <code>FILTER_UNSET</code> и <code>max_length == 0</code> означают «не менять». Состояние проверяется целиком до применения: уменьшение <code>max_length</code> ниже уже набранной длины отклоняется. Смена фильтра не перефильтровывает набранный текст. Обработчики <code>set</code> не меняет и в снимок <a href="api-controls-input.html#forma_input_get">forma_input_get</a> не возвращает — поля <code>on_change</code>/<code>on_submit</code>/<code>userdata</code> в снимке нулевые.</p>
+<p>Снимок: все value-поля результата explicitly set; <code>text</code>/<code>placeholder</code> принадлежат Input — не освобождайте и не храните после следующего изменения или удаления виджета. Отдельных clear_-функций у Input нет.</p>
+<pre><code>/* Частичное обновление: меняется только text. */
+forma_input_set(input, forma_input_config(.text = "черновик"));
+FormaInputConfig state = {0};
+if (forma_input_get(input, &amp;state)) {
+    snprintf(buffer, sizeof(buffer), "%s", state.text);
+}</code></pre>
+</section>
+<section id="input-editing" data-search="редактирование фильтр INTEGER DECIMAL HEXADECIMAL ASCII multiline Enter Tab read_only прокрутка">
+<h2 id="input-editing-title">Редактирование, фильтры, multiline</h2>
+<p>Однострочный режим: Enter вызывает <code>on_submit</code> (если назначен); Tab внутри активного поля вставляет символ и не уводит фокус (<a href="events.html#event-keyboard">фокус</a>). Клик по полю перемещает фокус автоматически; программно — <a href="api-widget.html#forma_widget_set_focus">forma_widget_set_focus</a>/<a href="api-widget.html#forma_widget_clear_focus">forma_widget_clear_focus</a>.</p>
+<p>Фильтр (<a href="api-types.html#t-FormaInputFilter">FormaInputFilter</a>) — посимвольный набор разрешённых символов:</p>
+<ul>
+<li>TEXT — без ограничений, действует только <code>max_length</code>;</li>
+<li>ASCII — отклоняются символы с кодом больше 128;</li>
+<li>INTEGER — цифры и <code>-</code>, знак не проверяется на позицию и количество;</li>
+<li>DECIMAL — цифры, <code>-</code> и <code>.</code>, точка не обязана быть единственной;</li>
+<li>HEXADECIMAL — <code>0-9</code>, <code>a-f</code>, <code>A-F</code>; префикс <code>0x</code> ввести нельзя.</li>
+</ul>
+<p>Названия INTEGER и DECIMAL не обещают целое число или корректную десятичную дробь — парсинг остаётся за приложением (<a href="known-issues.html#input-filter-semantics">известные проблемы</a>).</p>
+<p>Многострочный режим (<code>multiline</code>): Enter вставляет <code>'\n'</code> вместо подтверждения — <code>on_submit</code> не вызывается; Tab вставляет <code>'\t'</code>; избыток строк скроллится встроенным вертикальным scrollbar'ом (hover-reveal: прозрачный трек, светлый бегунок при наведении); колесо прокручивает текст, только пока указатель над полем, и не дублируется в родительский контейнер. Высоту задавайте так, чтобы вмещались строки.</p>
+<p><code>read_only</code> запрещает редактирование, <code>select_all_on_focus</code> выделяет весь текст при получении фокуса.</p>
+<pre><code>FormaWidget *notes = forma_input_create(window, forma_input_config(
+    .multiline = forma_bool(true),
+    .height = forma_size_fixed(120.0f),
+    .width = forma_size_fill()
+));
+if (notes) forma_widget_add(parent, notes);</code></pre>
+</section>
+<section id="input-events" data-search="on_change on_submit forma_input_set_on_change forma_input_set_on_submit TEXT_INPUT KEY_DOWN default_prevented">
+<h2 id="input-events-title">События</h2>
+<p>Встроенные каналы: <code>on_change</code> — после каждого изменения текста (<a href="api-controls-input.html#forma_input_set_on_change">forma_input_set_on_change</a>); <code>on_submit</code> — по Enter в однострочном режиме (<a href="api-controls-input.html#forma_input_set_on_submit">forma_input_set_on_submit</a>). Передача <code>NULL</code> отключает обработчик; callback выполняется внутри кадра, указатель на функцию и <code>userdata</code> не копируются. Текущее содержимое внутри callback читайте <a href="api-controls-input.html#forma_input_get">forma_input_get</a> по переданному виджету.</p>
+<p>Подписки <a href="api-widget.html#forma_widget_on">forma_widget_on</a>: window-level <code>TEXT_INPUT</code> и <code>KEY_DOWN</code> адресуют окно, но управляют редактированием активного Input. <code>default_prevented</code> в подписке на <code>TEXT_INPUT</code> отменяет вставку в поле, на <code>KEY_DOWN</code> (прочие клавиши) — нативное редактирование (каретка, выделение, удаление, Ctrl-комбинации). События текста сверх внутреннего снапшот-лимита подписчикам не доставляются, но в Input вставляются (<a href="events.html#event-prevention">отмена встроенных действий</a>).</p>
+<pre><code>static void on_search_changed(FormaWidget *widget, void *userdata) {
+    (void)userdata;
+    FormaInputConfig state = {0};
+    if (!forma_input_get(widget, &amp;state)) return;
+    printf("поиск: %s\n", state.text);
+}
+
+static void bind_search(FormaWidget *input) {
+    forma_input_set_on_change(input, on_search_changed, NULL);
+}</code></pre>
+</section>
+<section id="input-styling" data-search="стилизация input цвета focus selection cursor шрифт эффекты caret">
+<h2 id="input-styling-title">Стилизация</h2>
+<p>Оформление: цвета фокуса и hover, <code>cursor_color</code>, <code>selection_color</code>, <code>selected_text_color</code>; рамка (<code>border_color</code>/<code>border_width</code>), отступы, <code>radius</code>. Каретка: стиль <code>caret</code> и толщина линии <code>cursor_width</code> (для LINE). Шрифт текста — <a href="api-widget.html#forma_widget_set_font">forma_widget_set_font</a> (шрифт того же окна; <code>NULL</code> возвращает шрифт окна). Эффекты не поддерживаются: поле <code>effects</code> есть только у Box, Float, Label и Button.</p>
+<pre><code>FormaWidget *field = forma_input_create(window, forma_input_config(
+    .focus_background = forma_rgb(28, 30, 34),
+    .selection_color = forma_rgba(70, 110, 190, 120),
+    .cursor_width = forma_metric(2.0f),
+    .caret = FORMA_INPUT_CARET_BLOCK,
+    .radius = forma_metric(6.0f)
+));
+forma_widget_set_font(field, font);</code></pre>
+</section>
+<section id="input-limits" data-search="ограничения input max_length фильтр снимок события лимит">
+<h2 id="input-limits-title">Ограничения и особенности</h2>
+<ul>
+<li><code>max_length</code>: 0 при create — 1024; верхняя граница <code>INT_MAX - 1</code>; 0 при <code>set</code> — «не менять»; уменьшение ниже набранной длины отклоняется.</li>
+<li>Фильтр посимвольный: INTEGER/DECIMAL не гарантируют корректное число; смена фильтра не перефильтровывает набранный текст.</li>
+<li>Строки get-снимка принадлежат виджету; обработчики в снимок не возвращаются.</li>
+<li>В multiline Enter/Tab вставляют символы, <code>on_submit</code> не вызывается; высота должна вмещать строки.</li>
+<li>События текста сверх снапшот-лимита подписчикам не доставляются.</li>
+</ul>
+<p>См. также: <a href="api-controls-input.html#header-forma_input">forma_input.h в справочнике API</a>, <a href="configurations.html#input-config">значения по умолчанию FormaInputConfig</a>, <a href="known-issues.html#input-filter-semantics">семантика фильтров</a>, <a href="events.html#event-keyboard">клавиатура и фокус</a>, <a href="styling.html#styling-fonts">шрифты</a>.</p>
+</section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="widget-spinner.html">&larr; Spinner</a><a class="pager-link next" href="widget-progress.html">Progress &rarr;</a></nav>
+            <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
+        </div></main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+    <script src="shared/js/theme.js?v=20261116"></script>
+    <script src="search-index.js?v=20261116"></script>
+    <script src="api-anchors.js?v=20261116"></script>
+    <script src="ui.js?v=20261116"></script>
+    <script src="search.js?v=20261116"></script>
+</body>
+</html>

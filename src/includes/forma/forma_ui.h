@@ -89,7 +89,7 @@ typedef enum {
 	FORMA_UI_ERR_NULL,            /* NULL window/parent/node/конфигурация вызова */
 	FORMA_UI_ERR_KIND,            /* неизвестное значение FormaUIKind */
 	FORMA_UI_ERR_CONFIG_MISSING,  /* для kind не задана конфигурация */
-	FORMA_UI_ERR_PROPERTY,        /* pos/weight/margin узла отклонены setter'ом */
+	FORMA_UI_ERR_PROPERTY,        /* pos/weight/margin/font узла отклонены setter'ом */
 	FORMA_UI_ERR_CREATE,          /* конструктор виджета вернул NULL (OOM/невалидный config) */
 	FORMA_UI_ERR_ADD,             /* forma_widget_add отклонил (parent без accepts_children и т.п.) */
 	FORMA_UI_ERR_EVENT,           /* forma_widget_on отклонил подписку (OOM) */
@@ -164,14 +164,20 @@ typedef struct FormaUIChildren FormaUIChildren;
  * Описание одного узла. Конфигурация выбирается по kind через анонимный
  * union: несовпадение типа конфигурации и kind ловится компилятором
  * (у FUI-макросов поле выбирается само). Порядок материализации узла:
- * создание виджета, добавление под parent, pos/weight/margin, подписки
- * .events, заполнение .out, затем дети.
+ * создание виджета, добавление под parent, pos/weight/margin, font,
+ * подписки .events, заполнение .out, затем дети.
  *
  * Дополнительные свойства узла (не входящие в конфигурации виджетов):
  *   - pos_x/pos_y (FormaPos, unset — не менять) и margin (0 — не менять;
  *     отрицательный — отказ): применяются forma_widget_set_position/set_margin;
  *   - weight (0 — не менять): применяется forma_widget_set_weight;
- *     значения <= 0 отклоняются (FORMA_UI_ERR_PROPERTY).
+ *     значения <= 0 отклоняются (FORMA_UI_ERR_PROPERTY);
+ *   - font (NULL — не менять): применяется forma_widget_set_font; font
+ *     чужого Window отклоняется (FORMA_UI_ERR_PROPERTY). Наследования от
+ *     контейнеров нет: font действует только на сам виджет узла и не
+ *     распространяется на children. Для узла FORMA_UI_COMPONENT узловые
+ *     свойства, включая font, не применяются (компонент строит содержимое
+ *     своими дескрипторами).
  *
  * .out — выходной указатель: после успешной материализации соответствующего
  * узла *out получает виджет. При отказе сборки все заполненные .out
@@ -205,6 +211,7 @@ struct FormaUINode {
 	FormaPos pos_y;
 	float weight;
 	float margin;
+	FormaFont *font;
 };
 
 /* Упорядоченный набор дочерних описаний; items — временный массив. */
@@ -277,9 +284,9 @@ FORMA_API const char *forma_ui_error_name(FormaUIError error);
  * только .kind; остальное — единый designated-список узла: конфигурация
  * соответствующего вида через существующий forma_*_config (имя union-поля
  * совпадает с kind) плюс узловые поля .children/.events/.out/.pos_x/.pos_y/
- * .weight/.margin. Такое разделение единственно возможно в C17: препроцессор
- * не разделяет один список инициализаторов между конфигурацией и узлом, а
- * дублировать узловые поля в 13 конфигурациях нельзя.
+ * .weight/.margin/.font. Такое разделение единственно возможно в C17:
+ * препроцессор не разделяет один список инициализаторов между конфигурацией
+ * и узлом, а дублировать узловые поля в 13 конфигурациях нельзя.
  *
  *   forma_ui_build(window, FUI_BOX(
  *       .box = forma_box_config(
@@ -287,7 +294,8 @@ FORMA_API const char *forma_ui_error_name(FormaUIError error);
  *           .direction = forma_box_direction(FORMA_BOX_VERTICAL),
  *           .spacing = forma_metric(12.0f)),
  *       .children = FUI_CHILDREN(
- *           FUI_LABEL(.label = forma_label_config(.text = "Hello")),
+ *           FUI_LABEL(.label = forma_label_config(.text = "Hello"),
+ *               .font = title_font),
  *           FUI_BUTTON(.button = forma_button_config(.text = "Ok",
  *               .on_click = on_click),
  *               .events = &(const FormaUIEvents){.on_down = on_down})

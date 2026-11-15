@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import html
+import importlib
 import json
 import re
 import shutil
@@ -198,9 +199,25 @@ def check_links(documents: dict[Path, DocumentParser], report: CheckReport) -> N
         report.passed.append("Локальные ссылки, anchors, ресурсы и автономность")
 
 
+def api_reference_pages() -> list[Path]:
+    """Справочник API — обзор api.html плюс все модульные страницы api-*.html."""
+    pages = [DOCS / "api.html"]
+    pages.extend(sorted(DOCS.glob("api-*.html")))
+    return pages
+
+
+def api_reference_source() -> str:
+    return "\n".join(page.read_text(encoding="utf-8") for page in api_reference_pages())
+
+
 def check_api(report: CheckReport) -> None:
     declarations = public_function_declarations()
-    source = (DOCS / "api.html").read_text(encoding="utf-8")
+    pages = api_reference_pages()
+    source = api_reference_source()
+    entry_page: dict[str, str] = {}
+    for page in pages:
+        for name in re.findall(r'<article class="api-entry" id="(forma_[^"]+)"', page.read_text(encoding="utf-8")):
+            entry_page[name] = page.name
     entries = api_entries(source)
     missing = sorted(set(declarations) - set(entries))
     extra = sorted(set(entries) - set(declarations))
@@ -213,13 +230,13 @@ def check_api(report: CheckReport) -> None:
         if documented_signature != declarations[name]:
             report.error(
                 "API signature",
-                f"api.html#{name}: '{documented_signature}' != '{declarations[name]}'",
+                f"{entry_page.get(name, 'api.html')}#{name}: '{documented_signature}' != '{declarations[name]}'",
             )
         absent = REQUIRED_API_LABELS - labels
         if absent:
-            report.error("API fields", f"api.html#{name}: нет {', '.join(sorted(absent))}")
+            report.error("API fields", f"{entry_page.get(name, 'api.html')}#{name}: нет {', '.join(sorted(absent))}")
         if not purpose or any(pattern in purpose for pattern in EMPTY_PATTERNS):
-            report.error("API purpose", f"api.html#{name}: бессодержательное описание")
+            report.error("API purpose", f"{entry_page.get(name, 'api.html')}#{name}: бессодержательное описание")
         article_match = re.search(
             rf'<article class="api-entry" id="{re.escape(name)}".*?</article>',
             source,
@@ -232,25 +249,25 @@ def check_api(report: CheckReport) -> None:
             article,
         )
         if button_match is None:
-            report.error("API popup", f"api.html#{name}: нет информационной кнопки")
+            report.error("API popup", f"{entry_page.get(name, 'api.html')}#{name}: нет информационной кнопки")
         elif button_match.group(1) != expected_popup:
             report.error(
                 "API popup",
-                f"api.html#{name}: aria-controls указывает на {button_match.group(1)}, ожидался {expected_popup}",
+                f"{entry_page.get(name, 'api.html')}#{name}: aria-controls указывает на {button_match.group(1)}, ожидался {expected_popup}",
             )
         if 'aria-expanded="false"' not in (button_match.group(0) if button_match else ""):
-            report.error("API popup", f"api.html#{name}: нет начального aria-expanded=false")
+            report.error("API popup", f"{entry_page.get(name, 'api.html')}#{name}: нет начального aria-expanded=false")
         popup_match = re.search(
             rf'<div class="api-tech-popup" id="{re.escape(expected_popup)}"[^>]*>(.*?)</div>',
             article,
             re.DOTALL,
         )
         if popup_match is None:
-            report.error("API popup", f"api.html#{name}: нет связанного технического блока")
+            report.error("API popup", f"{entry_page.get(name, 'api.html')}#{name}: нет связанного технического блока")
         else:
             popup_text = re.sub(r"<[^>]+>", " ", popup_match.group(1)).strip()
             if not popup_text:
-                report.error("API popup", f"api.html#{name}: технический блок пуст")
+                report.error("API popup", f"{entry_page.get(name, 'api.html')}#{name}: технический блок пуст")
     documented_text = html.unescape(re.sub(r"<[^>]+>", " ", source))
     missing_types = sorted(name for name in public_type_names() if name not in documented_text)
     missing_macros = sorted(name for name in public_macro_names() if name not in documented_text)
@@ -278,6 +295,7 @@ def check_javascript(report: CheckReport) -> None:
         return
     failures_before = len(report.errors)
     scripts = sorted(DOCS.glob("*.js"))
+    scripts.extend(sorted((DOCS / "shared" / "js").glob("*.js")))
     for script in scripts:
         result = subprocess.run(
             [node, "--check", str(script)], capture_output=True, text=True, check=False
@@ -288,14 +306,40 @@ def check_javascript(report: CheckReport) -> None:
         report.passed.append(f"JavaScript syntax: {len(scripts)} файлов")
 
 
+def check_asset_links(report: CheckReport) -> None:
+    """Все локальные stylesheet/script ссылки сгенерированных страниц обязаны указывать на существующие файлы."""
+    failures_before = len(report.errors)
+    checked = 0
+    for page in sorted(DOCS.glob("*.html")):
+        text = page.read_text(encoding="utf-8")
+        for url in re.findall(r'<link rel="stylesheet" href="([^"]+)"', text):
+            checked += 1
+            if url.startswith("http") or url.startswith("//"):
+                continue
+            if not (DOCS / url.split("?")[0]).is_file():
+                report.error("Asset links", f"{page.name}: stylesheet {url} не найден")
+        for url in re.findall(r'<script src="([^"]+)"></script>', text):
+            checked += 1
+            if url.startswith("http") or url.startswith("//"):
+                continue
+            if not (DOCS / url.split("?")[0]).is_file():
+                report.error("Asset links", f"{page.name}: script {url} не найден")
+    if len(report.errors) == failures_before:
+        report.passed.append(f"Asset links: {checked} локальных ссылок на ассеты разрешаются")
+
+
 def check_widget_config_tables(report: CheckReport) -> None:
-    """Сверяет 12 таблиц конфигураций с точными именованными typedef из заголовков."""
-    widget_page = (DOCS / "widgets.html").read_text(encoding="utf-8")
+    """Сверяет таблицы конфигураций виджетов с точными именованными typedef из заголовков.
+
+    Таблица каждого виджета обязана существовать ровно один раз во всём наборе
+    страниц (обычно — на собственной странице виджета)."""
     widgets = (
         "Box", "Float", "Label", "Button", "Input", "Slider",
         "Separator", "Checkbox", "Switch", "Progress", "Spinner", "Image",
+        "Recycler",
     )
     failures_before = len(report.errors)
+    pages = sorted(path.name for path in DOCS.glob("*.html"))
 
     for widget in widgets:
         type_name = f"Forma{widget}Config"
@@ -310,15 +354,21 @@ def check_widget_config_tables(report: CheckReport) -> None:
         body = header[start + len("typedef struct {") : end]
         expected = [re.sub(r"\s+", " ", field.strip()) + ";" for field in body.split(";") if field.strip()]
 
-        article = re.search(
-            rf'<article class="widget-guide" id="widget-{widget.lower()}".*?</article>',
-            widget_page,
-            re.S,
+        article_pattern = re.compile(
+            rf'<article class="widget-guide" id="widget-{widget.lower()}".*?</article>', re.S
         )
-        if not article:
-            report.error("Widget configs", f"нет раздела {widget}")
+        matches = []
+        for page in pages:
+            text = (DOCS / page).read_text(encoding="utf-8")
+            matches.extend((page, match.group(0)) for match in article_pattern.finditer(text))
+        if len(matches) != 1:
+            found = ", ".join(page for page, _ in matches) or "нигде"
+            report.error("Widget configs", f"раздел {widget} обязан существовать ровно один раз (сейчас: {found})")
             continue
-        table = re.search(r"<tbody>(.*?)</tbody>", article.group(0), re.S)
+        table = re.search(r"<tbody>(.*?)</tbody>", matches[0][1], re.S)
+        if not table:
+            report.error("Widget configs", f"нет таблицы полей {type_name}")
+            continue
         actual = [
             re.sub(r"\s+", " ", html.unescape(value).strip())
             for value in re.findall(r"<td><code>(.*?)</code></td>", table.group(1), re.S)
@@ -326,7 +376,8 @@ def check_widget_config_tables(report: CheckReport) -> None:
         if actual != expected:
             report.error("Widget configs", f"поля {type_name} не совпадают с заголовком")
 
-    if "/* explicit fields */" in widget_page:
+    all_pages = "".join((DOCS / page).read_text(encoding="utf-8") for page in pages)
+    if "/* explicit fields */" in all_pages:
         report.error("Widget examples", "осталась заглушка /* explicit fields */")
     if len(report.errors) == failures_before:
         report.passed.append("Widget configs: 12 таблиц точно совпадают с публичными typedef; заглушек нет")
@@ -494,6 +545,7 @@ MODULE_GROUPS = (
      ("src/core/events/forma_event.c", "src/core/focus/forma_focus.c", "src/core/forma_idmap.c", "src/core/forma_namemap.c",
       "src/core/scroll/forma_scroll.c", "src/core/scroll/forma_scroll_route.c", "src/core/scroll/forma_scrollbar.c")),
     ("Effect bridge и шейдеры", ("src/rendering", "src/shaders"), ()),
+    ("System: окружение и буфер обмена", ("src/core/system",), ()),
     ("Platform", ("src/platform",), ()),
     ("Demo", (), ("demos/basic/main.c",)),
 )
@@ -564,14 +616,27 @@ def check_search_index(documents: dict[Path, DocumentParser], report: CheckRepor
     if broken:
         report.error("Search index", "битые адреса: " + ", ".join(sorted(broken)[:15]))
 
-    api_page = documents[(DOCS / "api.html").resolve()]
+    api_reference_pages_list = api_reference_pages()
+    api_parsers = [documents[page.resolve()] for page in api_reference_pages_list]
     declared = public_function_declarations()
     indexed = {entry.get("url", "") for entry in entries}
-    missing = sorted(name for name in declared if f"api.html#{name}" not in indexed)
+    missing = sorted(
+        name for name in declared
+        if not any(f"{page.name}#{name}" in indexed for page in api_reference_pages_list)
+    )
     if missing:
         report.error("Search index", "в индексе нет функций: " + ", ".join(missing[:15]))
-    types = {a for a in api_page.ids if a.startswith(("t-", "v-", "c-", "cf-"))}
-    missing_types = sorted(a for a in types if f"api.html#{a}" not in indexed and f"configurations.html#{a}" not in indexed)
+    api_anchor_ids = {
+        anchor
+        for parser in api_parsers
+        for anchor in parser.ids
+        if anchor.startswith(("t-", "v-", "c-", "cf-"))
+    }
+    missing_types = sorted(
+        anchor for anchor in api_anchor_ids
+        if not any(f"{page.name}#{anchor}" in indexed for page in api_reference_pages_list)
+        and f"configurations.html#{anchor}" not in indexed
+    )
     if missing_types:
         report.error("Search index", "в индексе нет типов/значений: " + ", ".join(missing_types[:15]))
     if len(report.errors) == failures_before:
@@ -583,7 +648,7 @@ def check_search_index(documents: dict[Path, DocumentParser], report: CheckRepor
 
 def check_enum_values(report: CheckReport) -> None:
     """Каждый перечислитель публичного enum обязан иметь собственный якорь значения."""
-    source = (DOCS / "api.html").read_text(encoding="utf-8")
+    source = api_reference_source()
     anchors = set(re.findall(r'id="v-([A-Z0-9_]+)"', source))
     enumerators: set[str] = set()
     for header in sorted(PUBLIC_HEADERS.glob("*.h")):
@@ -621,16 +686,17 @@ def check_stale_wording(report: CheckReport) -> None:
             if needle in text:
                 report.error("Устаревшая формулировка", f"{page.name}: «{needle}» — {why}")
 
-    source = (DOCS / "api.html").read_text(encoding="utf-8")
-    for match in re.finditer(r'<article class="api-entry" id="(forma_\w+_create)".*?</article>', source, re.S):
-        # Единственный create, где конфигурация обязательна: окно без размеров создать нельзя.
-        if match.group(1) == "forma_window_create":
-            continue
-        if "не может быть <code>NULL</code>" in match.group(0):
-            report.error(
-                "Устаревшая формулировка",
-                f"api.html#{match.group(1)}: create-функция принимает нулевую конфигурацию",
-            )
+    for page in api_reference_pages():
+        page_source = page.read_text(encoding="utf-8")
+        for match in re.finditer(r'<article class="api-entry" id="(forma_\w+_create)".*?</article>', page_source, re.S):
+            # Единственный create, где конфигурация обязательна: окно без размеров создать нельзя.
+            if match.group(1) == "forma_window_create":
+                continue
+            if "не может быть <code>NULL</code>" in match.group(0):
+                report.error(
+                    "Устаревшая формулировка",
+                    f"{page.name}#{match.group(1)}: create-функция принимает нулевую конфигурацию",
+                )
     if len(report.errors) == failures_before:
         report.passed.append("Устаревшие формулировки: опровергнутых утверждений нет")
 
@@ -672,15 +738,59 @@ def check_source_citations(report: CheckReport) -> None:
         report.passed.append(f"Ссылки на исходники: {total} ссылок ведут на существующие файлы и строки")
 
 
+def check_nav(report: CheckReport) -> None:
+    """Карта навигации обязана покрывать все фрагменты, корневые страницы и сайдбар.
+
+    Валидатор сверяет три множества: фрагменты docs/pages/*.html, страницы,
+    перечисленные в build_pages.NAV, и ссылки сайдбара корневого index.html.
+    Ошибки: фрагмент вне NAV (сирота), NAV без фрагмента, страница NAV без
+    корневого HTML, ссылка сайдбара вне NAV или недостающая ссылка NAV.
+    """
+    nav_module = None
+    try:
+        if str(DOCS) not in sys.path:
+            sys.path.insert(0, str(DOCS))
+        nav_module = importlib.import_module("build_pages")
+    except Exception as error:
+        report.error("Navigation", f"не удалось прочитать build_pages.NAV: {error}")
+        return
+    nav_files = {entry[0] for group in nav_module.NAV for entry in group[1]}
+    failures_before = len(report.errors)
+    fragment_files = {path.name for path in (DOCS / "pages").glob("*.html")}
+    for orphan in sorted(fragment_files - nav_files):
+        report.error("Navigation", f"фрагмент pages/{orphan} отсутствует в NAV (сирота)")
+    for missing in sorted(nav_files - fragment_files):
+        report.error("Navigation", f"страница {missing} числится в NAV, но фрагмента нет")
+    root_files = {path.name for path in DOCS.glob("*.html")}
+    for missing in sorted(nav_files - root_files):
+        report.error("Navigation", f"страница {missing} не сгенерирована в корень docs/")
+    index_text = (DOCS / "index.html").read_text(encoding="utf-8")
+    sidebar_match = re.search(r'<aside[^>]*id="sidebar".*?</aside>', index_text, re.S)
+    if not sidebar_match:
+        report.error("Navigation", "в index.html не найден сайдбар <aside id=\"sidebar\">")
+        return
+    sidebar_links = set(re.findall(r'href="([a-z0-9-]+\.html)"', sidebar_match.group(0)))
+    for stray in sorted(sidebar_links - nav_files):
+        report.error("Navigation", f"сайдбар ссылается на {stray} вне NAV")
+    for absent in sorted(nav_files - sidebar_links):
+        report.error("Navigation", f"страница {absent} отсутствует в сайдбаре")
+    if len(report.errors) == failures_before:
+        report.passed.append(
+            "Navigation: NAV, фрагменты, корневые страницы и сайдбар согласованы "
+            f"({len(nav_files)} страниц)")
+
+
 def main() -> int:
     report = CheckReport()
     try:
         documents = parse_documents(report)
+        check_nav(report)
         check_links(documents, report)
         check_api(report)
         check_widget_config_tables(report)
         check_config_reference(report)
         check_javascript(report)
+        check_asset_links(report)
         check_inventory(report)
         check_c_examples(documents, report)
         check_example_identifiers(documents, report)

@@ -1,9 +1,7 @@
 (function () {
     "use strict";
 
-    const THEME_STORAGE_KEY = "formagui-docs-theme";
-    const root = document.documentElement;
-    const themeButton = document.querySelector("#theme-button");
+    const SIDEBAR_SCROLL_KEY = "formagui-docs-sidebar-scroll";
     const menuButton = document.querySelector("#menu-button");
     const sidebar = document.querySelector("#sidebar");
     const scrim = document.createElement("div");
@@ -50,30 +48,38 @@
         });
     }
 
-    function preferredTheme() {
-        const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
-        if (savedTheme === "light" || savedTheme === "dark") {
-            return savedTheme;
-        }
-        return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    }
-
-    function applyTheme(theme) {
-        root.dataset.theme = theme;
-        themeButton.setAttribute("aria-pressed", String(theme === "dark"));
-        themeButton.textContent = theme === "dark" ? "Светлая тема" : "Тёмная тема";
-    }
-
-    function toggleTheme() {
-        const nextTheme = root.dataset.theme === "dark" ? "light" : "dark";
-        localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
-        applyTheme(nextTheme);
-    }
-
     function toggleSidebar() {
         const isOpen = sidebar.classList.toggle("open");
         scrim.classList.toggle("visible", isOpen);
         menuButton.setAttribute("aria-expanded", String(isOpen));
+        if (isOpen) {
+            restoreSidebarScroll();
+        }
+    }
+
+    function saveSidebarScroll() {
+        try {
+            sessionStorage.setItem(SIDEBAR_SCROLL_KEY, String(sidebar.scrollTop));
+        } catch (_error) {
+            /* хранилище недоступно */
+        }
+    }
+
+    function restoreSidebarScroll() {
+        let saved = null;
+        try {
+            saved = sessionStorage.getItem(SIDEBAR_SCROLL_KEY);
+        } catch (_error) {
+            /* хранилище недоступно */
+        }
+        if (saved) {
+            sidebar.scrollTop = parseInt(saved, 10) || 0;
+            return;
+        }
+        const active = sidebar.querySelector("a.active");
+        if (active) {
+            active.scrollIntoView({ block: "nearest" });
+        }
     }
 
     async function copyCode(button, codeElement) {
@@ -108,12 +114,28 @@
 
     function buildTableOfContents() {
         const container = document.querySelector("#toc-links");
-        document.querySelectorAll("main section > h2[id]").forEach(function addLink(heading) {
+        if (!container) {
+            return;
+        }
+        let hasSubEntries = false;
+        document.querySelectorAll("main section > h2[id], main section h3[id]").forEach(function addLink(heading) {
             const link = document.createElement("a");
             link.href = "#" + heading.id;
             link.textContent = heading.textContent;
+            if (heading.tagName === "H3") {
+                link.classList.add("toc-sub");
+                hasSubEntries = true;
+            }
             container.append(link);
         });
+        if (!hasSubEntries) {
+            container.querySelectorAll(".toc-sub").forEach(function unwrap(link) {
+                link.classList.remove("toc-sub");
+            });
+        }
+        if (!container.children.length) {
+            container.closest(".page-toc").hidden = true;
+        }
     }
 
     function observeSections() {
@@ -235,15 +257,54 @@
         }, true);
     }
 
-    applyTheme(preferredTheme());
+    function redirectLegacyWidgetAnchors() {
+        const match = /^#widget-(box|float|label|button|input|slider|separator|checkbox|switch|progress|spinner|image|recycler)$/.exec(location.hash);
+        if (!match || document.getElementById(match[0].slice(1))) {
+            return;
+        }
+        const target = (match[1] === "box" || match[1] === "float")
+            ? "containers.html"
+            : "widget-" + match[1] + ".html";
+        location.replace(target + match[0]);
+    }
+
+    function redirectMovedAnchors() {
+        const map = window.FORMA_MOVED_ANCHORS;
+        if (!map) {
+            return;
+        }
+        const match = /^#([A-Za-z0-9_-]+)$/.exec(location.hash);
+        if (!match || document.getElementById(match[1])) {
+            return;
+        }
+        const target = map[match[1]];
+        if (target && target !== document.body.dataset.page) {
+            location.replace(target + match[0]);
+        }
+    }
+
+    redirectLegacyWidgetAnchors();
+    redirectMovedAnchors();
     addSkipLink();
     addCopyButtons();
     buildTableOfContents();
     observeSections();
     markCurrentPage();
+    restoreSidebarScroll();
     initializeApiPopups();
     setupSidebarScrim();
     loadHighlighter();
-    themeButton.addEventListener("click", toggleTheme);
     menuButton.addEventListener("click", toggleSidebar);
+    let sidebarScrollScheduled = false;
+    sidebar.addEventListener("scroll", function trackSidebarScroll() {
+        if (sidebarScrollScheduled) {
+            return;
+        }
+        sidebarScrollScheduled = true;
+        window.requestAnimationFrame(function saveSidebarScrollFrame() {
+            sidebarScrollScheduled = false;
+            saveSidebarScroll();
+        });
+    }, { passive: true });
+    window.addEventListener("pagehide", saveSidebarScroll);
 }());

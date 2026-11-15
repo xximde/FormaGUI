@@ -36,7 +36,13 @@ typedef enum {
 	 * и для глобального SDL_EVENT_QUIT. */
 	FORMA_RAW_EVENT_TEXT_INPUT,
 	FORMA_RAW_EVENT_WINDOW_RESIZED,
-	FORMA_RAW_EVENT_WINDOW_CLOSE_REQUESTED
+	FORMA_RAW_EVENT_WINDOW_CLOSE_REQUESTED,
+	/* Drop (drag-and-drop из ОС): DROP_FILE - путь файла, DROP_TEXT -
+	 * текст. Строка data копируется платформой в кадровое хранилище
+	 * (drop_items) при захвате; указатель в raw-событии валиден до
+	 * следующего frame_begin - тот же контракт, что у всего снапшота. */
+	FORMA_RAW_EVENT_DROP_FILE,
+	FORMA_RAW_EVENT_DROP_TEXT
 } FormaRawEventType;
 
 /* Максимальный размер копии text в raw-событии (с завершающим NUL).
@@ -68,6 +74,7 @@ typedef struct {
 			unsigned length;
 		} text_input;
 		struct { float width, height; } window_resized;
+		struct { const char *data; float x, y; } drop;
 	} as;
 } FormaRawEvent;
 
@@ -82,11 +89,12 @@ typedef struct {
  * 1. Относительный порядок записанных значимых событий сохраняется
  *    (единый FIFO).
  * 2. MOUSE_BUTTON (down/up), KEY (down/up), MOUSE_WHEEL, WINDOW_FOCUS,
- *    TEXT_INPUT (в пределах лимита копии), WINDOW_RESIZED и
- *    WINDOW_CLOSE_REQUESTED записываются все и не объединяются и не
- *    вытесняются (кроме OOM). CLOSE_REQUESTED пишется на каждый источник
- *    запроса закрытия (заголовок окна, QUIT); платформенный
- *    close_requested остаётся единственным флагом закрытия.
+ *    TEXT_INPUT (в пределах лимита копии), WINDOW_RESIZED,
+ *    WINDOW_CLOSE_REQUESTED, DROP_FILE и DROP_TEXT записываются все и не
+ *    объединяются и не вытесняются (кроме OOM). CLOSE_REQUESTED пишется на
+ *    каждый источник запроса закрытия (заголовок окна, QUIT); платформенный
+ *    close_requested остаётся единственным флагом закрытия. Drop-строки
+ *    копируются в кадровое хранилище: отказ копии помечает кадр неполным.
  * 3. Смежные в SDL-потоке MOUSE_MOVE схлопываются в последнее положение.
  *    Любое другое SDL-событие - записываемое или нет (TEXT_EDITING,
  *    прочие события окна, неизвестные типы) - разрывает серию: позиция

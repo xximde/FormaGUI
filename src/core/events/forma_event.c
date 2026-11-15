@@ -116,6 +116,8 @@ bool forma_event_type_is_window_level(FormaEventType type) {
 		case FORMA_EVENT_WINDOW_FOCUS:
 		case FORMA_EVENT_WINDOW_RESIZED:
 		case FORMA_EVENT_WINDOW_CLOSE_REQUESTED:
+		case FORMA_EVENT_DROP_FILE:
+		case FORMA_EVENT_DROP_TEXT:
 			return true;
 		default:
 			return false;
@@ -473,6 +475,24 @@ static void forma_event_send_window_resized(FormaWindow *window, const FormaRawE
 	event.default_prevented = false;
 	event.as.window_resized.width = raw->as.window_resized.width;
 	event.as.window_resized.height = raw->as.window_resized.height;
+	forma_event_emit(window, &event);
+}
+
+/* Drop (DROP_FILE/DROP_TEXT): строка принадлежит кадровому хранилищу
+ * платформы и валидна до следующего frame_begin - тот же контракт
+ * callback-local, что у TEXT_INPUT. Built-in действия нет: prevent
+ * не имеет эффекта. */
+static void forma_event_send_drop(FormaWindow *window, FormaEventType type, const FormaRawEvent *raw) {
+	FormaEvent event;
+	event.type = type;
+	event.target_kind = FORMA_EVENT_TARGET_NONE;
+	event.target = NULL;
+	event.target_enabled = true;
+	event.handled = false;
+	event.default_prevented = false;
+	event.as.drop.data = raw->as.drop.data ? raw->as.drop.data : "";
+	event.as.drop.x = raw->as.drop.x;
+	event.as.drop.y = raw->as.drop.y;
 	forma_event_emit(window, &event);
 }
 
@@ -870,6 +890,14 @@ void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk) {
 
 			case FORMA_RAW_EVENT_WINDOW_RESIZED:
 				forma_event_send_window_resized(window, raw);
+				break;
+
+			case FORMA_RAW_EVENT_DROP_FILE:
+				forma_event_send_drop(window, FORMA_EVENT_DROP_FILE, raw);
+				break;
+
+			case FORMA_RAW_EVENT_DROP_TEXT:
+				forma_event_send_drop(window, FORMA_EVENT_DROP_TEXT, raw);
 				break;
 
 			case FORMA_RAW_EVENT_WINDOW_CLOSE_REQUESTED: {

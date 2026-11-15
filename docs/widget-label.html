@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Текстовая метка: перенос, ellipsis, выравнивание">
+    <title>Label — FormaGUI</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="shared/css/site.css?v=20261116">
+</head>
+<body data-page="widget-label.html">
+    <div class="layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+            <label for="search-input" class="small-note">Глобальный поиск</label>
+            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div id="search-results" class="search-results"></div>
+            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
+<nav aria-label="Основная навигация">
+            <div class="nav-heading">Руководство</div>
+                <a href="index.html">Обзор</a>
+                <a href="getting-started.html">Начало работы</a>
+                <a href="window.html">Окно</a>
+                <a href="layout.html">Компоновка и размеры</a>
+                <a href="containers.html">Вложенные контейнеры</a>
+                <a href="widgets.html">Виджеты</a>
+                <a href="declarative.html">Декларативный UI</a>
+                <a href="events.html">События и ввод</a>
+                <a href="styling.html">Стилизация и графика</a>
+                <a href="screens-overlays.html">Экраны и overlay</a>
+                <a href="desktop.html">Интеграция с ОС</a>
+                <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
+                <a href="examples.html">Примеры</a>
+            <div class="nav-heading">Виджеты</div>
+                <a href="widget-label.html" class="active" aria-current="page">Label</a>
+                <a href="widget-button.html">Button</a>
+                <a href="widget-checkbox.html">Checkbox</a>
+                <a href="widget-switch.html">Switch</a>
+                <a href="widget-slider.html">Slider</a>
+                <a href="widget-spinner.html">Spinner</a>
+                <a href="widget-input.html">Input</a>
+                <a href="widget-progress.html">Progress</a>
+                <a href="widget-separator.html">Separator</a>
+                <a href="widget-image.html">Image</a>
+                <a href="widget-recycler.html">RecyclerView</a>
+            <div class="nav-heading">Устройство</div>
+                <a href="architecture.html">Архитектура</a>
+                <a href="internals.html">Сборка и внутренности</a>
+                <a href="known-issues.html">Известные проблемы</a>
+            <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">API: обзор</a>
+                <a href="api-types.html">API: типы</a>
+                <a href="api-values.html">API: значения</a>
+                <a href="api-window.html">API: окно</a>
+                <a href="api-widget.html">API: виджеты</a>
+                <a href="api-containers.html">API: контейнеры</a>
+                <a href="api-controls-basic.html">API: базовые контролы</a>
+                <a href="api-controls-input.html">API: ввод и значения</a>
+                <a href="api-media.html">API: шрифты и изображения</a>
+                <a href="api-screens.html">API: экраны и Popup</a>
+                <a href="api-declarative.html">API: декларативный UI</a>
+                <a href="api-recycler.html">API: RecyclerView</a>
+                <a href="api-system.html">API: система и ОС</a>
+            </nav>
+        </aside>
+        <main><header class="site-header"><span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span><span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span></header><div class="content">
+<section id="label" data-search="label надпись текст метка подпись выравнивание overflow перенос">
+<h2 id="label-title">Label</h2>
+<p>Назначение: показывает текст — одиночную строку или блок с переносом слов. Вид отображения настраивается выравниванием по двум осям, политикой переполнения (<a href="api-types.html#t-FormaTextOverflow">FormaTextOverflow</a>), фоном, отступами и скруглением. Label — листовой виджет: детей не принимает, собственных обработчиков (<code>on_click</code>, <code>on_change</code>) не имеет, в Tab-обходе фокуса не участвует. При этом текст и оформление меняются в любой момент через <a href="api-controls-basic.html#forma_label_set">forma_label_set</a>, а сам Label остаётся обычной целью доставки mouse-событий.</p>
+</section>
+<section id="label-create" data-search="forma_label_create создание label attach parent add">
+<h2 id="label-create-title">Создание</h2>
+<p><a href="api-controls-basic.html#forma_label_create">forma_label_create(window, config)</a> создаёт надпись. <code>config</code> допустим <code>NULL</code> — применяются значения по умолчанию реализации. Строка <code>text</code> копируется виджетом: исходный массив можно освобождать сразу; <code>text == NULL</code> даёт пустую надпись. Из <code>overflow</code> <code>create()</code> принимает только <code>UNSET</code>, <code>CLIP</code> и <code>ELLIPSIS</code>: <code>WRAP</code> или <code>VISIBLE</code> дают <code>NULL</code> (перенос включается позже, через <code>set()</code>).</p>
+<p>Виджет создаётся неприсоединённым: он уже принадлежит окну, но ещё не стоит в дереве. Прикрепление — <a href="api-widget.html#forma_widget_add">forma_widget_add</a> к родителю, который сам уже стоит в дереве (Box или Float); полный набор правил — <a href="widgets.html#attach-rules">прикрепление и позиционирование</a>. При неверной конфигурации, нехватке памяти или недоступном окне возвращается <code>NULL</code>.</p>
+<pre><code>#include &lt;forma/forma.h&gt;
+
+/* Минимальная надпись: создание, прикрепление, смена текста. */
+int main(void) {
+    FormaWindow *window = forma_window_create(forma_window_config(
+        .title = "Label", .width = 320, .height = 120));
+    if (!window) return 1;
+
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .width = forma_size_fill(),
+        .height = forma_size_fill(),
+        .padding = forma_metric(16.0f)));
+    if (!root || !forma_window_set_root(window, root)) return 1;
+
+    FormaWidget *status = forma_label_create(window, forma_label_config(
+        .text = "Состояние: готово"));
+    if (status) forma_widget_add(root, status);
+
+    /* Частичное обновление: меняется только текст. */
+    forma_label_set(status, forma_label_config(.text = "Состояние: работа"));
+
+    while (forma_window_is_open(window)) forma_window_render(window);
+    forma_window_destroy(window);
+    return 0;
+}</code></pre>
+</section>
+<section id="label-config" data-search="FormaLabelConfig поля label конфигурация значения по умолчанию">
+<h2 id="label-config-title">Конфигурация: FormaLabelConfig</h2>
+<p>Значения по умолчанию каждого поля для <code>create()</code> — <a href="configurations.html#label-config">configurations.html#label-config</a>. Ниже — сводка объявления полей и правила, которые из списка неочевидны.</p>
+<article class="widget-guide" id="widget-label" data-search="Label"><h3>Label</h3><p>Показывает текст с выбранным выравниванием, фоном и обработкой переполнения.</p><h4>Поля <code>FormaLabelConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>const char *text;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor text_color;</code></td></tr><tr><td><code>FormaMetric padding_x;</code></td></tr><tr><td><code>FormaMetric padding_y;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaTextAlign alignment;</code></td></tr><tr><td><code>FormaTextVerticalAlign vertical_alignment;</code></td></tr><tr><td><code>FormaTextOverflow overflow;</code></td></tr><tr><td><code>FormaEffects effects;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Текст копируется при создании и изменении. Длинный текст можно обрезать (<code>CLIP</code>), сократить с многоточием (<code>ELLIPSIS</code>) или включить перенос по словам (<code>WRAP</code>): высота должна вмещать строки, строки за нижней границей не рисуются. В режиме WRAP перенос по словам идёт по пробелам, а <code>\n</code> даёт жёсткий разрыв строки. Режим <code>VISIBLE</code> отклоняется — см. <a href="known-issues.html#dead-enum-values">известные проблемы</a>.</p><pre><code>FormaWidget *label = forma_label_create(window, forma_label_config(
+    .text = &quot;Состояние: готово&quot;,
+    .width = forma_size_fill(),
+    .alignment = FORMA_TEXT_ALIGN_LEFT,
+    .overflow = FORMA_TEXT_OVERFLOW_ELLIPSIS
+));</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="widgets.html#attach-rules">прикрепление и ограничения</a>.</p></article>
+<p>Неочевидные поля:</p>
+<ul>
+<li><code>text</code> копируется при <code>create()</code> и при каждом <code>set()</code>. <code>NULL</code> при <code>set()</code> означает «не менять текст», а не «очистить» — отдельной функции очистки текста нет.</li>
+<li><code>overflow</code>: в <code>create()</code> допустимы <code>UNSET</code>/<code>CLIP</code>/<code>ELLIPSIS</code>; <code>set()</code> дополнительно принимает <code>WRAP</code> — построчный перенос по словам, при котором высота должна вмещать строки. <code>VISIBLE</code> отклоняется везде — <a href="known-issues.html#dead-enum-values">известные проблемы</a>.</li>
+<li><code>alignment</code> и <code>vertical_alignment</code> действуют внутри прямоугольника, выданного родителем; <code>*_UNSET</code> при <code>set()</code> означает «не менять». Разрешение по умолчанию: горизонталь <code>LEFT</code>, вертикаль <code>MIDDLE</code> (не <code>TOP</code>), overflow <code>CLIP</code>.</li>
+<li><code>effects</code> — размытие уже нарисованного под слотом фона; Label — один из четырёх носителей эффектов (<a href="#label-styling">Стилизация</a>).</li>
+<li><code>name</code> — имя вида <code>^[a-z0-9_]+$</code>, уникальное в пределах окна; <code>NULL</code> при <code>create()</code> — «имя не назначать», при <code>set()</code> — «не менять». Недопустимое имя отклоняет весь вызов.</li>
+</ul>
+</section>
+<section id="label-update" data-search="forma_label_set forma_label_get clear_text_color частичное обновление snapshot">
+<h2 id="label-update-title">Обновление и чтение</h2>
+<p><a href="api-controls-basic.html#forma_label_set">forma_label_set(widget, config)</a> — частичное обновление: применяются только поля, явно заданные в переданной структуре, остальное сохраняется. Нулевая структура (<code>{0}</code>) не меняет ничего; чтобы применить ноль, задайте его явно — например, <code>forma_metric(0.0f)</code> у <code>padding_x</code>. <code>config == NULL</code> недопустим. Перед применением проверяется новое состояние целиком: при недопустимом значении возвращается <code>false</code> и прежние настройки сохраняются. Исключение по <code>overflow</code>: в <code>set()</code> дополнительно допустим <code>WRAP</code>, недопустим только <code>VISIBLE</code>.</p>
+<p><a href="api-controls-basic.html#forma_label_get">forma_label_get(widget, config)</a> записывает полный snapshot настроек. Строки в snapshot принадлежат виджету: не освобождайте их и не храните после следующего <code>set()</code> или удаления виджета — скопируйте нужное сразу.</p>
+<p><a href="api-controls-basic.html#forma_label_clear_text_color">forma_label_clear_text_color(widget)</a> переводит <code>text_color</code> в состояние «не задано» — это не то же самое, что прозрачный или чёрный цвет; после снятия используется обычное оформление.</p>
+<pre><code>/* Заменить текст и цвет одним вызовом: */
+FormaLabelConfig update = {0};
+update.text = buffer;
+update.text_color = forma_rgb(220, 90, 90);
+if (!forma_label_set(label, &amp;update)) { /* недопустимое поле — состояние прежнее */ }
+
+/* Явно применить нулевые отступы: */
+FormaLabelConfig tight = { .padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f) };
+forma_label_set(label, &amp;tight);
+
+/* Snapshot: строка принадлежит виджету — копируйте сразу. */
+FormaLabelConfig snapshot;
+if (forma_label_get(label, &amp;snapshot)) {
+    snprintf(buffer, sizeof(buffer), "%s", snapshot.text);
+}
+
+/* Вернуть цвет текста к обычному оформлению. */
+forma_label_clear_text_color(label);</code></pre>
+</section>
+<section id="label-events" data-search="label события подписка forma_widget_on mouse enter leave double click">
+<h2 id="label-events-title">События</h2>
+<p>Собственных обработчиков у Label нет: в <code>FormaLabelConfig</code> нет callback-полей, и менять обработчики нечем. Смысл имеют подписки <a href="api-widget.html#forma_widget_on">forma_widget_on</a> на mouse-события цели: <code>MOUSE_ENTER</code>/<code>MOUSE_LEAVE</code> — hover-эффект сменой цвета или текста, <code>MOUSE_DOWN</code>/<code>MOUSE_UP</code> — «кликабельная» надпись, <code>MOUSE_DOUBLE_CLICK</code> — выбор по двойному клику. Модель доставки, флаги <code>handled</code> и <code>default_prevented</code> — <a href="events.html">События и ввод</a>.</p>
+<pre><code>static void on_status_hover(FormaEvent *event, void *userdata) {
+    (void)event;
+    FormaWidget *self = userdata;
+    forma_label_set(self, forma_label_config(.text_color = forma_rgb(255, 210, 90)));
+}
+
+static void subscribe_status_hover(void) {
+    forma_widget_on(label, FORMA_EVENT_MOUSE_ENTER, on_status_hover, label);
+}</code></pre>
+</section>
+<section id="label-styling" data-search="label стилизация background text_color radius font padding effects gaussian backdrop шрифт">
+<h2 id="label-styling-title">Стилизация</h2>
+<ul>
+<li><strong>Фон и цвет текста.</strong> Поля <code>background</code> и <code>text_color</code> в конфигурации; то же свойство фона меняет <a href="api-widget.html#forma_widget_set_background">forma_widget_set_background</a> — Label рисует заданный цвет под текстом. Снятие: <a href="api-widget.html#forma_widget_clear_background">forma_widget_clear_background</a> для фона и <a href="api-controls-basic.html#forma_label_clear_text_color">forma_label_clear_text_color</a> для текста.</li>
+<li><strong>Скругление.</strong> Поле <code>radius</code> — <a href="api-types.html#t-FormaMetric">FormaMetric</a>. Общее свойство <a href="api-widget.html#forma_widget_set_radius">forma_widget_set_radius</a> принимает простой <code>float</code> в логических пикселях (отрицательные и бесконечные значения отклоняются) — не передавайте туда <code>forma_metric(...)</code>.</li>
+<li><strong>Отступы.</strong> <code>padding_x</code>/<code>padding_y</code> увеличивают область текста и входят в intrinsic-размер: текст плюс двойной отступ по каждой оси (<a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>).</li>
+<li><strong>Шрифт.</strong> <a href="api-widget.html#forma_widget_set_font">forma_widget_set_font</a> назначает шрифт того же окна; <code>NULL</code> возвращает шрифт окна. Загрузка и глифы — <a href="styling.html#styling-fonts-title">Стилизация: шрифты</a>.</li>
+<li><strong>Эффекты.</strong> Label — один из четырёх носителей <a href="api-types.html#t-FormaEffects">FormaEffects</a> (вместе с Box, Float и Button): не более одного Gaussian Backdrop с радиусом 0…64 логических пикселей (<a href="api-types.html#c-FORMA_GAUSS_BACKDROP_MAX_RADIUS">FORMA_GAUSS_BACKDROP_MAX_RADIUS</a>). Размывается фон, нарисованный до Label; собственный фон и текст остаются резкими. Как задать и снять — <a href="styling.html#styling-effects-title">Эффекты: Gaussian Backdrop</a>.</li>
+<li><strong>Рамки нет.</strong> Полей border в <code>FormaLabelConfig</code> не существует.</li>
+</ul>
+</section>
+<section id="label-limits" data-search="label ограничения wrap visible перенос известные проблемы поток">
+<h2 id="label-limits-title">Ограничения и особенности</h2>
+<ul>
+<li><code>WRAP</code> допустим только в <code>set()</code>; в <code>create()</code> он даёт <code>NULL</code>. <code>VISIBLE</code> объявлен в enum, но отклоняется везде — <a href="known-issues.html#dead-enum-values">известные проблемы</a>.</li>
+<li>Строка <code>text</code> копируется при <code>create()</code> и <code>set()</code>; строки из <a href="api-controls-basic.html#forma_label_get">forma_label_get</a> принадлежат виджету.</li>
+<li>Эффект один на виджет; при слишком большом радиусе размытия для текущего DPI размытие молча пропускается целиком — <a href="styling.html#styling-effects-title">ограничения эффектов</a>.</li>
+<li>Собственных обработчиков нет — <a href="#label-events">События</a>.</li>
+<li>Все операции с Label — из потока-владельца окна: <a href="window.html#thread-model">потоковая модель</a>.</li>
+</ul>
+<p>См. также: <a href="api-controls-basic.html#header-forma_label">точные контракты forma_label.h</a>, <a href="configurations.html#label-config">значения по умолчанию FormaLabelConfig</a>, <a href="events.html">События и ввод</a>, <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>, рецепт в <a href="examples.html#label-alignment">Примерах</a>.</p>
+</section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="examples.html">&larr; Примеры</a><a class="pager-link next" href="widget-button.html">Button &rarr;</a></nav>
+            <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
+        </div></main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+    <script src="shared/js/theme.js?v=20261116"></script>
+    <script src="search-index.js?v=20261116"></script>
+    <script src="api-anchors.js?v=20261116"></script>
+    <script src="ui.js?v=20261116"></script>
+    <script src="search.js?v=20261116"></script>
+</body>
+</html>

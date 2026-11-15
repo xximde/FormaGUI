@@ -1,0 +1,104 @@
+<section id="widgets" data-search="виджеты box float label button input slider separator checkbox switch progress spinner image">
+                    <h2 id="widgets-title">Виджеты</h2>
+                    <p>Каждая функция создания получает окно, которому будет принадлежать новый виджет. Конфигурационный макрос возвращает указатель на составной литерал C; такой указатель безопасно использовать только до конца полного выражения.</p>
+                    <table><thead><tr><th>Виджет</th><th>Назначение и особенности</th><th>Обработчики</th></tr></thead><tbody>
+                        <tr><td><a href="containers.html#widget-box"><code>Box</code></a></td><td>Вертикальный/горизонтальный контейнер; padding, spacing, background, radius, прокрутка.</td><td>—</td></tr>
+                        <tr><td><a href="containers.html#widget-float"><code>Float</code></a></td><td>Контейнер с логическими координатами дочерних виджетов относительно области содержимого; умеет прокручиваться.</td><td>—</td></tr>
+                        <tr><td><a href="widget-label.html"><code>Label</code></a></td><td>Текст, выравнивание по двум осям, overflow, padding и фон.</td><td>—</td></tr>
+                        <tr><td><a href="widget-button.html"><code>Button</code></a></td><td>Текстовая кнопка с отдельным оформлением обычного состояния, наведения и нажатия.</td><td><code>FormaButtonClickFn</code></td></tr>
+                        <tr><td><a href="widget-input.html"><code>Input</code></a></td><td>Однострочное поле ввода с подсказкой, фильтрами, ограничением длины и режимом только для чтения.</td><td>Изменение, подтверждение</td></tr>
+                        <tr><td><a href="widget-slider.html"><code>Slider</code></a></td><td>Выбор числа между минимумом и максимумом с заданным шагом.</td><td><code>FormaSliderChangeFn</code></td></tr>
+                        <tr><td><a href="widget-separator.html"><code>Separator</code></a></td><td>Горизонтальная или вертикальная сплошная, штриховая либо точечная линия.</td><td>—</td></tr>
+                        <tr><td><a href="widget-checkbox.html"><code>Checkbox</code></a></td><td>Логическое состояние с индикатором; подпись создаётся отдельным Label.</td><td><code>FormaCheckboxChangeFn</code></td></tr>
+                        <tr><td><a href="widget-switch.html"><code>Switch</code></a></td><td>Логический переключатель с дорожкой и подвижным индикатором.</td><td><code>FormaSwitchChangeFn</code></td></tr>
+                        <tr><td><a href="widget-progress.html"><code>Progress</code></a></td><td>Неинтерактивный индикатор значения в заданном диапазоне.</td><td>—</td></tr>
+                        <tr><td><a href="widget-spinner.html"><code>Spinner</code></a></td><td>Выбор одной строки из списка; значения копируются при настройке.</td><td><code>FormaSpinnerSelectFn</code></td></tr>
+                        <tr><td><a href="widget-image.html"><code>Image</code></a></td><td>Изображение с настройкой масштабирования, выравнивания, исходной области и оттенка.</td><td>—</td></tr><tr><td><a href="widget-recycler.html"><code>RecyclerView</code></a></td><td>Виртуализированный список: bind-колбэк наполняет переиспользуемые записи; уведомления insert/remove/changed и refresh.</td><td><code>FormaRecyclerBindFn</code></td></tr>
+
+                    </tbody></table>
+                    <h3 id="property-update">Изменение свойств</h3>
+                    <p><code>*_set</code> применяет только явно заданные необязательные поля. Нулевая структура означает «ничего не менять» для значений <code>FormaBool</code>, <code>FormaFloat</code>, <code>FormaMetric</code>, <code>FormaColor</code> и <code>FormaSize</code>; строки обычно меняются только при ненулевом указателе. Обработчики задаются отдельными функциями <code>*_set_on_*</code>. <code>*_get</code> записывает текущие настройки, но не передаёт вызывающему коду право освобождать строки и ресурсы.</p>
+                    <pre><code>FormaBoxConfig update = {0};
+update.padding = forma_metric(12.0f);
+update.background = forma_rgb(32, 34, 40);
+if (!forma_box_set(box, &amp;update)) { /* неверный класс/поле */ }
+
+/* Ноль тоже нужно задавать явно: */
+FormaLabelConfig no_padding = { .padding_x = forma_metric(0.0f) };
+forma_label_set(label, &amp;no_padding);</code></pre>
+                    <p>У каждого класса есть соответствующая пара: <code>forma_box_set/get</code>, <code>forma_float_set/get</code>, <code>forma_label_set/get</code>, <code>forma_button_set/get</code>, <code>forma_input_set/get</code>, <code>forma_slider_set/get</code>, <code>forma_separator_set/get</code>, <code>forma_checkbox_set/get</code>, <code>forma_switch_set/get</code>, <code>forma_progress_set/get</code>, <code>forma_spinner_set/get</code> и <code>forma_image_set/get</code>. У RecyclerView пара неполная: есть <code>forma_recycler_set</code>, <code>forma_recycler_get</code> нет — записи не являются виджетами и читаются приложением через свои данные (<a href="widget-recycler.html">страница виджета</a>). Полный смысл каждого поля, значения по умолчанию и ограничения собраны в <a href="configurations.html#config-index">справочнике конфигураций</a>.</p>
+                    <p class="see-also">Поле <code>effects</code> (<a href="api-types.html#t-FormaEffects">FormaEffects</a>) есть только у Box, Float, Label и Button: не более одного Gaussian Backdrop с радиусом до 64 логических пикселей, размывается фон, нарисованный <em>до</em> этого виджета. Снимается эффект только явно — <a href="api-containers.html#forma_effects_clear">forma_effects_clear()</a>. Что именно попадает в размытие и какие есть пределы — в <a href="configurations.html#effects">разделе об эффектах</a>. При чтении <code>*_get</code> поле <code>effects.items</code> указывает на память самого виджета: его нельзя освобождать, и он перестаёт быть действующим после ближайшего <code>set()</code> или удаления виджета — см. <a href="resources-lifecycle.html#borrowed-pointers">заимствованные указатели</a>.</p>
+                    <h3 id="attach-rules">Прикрепление детей и позиционирование</h3>
+                    <p>Виджет создаётся неприсоединённым: он уже принадлежит окну, но ещё не занимает места в дереве. Прикрепить его можно только к родителю, который сам уже находится в дереве (или является root). Для этого есть одна функция, а координаты — отдельное свойство ребёнка:</p>
+                    <ul>
+                        <li><a href="api-widget.html#forma_widget_add">forma_widget_add(parent, child)</a> — универсальное прикрепление. Работает с любым родителем, у которого класс объявляет <code>accepts_children == true</code>, то есть с Box и с Float. Координат ребёнок не получает: в Float он встанет в <code>(0, 0)</code> внутренней области.</li>
+                        <li><a href="api-widget.html#forma_widget_set_position">forma_widget_set_position(child, x, y)</a> — позиционный hint <em>самого ребёнка</em>, а не контейнера. Вызывать её можно как до прикрепления, так и после: Float читает hint во время раскладки (<code>forma_float.c:330-331</code>), Box — только по поперечной оси (<code>forma_box.c:612-643</code>).</li>
+                    </ul>
+                    <p>Порядок вызовов не важен, но логически удобнее сначала прикрепить, потом позиционировать: прикреплённый без позиции ребёнок Float стоит в начале внутренней области, пока для него не вызовут <code>forma_widget_set_position</code>. Отдельной «add-с-координатами» функции нет — <code>FormaPos</code> живёт в виджете, поэтому он переживает <a href="api-widget.html#forma_widget_detach">forma_widget_detach</a> / <a href="api-widget.html#forma_widget_attach">forma_widget_attach</a> и не «теряется» при перестроении дерева.</p>
+                    <p>Ограничения:</p>
+                    <ul>
+                        <li>родитель обязан принимать детей — для Label, Button, Input и остальных листовых виджетов <code>forma_widget_add</code> вернёт <code>false</code>;</li>
+                        <li>родитель и ребёнок должны принадлежать одному окну; <code>parent == child</code> недопустим;</li>
+                        <li>виджет, уже находящийся в дереве, повторно не прикрепляется: <code>forma_widget_add</code> в ту же или другую пару «родитель/ребёнок» вернёт <code>false</code> (<code>forma_tree.c:467-472</code>). <code>forma_widget_detach</code> лишь ставит флаг скрытия и оставляет слот в дереве (<code>forma_tree.c:633-636</code>), поэтому повторное прикрепление того же объекта по-прежнему отклоняется, а <code>forma_widget_delete</code> уничтожает виджет вместе с поддеревом. Переместить виджет под другого родителя можно отдельно: <a href="api-widget.html#forma_widget_reparent">forma_widget_reparent</a> переносит слот в новое место (<code>forma_widget.c:274-301</code>); вызов разрешён из обработчиков, а во время кадра перемещение откладывается до его конца;</li>
+                        <li><code>forma_widget_add</code> запрещён во время кадра: <a href="api-window.html#forma_window_render">forma_window_render</a> оборачивает весь кадр в <a href="resources-lifecycle.html#delete-from-callback">область изменений</a>, поэтому прикрепление из обработчика вернёт <code>false</code> (<code>forma_widget.c:245-256</code>). Единственное исключение — fill-колбэк RecyclerView: в factory-фазе attach разрешён, потому что Recycler вызывает fill вне обхода своего поддерева (<code>forma_widget.c:252-256</code>). Позиционирование кадр не блокирует — hint это обычное поле виджета;</li>
+                        <li>дочерние виджеты ставятся в конец списка, то есть порядок прикрепления = порядок обхода = порядок наложения в Float.</li>
+                    </ul>
+                    <p>Отсоединение и удаление описаны в <a href="resources-lifecycle.html#lifecycle-matrix">матрице времени жизни</a>: <code>forma_widget_detach</code> скрывает поддерево, не освобождая память, <a href="api-widget.html#forma_widget_delete">forma_widget_delete</a> убирает виджет из дерева и освобождает его вместе со всем поддеревом (<code>forma_tree.c:702</code> → <code>forma_tree.c:103-137</code>), <a href="api-widget.html#forma_widget_destroy">forma_widget_destroy</a> освобождает виджет, который уже вне дерева. Корневой виджет окна отсоединить нельзя — для него отказывает и <code>forma_widget_detach</code>, и <code>forma_widget_attach</code>; root снимается только через <a href="api-window.html#forma_window_set_root">forma_window_set_root</a> или удаление самого root. То же касается root, закреплённого за менеджером экранов.</p>
+                    <pre><code>#include &lt;forma/forma.h&gt;
+
+/* Ряд кнопок и свободная область: оба способа прикрепления корректны. */
+int main(void) {
+    FormaWindow *window = forma_window_create(forma_window_config(
+        .title = "Attach", .width = 480, .height = 240));
+    if (!window) return 1;
+
+    FormaWidget *row = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+        .width = forma_size_fill(),
+        .height = forma_size_fixed(44.0f),
+        .spacing = forma_metric(8.0f),
+        .padding = forma_metric(6.0f)));
+    if (!row || !forma_window_set_root(window, row)) return 1;
+
+    /* Box: вдоль главной оси дети идут по порядку прикрепления. */
+    FormaWidget *ok = forma_button_create(window, forma_button_config(.text = "OK"));
+    FormaWidget *cancel = forma_button_create(window, forma_button_config(.text = "Cancel"));
+    if (ok) forma_widget_add(row, ok);
+    if (cancel) forma_widget_add(row, cancel);
+
+    /* Float: координаты — отдельное свойство самого ребёнка. */
+    FormaWidget *canvas = forma_float_create(window, forma_float_config(
+        .width = forma_size_fill(), .height = forma_size_fill()));
+    if (!canvas || !forma_widget_add(row, canvas)) return 1;
+
+    FormaWidget *title = forma_label_create(window, forma_label_config(.text = "Title"));
+    if (title && forma_widget_add(canvas, title))
+        forma_widget_set_position(title, forma_pos_px(12.0f), forma_pos_px(8.0f));
+
+    /* Прикреплён без координат — стоит в (0, 0), пока не выставите позицию. */
+    FormaWidget *badge = forma_label_create(window, forma_label_config(.text = "NEW"));
+    if (badge) forma_widget_add(canvas, badge);
+
+    while (forma_window_is_open(window)) forma_window_render(window);
+    forma_window_destroy(window);   /* освобождает и row, и canvas, и все дети */
+    return 0;
+}</code></pre>
+                </section>
+<section id="widget-guide" data-search="подробный справочник виджетов страницы"><h2 id="widget-guide-title">Подробный справочник виджетов</h2>
+                    <p>Каждый виджет имеет отдельную страницу: создание, поля конфигурации со значениями по умолчанию, динамическое изменение свойств, события, стилизация и ограничения. Контейнеры Box и Float описаны на странице <a href="containers.html">вложенных контейнеров</a>.</p>
+                    <div class="grid">
+                        <article class="card"><h3><a href="widget-label.html">Label</a></h3><p>Текстовая метка: однострочный и перенос по словам, ellipsis, выравнивание по двум осям, padding и фон.</p></article>
+                        <article class="card"><h3><a href="widget-button.html">Button</a></h3><p>Кнопка: обработчик клика, смена текста на ходу, отдельные состояния обычное/наведение/нажатие.</p></article>
+                        <article class="card"><h3><a href="widget-input.html">Input</a></h3><p>Текстовый ввод: placeholder, фильтры, ограничение длины, режим только для чтения, многострочный режим со scroll.</p></article>
+                        <article class="card"><h3><a href="widget-slider.html">Slider</a></h3><p>Слайдер: диапазон, шаг, drag-режим, события изменения и завершения перетаскивания.</p></article>
+                        <article class="card"><h3><a href="widget-checkbox.html">Checkbox</a></h3><p>Флажок: отметка, событие изменения, программное переключение без события.</p></article>
+                        <article class="card"><h3><a href="widget-switch.html">Switch</a></h3><p>Переключатель: дорожка и подвижный индикатор, то же API состояния, что у Checkbox.</p></article>
+                        <article class="card"><h3><a href="widget-progress.html">Progress</a></h3><p>Неинтерактивный индикатор: значение в диапазоне, неопределённый режим, программное обновление.</p></article>
+                        <article class="card"><h3><a href="widget-separator.html">Separator</a></h3><p>Разделитель контента: горизонтальный и вертикальный, сплошная, штриховая и точечная линия.</p></article>
+                        <article class="card"><h3><a href="widget-spinner.html">Spinner</a></h3><p>Выбор строки из списка: кнопка с dropdown, режим отображения, смена набора строк на ходу.</p></article>
+                        <article class="card"><h3><a href="widget-image.html">Image</a></h3><p>Изображение: масштабирование и выравнивание, исходная область (кроп), tint-оттенок, владение пикселями.</p></article>
+                        <article class="card"><h3><a href="widget-recycler.html">RecyclerView</a></h3><p>Виртуализированный список: bind-колбэк наполняет переиспользуемые записи, уведомления insert/remove/changed, refresh и set_count.</p></article>
+                        <article class="card"><h3><a href="containers.html#widget-box">Box</a></h3><p>Вертикальный и горизонтальный контейнер: padding, spacing, background, radius, прокрутка, стилизация дочерних зон.</p></article>
+                        <article class="card"><h3><a href="containers.html#widget-float">Float</a></h3><p>Контейнер с логическими координатами детей относительно области содержимого; умеет прокручиваться.</p></article>
+                    </div>
+                </section>

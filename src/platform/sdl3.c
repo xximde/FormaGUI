@@ -84,6 +84,17 @@ struct FormaPlatformWindow {
 	bool raw_event_stream_last_move;
 
 	/*
+	 * Кадровое хранилище drop-строк (DROP_FILE/DROP_TEXT): SDL отдаёт
+	 * temporary string, действительный только во время PollEvent, поэтому
+	 * строка копируется при захвате и живёт до следующего frame_begin -
+	 * тот же контракт валидности, что у raw-снапшота. Отказ копии помечает
+	 * кадр неполным (raw_event_oom).
+	 */
+	char **drop_items;
+	size_t drop_count;
+	size_t drop_capacity;
+
+	/*
 	 * Кадровый staging текстового ввода (0.9.1 §1): текстовые события
 	 * больше не кормятся в Nuklear при pump - очередь текста собирается
 	 * после dispatch (per-event prevent). Полный текст хранится независимо
@@ -443,6 +454,8 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 
 	free(window->hit_regions);
 	free(window->raw_events);
+	for (size_t i = 0; i < window->drop_count; i++) free(window->drop_items[i]);
+	free(window->drop_items);
 	forma_platform_font_configs_free(window->font_configs, window->font_count);
 	free(window->fonts);
 	free(window);
@@ -660,6 +673,95 @@ bool forma_platform_window_logical_size(const FormaPlatformWindow *window, float
 	return true;
 }
 
+void forma_platform_window_set_title(FormaPlatformWindow *window, const char *title) {
+	if (!window || !window->handle) return;
+	SDL_SetWindowTitle(window->handle, title);
+}
+
+bool forma_platform_window_set_progress_state(FormaPlatformWindow *window, FormaProgressState state) {
+	if (!window || !window->handle) return false;
+	SDL_ProgressState sdl_state;
+	switch (state) {
+		case FORMA_PROGRESS_NONE: sdl_state = SDL_PROGRESS_STATE_NONE; break;
+		case FORMA_PROGRESS_INDETERMINATE: sdl_state = SDL_PROGRESS_STATE_INDETERMINATE; break;
+		case FORMA_PROGRESS_NORMAL: sdl_state = SDL_PROGRESS_STATE_NORMAL; break;
+		case FORMA_PROGRESS_PAUSED: sdl_state = SDL_PROGRESS_STATE_PAUSED; break;
+		case FORMA_PROGRESS_ERROR: sdl_state = SDL_PROGRESS_STATE_ERROR; break;
+		default: return false;
+	}
+	return SDL_SetWindowProgressState(window->handle, sdl_state);
+}
+
+bool forma_platform_window_set_progress_value(FormaPlatformWindow *window, float value) {
+	if (!window || !window->handle) return false;
+	return SDL_SetWindowProgressValue(window->handle, value);
+}
+
+bool forma_platform_window_set_icon(FormaPlatformWindow *window, const char *path) {
+	if (!window || !window->handle || !path || !path[0]) return false;
+
+	int width, height;
+	stbi_uc *pixels = stbi_load(path, &width, &height, NULL, STBI_rgb_alpha);
+	if (!pixels || width <= 0 || height <= 0) {
+		stbi_image_free(pixels);
+		return false;
+	}
+
+	SDL_Surface *surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, pixels, width * 4);
+	if (!surface) {
+		stbi_image_free(pixels);
+		return false;
+	}
+
+	bool ok = SDL_SetWindowIcon(window->handle, surface);
+	SDL_DestroySurface(surface);
+	stbi_image_free(pixels);
+	return ok;
+}
+
+bool forma_platform_window_flash(FormaPlatformWindow *window, FormaFlashOperation operation) {
+	if (!window || !window->handle) return false;
+	SDL_FlashOperation sdl_operation;
+	switch (operation) {
+		case FORMA_FLASH_CANCEL: sdl_operation = SDL_FLASH_CANCEL; break;
+		case FORMA_FLASH_BRIEFLY: sdl_operation = SDL_FLASH_BRIEFLY; break;
+		case FORMA_FLASH_UNTIL_FOCUSED: sdl_operation = SDL_FLASH_UNTIL_FOCUSED; break;
+		default: return false;
+	}
+	return SDL_FlashWindow(window->handle, sdl_operation);
+}
+
+bool forma_platform_window_set_visible(FormaPlatformWindow *window, bool visible) {
+	if (!window || !window->handle) return false;
+	return visible ? SDL_ShowWindow(window->handle) : SDL_HideWindow(window->handle);
+}
+
+/* Системное окружение: SDL-owned строки отдаются наружу без копий
+ * (контракт public API - освобождать запрещено). */
+const char *forma_platform_app_dir(void) { return SDL_GetBasePath(); }
+
+char *forma_platform_pref_dir(const char *org, const char *app) { return SDL_GetPrefPath(org, app); }
+
+const char *forma_platform_user_folder(FormaUserFolder folder) {
+	SDL_Folder sdl_folder;
+	switch (folder) {
+		case FORMA_USER_FOLDER_HOME: sdl_folder = SDL_FOLDER_HOME; break;
+		case FORMA_USER_FOLDER_DESKTOP: sdl_folder = SDL_FOLDER_DESKTOP; break;
+		case FORMA_USER_FOLDER_DOCUMENTS: sdl_folder = SDL_FOLDER_DOCUMENTS; break;
+		case FORMA_USER_FOLDER_DOWNLOADS: sdl_folder = SDL_FOLDER_DOWNLOADS; break;
+		case FORMA_USER_FOLDER_MUSIC: sdl_folder = SDL_FOLDER_MUSIC; break;
+		case FORMA_USER_FOLDER_PICTURES: sdl_folder = SDL_FOLDER_PICTURES; break;
+		case FORMA_USER_FOLDER_PUBLIC_SHARE: sdl_folder = SDL_FOLDER_PUBLICSHARE; break;
+		case FORMA_USER_FOLDER_SCREENSHOTS: sdl_folder = SDL_FOLDER_SCREENSHOTS; break;
+		case FORMA_USER_FOLDER_TEMPLATES: sdl_folder = SDL_FOLDER_TEMPLATES; break;
+		case FORMA_USER_FOLDER_VIDEOS: sdl_folder = SDL_FOLDER_VIDEOS; break;
+		default: return NULL;
+	}
+	return SDL_GetUserFolder(sdl_folder);
+}
+
+bool forma_platform_open_url(const char *url) { return url && url[0] && SDL_OpenURL(url); }
+
 bool forma_platform_window_set_custom_titlebar(FormaPlatformWindow *window, bool enabled) {
 	if (!window || !window->handle) return false;
 	if (window->custom_titlebar == enabled) return true;
@@ -832,6 +934,28 @@ static void forma_platform_input_text_stage(FormaPlatformWindow *window, const S
 }
 
 /*
+ * Копирует drop-строку SDL (temporary string, валидна только во время
+ * PollEvent) в кадровое хранилище окна. Возвращает индекс записи либо
+ * (size_t)-1 при OOM - вызывающий помечает кадр неполным.
+ */
+static size_t forma_platform_drop_store(FormaPlatformWindow *window, const char *data) {
+	if (window->drop_count == window->drop_capacity) {
+		size_t new_capacity = window->drop_capacity ? window->drop_capacity * 2 : 4;
+		if (new_capacity > SIZE_MAX / sizeof(*window->drop_items)) return (size_t)-1;
+		char **items = realloc(window->drop_items, new_capacity * sizeof(*items));
+		if (!items) return (size_t)-1;
+		window->drop_items = items;
+		window->drop_capacity = new_capacity;
+	}
+	size_t length = strlen(data);
+	char *copy = malloc(length + 1);
+	if (!copy) return (size_t)-1;
+	memcpy(copy, data, length + 1);
+	window->drop_items[window->drop_count] = copy;
+	return window->drop_count++;
+}
+
+/*
  * Наблюдает SDL-события до передачи Nuklear и ничего не меняет в обработке.
  * Сохраняется только то, что несёт сам event (у мыши SDL3 модификаторов нет).
  * TEXT_INPUT копируется в ограниченный inline-буфер raw-события: подписчики
@@ -901,6 +1025,20 @@ static bool forma_platform_raw_event_capture(FormaPlatformWindow *window, const 
 			raw.as.window_resized.height = (float)event->window.data2 / scale;
 			break;
 
+		case SDL_EVENT_DROP_FILE:
+		case SDL_EVENT_DROP_TEXT: {
+			size_t index = forma_platform_drop_store(window, event->drop.data ? event->drop.data : "");
+			if (index == (size_t)-1) {
+				window->raw_event_oom = true;
+				return false;
+			}
+			raw.type = event->type == SDL_EVENT_DROP_FILE ? FORMA_RAW_EVENT_DROP_FILE : FORMA_RAW_EVENT_DROP_TEXT;
+			raw.as.drop.data = window->drop_items[index];
+			raw.as.drop.x = event->drop.x / scale;
+			raw.as.drop.y = event->drop.y / scale;
+			break;
+		}
+
 		default:
 			return false;
 	}
@@ -925,6 +1063,11 @@ static Uint32 forma_platform_event_window_id(const SDL_Event *event) {
 		case SDL_EVENT_KEY_UP: return event->key.windowID;
 		case SDL_EVENT_TEXT_INPUT: return event->text.windowID;
 		case SDL_EVENT_TEXT_EDITING: return event->edit.windowID;
+		case SDL_EVENT_DROP_FILE:
+		case SDL_EVENT_DROP_TEXT:
+		case SDL_EVENT_DROP_BEGIN:
+		case SDL_EVENT_DROP_COMPLETE:
+		case SDL_EVENT_DROP_POSITION: return event->drop.windowID;
 		default:
 			if (event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST)
 				return event->window.windowID;
@@ -982,6 +1125,10 @@ struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
 	window->raw_event_stream_last_move = false;
 	window->staged_text_count = 0;
 	window->staged_text_overflow = 0;
+	/* Drop-строки прошлого кадра освобождаются: raw-снапшот с указателями
+	 * на них валиден ровно до frame_begin (контракт снапшота). */
+	for (size_t i = 0; i < window->drop_count; i++) free(window->drop_items[i]);
+	window->drop_count = 0;
 
 	/* E1: pending-событие блокирующего wait_event обрабатывается первым —
 	 * относительный порядок очереди SDL не меняется. */
@@ -1190,4 +1337,225 @@ size_t forma_platform_key_nk_mask(uint32_t keycode, uint32_t mods, int *out_keys
 	int downs[2];
 	int count = nk_sdl3_key_map((int)keycode, (unsigned)mods, 1, out_keys, downs);
 	return (size_t)count;
+}
+
+/* Clipboard: passthrough SDL3. Владение возвращённых буферов - контракт
+ * forma_clipboard.h; forma_free - SDL_free, поэтому SDL-аллокации и
+ * forma_free() совместимы. */
+bool forma_platform_clipboard_set_text(const char *text) { return text && SDL_SetClipboardText(text); }
+
+char *forma_platform_clipboard_get_text(void) { return SDL_GetClipboardText(); }
+
+bool forma_platform_clipboard_has_text(void) { return SDL_HasClipboardText(); }
+
+bool forma_platform_clipboard_set_data(FormaClipboardDataCallback callback,
+	FormaClipboardCleanupCallback cleanup, void *userdata,
+	const char *const *mime_types, size_t mime_type_count) {
+	if (!callback || !mime_types || !mime_type_count) return false;
+	return SDL_SetClipboardData(callback, cleanup, userdata, mime_types, mime_type_count);
+}
+
+bool forma_platform_clipboard_clear_data(void) { return SDL_ClearClipboardData(); }
+
+void *forma_platform_clipboard_get_data(const char *mime_type, size_t *size) {
+	return mime_type && mime_type[0] ? SDL_GetClipboardData(mime_type, size) : NULL;
+}
+
+bool forma_platform_clipboard_has_data(const char *mime_type) {
+	return mime_type && mime_type[0] && SDL_HasClipboardData(mime_type);
+}
+
+char **forma_platform_clipboard_get_mime_types(size_t *count) {
+	return SDL_GetClipboardMimeTypes(count);
+}
+
+void forma_platform_free(void *memory) { SDL_free(memory); }
+
+/* File dialog: bridge освобождается в SDL callback (вызывается ровно один
+ * раз, включая синхронные отказы валидации - src/dialog/SDL_dialog.c). */
+typedef struct FormaPlatformDialogBridge {
+	FormaPlatformDialogCallbackFn callback;
+	void *userdata;
+	SDL_DialogFileFilter *filters;
+} FormaPlatformDialogBridge;
+
+static void SDLCALL forma_platform_dialog_bridge_callback(void *userdata, const char *const *filelist, int filter) {
+	FormaPlatformDialogBridge *bridge = userdata;
+	if (!bridge) return;
+	(void)filter;
+	bridge->callback(bridge->userdata, filelist);
+	free(bridge->filters);
+	free(bridge);
+}
+
+bool forma_platform_show_file_dialog(FormaFileDialogKind kind, FormaPlatformWindow *window,
+	const char *title, const char *accept, const char *cancel, const char *location,
+	const FormaFileDialogFilter *filters, size_t filter_count, bool many,
+	FormaPlatformDialogCallbackFn callback, void *userdata) {
+	if (!window || !window->handle || !callback) return false;
+
+	SDL_FileDialogType sdl_kind;
+	switch (kind) {
+		case FORMA_FILE_DIALOG_OPEN: sdl_kind = SDL_FILEDIALOG_OPENFILE; break;
+		case FORMA_FILE_DIALOG_SAVE: sdl_kind = SDL_FILEDIALOG_SAVEFILE; break;
+		case FORMA_FILE_DIALOG_OPEN_FOLDER: sdl_kind = SDL_FILEDIALOG_OPENFOLDER; break;
+		default: return false;
+	}
+
+	SDL_PropertiesID props = SDL_CreateProperties();
+	if (!props) return false;
+
+	SDL_DialogFileFilter *sdl_filters = NULL;
+	FormaPlatformDialogBridge *bridge = calloc(1, sizeof(*bridge));
+	if (!bridge) { SDL_DestroyProperties(props); return false; }
+
+	if (filter_count) {
+		/* Layout FormaFileDialogFilter совпадает с SDL_DialogFileFilter
+		 * (name, pattern); копия массива принадлежит bridge и живёт до
+		 * callback, строки - в core-контексте (dialog-ref). */
+		sdl_filters = malloc(filter_count * sizeof(*sdl_filters));
+		if (!sdl_filters) { free(bridge); SDL_DestroyProperties(props); return false; }
+		for (size_t i = 0; i < filter_count; i++)
+			sdl_filters[i] = *(const SDL_DialogFileFilter *)(const void *)&filters[i];
+	}
+
+	bridge->callback = callback;
+	bridge->userdata = userdata;
+	bridge->filters = sdl_filters;
+
+	SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, title);
+	SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, accept);
+	SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_CANCEL_STRING, cancel);
+	SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, location);
+	SDL_SetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, many);
+	if (sdl_filters) {
+		SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, sdl_filters);
+		SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, (Sint64)filter_count);
+	}
+	SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, window->handle);
+
+	SDL_ShowFileDialogWithProperties(sdl_kind, forma_platform_dialog_bridge_callback, bridge, props);
+	SDL_DestroyProperties(props);
+	return true;
+}
+
+/* System Tray: SDL копирует строковые данные и surface при create (windows:
+ * label_cache + escaped wide string, icon -> HICON, tooltip -> szTip;
+ * gtk: *_new_with_label), конфигурацию можно освободить сразу после возврата.
+ * Platform владеет SDL_Tray и картой entry_id -> SDL_TrayEntry до destroy;
+ * callback SDL срабатывает в pump потоке create. */
+typedef struct FormaPlatformTray {
+	SDL_Tray *tray;
+	SDL_TrayEntry **entries;
+	FormaTrayEntryType *types;
+	size_t entry_count;
+	FormaPlatformTrayCallbackFn callback;
+	void *userdata;
+} FormaPlatformTray;
+
+static void SDLCALL forma_platform_tray_sdl_callback(void *userdata, SDL_TrayEntry *entry) {
+	FormaPlatformTray *tray = userdata;
+	for (size_t i = 0; i < tray->entry_count; i++) {
+		if (tray->entries[i] == entry) {
+			bool checked = tray->types[i] == FORMA_TRAY_CHECKBOX && SDL_GetTrayEntryChecked(entry);
+			tray->callback(tray->userdata, (uint32_t)i, checked);
+			return;
+		}
+	}
+}
+
+static SDL_Surface *forma_platform_tray_load_icon(const char *path) {
+	if (!path || !path[0]) return NULL;
+	int width, height;
+	stbi_uc *pixels = stbi_load(path, &width, &height, NULL, STBI_rgb_alpha);
+	if (!pixels || width <= 0 || height <= 0) {
+		stbi_image_free(pixels);
+		return NULL;
+	}
+	SDL_Surface *surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, pixels, width * 4);
+	stbi_image_free(pixels);
+	return surface;
+}
+
+FormaPlatformTray *forma_platform_tray_create(FormaPlatformWindow *window,
+	const char *icon_path, const char *tooltip,
+	const FormaTrayEntryConfig *entries, size_t entry_count,
+	FormaPlatformTrayCallbackFn callback, void *userdata) {
+	(void)window;
+	if (!callback) return NULL;
+
+	SDL_Surface *icon = forma_platform_tray_load_icon(icon_path);
+	/* SDL header разрешает NULL tooltip, но windows backend делает
+	 * SDL_strlen(tooltip) без проверки (src/tray/windows/SDL_tray.c) -
+	 * нормализуем NULL в пустую строку. */
+	SDL_Tray *sdl_tray = SDL_CreateTray(icon, tooltip ? tooltip : "");
+	SDL_DestroySurface(icon);
+	if (!sdl_tray) return NULL;
+
+	SDL_TrayMenu *menu = SDL_CreateTrayMenu(sdl_tray);
+	if (!menu) {
+		SDL_DestroyTray(sdl_tray);
+		return NULL;
+	}
+
+	FormaPlatformTray *tray = calloc(1, sizeof(*tray));
+	if (!tray) {
+		SDL_DestroyTray(sdl_tray);
+		return NULL;
+	}
+	if (entry_count) {
+		tray->entries = calloc(entry_count, sizeof(*tray->entries));
+		tray->types = calloc(entry_count, sizeof(*tray->types));
+	}
+	tray->tray = sdl_tray;
+	tray->entry_count = entry_count;
+	tray->callback = callback;
+	tray->userdata = userdata;
+
+	for (size_t i = 0; i < entry_count; i++) {
+		const FormaTrayEntryConfig *entry = &entries[i];
+		SDL_TrayEntryFlags flags;
+		const char *label = entry->label;
+		switch (entry->type) {
+			case FORMA_TRAY_BUTTON: flags = SDL_TRAYENTRY_BUTTON; break;
+			case FORMA_TRAY_CHECKBOX: flags = SDL_TRAYENTRY_CHECKBOX; break;
+			case FORMA_TRAY_SEPARATOR: flags = SDL_TRAYENTRY_BUTTON; label = NULL; break;
+			default:
+				forma_platform_tray_destroy(tray);
+				return NULL;
+		}
+		if (label && entry->disabled) flags |= SDL_TRAYENTRY_DISABLED;
+		if (entry->type == FORMA_TRAY_CHECKBOX && entry->checked) flags |= SDL_TRAYENTRY_CHECKED;
+
+		SDL_TrayEntry *sdl_entry = SDL_InsertTrayEntryAt(menu, -1, label, flags);
+		if (!sdl_entry) {
+			forma_platform_tray_destroy(tray);
+			return NULL;
+		}
+		tray->entries[i] = sdl_entry;
+		tray->types[i] = entry->type;
+		if (entry->type != FORMA_TRAY_SEPARATOR)
+			SDL_SetTrayEntryCallback(sdl_entry, forma_platform_tray_sdl_callback, tray);
+	}
+	return tray;
+}
+
+void forma_platform_tray_destroy(FormaPlatformTray *tray) {
+	if (!tray) return;
+	SDL_DestroyTray(tray->tray);
+	free(tray->entries);
+	free(tray->types);
+	free(tray);
+}
+
+bool forma_platform_tray_entry_set_checked(FormaPlatformTray *tray, uint32_t entry_id, bool checked) {
+	if (!tray || entry_id >= tray->entry_count || tray->types[entry_id] != FORMA_TRAY_CHECKBOX) return false;
+	SDL_SetTrayEntryChecked(tray->entries[entry_id], checked);
+	return true;
+}
+
+bool forma_platform_tray_entry_set_enabled(FormaPlatformTray *tray, uint32_t entry_id, bool enabled) {
+	if (!tray || entry_id >= tray->entry_count || tray->types[entry_id] == FORMA_TRAY_SEPARATOR) return false;
+	SDL_SetTrayEntryEnabled(tray->entries[entry_id], enabled);
+	return true;
 }

@@ -3,10 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Вложенные контейнеры — документация FormaGUI">
+    <meta name="description" content="Правила вложенности Box и Float, передача области">
     <title>Вложенные контейнеры — FormaGUI</title>
-        <script>try{var t=localStorage.getItem("formagui-docs-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-    <link rel="stylesheet" href="styles.css">
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="shared/css/site.css?v=20261116">
 </head>
 <body data-page="containers.html">
     <div class="layout">
@@ -17,26 +17,56 @@
             <div class="search-status" id="search-status" aria-live="polite"></div>
             <div id="search-results" class="search-results"></div>
             <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
-            <nav aria-label="Основная навигация">
-                <div class="nav-heading">Руководство</div>
+<nav aria-label="Основная навигация">
+            <div class="nav-heading">Руководство</div>
                 <a href="index.html">Обзор</a>
                 <a href="getting-started.html">Начало работы</a>
                 <a href="window.html">Окно</a>
-                <a href="architecture.html">Архитектура</a>
                 <a href="layout.html">Компоновка и размеры</a>
-                <a href="containers.html">Вложенные контейнеры</a>
+                <a href="containers.html" class="active" aria-current="page">Вложенные контейнеры</a>
                 <a href="widgets.html">Виджеты</a>
                 <a href="declarative.html">Декларативный UI</a>
-                <a href="screens-overlays.html">Экраны и всплывающие элементы</a>
+                <a href="events.html">События и ввод</a>
+                <a href="styling.html">Стилизация и графика</a>
+                <a href="screens-overlays.html">Экраны и overlay</a>
+                <a href="desktop.html">Интеграция с ОС</a>
                 <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
                 <a href="examples.html">Примеры</a>
-                <div class="nav-heading">Справочник</div>
-                <a href="configurations.html">Конфигурации</a>
-                <a href="api.html">Справочник API</a>
+            <div class="nav-heading">Виджеты</div>
+                <a href="widget-label.html">Label</a>
+                <a href="widget-button.html">Button</a>
+                <a href="widget-checkbox.html">Checkbox</a>
+                <a href="widget-switch.html">Switch</a>
+                <a href="widget-slider.html">Slider</a>
+                <a href="widget-spinner.html">Spinner</a>
+                <a href="widget-input.html">Input</a>
+                <a href="widget-progress.html">Progress</a>
+                <a href="widget-separator.html">Separator</a>
+                <a href="widget-image.html">Image</a>
+                <a href="widget-recycler.html">RecyclerView</a>
+            <div class="nav-heading">Устройство</div>
+                <a href="architecture.html">Архитектура</a>
+                <a href="internals.html">Сборка и внутренности</a>
                 <a href="known-issues.html">Известные проблемы</a>
+            <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">API: обзор</a>
+                <a href="api-types.html">API: типы</a>
+                <a href="api-values.html">API: значения</a>
+                <a href="api-window.html">API: окно</a>
+                <a href="api-widget.html">API: виджеты</a>
+                <a href="api-containers.html">API: контейнеры</a>
+                <a href="api-controls-basic.html">API: базовые контролы</a>
+                <a href="api-controls-input.html">API: ввод и значения</a>
+                <a href="api-media.html">API: шрифты и изображения</a>
+                <a href="api-screens.html">API: экраны и Popup</a>
+                <a href="api-declarative.html">API: декларативный UI</a>
+                <a href="api-recycler.html">API: RecyclerView</a>
+                <a href="api-system.html">API: система и ОС</a>
             </nav>
         </aside>
-        <main><div class="content"><section id="containers" data-search="containers вложенные контейнеры Box Float nesting parent child propagation FILL AUTO scroll clip overflow z-order">
+        <main><header class="site-header"><span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span><span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span></header><div class="content">
+<section id="containers" data-search="containers вложенные контейнеры Box Float nesting parent child propagation FILL AUTO scroll clip overflow z-order">
             <h2 id="containers-title">Вложенные контейнеры</h2>
             <p class="lead">Вложенность в FormaGUI — это одно дерево, где каждый контейнер одновременно «ребёнок» (для своего родителя) и «распределитель» (для своих детей). Вниз по дереву идут прямоугольники и ограничения области, вверх поднимается только intrinsic-запрос. Отсюда главный принцип: <strong>никакой контейнер не может «дотянуться» до внука напрямую</strong> — размер внука определяется тем, что его родитель получил от своего родителя.</p>
             <p>Здесь разбираются только эффекты вложенности. Базовые правила одной оси, режимов <code>FIXED</code>/<code>AUTO</code>/<code>FILL</code> и intrinsic-размеры конкретных виджетов — в <a href="layout.html">компоновке и размерах</a>: <a href="layout.html#axis-semantics">оси Box</a>, <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>, <a href="layout.html#three-sizes">три стадии размера</a>.</p>
@@ -48,9 +78,9 @@
                 <li><strong>Box и Float — обычные виджеты.</strong> Они могут быть детьми друг друга и самих себя без ограничений по глубине; единственное исключение — роль root: её поддерживают только контейнеры — <code>forma_window_set_root</code> проверяет признак <code>FORMA_WIDGET_CAP_LAYOUT_ROOT</code> (<code>forma_window.c:397</code>).</li>
                 <li><strong>Только контейнеры принимают детей.</strong> <code>forma_widget_add</code> проверяет признак <code>accepts_children</code> у родителя и возвращает <code>false</code> для листового виджета (<code>forma_widget.c:245-263</code>).</li>
                 <li><strong>Родитель обязан быть в дереве.</strong> Функция ищет узел родителя в дереве окна, и пока его нет — добавление невозможно (<code>forma_widget.c:259-260</code>). Практический вывод: <em>дерево строят сверху вниз</em>.</li>
-                <li><strong>Один родитель; перенос — только через reparent.</strong> Повторное прикрепление уже находящегося в дереве виджета отклоняется (<code>forma_tree.c:467-473</code>). Для переноса в другой контейнер есть <a href="api.html#forma_widget_reparent">forma_widget_reparent</a>: вне кадра перемещение немедленное, из callback — ставится в очередь и применяется в commit кадра; запрещено для root'а окна и корней ScreenManager, при pending-delete любой из сторон и циклах (новый родитель внутри собственного поддерева) (<code>forma_widget.c:274-301</code>).</li>
+                <li><strong>Один родитель; перенос — только через reparent.</strong> Повторное прикрепление уже находящегося в дереве виджета отклоняется (<code>forma_tree.c:467-473</code>). Для переноса в другой контейнер есть <a href="api-widget.html#forma_widget_reparent">forma_widget_reparent</a>: вне кадра перемещение немедленное, из callback — ставится в очередь и применяется в commit кадра; запрещено для root'а окна и корней ScreenManager, при pending-delete любой из сторон и циклах (новый родитель внутри собственного поддерева) (<code>forma_widget.c:274-301</code>).</li>
                 <li><strong>Одно окно.</strong> <code>parent-&gt;window != child-&gt;window</code> — отказ (<code>forma_widget.c:248</code>); виджеты не переносятся между окнами.</li>
-                <li><strong>Пока идёт кадр, прикреплять нельзя.</strong> <code>forma_widget_add</code> возвращает <code>false</code> при активной отрисовке — исключение сделано только для fill-колбэка RecyclerView (<code>forma_widget.c:252-256</code>), в отличие от <a href="api.html#forma_widget_detach">forma_widget_detach</a> и <a href="api.html#forma_widget_delete">forma_widget_delete</a>, которые ставят запрос в очередь. Подробности — в <a href="resources-lifecycle.html#delete-from-callback">разделе о времени жизни</a>.</li>
+                <li><strong>Пока идёт кадр, прикреплять нельзя.</strong> <code>forma_widget_add</code> возвращает <code>false</code> при активной отрисовке — исключение сделано только для fill-колбэка RecyclerView (<code>forma_widget.c:252-256</code>), в отличие от <a href="api-widget.html#forma_widget_detach">forma_widget_detach</a> и <a href="api-widget.html#forma_widget_delete">forma_widget_delete</a>, которые ставят запрос в очередь. Подробности — в <a href="resources-lifecycle.html#delete-from-callback">разделе о времени жизни</a>.</li>
                 <li><strong>Отсоединённое поддерево выпадает из обеих фаз.</strong> Ни измерение, ни раскладка его не видят; <code>spacing</code> считается только по видимым детям; обход пропускает detached-узлы целиком (<code>forma_tree.c:377-401</code>, <code>forma_box.c:461-494</code>).</li>
             </ul>
             <div class="diagram">
@@ -126,7 +156,7 @@ forma_widget_add(panel, label);               /* label: parent уже в дер�
             <p>Контейнеры отличаются только тем, как интерпретируют запросы детей; друг друга они «не замечают» — Box относится к Float как к обычному виджету с intrinsic-размером и политикой по осям, и наоборот.</p>
             <h3 id="float-inside-box">Float как ребёнок Box</h3>
             <p>Float измеряется по размерам своих видимых детей: intrinsic-ширина — максимум из ширин, intrinsic-высота — максимум из высот, и к каждому добавляется <code>2·padding</code> (<code>forma_float.c:147-184</code>). Координаты детей в измерении не участвуют, поэтому <code>AUTO</code>-Float не «разрастается» только оттого, что ребёнок отодвинут в правый нижний угол.</p>
-            <p>Внутри Float его дети живут по правилам Float: <code>FIXED</code> и <code>AUTO</code> дают собственный размер, а <code>FILL</code> — <em>всю</em> доступную область контейнера по этой оси, независимо от позиции ребёнка (<code>forma_float.c:319-347</code>). Позиция задаётся детским <a href="api.html#forma_widget_set_position">forma_widget_set_position</a> и только сдвигает прямоугольник — он не урезается до «остатка до края».</p>
+            <p>Внутри Float его дети живут по правилам Float: <code>FIXED</code> и <code>AUTO</code> дают собственный размер, а <code>FILL</code> — <em>всю</em> доступную область контейнера по этой оси, независимо от позиции ребёнка (<code>forma_float.c:319-347</code>). Позиция задаётся детским <a href="api-widget.html#forma_widget_set_position">forma_widget_set_position</a> и только сдвигает прямоугольник — он не урезается до «остатка до края».</p>
             <p>Числа: Float получил slot 500×300 при <code>padding = 10</code> → доступная область 480×280.</p>
             <table>
                 <thead><tr><th>Ребёнок Float</th><th>Позиция</th><th>width</th><th>Выделенная ширина</th></tr></thead>
@@ -140,10 +170,10 @@ forma_widget_add(panel, label);               /* label: parent уже в дер�
             <div class="callout"><strong><code>FILL</code> в Float почти всегда означает «на всю область».</strong> Если нужен блок, прижатый к краю и не вылезающий за границу, задавайте ему <code>FIXED</code> или <code>AUTO</code> по этой оси; <code>FILL</code> имеет смысл только тогда, когда позиция по этой же оси равна нулю или слой сознательно перекрывает весь холст.</div>
             <p>Порядок прикрепления задаёт порядок отрисовки: прикреплённый позже рисуется поверх (<code>forma_tree.c:493-501</code>), и перекрывающиеся виджеты в Float — штатная ситуация. Клик при этом получает <em>самый верхний</em> виджет, чья пересечённая с clip область содержит точку, — наложение не «прячет» нижний виджет для ввода, оно меняет его на верхний.</p>
             <h3 id="negative-coordinates">Отрицательные координаты и выступ</h3>
-            <p>Значения <a href="api.html#t-FormaPos">FormaPos</a> не ограничены диапазоном (<code>forma_types.h:108-124</code>), поэтому отрицательные координаты законны. Начало отсчёта они не смещают и на intrinsic-размер Float не влияют (<code>forma_float.c:147-184</code>): координаты работают только в раскладке (<code>forma_float.c:319-347</code>) и в диапазоне прокрутки, куда попадает лишь нижняя граница <code>y + height</code> (<code>forma_float.c:299-306</code>). Ребёнок, ушедший вверх или влево, extent не увеличивает — он просто обрезается.</p>
+            <p>Значения <a href="api-types.html#t-FormaPos">FormaPos</a> не ограничены диапазоном (<code>forma_types.h:108-124</code>), поэтому отрицательные координаты законны. Начало отсчёта они не смещают и на intrinsic-размер Float не влияют (<code>forma_float.c:147-184</code>): координаты работают только в раскладке (<code>forma_float.c:319-347</code>) и в диапазоне прокрутки, куда попадает лишь нижняя граница <code>y + height</code> (<code>forma_float.c:299-306</code>). Ребёнок, ушедший вверх или влево, extent не увеличивает — он просто обрезается.</p>
             <p>Видимость определяет clip. По вертикали clip равен всему slot'у (Nuklear не вычитает из него vertical padding), поэтому ребёнок на <code>y = −20</code> при <code>padding = 12</code> теряет только верхние 8 px: его верх оказывается на <code>slot.y + 12 − 20 = slot.y − 8</code>. По горизонтали clip начинается с <code>slot.x + padding</code> и заканчивается на <code>slot.x + slot.w − padding</code>, поэтому тот же выступ влево обрезается агрессивнее. Практический вывод: в Float безопасны координаты <code>≥ 0</code>, а «высовывание» за край нужно проектировать по вертикали и с запасом по высоте.</p>
             <h3 id="box-inside-float">Box как ребёнок Float</h3>
-            <p>Box, прикреплённый <a href="api.html#forma_widget_add">forma_widget_add</a> и размещённый через <a href="api.html#forma_widget_set_position">forma_widget_set_position</a>, получает прямоугольник по общим правилам Float: <code>FIXED</code>/<code>AUTO</code> — собственный размер, <code>FILL</code> — вся доступная область по этой оси (<a href="#float-inside-box">таблица выше</a>, строка D). Внутри он ведёт себя ровно как root: его <code>padding</code> и <code>spacing</code> применяются к его собственной доступной области, унаследованной от Float.</p>
+            <p>Box, прикреплённый <a href="api-widget.html#forma_widget_add">forma_widget_add</a> и размещённый через <a href="api-widget.html#forma_widget_set_position">forma_widget_set_position</a>, получает прямоугольник по общим правилам Float: <code>FIXED</code>/<code>AUTO</code> — собственный размер, <code>FILL</code> — вся доступная область по этой оси (<a href="#float-inside-box">таблица выше</a>, строка D). Внутри он ведёт себя ровно как root: его <code>padding</code> и <code>spacing</code> применяются к его собственной доступной области, унаследованной от Float.</p>
             <p>Виджет, прикреплённый без позиции, стоит в <code>(0, 0)</code> внутренней области Float, то есть в <code>(slot.x + padding, slot.y + padding)</code> — незаполненный <code>FormaPos</code> разрешается в ноль (<code>forma_widget.c:847-854</code>). Это же точка — начало его собственной системы координат для детей.</p>
         </section>
         <section>
@@ -164,7 +194,7 @@ forma_widget_add(panel, label);               /* label: parent уже в дер�
                 <li>высота: <code>768 → −32 → 736 → −24 → 712 → −16 → 696</code> — вычет padding по высоте делает FormaGUI, а «футера» у полосы нет; горизонтальная полоса не появляется, поэтому резерв по высоте не снимается.</li>
             </ul>
             <p>Итог: от 1024×768 до реальной области детей остаётся <code>942×696</code>. Если на этой глубине ребёнок с <code>FILL</code> оказывается невидимым или строка «вдруг» переносится, проверьте не его, а сумму padding по пути — и уменьшите её, вынеся отступы на один уровень.</p>
-            <div class="callout"><strong>Прокрутка независима по осям, но <code>FILL</code> не создаёт ширины.</strong> Горизонтальная полоса существует: она появляется, когда правый край самого правого ребёнка превышает область (<a href="layout.html#scroll">раздел о прокрутке</a>). Но <code>FILL</code>-ребёнок занимает ровно доступную ширину и сам по себе переполнения не даёт — ширину содержимого создают <code>FIXED</code>, <code>AUTO</code> и позиционный вынос. Для гарантированной ширины колонки с длинным текстом используйте <code>FILL</code> плюс <a href="api.html#t-FormaTextOverflow">FormaTextOverflow</a> у текстовых виджетов, а не рост контейнера.</div>
+            <div class="callout"><strong>Прокрутка независима по осям, но <code>FILL</code> не создаёт ширины.</strong> Горизонтальная полоса существует: она появляется, когда правый край самого правого ребёнка превышает область (<a href="layout.html#scroll">раздел о прокрутке</a>). Но <code>FILL</code>-ребёнок занимает ровно доступную ширину и сам по себе переполнения не даёт — ширину содержимого создают <code>FIXED</code>, <code>AUTO</code> и позиционный вынос. Для гарантированной ширины колонки с длинным текстом используйте <code>FILL</code> плюс <a href="api-types.html#t-FormaTextOverflow">FormaTextOverflow</a> у текстовых виджетов, а не рост контейнера.</div>
         </section>
         <section>
             <h2 id="nested-scroll">Вложенная прокрутка</h2>
@@ -174,7 +204,7 @@ forma_widget_add(panel, label);               /* label: parent уже в дер�
                 <h4>Максимальное смещение (логические пиксели)</h4>
                 <pre><code>max_offset = max(0, content - viewport)</code></pre>
             </div>
-            <p>Здесь <code>content</code> — правый/нижний край самого правого/нижнего ребёнка в layout space (<code>forma_box.c:655-662</code>, <code>forma_float.c:336-345</code>), а <code>viewport</code> — доступная область контейнера: bounds группы минус 2·padding и минус резерв полосы по осям с активными флагами прошлого кадра (<code>forma_scrollbar.c:275-284</code>). Пока <code>content ≤ viewport</code>, максимум равен нулю и полоса не появляется (<code>forma_scroll.c:42-45</code>); смещение жёстко клампится в <code>[0, scroll_max]</code> (<code>forma_scroll.c:15-20</code>, <code>forma_scroll.c:61-65</code>). Снаружи этот диапазон ограничен: чрезмерный виртуальный extent урезается, и дальние строки становятся недоступны для прокрутки — подробности в <a href="layout.html#scroll-internals">техническом разделе о прокрутке</a>.</p>
+            <p>Здесь <code>content</code> — правый/нижний край самого правого/нижнего ребёнка в layout space (<code>forma_box.c:655-662</code>, <code>forma_float.c:336-345</code>), а <code>viewport</code> — доступная область контейнера: bounds группы минус 2·padding и минус резерв полосы по осям с активными флагами прошлого кадра (<code>forma_scrollbar.c:275-284</code>). Пока <code>content ≤ viewport</code>, максимум равен нулю и полоса не появляется (<code>forma_scroll.c:42-45</code>); смещение жёстко клампится в <code>[0, scroll_max]</code> (<code>forma_scroll.c:15-20</code>, <code>forma_scroll.c:61-65</code>). Снаружи этот диапазон ограничен: чрезмерный виртуальный extent урезается, и дальние строки становятся недоступны для прокрутки — подробности в <a href="internals.html#scroll-internals">техническом разделе о прокрутке</a>.</p>
             <p>Числовой пример на реальной цепочке. Из <a href="#propagation-numbers">числовой цепочки</a>: body имеет доступную область 720×712 и содержит header <code>FIXED 40</code> и список <code>width = FILL</code>, <code>height = FILL</code> с <code>padding = 8</code> и <code>scrollable = true</code>. Высота списка = <code>712 − 40 = 672</code>; его доступная область без полосы — <code>704 × 656</code> (<code>720 − 16</code> и <code>672 − 16</code>), с появившейся вертикальной полосой — <code>694 × 656</code>: резерв 10 px уходит с ширины, высота не меняется. Список из 13 элементов <code>FIXED 60</code> при <code>spacing = 4</code> даёт <code>content = 780 + 48 = 828</code>:</p>
             <ul>
                 <li>виртуальная высота пространства <code>space_height = max(828, 656) = 828</code>;</li>
@@ -320,7 +350,7 @@ FormaWidget *build_list(FormaWidget *parent, FormaWindow *window, int rows)
                 <tbody>
                     <tr><td><code>forma_widget_add</code> возвращает <code>false</code> при сборке вложенного Box</td><td>Родитель ещё не в дереве: add ищет его узел (<code>forma_widget.c:259-260</code>), а create в дерево не помещает</td><td>Строить сверху вниз: <code>set_root</code> → add детей → add внуков</td></tr>
                     <tr><td>Виджет не растягивается, хотя у него <code>FILL</code></td><td>Цепочка обрывается предком с <code>AUTO</code>: его intrinsic-размер не включает FILL-детей (<code>forma_widget_internal.h:294-307</code>)</td><td>Поставить <code>FILL</code>/<code>FIXED</code> всем предкам по этой оси до root</td></tr>
-                    <tr><td>Внутри контейнера появились «пустые» зазоры, виджетов не видно</td><td><code>FILL</code> по главной оси внутри <code>AUTO</code>-контейнера разрешается в <code>0</code>, но <code>spacing</code> начисляется всем видимым детям (<code>forma_box.c:461-494</code>)</td><td>Контейнеру — конечная высота; реально ненужные дети пусть будут <a href="api.html#forma_widget_detach">detached</a></td></tr>
+                    <tr><td>Внутри контейнера появились «пустые» зазоры, виджетов не видно</td><td><code>FILL</code> по главной оси внутри <code>AUTO</code>-контейнера разрешается в <code>0</code>, но <code>spacing</code> начисляется всем видимым детям (<code>forma_box.c:461-494</code>)</td><td>Контейнеру — конечная высота; реально ненужные дети пусть будут <a href="api-widget.html#forma_widget_detach">detached</a></td></tr>
                     <tr><td>Ширина детей стала меньше на 10–30 px после вложения ещё одного Box</td><td>Каждый уровень снимает <code>2·padding</code>, а <code>scrollable</code> — ещё 10 px (<a href="#available-limits">бюджет вложенности</a>)</td><td>Вынести отступы на один уровень; оставить padding только у внешнего контейнера</td></tr>
                     <tr><td>Содержимое залезает на нижний отступ контейнера</td><td>По вертикали clip = весь slot; padding отсекается только по горизонтали (<code>nuklear.h:20447-20448</code>)</td><td>Уменьшить содержимое, включить <code>scrollable</code> или увеличить padding/поставить FILL</td></tr>
                     <tr><td>Полоса прокрутки не появляется, хотя контент явно больше</td><td>Порог: полоса появляется, когда <code>content &gt; viewport</code> (<code>forma_scroll.c:42-45</code>); у <code>AUTO</code>-контейнера содержимое всегда равно области</td><td>Дать контейнеру <code>FIXED</code>/<code>FILL</code> высоту и сравнить с <a href="#nested-scroll">формулой диапазона</a></td></tr>
@@ -328,43 +358,44 @@ FormaWidget *build_list(FormaWidget *parent, FormaWindow *window, int rows)
                     <tr><td>Виджет внутри прокрученного блока перестал реагировать на клик</td><td>Группа целиком вне clip не открывается, поддерево не обходится (<code>nuklear.h:23478-23482</code>, <code>forma_box.c:398-401</code>)</td><td>Это штатное поведение: обеспечьте возврат в область прокруткой или уменьшите содержимое</td></tr>
                     <tr><td>Float: ребёнок ушёл за левый край и виден не целиком</td><td>Clip по горизонтали начинается с <code>slot.x + padding</code>; начало отсчёта при отрицательной координате не смещается, а intrinsic-размер Float от координат не растёт (<code>forma_float.c:147-184</code>, <code>forma_float.c:299-306</code>)</td><td>Координаты <code>≥ 0</code>; для «выступа» используйте запас по высоте, а не по ширине</td></tr>
                     <tr><td>Позиция задана, но виджет в Box стоит не там, где ожидалось</td><td>Box читает <code>FormaPos</code> ребёнка только по поперечной оси; вдоль главной оси координата игнорируется (<code>forma_box.c:634-653</code>)</td><td>Последовательность в Box задают порядком прикрепления и <code>spacing</code>; свободное позиционирование — только в Float</td></tr>
-                    <tr><td>Попытка перенести виджет в другой контейнер через <code>forma_widget_add</code> не работает</td><td>Виджет, уже находящийся в дереве, повторно не прикрепляется (<code>forma_tree.c:467-473</code>)</td><td>Использовать <a href="api.html#forma_widget_reparent">forma_widget_reparent</a>; вне кадра — немедленно, из callback — queued</td></tr>
+                    <tr><td>Попытка перенести виджет в другой контейнер через <code>forma_widget_add</code> не работает</td><td>Виджет, уже находящийся в дереве, повторно не прикрепляется (<code>forma_tree.c:467-473</code>)</td><td>Использовать <a href="api-widget.html#forma_widget_reparent">forma_widget_reparent</a>; вне кадра — немедленно, из callback — queued</td></tr>
                     <tr><td>Два одинаковых контейнера дают разную ширину детей</td><td>У одного включена прокрутка (−10 px) либо отличается padding; intrinsic-дети при этом идентичны</td><td>Сравнивать доступные области, а не slot'ы: <a href="#size-propagation">таблица передачи области</a></td></tr>
                 </tbody>
             </table>
-            <div class="callout danger"><strong>Нельзя менять структуру дерева из обработчиков во время кадра.</strong> <a href="api.html#forma_widget_add">forma_widget_add</a> в этот момент возвращает <code>false</code>, а <code>forma_window_set_root</code> запрещён вовсе (<code>forma_widget.c:256</code>, <code>forma_window.c:386</code>). Перестройку композиции планируйте между кадрами; скрывать и удалять — можно, но с отсрочкой применения. Полная таблица разрешённых операций — в <a href="resources-lifecycle.html#lifetime">ресурсах и времени жизни</a>.</div>
+            <div class="callout danger"><strong>Нельзя менять структуру дерева из обработчиков во время кадра.</strong> <a href="api-widget.html#forma_widget_add">forma_widget_add</a> в этот момент возвращает <code>false</code>, а <code>forma_window_set_root</code> запрещён вовсе (<code>forma_widget.c:256</code>, <code>forma_window.c:386</code>). Перестройку композиции планируйте между кадрами; скрывать и удалять — можно, но с отсрочкой применения. Полная таблица разрешённых операций — в <a href="resources-lifecycle.html#lifetime">ресурсах и времени жизни</a>.</div>
         </section>
         <section>
+<h2 id="container-configs-title">Конфигурации Box и Float</h2>
+<p>Полные таблицы полей обоих контейнерных классов. Значения по умолчанию каждого поля — в <a href="configurations.html#box-config">справочнике конфигураций</a> (<a href="configurations.html#float-config">Float</a>); детальные контракты функций — в <a href="api-containers.html#header-forma_box">справочнике API</a>. Стилизация и эффекты — <a href="styling.html">Стилизация и графика</a>.</p>
+<article class="widget-guide" id="widget-box" data-search="Box"><h3>Box</h3><p>Располагает дочерние виджеты столбцом или строкой. Подходит для большинства форм и панелей.</p><h4>Поля <code>FormaBoxConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaBoxDirectionValue direction;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaMetric padding;</code></td></tr><tr><td><code>FormaMetric spacing;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaBool scrollable;</code></td></tr><tr><td><code>FormaEffects effects;</code></td></tr><tr><td><code>const char *name;</code></td></tr><tr><td><code>FormaBoxJustifyValue justify;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Только Box и Float принимают дочерние виджеты. Прокрутка включается полем <code>scrollable</code>. Поле <code>justify</code> распределяет свободное место вдоль главной оси (<a href="api-types.html#t-FormaBoxJustify">FormaBoxJustify</a>); отступы и веса детей задаются отдельно через <a href="api-widget.html#forma_widget_set_margin">forma_widget_set_margin</a> и <a href="api-widget.html#forma_widget_set_weight">forma_widget_set_weight</a>.</p><pre><code>FormaWidget *column = forma_box_create(window, forma_box_config(
+    .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+    .width = forma_size_fill(),
+    .height = forma_size_fill(),
+    .padding = forma_metric(16.0f),
+    .spacing = forma_metric(8.0f)
+));</code></pre><p>После успешного создания назначьте Box root Window или присоедините его к уже присоединённому контейнеру. Если создание вернуло <code>NULL</code>, не передавайте этот указатель другим функциям.</p></article>
+<article class="widget-guide" id="widget-float" data-search="Float"><h3>Float</h3><p>Размещает дочерние виджеты по координатам внутри своей области.</p><h4>Поля <code>FormaFloatConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaMetric padding;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaBool scrollable;</code></td></tr><tr><td><code>FormaEffects effects;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Позицию задаёт сам ребёнок — <code>forma_widget_set_position</code> с <code>forma_pos_px</code>, <code>forma_pos_percent</code> или <code>forma_pos_center</code>; отсчёт идёт от внутренней области после padding. По осям, где ребёнок не занимает всю область, позиция не влияет на его размер: <code>FILL</code> в Float равен всей доступной области, а не остатку от координаты до края. <a href="layout.html#float-semantics">Подробно о Float</a>.</p><pre><code>FormaWidget *canvas = forma_float_create(window, forma_float_config(
+    .width = forma_size_fill(),
+    .height = forma_size_fixed(240.0f),
+    .padding = forma_metric(8.0f)
+));
+FormaWidget *label = forma_label_create(window, forma_label_config(.text = &quot;Точка&quot;));
+if (canvas &amp;&amp; label &amp;&amp; forma_window_set_root(window, canvas) &amp;&amp; forma_widget_add(canvas, label))
+    forma_widget_set_position(label, forma_pos_px(24.0f), forma_pos_px(32.0f));</code></pre><p>После успешного создания назначьте Float root Window или присоедините его к уже присоединённому контейнеру. Если создание вернуло <code>NULL</code>, не передавайте этот указатель другим функциям.</p></article>
             <h2 id="container-internals">Технические подробности</h2>
-            <details>
-                <summary>Как выделенный rect ребёнка становится группой Nuklear</summary>
-                <p>Контейнер публикует прямоугольник через <code>nk_layout_space_push</code> — он сохраняется как <code>layout-&gt;row.item</code> (<code>nuklear.h:22822</code>). Когда следующий ребёнок — сам контейнер, <code>nk_group_scrolled_offset_begin</code> вызывает <code>nk_panel_alloc_space</code> → <code>nk_layout_widget_space</code> в режиме <code>NK_LAYOUT_STATIC_FREE</code>, где rect превращается в slot: начало внутренней области родителя (<code>at_x</code>, <code>at_y</code>) плюс координаты rect минус текущие смещения прокрутки (<code>nuklear.h:23477</code>, <code>nuklear.h:23025-23035</code>). Именно из-за вычитания <code>offset_x/offset_y</code> прокрутка предка сдвигает весь дочерний контейнер вместе с его содержимым, не меняя размеров.</p>
-            </details>
-            <details>
-                <summary>Почему вертикальный padding не участвует в клипе</summary>
-                <p>В <code>nk_panel_begin</code> padding группы применяется только к X: <code>bounds.x += panel_padding.x</code>, <code>bounds.w -= 2*panel_padding.x</code> (<code>nuklear.h:20447-20448</code>). Клип устанавливается равным этим <code>bounds</code>, пересечённым с клипом родителя (<code>nuklear.h:20607-20613</code>). Вертикальный отступ при этом выражается не в клипе, а в начальном <code>row.height = panel_padding.y</code> (<code>nuklear.h:20464</code>): первая строка сдвигает <code>at_y</code> на величину padding, и с неё начинается пространство координат детей. FormaGUI из полученной <code>bounds.h</code> дополнительно вычитает <code>2·padding</code> сам (<code>forma_box.c:441-442</code>, <code>forma_float.c:276-277</code>), поэтому итоговая «доступная высота» меньше видимой области ровно на padding. Вычеты scrollbar_size/footer в <code>nk_panel_begin</code> для групп FormaGUI не срабатывают: группы всегда открываются с <code>NK_WINDOW_NO_SCROLLBAR</code> (<code>forma_nuklear_internal.h:80</code>).</p>
-            </details>
-            <details>
-                <summary>Диапазон прокрутки и порог появления полосы</summary>
-                <p>Диапазон считает scroll-подсистема FormaGUI, а не Nuklear: <code>scroll_max = max(0, content − viewport)</code> по каждой оси (<code>forma_scroll.c:42-45</code>), смещение клампится в <code>[0, scroll_max]</code> (<code>forma_scroll.c:15-20</code>, <code>forma_scroll.c:61-65</code>). Viewport вычисляется в <code>leave</code> из bounds группы минус 2·padding и минус резерв полосы по осям с активными флагами прошлого кадра (<code>forma_scrollbar.c:275-284</code>); порог появления полосы — тот же overflow против нерезервированного viewport, флаги полос сходятся за ≤2 шага (<code>forma_scrollbar.c:312-323</code>). Логический offset живёт в <code>FormaScrollState</code> контейнера; native-представление Nuklear целочисленное (<code>nk_uint</code>), поэтому дробные пиксели offset в раскладке детей не учитываются.</p>
-            </details>
-            <details>
-                <summary>Кто именно обрабатывает колесо мыши при вложенных scrollable</summary>
-                <p>Колесо обрабатывает scroll-подсистема FormaGUI после traversal: цель — верхний hit-регион текущего кадра под курсором, затем первый прокручиваемый контейнер по цепочке его предков; потреблённые дельты обнуляются (<code>forma_scroll_route.c:249-279</code>). Поэтому внутренняя панель «выигрывает» всегда: она ближе к hit-региону. Вертикальный канал движет ось Y, горизонтальный дельта-канал (наклон колеса, тачпад) — ось X (<code>forma_scroll_route.c:272-278</code>). Отдельно: <code>NK_WINDOW_ROM</code> родителя наследуется группам (<code>nuklear.h:23483-23484</code>), а пересечение rect'а группы с клипом родителя — условие открытия (<code>nuklear.h:23478-23482</code>).</p>
-            </details>
-            <details>
-                <summary>Стоимость глубины: измерение, кэш и стек стилей</summary>
-                <p>Измерение — рекурсивный обход поддерева; Box и Float измеряют ребёнка, если хотя бы одна его ось в <code>AUTO</code> (<code>forma_widget_internal.h:288-307</code>). Результат кэшируется в direct-mapped таблице на 4096 записей (<code>forma_widget.c:675-789</code>), но поколения кэша сбрасываются вокруг входа в виджеты для корректной работы callbacks; поэтому повторные measure-вызовы при глубокой вложенности возможны (<code>forma_widget.c:1024-1030</code>). Стек стилей Nuklear ограничен для каждого типа своим размером: <code>vec2</code> и style-item — по 16 значений, <code>float</code> и flags — по 32, шрифт и поведение кнопок — по 8 (<code>nuklear.h:5960-5986</code>). FormaGUI не держит push на всё поддерево: <code>group_padding</code> толкается точечно вокруг <code>forma_nuklear_group_begin</code>/<code>forma_nuklear_group_end</code> (<code>forma_nuklear_internal.h:70-86</code>, <code>forma_nuklear_internal.h:96-107</code>), чтобы глубина композиции не исчерпала стек.</p>
-            </details>
-            <p class="see-also">Смежные темы: <a href="layout.html#float-semantics">координаты и наложение в Float</a>, <a href="widgets.html#widget-box">Box как виджет</a>, <a href="widgets.html#widget-float">Float как виджет</a>, <a href="screens-overlays.html#spinner-popup">внутренний overlay Spinner</a> — он позиционируется по anchor-виджету и не участвует в компоновке родителя.</p>
+            <p>Механика группы Nuklear, клипа padding, колеса мыши при вложенной прокрутке и стоимости глубины перенесена в раздел «Устройство»: <a href="internals.html#internals-layout">Раскладка, прокрутка и Nuklear изнутри</a>. Формула диапазона прокрутки описана там же.</p><p class="see-also">Смежные темы: <a href="layout.html#float-semantics">координаты и наложение в Float</a>, <a href="containers.html#widget-box">Box как виджет</a>, <a href="containers.html#widget-float">Float как виджет</a>, <a href="screens-overlays.html#spinner-popup">внутренний overlay Spinner</a> — он позиционируется по anchor-виджету и не участвует в компоновке родителя.</p>
         </section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="layout.html">&larr; Компоновка и размеры</a><a class="pager-link next" href="widgets.html">Виджеты &rarr;</a></nav>
             <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
         </div></main>
         <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
     </div>
     <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
-    <script src="search-index.js"></script>
-    <script src="ui.js"></script>
-    <script src="search.js"></script>
+    <script src="shared/js/theme.js?v=20261116"></script>
+    <script src="search-index.js?v=20261116"></script>
+    <script src="api-anchors.js?v=20261116"></script>
+    <script src="ui.js?v=20261116"></script>
+    <script src="search.js?v=20261116"></script>
 </body>
 </html>

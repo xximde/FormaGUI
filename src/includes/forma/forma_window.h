@@ -211,6 +211,80 @@ FORMA_API bool forma_window_set_custom_titlebar(FormaWindow *window, FormaWidget
 FORMA_API FormaWidget *forma_window_get_custom_titlebar(const FormaWindow *window);
 
 /*
+ * Задаёт заголовок окна. NULL означает пустой заголовок. Расчёт на UTF-8.
+ * Изменение видно в строке заголовка ОС сразу (до следующего кадра).
+ */
+FORMA_API bool forma_window_set_title(FormaWindow *window, const char *title);
+
+/*
+ * Индикатор прогресса в панели задач (Windows 7+: ITaskbarList3). На
+ * платформах без поддержки функции возвращают false, состояние окна не
+ * изменяется.
+ */
+typedef enum {
+	FORMA_PROGRESS_NONE = 0,        /* индикатор не показан */
+	FORMA_PROGRESS_INDETERMINATE,   /* неопределённый прогресс */
+	FORMA_PROGRESS_NORMAL,          /* обычный: значение forma_window_set_progress_value */
+	FORMA_PROGRESS_PAUSED,          /* пауза (жёлтый на Windows) */
+	FORMA_PROGRESS_ERROR            /* ошибка (красный на Windows) */
+} FormaProgressState;
+
+FORMA_API bool forma_window_set_progress_state(FormaWindow *window, FormaProgressState state);
+
+/* Значение обычного прогресса, 0.0..1.0 (вне диапазона - отказ).
+ * Влияет на отображение при состоянии FORMA_PROGRESS_NORMAL. */
+FORMA_API bool forma_window_set_progress_value(FormaWindow *window, float value);
+
+/*
+ * Иконка окна из файла изображения (форматы stb_image: PNG, JPEG, BMP и
+ * другие). Изображение декодируется в RGBA и копируется платформе: файл
+ * после возврата может быть удалён, пиксели освобождаются функцией.
+ *
+ * path == NULL - отказ (сброс иконки платформой не поддерживается).
+ * Иконка панели задач на Linux зависит от окружения (Window Manager).
+ */
+FORMA_API bool forma_window_set_icon(FormaWindow *window, const char *path);
+
+/*
+ * Привлекает внимание к окну: мигание в панели задач.
+ * CANCEL - отменить активное мигание; BRIEFLY - однократное; UNTIL_FOCUSED -
+ * до получения окном фокуса.
+ */
+typedef enum {
+	FORMA_FLASH_CANCEL = 0,
+	FORMA_FLASH_BRIEFLY,
+	FORMA_FLASH_UNTIL_FOCUSED
+} FormaFlashOperation;
+
+FORMA_API bool forma_window_flash(FormaWindow *window, FormaFlashOperation operation);
+
+/*
+ * Скрывает окно. Скрытое окно - не уничтоженное: runtime жив, event loop
+ * работает. forma_window_render() продолжает выполнять задачи
+ * forma_window_post и dispatch событий (WINDOW_CLOSE_REQUESTED, QUIT
+ * доставляются подписчикам), но пропускает traversal, отрисовку и swap:
+ * рендер при скрытом окне ничего не рисует и не потребляет GPU.
+ *
+ * Поведение закрытия не меняется: подписчик WINDOW_CLOSE_REQUESTED решает
+ * сам - показать окно (forma_window_show) или уничтожить
+ * (forma_window_destroy); перехват закрытия ради сворачивания в tray - задача
+ * приложения.
+ *
+ * Вызов во время render/callback отклоняется (как мутации дерева).
+ * Возвращает void; повторный hide - no-op.
+ */
+FORMA_API void forma_window_hide(FormaWindow *window);
+
+/*
+ * Показывает ранее скрытое окно и помечает кадр нужным (invalidate).
+ * Повторный show для видимого окна - no-op.
+ */
+FORMA_API void forma_window_show(FormaWindow *window);
+
+/* true - окно скрыто forma_window_hide() и ещё не показано обратно. */
+FORMA_API bool forma_window_is_hidden(const FormaWindow *window);
+
+/*
  * Подписывает callback на window-level события Window (0.9.1 §2):
  * FORMA_EVENT_KEY_DOWN, FORMA_EVENT_KEY_UP, FORMA_EVENT_TEXT_INPUT,
  * FORMA_EVENT_WINDOW_FOCUS, FORMA_EVENT_WINDOW_RESIZED,

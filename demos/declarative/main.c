@@ -42,6 +42,7 @@
 
 typedef struct {
 	FormaWindow *window;
+	FormaFont *small_font;
 	FormaWidget *root;
 	FormaWidget *status;
 	FormaWidget *slider_value;
@@ -85,7 +86,8 @@ static FormaUIResult card_build(FormaWidget *parent, void *userdata) {
 			.padding = forma_metric(8.0f), .spacing = forma_metric(2.0f),
 			.background = C_PANEL, .radius = forma_metric(6.0f)),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = g_card_titles[index], .text_color = C_MUT)),
+			FUI_LABEL(.label = forma_label_config(.text = g_card_titles[index], .text_color = C_MUT),
+				.font = g_app.small_font),
 			FUI_LABEL(.label = forma_label_config(
 				.text = "0", .name = g_card_value_names[index], .text_color = C_TEXT)))));
 }
@@ -372,6 +374,12 @@ int main(void) {
 	if (!g_app.window) return 1;
 	FormaFont *font = forma_font_load(g_app.window, "fonts/sharetech.otf", 18.0f);
 	if (!font || !forma_window_set_font(g_app.window, font)) {
+		forma_window_destroy(g_app.window);
+		return 1;
+	}
+	/* узловое .font: собственный шрифт отдельных виджетов поверх шрифта окна */
+	g_app.small_font = forma_font_load(g_app.window, "fonts/sharetech.otf", 13.0f);
+	if (!g_app.small_font) {
 		forma_window_destroy(g_app.window);
 		return 1;
 	}

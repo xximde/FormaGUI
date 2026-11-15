@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Загрузка шрифтов и изображений, fit и tint">
+    <title>API: шрифты и изображения — FormaGUI</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="shared/css/site.css?v=20261116">
+</head>
+<body data-page="api-media.html">
+    <div class="layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+            <label for="search-input" class="small-note">Глобальный поиск</label>
+            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div id="search-results" class="search-results"></div>
+            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
+<nav aria-label="Основная навигация">
+            <div class="nav-heading">Руководство</div>
+                <a href="index.html">Обзор</a>
+                <a href="getting-started.html">Начало работы</a>
+                <a href="window.html">Окно</a>
+                <a href="layout.html">Компоновка и размеры</a>
+                <a href="containers.html">Вложенные контейнеры</a>
+                <a href="widgets.html">Виджеты</a>
+                <a href="declarative.html">Декларативный UI</a>
+                <a href="events.html">События и ввод</a>
+                <a href="styling.html">Стилизация и графика</a>
+                <a href="screens-overlays.html">Экраны и overlay</a>
+                <a href="desktop.html">Интеграция с ОС</a>
+                <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
+                <a href="examples.html">Примеры</a>
+            <div class="nav-heading">Виджеты</div>
+                <a href="widget-label.html">Label</a>
+                <a href="widget-button.html">Button</a>
+                <a href="widget-checkbox.html">Checkbox</a>
+                <a href="widget-switch.html">Switch</a>
+                <a href="widget-slider.html">Slider</a>
+                <a href="widget-spinner.html">Spinner</a>
+                <a href="widget-input.html">Input</a>
+                <a href="widget-progress.html">Progress</a>
+                <a href="widget-separator.html">Separator</a>
+                <a href="widget-image.html">Image</a>
+                <a href="widget-recycler.html">RecyclerView</a>
+            <div class="nav-heading">Устройство</div>
+                <a href="architecture.html">Архитектура</a>
+                <a href="internals.html">Сборка и внутренности</a>
+                <a href="known-issues.html">Известные проблемы</a>
+            <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">API: обзор</a>
+                <a href="api-types.html">API: типы</a>
+                <a href="api-values.html">API: значения</a>
+                <a href="api-window.html">API: окно</a>
+                <a href="api-widget.html">API: виджеты</a>
+                <a href="api-containers.html">API: контейнеры</a>
+                <a href="api-controls-basic.html">API: базовые контролы</a>
+                <a href="api-controls-input.html">API: ввод и значения</a>
+                <a href="api-media.html" class="active" aria-current="page">API: шрифты и изображения</a>
+                <a href="api-screens.html">API: экраны и Popup</a>
+                <a href="api-declarative.html">API: декларативный UI</a>
+                <a href="api-recycler.html">API: RecyclerView</a>
+                <a href="api-system.html">API: система и ОС</a>
+            </nav>
+        </aside>
+        <main><header class="site-header"><span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span><span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span></header><div class="content">
+<section id="api-media" data-search="forma_font forma_image шрифт глиф изображение загрузка tint">
+                    <h2 id="api-media-title">Шрифты и изображения</h2>
+                    <p>Загрузка шрифтов (включая <code>forma_font_load_many</code>) и изображений; владение пикселями и правила удаления — на странице <a href="resources-lifecycle.html#font-image-lifetime">«Владение и жизненный цикл»</a>.</p>
+<h3 id="header-forma_font"><code>forma_font.h</code></h3>
+                    <article class="api-entry" id="forma_font_load" data-search="forma_font_load forma_font.h">
+<h4><a href="#forma_font_load">forma_font_load</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_font_load" aria-expanded="false" aria-controls="tech-forma_font_load">ⓘ</button></h4>
+<pre><code>FormaFont *forma_font_load(FormaWindow *window, const char *path, float size);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Загружает файл шрифта и делает его доступным виджетам данного окна. Эквивалентно <a href="#forma_font_load_glyphs">forma_font_load_glyphs</a> с <code>FORMA_FONT_GLYPHS_TEXT</code>: иконочные диапазоны в атлас не запёкываются.</dd><dt>Что передать</dt><dd><ul><li><code>window</code> — Окно, для которого создаётся объект.</li><li><code>path</code> — Путь к файлу шрифта.</li><li><code>size</code> — Высота шрифта в логических пикселях.</li></ul></dd><dt>Что вернёт</dt><dd>Указатель на созданный объект или <code>NULL</code>, если создать его не удалось.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_font_load" role="dialog" aria-label="Технические подробности forma_font_load" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Владение</dt><dd>Font принадлежит Window; путь копируется.</dd><dt>Побочный эффект</dt><dd>После загрузки перестраивается атлас шрифтов.</dd><dt>Когда запрещён</dt><dd>Во время кадра и при <code>destroy_pending</code> возвращает <code>NULL</code>: загрузку планируйте вне <a href="api-window.html#forma_window_render">forma_window_render</a>.</dd><dt>Размер</dt><dd><code>size</code> — высота в логических GUI-пикселях, конечная и больше нуля. Растрирование учитывает масштаб DPI, поэтому на другом экране шрифт становится чётче, а не крупнее.</dd><dt>Путь</dt><dd>Не может быть пустым; строка копируется.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_font_load_glyphs" data-search="forma_font_load_glyphs FormaFontGlyphs FORMA_FONT_GLYPHS_TEXT FORMA_FONT_GLYPHS_ICONS forma_font.h">
+<h4><a href="#forma_font_load_glyphs">forma_font_load_glyphs</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_font_load_glyphs" aria-expanded="false" aria-controls="tech-forma_font_load_glyphs">ⓘ</button></h4>
+<pre><code>FormaFont *forma_font_load_glyphs(FormaWindow *window, const char *path, float size, FormaFontGlyphs glyphs);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Загружает файл шрифта, явно выбирая набор глифов для запекания в атлас.</dd><dt>Что передать</dt><dd><ul><li><code>window</code> — Окно, для которого создаётся объект.</li><li><code>path</code> — Путь к файлу шрифта.</li><li><code>size</code> — Высота шрифта в логических пикселях.</li><li><code>glyphs</code> — <code>FORMA_FONT_GLYPHS_TEXT</code> (латиница, кириллица, punctuation) или <code>FORMA_FONT_GLYPHS_ICONS</code> (текст плюс иконочные диапазоны).</li></ul></dd><dt>Что вернёт</dt><dd>Указатель на созданный объект или <code>NULL</code>, если создать его не удалось или <code>glyphs</code> не является допустимым значением.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_font_load_glyphs" role="dialog" aria-label="Технические подробности forma_font_load_glyphs" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Стоимость</dt><dd><code>FORMA_FONT_GLYPHS_ICONS</code> запекает более 12 тысяч глифов и заметно дороже TEXT-набора; применяйте его только к иконочным шрифтам. Текстовые шрифты в том же окне при этом остаются дешевыми.</dd><dt>Владение</dt><dd>Font принадлежит Window; путь копируется. Остальные правила — как у <a href="#forma_font_load">forma_font_load</a>.</dd><dt>Неполная упаковка</dt><dd>Если глифы не помещаются в атлас, загрузка честно завершается ошибкой (<code>NULL</code>), а не молчаливой потерей части глифов; действующий атлас остаётся прежним.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_font_destroy" data-search="forma_font_destroy forma_font.h">
+<h4><a href="#forma_font_destroy">forma_font_destroy</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_font_destroy" aria-expanded="false" aria-controls="tech-forma_font_destroy">ⓘ</button></h4>
+<pre><code>bool forma_font_destroy(FormaFont *font);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Удаляет загруженный шрифт. Если обновить набор шрифтов не удалось, функция оставляет шрифт действительным.</dd><dt>Что передать</dt><dd><ul><li><code>font</code> — Ранее загруженный шрифт; <code>NULL</code> недопустим.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если шрифт удалён; <code>false</code>, если указатель неверен или атлас шрифтов не удалось перестроить.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_font_destroy" role="dialog" aria-label="Технические подробности forma_font_destroy" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Ошибка</dt><dd>Если перестройка атласа не удалась, возвращается false и Font остаётся действительным.</dd><dt>Когда запрещён</dt><dd>Во время кадра, при <code>destroy_pending</code> и для <code>NULL</code> — <code>false</code>.</dd><dt>Побочный эффект</dt><dd>Шрифт удаляется из реестра окна и перестраивается атлас. Если перестроение не удалось, список восстанавливается, шрифт остаётся действительным, а функция возвращает <code>false</code>.</dd><dt>Ссылки</dt><dd>При успехе указатель обнуляется и в окне, и во всех виджетах, которые на него ссылались; они переходят на шрифт окна.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_font_load_many" data-search="forma_font_load_many FormaFontDesc forma_font.h batch">
+<h4><a href="#forma_font_load_many">forma_font_load_many</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_font_load_many" aria-expanded="false" aria-controls="tech-forma_font_load_many">ⓘ</button></h4>
+<pre><code>bool forma_font_load_many(FormaWindow *window, const FormaFontDesc *descs, size_t count, FormaFont **out_fonts);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Загружает пакет шрифтов за один проход: полный набор регистрируется, а атлас перестраивается один раз на весь пакет, а не на каждый шрифт отдельно.</dd><dt>Что передать</dt><dd><ul><li><code>window</code> — Окно, для которого создаются шрифты.</li><li><code>descs</code> — Массив из <code>count</code> описателей <code>FormaFontDesc</code> (путь, размер, набор глифов); семантика полей совпадает с <a href="#forma_font_load_glyphs">forma_font_load_glyphs</a>.</li><li><code>count</code> — Число описателей; <code>0</code> — успешный no-op.</li><li><code>out_fonts</code> — Массив из <code>count</code> указателей <code>FormaFont *</code>, куда записываются загруженные шрифты.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если весь пакет загружен и <code>out_fonts</code> заполнен; <code>false</code> при невалидном описателе, отказе пересборки атласа или нехватке памяти.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_font_load_many" role="dialog" aria-label="Технические подробности forma_font_load_many" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Транзакционность</dt><dd>При ошибке ни один шрифт пакета не остаётся зарегистрированным; ранее загруженные шрифты Window сохраняют действительные handles, <code>out_fonts</code> не записывается.</dd><dt>Стоимость</dt><dd>Один rebuild атласа на весь пакет: загрузка двенадцати шрифтов по одному перестраивает атлас двенадцать раз, пакетом — один.</dd><dt>Когда запрещён</dt><dd>Во время кадра и при <code>destroy_pending</code> возвращает <code>false</code>: загрузку планируйте вне <a href="api-window.html#forma_window_render">forma_window_render</a>.</dd><dt>Владение</dt><dd>Шрифты принадлежат Window, пути копируются; освобождение — <a href="#forma_font_destroy">forma_font_destroy</a> или очистка Window.</dd></dl></div>
+</article>
+<h3 id="header-forma_image"><code>forma_image.h</code></h3>
+                    <article class="api-entry" id="forma_image_load" data-search="forma_image_load forma_image.h">
+<h4><a href="#forma_image_load">forma_image_load</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_image_load" aria-expanded="false" aria-controls="tech-forma_image_load">ⓘ</button></h4>
+<pre><code>FormaImage *forma_image_load(FormaWindow *window, const char *path);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Загружает изображение из файла для последующего показа в Image.</dd><dt>Что передать</dt><dd><ul><li><code>window</code> — Окно, для которого создаётся объект.</li><li><code>path</code> — Путь к файлу изображения.</li></ul></dd><dt>Что вернёт</dt><dd>Указатель на созданный объект или <code>NULL</code>, если создать его не удалось.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_image_load" role="dialog" aria-label="Технические подробности forma_image_load" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Владение</dt><dd>Image принадлежит Window и автоматически освобождается вместе с ним.</dd><dt>Когда возвращает NULL</dt><dd>При <code>NULL</code> окне, окне без платформы, пустом или <code>NULL</code> пути, а также если файл не читается или его сторона больше <code>GL_MAX_TEXTURE_SIZE</code>. Фазу кадра функция не проверяет: в отличие от <a href="#forma_image_destroy">forma_image_destroy</a> и <a href="#forma_font_load">forma_font_load</a>, она не отклоняет вызов во время рендера, но загрузка растра и текстуры выполняется сразу — безопасный паттерн держать до <code>forma_window_render</code>.</dd><dt>Что загружается</dt><dd>Растр из файла; путь не сохраняется. Форматы — те, что читает backend (через stb_image).</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_image_destroy" data-search="forma_image_destroy forma_image.h">
+<h4><a href="#forma_image_destroy">forma_image_destroy</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_image_destroy" aria-expanded="false" aria-controls="tech-forma_image_destroy">ⓘ</button></h4>
+<pre><code>bool forma_image_destroy(FormaImage *image);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Освобождает изображение и очищает его у виджетов, которые его показывали.</dd><dt>Что передать</dt><dd><ul><li><code>image</code> — Ранее загруженное изображение; <code>NULL</code> недопустим.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если изображение освобождено; <code>false</code> для неверного указателя.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_image_destroy" role="dialog" aria-label="Технические подробности forma_image_destroy" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Время жизни</dt><dd>После успеха указатель недействителен. Ссылки виджетов Image на этот ресурс очищаются.</dd><dt>Когда запрещён</dt><dd>Во время кадра и при <code>destroy_pending</code> — <code>false</code>.</dd><dt>Ссылки</dt><dd>Все виджеты Image, ссылавшиеся на ресурс, получают <code>source == NULL</code> и продолжают работать, просто ничего не рисуют. После успеха указатель использовать нельзя.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_image_get_width" data-search="forma_image_get_width forma_image.h">
+<h4><a href="#forma_image_get_width">forma_image_get_width</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_image_get_width" aria-expanded="false" aria-controls="tech-forma_image_get_width">ⓘ</button></h4>
+<pre><code>int forma_image_get_width(const FormaImage *image);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Возвращает исходную ширину изображения в пикселях.</dd><dt>Что передать</dt><dd><ul><li><code>image</code> — Загруженное изображение или <code>NULL</code>.</li></ul></dd><dt>Что вернёт</dt><dd>Ширину в пикселях; для <code>NULL</code> возвращается 0.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_image_get_width" role="dialog" aria-label="Технические подробности forma_image_get_width" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Для нулевого или недействительного указателя возвращается нулевое значение.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_image_get_height" data-search="forma_image_get_height forma_image.h">
+<h4><a href="#forma_image_get_height">forma_image_get_height</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_image_get_height" aria-expanded="false" aria-controls="tech-forma_image_get_height">ⓘ</button></h4>
+<pre><code>int forma_image_get_height(const FormaImage *image);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Возвращает исходную высоту изображения в пикселях.</dd><dt>Что передать</dt><dd><ul><li><code>image</code> — Загруженное изображение или <code>NULL</code>.</li></ul></dd><dt>Что вернёт</dt><dd>Высоту в пикселях; для <code>NULL</code> возвращается 0.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_image_get_height" role="dialog" aria-label="Технические подробности forma_image_get_height" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Для нулевого или недействительного указателя возвращается нулевое значение.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_image_create" data-search="forma_image_create forma_image.h">
+<h4><a href="#forma_image_create">forma_image_create</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_image_create" aria-expanded="false" aria-controls="tech-forma_image_create">ⓘ</button></h4>
+<pre><code>FormaWidget *forma_image_create(FormaWindow *window, const FormaImageConfig *config);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Создаёт виджет изображения Image с указанными настройками.  Виджет создаётся неприсоединённым: <a href="api-widget.html#forma_widget_add">forma_widget_add</a>.</dd><dt>Что передать</dt><dd><ul><li><code>window</code> — Окно, для которого создаётся объект.</li><li><code>config</code> — Начальные настройки виджета Image; допустим <code>NULL</code>: тогда применяются значения по умолчанию реализации.</li></ul></dd><dt>Что вернёт</dt><dd>Указатель на созданный объект или <code>NULL</code>, если создать его не удалось.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_image_create" role="dialog" aria-label="Технические подробности forma_image_create" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Владение</dt><dd>Новый Image принадлежит Window, но ещё не добавлен в дерево виджетов.</dd><dt>Ошибка</dt><dd>При неверной конфигурации, нехватке памяти или недоступном окне возвращается NULL.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_image_set" data-search="forma_image_set forma_image.h">
+<h4><a href="#forma_image_set">forma_image_set</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_image_set" aria-expanded="false" aria-controls="tech-forma_image_set">ⓘ</button></h4>
+<pre><code>bool forma_image_set(FormaWidget *widget, const FormaImageConfig *config);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Меняет настройки Image, перечисленные в переданной структуре. Остальные настройки сохраняются.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный виджет Image.</li><li><code>config</code> — Настройки виджета Image, которые нужно изменить; указатель не может быть <code>NULL</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_image_set" role="dialog" aria-label="Технические подробности forma_image_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Обновление</dt><dd>Сначала проверяется новое состояние целиком; при ошибке прежние настройки сохраняются.</dd><dt>События</dt><dd>Назначенные обработчики эта функция не меняет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_image_get" data-search="forma_image_get forma_image.h">
+<h4><a href="#forma_image_get">forma_image_get</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_image_get" aria-expanded="false" aria-controls="tech-forma_image_get">ⓘ</button></h4>
+<pre><code>bool forma_image_get(const FormaWidget *widget, FormaImageConfig *config);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Записывает текущие настройки Image в переданную структуру.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный виджет Image.</li><li><code>config</code> — Структура, куда будут записаны настройки виджета Image; указатель не может быть <code>NULL</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_image_get" role="dialog" aria-label="Технические подробности forma_image_get" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Владение</dt><dd>Указатель <code>source</code> остаётся собственностью Window.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_image_clear_source" data-search="forma_image_clear_source forma_image.h">
+<h4><a href="#forma_image_clear_source">forma_image_clear_source</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_image_clear_source" aria-expanded="false" aria-controls="tech-forma_image_clear_source">ⓘ</button></h4>
+<pre><code>bool forma_image_clear_source(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Удаляет изображение из виджета Image.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный виджет Image.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_image_clear_source" role="dialog" aria-label="Технические подробности forma_image_clear_source" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+<article class="declaration-group" id="decl-forma_image" data-search="forma_image.h types structures enum macros"><h3><code>forma_image.h</code></h3>
+<pre><code>typedef struct FormaWindow FormaWindow;
+typedef struct FormaWidget FormaWidget;
+typedef struct FormaImage FormaImage;
+
+typedef enum { FORMA_IMAGE_FIT_UNSET, FORMA_IMAGE_FIT_FILL, FORMA_IMAGE_FIT_CONTAIN, FORMA_IMAGE_FIT_COVER, FORMA_IMAGE_FIT_NONE, FORMA_IMAGE_FIT_SCALE_DOWN } FormaImageFit;</code></pre>
+<pre><code>typedef enum { FORMA_IMAGE_HORIZONTAL_ALIGN_UNSET, FORMA_IMAGE_HORIZONTAL_ALIGN_LEFT, FORMA_IMAGE_HORIZONTAL_ALIGN_CENTER, FORMA_IMAGE_HORIZONTAL_ALIGN_RIGHT } FormaImageHorizontalAlign;</code></pre>
+<pre><code>typedef enum { FORMA_IMAGE_VERTICAL_ALIGN_UNSET, FORMA_IMAGE_VERTICAL_ALIGN_TOP, FORMA_IMAGE_VERTICAL_ALIGN_MIDDLE, FORMA_IMAGE_VERTICAL_ALIGN_BOTTOM } FormaImageVerticalAlign;</code></pre>
+<pre><code>typedef struct { float x, y, width, height; bool set; } FormaImageRegion;</code></pre>
+<pre><code>typedef struct {
+	FormaImage *source;
+	FormaSize width;
+	FormaSize height;
+	FormaImageFit fit;
+	FormaImageHorizontalAlign horizontal_alignment;
+	FormaImageVerticalAlign vertical_alignment;
+	FormaImageRegion region;
+	FormaColor tint;
+
+	const char *name;
+} FormaImageConfig;</code></pre>
+<pre><code>#define forma_image_config(...) (&amp;(FormaImageConfig){__VA_ARGS__})</code></pre>
+<pre><code>#define forma_image_region(x_, y_, width_, height_) ((FormaImageRegion){.x = (x_), .y = (y_), .width = (width_), .height = (height_), .set = true})</code></pre>
+</article>
+                </section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="api-controls-input.html">&larr; API: ввод и значения</a><a class="pager-link next" href="api-screens.html">API: экраны и Popup &rarr;</a></nav>
+            <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
+        </div></main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+    <script src="shared/js/theme.js?v=20261116"></script>
+    <script src="search-index.js?v=20261116"></script>
+    <script src="api-anchors.js?v=20261116"></script>
+    <script src="ui.js?v=20261116"></script>
+    <script src="search.js?v=20261116"></script>
+</body>
+</html>

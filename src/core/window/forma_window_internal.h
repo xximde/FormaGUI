@@ -11,6 +11,8 @@
 #include "core/focus/forma_focus_internal.h"
 #include "core/forma_namemap.h"
 #include "core/tree/forma_tree_internal.h"
+#include "core/window/forma_dialog_internal.h"
+#include "core/window/forma_tray_internal.h"
 #include "platform/platform_types.h"
 
 typedef struct FormaFont FormaFont;
@@ -87,6 +89,18 @@ struct FormaWindow {
 	FormaWindowTask *task_head;
 	FormaWindowTask *task_tail;
 
+	/* Запущенные file dialog'и (forma_dialog_internal.h): refcount-контексты,
+	 * уничтожаются с окном. Cleanup - до drop task-очереди (порядок в
+	 * forma_window_cleanup). */
+	FormaDialogContext *dialogs_head;
+	FormaDialogContext *dialogs_tail;
+
+	/* System tray (forma_tray_internal.h): window-owned, уничтожаются с
+	 * окном. Cleanup - ПОСЛЕ drop task-очереди: отброшенные доставочные
+	 * задачи не выполнятся, tray освобождается принудительно. */
+	FormaTray *trays_head;
+	FormaTray *trays_tail;
+
 	FormaColor root_color;
 
 	/*
@@ -147,6 +161,9 @@ struct FormaWindow {
 	bool needs_render;
 	bool destroy_pending;
 	bool open;
+	/* Скрытое окно (forma_window_hide): runtime жив, задачи и dispatch
+	 * работают, traversal/отрисовка/swap пропускаются. */
+	bool hidden;
 
 	/*
 	 * S07: глубина активной декларативной сборки (forma_ui_build/forma_ui_add/

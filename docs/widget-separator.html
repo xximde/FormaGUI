@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Разделитель контента">
+    <title>Separator — FormaGUI</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="shared/css/site.css?v=20261116">
+</head>
+<body data-page="widget-separator.html">
+    <div class="layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+            <label for="search-input" class="small-note">Глобальный поиск</label>
+            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div id="search-results" class="search-results"></div>
+            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
+<nav aria-label="Основная навигация">
+            <div class="nav-heading">Руководство</div>
+                <a href="index.html">Обзор</a>
+                <a href="getting-started.html">Начало работы</a>
+                <a href="window.html">Окно</a>
+                <a href="layout.html">Компоновка и размеры</a>
+                <a href="containers.html">Вложенные контейнеры</a>
+                <a href="widgets.html">Виджеты</a>
+                <a href="declarative.html">Декларативный UI</a>
+                <a href="events.html">События и ввод</a>
+                <a href="styling.html">Стилизация и графика</a>
+                <a href="screens-overlays.html">Экраны и overlay</a>
+                <a href="desktop.html">Интеграция с ОС</a>
+                <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
+                <a href="examples.html">Примеры</a>
+            <div class="nav-heading">Виджеты</div>
+                <a href="widget-label.html">Label</a>
+                <a href="widget-button.html">Button</a>
+                <a href="widget-checkbox.html">Checkbox</a>
+                <a href="widget-switch.html">Switch</a>
+                <a href="widget-slider.html">Slider</a>
+                <a href="widget-spinner.html">Spinner</a>
+                <a href="widget-input.html">Input</a>
+                <a href="widget-progress.html">Progress</a>
+                <a href="widget-separator.html" class="active" aria-current="page">Separator</a>
+                <a href="widget-image.html">Image</a>
+                <a href="widget-recycler.html">RecyclerView</a>
+            <div class="nav-heading">Устройство</div>
+                <a href="architecture.html">Архитектура</a>
+                <a href="internals.html">Сборка и внутренности</a>
+                <a href="known-issues.html">Известные проблемы</a>
+            <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">API: обзор</a>
+                <a href="api-types.html">API: типы</a>
+                <a href="api-values.html">API: значения</a>
+                <a href="api-window.html">API: окно</a>
+                <a href="api-widget.html">API: виджеты</a>
+                <a href="api-containers.html">API: контейнеры</a>
+                <a href="api-controls-basic.html">API: базовые контролы</a>
+                <a href="api-controls-input.html">API: ввод и значения</a>
+                <a href="api-media.html">API: шрифты и изображения</a>
+                <a href="api-screens.html">API: экраны и Popup</a>
+                <a href="api-declarative.html">API: декларативный UI</a>
+                <a href="api-recycler.html">API: RecyclerView</a>
+                <a href="api-system.html">API: система и ОС</a>
+            </nav>
+        </aside>
+        <main><header class="site-header"><span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span><span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span></header><div class="content">
+<section id="separator" data-search="separator разделитель линия horizontal vertical solid dashed dotted">
+<h2 id="separator-title">Separator</h2>
+<p>Назначение: линия между частями интерфейса — горизонтальная или вертикальная, сплошная, штриховая либо точечная. Виджет не интерактивен: ввода не принимает, обработчиков и содержательных подписок не имеет, детей не принимает и в Tab-обходе не участвует. Вся настройка — цвет, толщина и геометрия штрихов.</p>
+</section>
+<section id="separator-create" data-search="forma_separator_create создание separator orientation style width height">
+<h2 id="separator-create-title">Создание</h2>
+<p><a href="api-controls-basic.html#forma_separator_create">forma_separator_create(window, config)</a>: <code>config</code> допустим <code>NULL</code>; виджет создаётся неприсоединённым и принадлежит окну. По умолчанию ориентация HORIZONTAL, стиль SOLID, толщина 1, цвет RGBA(255,255,255,24). По длинной оси intrinsic-размер равен 0, поэтому горизонтальной линии нужно задавать ширину, вертикальной — высоту; по поперечной оси AUTO даёт <code>thickness</code>.</p>
+<pre><code>FormaWidget *rule = forma_separator_create(window, forma_separator_config(
+    .orientation = FORMA_SEPARATOR_HORIZONTAL,
+    .style = FORMA_SEPARATOR_STYLE_SOLID,
+    .thickness = forma_metric(1.0f),
+    .width = forma_size_fill()));
+if (rule) forma_widget_add(parent, rule);
+
+/* Вертикальный разделитель между колонками. */
+FormaWidget *split = forma_separator_create(window, forma_separator_config(
+    .orientation = FORMA_SEPARATOR_VERTICAL,
+    .height = forma_size_fill()));
+if (split) forma_widget_add(parent, split);</code></pre>
+<p>Правила прикрепления — <a href="widgets.html#attach-rules">прикрепление и позиционирование</a>.</p>
+</section>
+<section id="separator-config" data-search="FormaSeparatorConfig поля separator конфигурация dash_length gap_length thickness style">
+<h2 id="separator-config-title">Конфигурация: FormaSeparatorConfig</h2>
+<p>Значения по умолчанию — <a href="configurations.html#separator-config">configurations.html#separator-config</a>: color RGBA(255,255,255,24), thickness 1, dash_length 6, gap_length 4, стиль SOLID, ориентация HORIZONTAL.</p>
+<article class="widget-guide" id="widget-separator" data-search="Separator"><h3>Separator</h3><p>Рисует горизонтальную или вертикальную линию между частями интерфейса.</p><h4>Поля <code>FormaSeparatorConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor color;</code></td></tr><tr><td><code>FormaMetric thickness;</code></td></tr><tr><td><code>FormaMetric dash_length;</code></td></tr><tr><td><code>FormaMetric gap_length;</code></td></tr><tr><td><code>FormaSeparatorStyle style;</code></td></tr><tr><td><code>FormaSeparatorOrientation orientation;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Доступны сплошной, штриховой и точечный стили. По длинной оси intrinsic-размер равен <code>0</code>, поэтому горизонтальной линии нужно задавать ширину, а вертикальной — высоту: см. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p><pre><code>FormaWidget *line = forma_separator_create(window, forma_separator_config(
+    .orientation = FORMA_SEPARATOR_HORIZONTAL,
+    .style = FORMA_SEPARATOR_STYLE_SOLID,
+    .thickness = forma_metric(1.0f),
+    .width = forma_size_fill()
+));</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="widgets.html#attach-rules">прикрепление и ограничения</a>.</p></article>
+<p>Неочевидные поля:</p>
+<ul>
+<li><code>dash_length</code> — единственная метрика Separator со строгим требованием <code>&gt; 0</code>; <code>thickness</code> и <code>gap_length</code> допускают 0. Недопустимое значение отклоняет весь вызов.</li>
+<li>В стиле <code>DOTTED</code> длина сегмента берётся не больше толщины — точки круглые, и <code>dash_length</code> на них фактически не влияет.</li>
+<li>Enum-поля <code>style</code> и <code>orientation</code> используют <code>*_UNSET</code> как «не менять» при <code>set()</code>.</li>
+<li><code>name</code> — имя вида <code>^[a-z0-9_]+$</code>, уникальное в пределах окна.</li>
+</ul>
+</section>
+<section id="separator-update" data-search="forma_separator_set forma_separator_get частичное обновление style color">
+<h2 id="separator-update-title">Обновление и чтение</h2>
+<p><a href="api-controls-basic.html#forma_separator_set">forma_separator_set(widget, config)</a> — частичное обновление: применяются только заданные поля; <code>config == NULL</code> недопустим. Новое состояние проверяется целиком до применения: при недопустимом значении возвращается <code>false</code> и прежние настройки сохраняются.</p>
+<p><a href="api-controls-basic.html#forma_separator_get">forma_separator_get(widget, config)</a> записывает полный snapshot с выставленными wrapper-полями.</p>
+<pre><code>FormaWidget *rule = forma_separator_create(window, forma_separator_config(
+    .orientation = FORMA_SEPARATOR_HORIZONTAL,
+    .width = forma_size_fill()));
+
+/* Частичное обновление: меняются только перечисленные поля. */
+FormaSeparatorConfig update = {0};
+update.style = FORMA_SEPARATOR_STYLE_DASHED;
+update.thickness = forma_metric(2.0f);
+update.dash_length = forma_metric(8.0f);
+update.gap_length = forma_metric(6.0f);
+if (rule) forma_separator_set(rule, &amp;update);
+
+FormaSeparatorConfig snapshot;
+if (rule &amp;&amp; forma_separator_get(rule, &amp;snapshot)) {
+    /* snapshot.color — фактический цвет линии. */
+}</code></pre>
+</section>
+<section id="separator-events" data-search="separator события подписка отсутствуют не интерактивен">
+<h2 id="separator-events-title">События</h2>
+<p>Событий нет: собственных обработчиков у Separator нет (callback-полей в конфигурации не существует), и содержательных подписок тоже — линия не интерактивна. Формально общие mouse-подписки <a href="api-widget.html#forma_widget_on">forma_widget_on</a> на Separator возможны (он остаётся целью доставки), но практической нагрузки не несут. Модель доставки — <a href="events.html">События и ввод</a>.</p>
+</section>
+<section id="separator-styling" data-search="separator стилизация color thickness dash gap style эффекты нет background radius">
+<h2 id="separator-styling-title">Стилизация</h2>
+<pre><code>FormaSeparatorConfig skin = {0};
+skin.color = forma_rgba(200, 205, 215, 70);
+skin.thickness = forma_metric(1.0f);
+skin.dash_length = forma_metric(6.0f);
+skin.gap_length = forma_metric(4.0f);
+skin.style = FORMA_SEPARATOR_STYLE_DASHED;
+forma_separator_set(panel, &amp;skin);</code></pre>
+<ul>
+<li>Оформление линии определяется только полями <code>color</code>, <code>thickness</code>, <code>dash_length</code>, <code>gap_length</code>, <code>style</code> и <code>orientation</code>.</li>
+<li>Фон, радиус и шрифт неприменимы: полей в <code>FormaSeparatorConfig</code> нет, и отрисовка линии общие свойства виджета (<code>background</code>, <code>radius</code>) не читает. Эффекты не поддерживаются — носители Gaussian Backdrop только Box, Float, Label и Button (<a href="styling.html#styling-effects-title">подробнее</a>).</li>
+<li>Если выделенный поперечный размер меньше <code>thickness</code>, линия рисуется толщиной в этот размер.</li>
+</ul>
+</section>
+<section id="separator-limits" data-search="separator ограничения intrinsic нулевая ширина невидимая линия">
+<h2 id="separator-limits-title">Ограничения и особенности</h2>
+<ul>
+<li>По длинной оси intrinsic-размер равен 0: оставленная <code>AUTO</code> ось делает линию полосой нулевой ширины (высоты) — ни создание, ни прикрепление не откажут. См. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a> и рецепт <a href="examples.html#intrinsic-trap">Нулевая собственная ширина</a>.</li>
+<li><code>dash_length</code> строго <code>&gt; 0</code>; <code>thickness</code> и <code>gap_length</code> — <code>≥ 0</code>; нарушение отклоняет весь вызов.</li>
+<li>Событий и обработчиков нет — <a href="#separator-events">События</a>.</li>
+<li>Все операции — из потока-владельца окна: <a href="window.html#thread-model">потоковая модель</a>.</li>
+</ul>
+<p>См. также: <a href="api-controls-basic.html#header-forma_separator">точные контракты forma_separator.h</a>, <a href="configurations.html#separator-config">значения по умолчанию FormaSeparatorConfig</a>, <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p>
+</section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="widget-progress.html">&larr; Progress</a><a class="pager-link next" href="widget-image.html">Image &rarr;</a></nav>
+            <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
+        </div></main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+    <script src="shared/js/theme.js?v=20261116"></script>
+    <script src="search-index.js?v=20261116"></script>
+    <script src="api-anchors.js?v=20261116"></script>
+    <script src="ui.js?v=20261116"></script>
+    <script src="search.js?v=20261116"></script>
+</body>
+</html>

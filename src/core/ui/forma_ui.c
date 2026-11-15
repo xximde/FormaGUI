@@ -143,6 +143,8 @@ static FormaUIResult forma_ui_apply_node(FormaWindow *window, const FormaUINode 
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
 	if (node->margin != 0.0f && !forma_widget_set_margin(widget, node->margin))
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
+	if (node->font && !forma_widget_set_font(widget, node->font))
+		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
 	if (node->events && !forma_ui_register_events(widget, node->events))
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_EVENT);
 	if (node->out) *node->out = widget;

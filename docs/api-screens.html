@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Screen Manager, overlay, Popup и Context Menu">
+    <title>API: экраны и Popup — FormaGUI</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="shared/css/site.css?v=20261116">
+</head>
+<body data-page="api-screens.html">
+    <div class="layout">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+            <label for="search-input" class="small-note">Глобальный поиск</label>
+            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div id="search-results" class="search-results"></div>
+            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
+<nav aria-label="Основная навигация">
+            <div class="nav-heading">Руководство</div>
+                <a href="index.html">Обзор</a>
+                <a href="getting-started.html">Начало работы</a>
+                <a href="window.html">Окно</a>
+                <a href="layout.html">Компоновка и размеры</a>
+                <a href="containers.html">Вложенные контейнеры</a>
+                <a href="widgets.html">Виджеты</a>
+                <a href="declarative.html">Декларативный UI</a>
+                <a href="events.html">События и ввод</a>
+                <a href="styling.html">Стилизация и графика</a>
+                <a href="screens-overlays.html">Экраны и overlay</a>
+                <a href="desktop.html">Интеграция с ОС</a>
+                <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
+                <a href="examples.html">Примеры</a>
+            <div class="nav-heading">Виджеты</div>
+                <a href="widget-label.html">Label</a>
+                <a href="widget-button.html">Button</a>
+                <a href="widget-checkbox.html">Checkbox</a>
+                <a href="widget-switch.html">Switch</a>
+                <a href="widget-slider.html">Slider</a>
+                <a href="widget-spinner.html">Spinner</a>
+                <a href="widget-input.html">Input</a>
+                <a href="widget-progress.html">Progress</a>
+                <a href="widget-separator.html">Separator</a>
+                <a href="widget-image.html">Image</a>
+                <a href="widget-recycler.html">RecyclerView</a>
+            <div class="nav-heading">Устройство</div>
+                <a href="architecture.html">Архитектура</a>
+                <a href="internals.html">Сборка и внутренности</a>
+                <a href="known-issues.html">Известные проблемы</a>
+            <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">API: обзор</a>
+                <a href="api-types.html">API: типы</a>
+                <a href="api-values.html">API: значения</a>
+                <a href="api-window.html">API: окно</a>
+                <a href="api-widget.html">API: виджеты</a>
+                <a href="api-containers.html">API: контейнеры</a>
+                <a href="api-controls-basic.html">API: базовые контролы</a>
+                <a href="api-controls-input.html">API: ввод и значения</a>
+                <a href="api-media.html">API: шрифты и изображения</a>
+                <a href="api-screens.html" class="active" aria-current="page">API: экраны и Popup</a>
+                <a href="api-declarative.html">API: декларативный UI</a>
+                <a href="api-recycler.html">API: RecyclerView</a>
+                <a href="api-system.html">API: система и ОС</a>
+            </nav>
+        </aside>
+        <main><header class="site-header"><span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span><span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span></header><div class="content">
+<section id="api-screens" data-search="forma_screen forma_popup экран overlay менеджер popup контекстное меню dialog">
+                    <h2 id="api-screens-title">Экраны и Popup</h2>
+                    <p>Менеджер экранов, overlay и Popup (включая Context Menu). Сценарии переключения экранов — на странице <a href="screens-overlays.html">«Экраны и overlay»</a>.</p>
+<h3 id="header-forma_screen"><code>forma_screen.h</code></h3>
+                    <article class="api-entry" id="forma_screen_manager_create" data-search="forma_screen_manager_create forma_screen.h">
+<h4><a href="#forma_screen_manager_create">forma_screen_manager_create</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_screen_manager_create" aria-expanded="false" aria-controls="tech-forma_screen_manager_create">ⓘ</button></h4>
+<pre><code>FormaScreenManager *forma_screen_manager_create(FormaWindow *window);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Создаёт для окна менеджер переключаемых экранов.</dd><dt>Что передать</dt><dd><ul><li><code>window</code> — Окно, для которого создаётся объект.</li></ul></dd><dt>Что вернёт</dt><dd>Указатель на созданный объект или <code>NULL</code>, если создать его не удалось.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_screen_manager_create" role="dialog" aria-label="Технические подробности forma_screen_manager_create" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Для нулевого или недействительного указателя возвращается <code>NULL</code>.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_screen_manager_destroy" data-search="forma_screen_manager_destroy forma_screen.h">
+<h4><a href="#forma_screen_manager_destroy">forma_screen_manager_destroy</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_screen_manager_destroy" aria-expanded="false" aria-controls="tech-forma_screen_manager_destroy">ⓘ</button></h4>
+<pre><code>bool forma_screen_manager_destroy(FormaScreenManager *manager);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Удаляет менеджер и его список экранов. Сами виджеты экранов остаются в окне.</dd><dt>Что передать</dt><dd><ul><li><code>manager</code> — Ранее созданный менеджер экранов.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_screen_manager_destroy" role="dialog" aria-label="Технические подробности forma_screen_manager_destroy" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Для нулевого указателя или объекта неподходящего вида возвращается <code>false</code>; состояние объекта не меняется.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_screen_manager_register" data-search="forma_screen_manager_register forma_screen.h">
+<h4><a href="#forma_screen_manager_register">forma_screen_manager_register</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_screen_manager_register" aria-expanded="false" aria-controls="tech-forma_screen_manager_register">ⓘ</button></h4>
+<pre><code>bool forma_screen_manager_register(FormaScreenManager *manager, const char *name, FormaWidget *layout_root);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Добавляет экран под уникальным именем. Первый добавленный экран сразу становится активным.</dd><dt>Что передать</dt><dd><ul><li><code>manager</code> — Ранее созданный менеджер экранов.</li><li><code>name</code> — Непустое уникальное имя экрана.</li><li><code>layout_root</code> — Layout-контейнер экрана из того же окна, уже находящийся внутри пользовательского root.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если экран зарегистрирован; <code>false</code>, если имя занято, контейнер не подходит, является Window root или памяти недостаточно.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_screen_manager_register" role="dialog" aria-label="Технические подробности forma_screen_manager_register" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Условия</dt><dd>Screen root должен быть уже добавлен в дерево, принадлежать тому же Window, поддерживать роль корневого контейнера (layout root), не совпадать с root окна и не принадлежать другому ScreenManager. Экраны одного manager должны быть детьми одного контейнера и образовывать непрерывную группу соседних элементов.</dd><dt>Имя</dt><dd>Имя копируется и должно быть непустым и уникальным внутри manager.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_screen_manager_unregister" data-search="forma_screen_manager_unregister forma_screen.h">
+<h4><a href="#forma_screen_manager_unregister">forma_screen_manager_unregister</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_screen_manager_unregister" aria-expanded="false" aria-controls="tech-forma_screen_manager_unregister">ⓘ</button></h4>
+<pre><code>bool forma_screen_manager_unregister(FormaScreenManager *manager, const char *name);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает имя и экран из менеджера, не удаляя сам виджет.</dd><dt>Что передать</dt><dd><ul><li><code>manager</code> — Ранее созданный менеджер экранов.</li><li><code>name</code> — Имя экрана; строка должна оставаться доступной до отмены регистрации или уничтожения менеджера.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_screen_manager_unregister" role="dialog" aria-label="Технические подробности forma_screen_manager_unregister" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Для нулевого указателя или объекта неподходящего вида возвращается <code>false</code>; состояние объекта не меняется.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_screen_manager_switch" data-search="forma_screen_manager_switch forma_screen.h">
+<h4><a href="#forma_screen_manager_switch">forma_screen_manager_switch</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_screen_manager_switch" aria-expanded="false" aria-controls="tech-forma_screen_manager_switch">ⓘ</button></h4>
+<pre><code>bool forma_screen_manager_switch(FormaScreenManager *manager, const char *name);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Показывает экран с указанным именем и скрывает остальные. Во время отрисовки переключение завершается после текущего кадра.</dd><dt>Что передать</dt><dd><ul><li><code>manager</code> — Ранее созданный менеджер экранов.</li><li><code>name</code> — Имя экрана; строка должна оставаться доступной до отмены регистрации или уничтожения менеджера.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если запрос принят; <code>false</code>, если выполнить его нельзя.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_screen_manager_switch" role="dialog" aria-label="Технические подробности forma_screen_manager_switch" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Отложенное действие</dt><dd>Во время кадра сохраняется последний запрошенный экран; видимость меняется после завершения обхода.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_screen_manager_get_active" data-search="forma_screen_manager_get_active forma_screen.h">
+<h4><a href="#forma_screen_manager_get_active">forma_screen_manager_get_active</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_screen_manager_get_active" aria-expanded="false" aria-controls="tech-forma_screen_manager_get_active">ⓘ</button></h4>
+<pre><code>const char *forma_screen_manager_get_active(const FormaScreenManager *manager);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Возвращает имя активного экрана. Если активного экрана нет, возвращает <code>NULL</code>.</dd><dt>Что передать</dt><dd><ul><li><code>manager</code> — Ранее созданный менеджер экранов.</li></ul></dd><dt>Что вернёт</dt><dd>Имя активного экрана или <code>NULL</code>, если активного экрана нет либо менеджер недействителен.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_screen_manager_get_active" role="dialog" aria-label="Технические подробности forma_screen_manager_get_active" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Время жизни</dt><dd>Строка принадлежит manager и может стать недействительной после unregister или destroy.</dd></dl></div>
+</article>
+<h3 id="header-forma_popup"><code>forma_popup.h</code></h3>
+                    <article class="api-entry" id="forma_popup_create" data-search="forma_popup_create forma_popup.h">
+<h4><a href="#forma_popup_create">forma_popup_create</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_create" aria-expanded="false" aria-controls="tech-forma_popup_create">ⓘ</button></h4>
+<pre><code>FormaPopup *forma_popup_create(FormaWindow *window, const FormaPopupConfig *config);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Создаёт Popup-компонент — плавающую панель поверх основного дерева. Один тип покрывает popup, context menu (<a href="#forma_popup_open_at">forma_popup_open_at</a>) и модальный Dialog (<code>modal</code>). Панель закрыта до <a href="#forma_popup_open">forma_popup_open</a>.</dd><dt>Что передать</dt><dd><ul><li><code>window</code> — Окно, к которому привязывается панель; живёт до <a href="#forma_popup_destroy">forma_popup_destroy</a>.</li><li><code>config</code> — Начальные настройки (<a href="configurations.html#popup-config">FormaPopupConfig</a>); допустим <code>NULL</code>: тогда применяются значения по умолчанию.</li></ul></dd><dt>Что вернёт</dt><dd>Указатель на созданный popup или <code>NULL</code>, если создать его не удалось.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_create" role="dialog" aria-label="Технические подробности forma_popup_create" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Владение</dt><dd>Popup владеет поддеревом контента и уничтожает его в <a href="#forma_popup_destroy">forma_popup_destroy</a>; владение не передаётся. Content host прикрепляется отдельным корнем дерева окна и главным traversal не обходится.</dd><dt>Ошибка</dt><dd>NULL возвращается при нулевом окне или нехватке памяти; дерево окна при отказе не меняется.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_get_content" data-search="forma_popup_get_content forma_popup.h">
+<h4><a href="#forma_popup_get_content">forma_popup_get_content</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_get_content" aria-expanded="false" aria-controls="tech-forma_popup_get_content">ⓘ</button></h4>
+<pre><code>FormaWidget *forma_popup_get_content(const FormaPopup *popup);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Возвращает корневой Box контента панели (вертикальный, FILLxFILL). Дети добавляются <a href="api-widget.html#forma_widget_add">forma_widget_add</a> — контент состоит из обычных Forma-виджетов.</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li></ul></dd><dt>Что вернёт</dt><dd>Указатель на корневой Box контента или <code>NULL</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_get_content" role="dialog" aria-label="Технические подробности forma_popup_get_content" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Время жизни</dt><dd>Хост живёт до <a href="#forma_popup_destroy">forma_popup_destroy</a> вместе с всем поддеревом контента; уничтожать его <a href="api-widget.html#forma_widget_destroy">forma_widget_destroy</a>/<a href="api-widget.html#forma_widget_delete">forma_widget_delete</a> не нужно.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_set_bounds" data-search="forma_popup_set_bounds forma_popup.h">
+<h4><a href="#forma_popup_set_bounds">forma_popup_set_bounds</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_set_bounds" aria-expanded="false" aria-controls="tech-forma_popup_set_bounds">ⓘ</button></h4>
+<pre><code>bool forma_popup_set_bounds(FormaPopup *popup, float x, float y, float width, float height);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Задаёт позицию и размер панели в координатах клиентской области окна. С заданным anchor (<a href="#forma_popup_set_anchor">forma_popup_set_anchor</a>) <code>x</code>/<code>y</code> трактуются как смещение от bounds anchor-виджета, без — как абсолютные координаты.</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li><li><code>x</code>, <code>y</code> — Позиция (абсолютная либо смещение от anchor).</li><li><code>width</code>, <code>height</code> — Размер панели.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если bounds приняты.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_set_bounds" role="dialog" aria-label="Технические подробности forma_popup_set_bounds" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Условие открытия</dt><dd>Панель открывается только после первого успешного set_bounds; <a href="#forma_popup_open_at">forma_popup_open_at</a> тоже требует предварительных размеров.</dd><dt>Момент применения</dt><dd>Значения читаются при открытии и в каждом кадре (смещение относительно anchor пересчитывается по свежим bounds).</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_set_anchor" data-search="forma_popup_set_anchor forma_popup.h">
+<h4><a href="#forma_popup_set_anchor">forma_popup_set_anchor</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_set_anchor" aria-expanded="false" aria-controls="tech-forma_popup_set_anchor">ⓘ</button></h4>
+<pre><code>bool forma_popup_set_anchor(FormaPopup *popup, const FormaWidget *anchor);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Привязывает панель к виджету: позиция берётся из bounds anchor'а текущего кадра плюс последнее смещение <a href="#forma_popup_set_bounds">forma_popup_set_bounds</a>. Невидимый или удалённый anchor закрывает панель.</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li><li><code>anchor</code> — Присоединённый виджет окна; <code>NULL</code> отвязывает (эквивалент <a href="#forma_popup_clear_anchor">forma_popup_clear_anchor</a>).</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если anchor принят.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_set_anchor" role="dialog" aria-label="Технические подробности forma_popup_set_anchor" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Момент чтения</dt><dd>Bounds берутся traversal'а текущего кадра; до первого прохода anchor-виджета панель ждёт, а не позиционируется по нулям.</dd><dt>Автозакрытие</dt><dd>Удаление, отсоединение или скрытие anchor'а закрывает панель автоматически.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_clear_anchor" data-search="forma_popup_clear_anchor forma_popup.h">
+<h4><a href="#forma_popup_clear_anchor">forma_popup_clear_anchor</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_clear_anchor" aria-expanded="false" aria-controls="tech-forma_popup_clear_anchor">ⓘ</button></h4>
+<pre><code>bool forma_popup_clear_anchor(FormaPopup *popup);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Отвязывает панель от anchor-виджета; последующие bounds трактуются как абсолютные координаты клиентской области.</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если anchor снят (отсутствие anchor'а — тоже успех).</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_clear_anchor" role="dialog" aria-label="Технические подробности forma_popup_clear_anchor" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Для нулевого указателя возвращается <code>false</code>; состояние объекта не меняется.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_set_placement_area" data-search="forma_popup_set_placement_area forma_popup.h">
+<h4><a href="#forma_popup_set_placement_area">forma_popup_set_placement_area</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_set_placement_area" aria-expanded="false" aria-controls="tech-forma_popup_set_placement_area">ⓘ</button></h4>
+<pre><code>bool forma_popup_set_placement_area(FormaPopup *popup, const FormaWidget *area);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Ограничивает позиционирование панели bounds'ами виджета-области: у краёв области панель переворачивается и клампится внутрь, при нехватке места по оси ужимается размер, а переполневший контент остаётся доступным прокруткой. <code>NULL</code> возвращает поведение по умолчанию — границы окна.</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li><li><code>area</code> — Виджет-область того же окна; <code>NULL</code> снимает область.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если область принята.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_set_placement_area" role="dialog" aria-label="Технические подробности forma_popup_set_placement_area" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Пересчёт</dt><dd>Позиция и размер пересчитываются в каждом кадре по свежим bounds области и anchor'а — resize, перемещение anchor'а и повторное открытие умещают панель заново.</dd><dt>Когда задавать</dt><dd>Для context menu — виджет, на котором меню вызывается; для anchored popup — контейнер, внутри которого панель должна оставаться. Без области anchored-панель позиционируется относительно anchor'а в пределах окна.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_open" data-search="forma_popup_open forma_popup.h">
+<h4><a href="#forma_popup_open">forma_popup_open</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_open" aria-expanded="false" aria-controls="tech-forma_popup_open">ⓘ</button></h4>
+<pre><code>bool forma_popup_open(FormaPopup *popup);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Открывает панель с текущими bounds/anchor. Модальный popup (Dialog) сбрасывает фокус, находящийся вне контента, и ограничивает Tab-порядок содержимым панели. Повторный open — no-op.</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если панель открыта (или была открыта).</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_open" role="dialog" aria-label="Технические подробности forma_popup_open" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Условие</dt><dd>Требуется хотя бы один успешный <a href="#forma_popup_set_bounds">forma_popup_set_bounds</a>; иначе открытие отклоняется.</dd><dt>Модальность</dt><dd>Для <code>modal</code>-панели fullscreen-щит перехватывает click/hover/wheel вне панели, а основное дерево блокируется площадью панели.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_open_at" data-search="forma_popup_open_at forma_popup.h">
+<h4><a href="#forma_popup_open_at">forma_popup_open_at</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_open_at" aria-expanded="false" aria-controls="tech-forma_popup_open_at">ⓘ</button></h4>
+<pre><code>bool forma_popup_open_at(FormaPopup *popup, float x, float y);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Открывает панель с origin в точке <code>(x, y)</code> и последними заданными размерами — sugar для context menu у курсора. Требует предварительного <a href="#forma_popup_set_bounds">forma_popup_set_bounds</a>.</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li><li><code>x</code>, <code>y</code> — Точка открытия в координатах клиентской области (например, позиция из <a href="#forma_popup_set_close_on_outside_click">right-click-события</a>).</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если панель открыта.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_open_at" role="dialog" aria-label="Технические подробности forma_popup_open_at" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Типичное применение</dt><dd>Context menu: <code>close_on_outside_click</code> + открытие в позиции курсора из события MOUSE_BUTTON_DOWN правой кнопки.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_close" data-search="forma_popup_close forma_popup.h">
+<h4><a href="#forma_popup_close">forma_popup_close</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_close" aria-expanded="false" aria-controls="tech-forma_popup_close">ⓘ</button></h4>
+<pre><code>bool forma_popup_close(FormaPopup *popup);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Закрывает панель: содержимое и настройки сохраняются, повторный <a href="#forma_popup_open">forma_popup_open</a> показывает панель снова. Закрытие несуществующей панели — no-op с <code>true</code>.</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если панель закрыта (или была закрыта).</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_close" role="dialog" aria-label="Технические подробности forma_popup_close" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Для нулевого указателя возвращается <code>false</code>; состояние объекта не меняется.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_is_open" data-search="forma_popup_is_open forma_popup.h">
+<h4><a href="#forma_popup_is_open">forma_popup_is_open</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_is_open" aria-expanded="false" aria-controls="tech-forma_popup_is_open">ⓘ</button></h4>
+<pre><code>bool forma_popup_is_open(const FormaPopup *popup);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Сообщает, открыта ли панель в текущий момент, включая автоматические закрытия (удаление anchor'а, <code>close_on_escape</code>, клик вне панели).</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если панель открыта; для <code>NULL</code> — <code>false</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_is_open" role="dialog" aria-label="Технические подробности forma_popup_is_open" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Момент истины</dt><dd>Состояние меняется в момент автоматического закрытия кадра; чтение из callback отражает состояние на текущий шаг кадра.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_set_close_on_outside_click" data-search="forma_popup_set_close_on_outside_click forma_popup.h">
+<h4><a href="#forma_popup_set_close_on_outside_click">forma_popup_set_close_on_outside_click</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_set_close_on_outside_click" aria-expanded="false" aria-controls="tech-forma_popup_set_close_on_outside_click">ⓘ</button></h4>
+<pre><code>bool forma_popup_set_close_on_outside_click(FormaPopup *popup, bool value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Включает или выключает закрытие по клику вне открытой панели (MOUSE_DOWN; built-in press под кликом отменяется). Значение по умолчанию задаётся конфигом (<code>close_on_outside_click</code>).</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li><li><code>value</code> — <code>true</code> — закрывать по клику вне панели.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если настройка применена.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_set_close_on_outside_click" role="dialog" aria-label="Технические подробности forma_popup_set_close_on_outside_click" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Для нулевого указателя возвращается <code>false</code>; состояние объекта не меняется.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_set_close_on_escape" data-search="forma_popup_set_close_on_escape forma_popup.h">
+<h4><a href="#forma_popup_set_close_on_escape">forma_popup_set_close_on_escape</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_set_close_on_escape" aria-expanded="false" aria-controls="tech-forma_popup_set_close_on_escape">ⓘ</button></h4>
+<pre><code>bool forma_popup_set_close_on_escape(FormaPopup *popup, bool value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Включает или выключает закрытие по KEY_DOWN Escape (SDLK_ESCAPE). Значение по умолчанию задаётся конфигом (<code>close_on_escape</code>).</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li><li><code>value</code> — <code>true</code> — закрывать по Escape.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если настройка применена.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_set_close_on_escape" role="dialog" aria-label="Технические подробности forma_popup_set_close_on_escape" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Для нулевого указателя возвращается <code>false</code>; состояние объекта не меняется.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_popup_destroy" data-search="forma_popup_destroy forma_popup.h">
+<h4><a href="#forma_popup_destroy">forma_popup_destroy</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_popup_destroy" aria-expanded="false" aria-controls="tech-forma_popup_destroy">ⓘ</button></h4>
+<pre><code>bool forma_popup_destroy(FormaPopup *popup);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Уничтожает popup: отписки окна, overlay и всё поддерево контента. Сама FormaWindow не уничтожается. Открытая панель закрывается.</dd><dt>Что передать</dt><dd><ul><li><code>popup</code> — Popup, созданный <a href="#forma_popup_create">forma_popup_create</a>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если popup уничтожен.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_popup_destroy" role="dialog" aria-label="Технические подробности forma_popup_destroy" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Из callback</dt><dd>Уничтожение поддерева контента откладывается до конца кадра (deferred), как и обычное удаление виджетов; unbind-логики нет — подписки экземпляров освобождаются общим путём.</dd></dl></div>
+</article>
+<article class="declaration-group" id="decl-forma_popup" data-search="forma_popup.h types structures enum macros"><h3><code>forma_popup.h</code></h3>
+<pre><code>typedef struct FormaWindow FormaWindow;
+typedef struct FormaWidget FormaWidget;
+
+typedef struct FormaPopup FormaPopup;
+
+typedef struct {
+	bool modal;
+	bool close_on_outside_click;
+	bool close_on_escape;
+
+	FormaColor background;
+	FormaMetric radius;
+} FormaPopupConfig;</code></pre>
+<pre><code>#define forma_popup_config(...) (&amp;(FormaPopupConfig){__VA_ARGS__})</code></pre>
+</article>
+                </section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="api-media.html">&larr; API: шрифты и изображения</a><a class="pager-link next" href="api-declarative.html">API: декларативный UI &rarr;</a></nav>
+            <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
+        </div></main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+    <script src="shared/js/theme.js?v=20261116"></script>
+    <script src="search-index.js?v=20261116"></script>
+    <script src="api-anchors.js?v=20261116"></script>
+    <script src="ui.js?v=20261116"></script>
+    <script src="search.js?v=20261116"></script>
+</body>
+</html>

@@ -69,6 +69,7 @@ set(FORMA_TESTS_WHITEBOX
     test_box_fill_solver
     test_box_scroll_padding
     test_drag
+    test_drop_events
     test_dynamic_tree
     test_effect_markers
     test_effect_render
@@ -95,6 +96,7 @@ set(FORMA_TESTS_WHITEBOX
     test_namemap
     test_numeric_bounds
     test_overlay_bookkeeping
+    test_platform_system
     test_popup
     test_popup_focus
     test_popup_registry_fail
@@ -124,6 +126,7 @@ set(FORMA_TESTS_WHITEBOX
     test_widget_names
     test_widget_names_oom
     test_widgets_text
+    test_window_desktop
     test_window_events
     test_window_post
     test_window_wait

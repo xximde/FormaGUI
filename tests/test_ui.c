@@ -6,6 +6,7 @@
 
 #include <forma/forma.h>
 #include "core/object/forma_object_internal.h"
+#include "core/resources/forma_font_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/window/forma_window_internal.h"
@@ -1106,7 +1107,92 @@ static int test_dispatch_rejected(void) {
 	return 0;
 }
 
-/* --- 18. forma_ui_error_name ----------------------------------------------- */
+/* --- 18. Узловое поле .font ------------------------------------------------ */
+
+static FormaUIResult forma_test_plain_label_build(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	return forma_ui_add(parent, FUI_LABEL(
+		.label = forma_label_config(.text = "inner", .name = "font_inner")));
+}
+
+static int test_font_property(void) {
+	FormaWindow *window = forma_test_window("ui font");
+	CHECK(window != NULL, 240, "create window");
+
+	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 24.0f);
+	CHECK(font != NULL, 241, "load font");
+
+	/* Назначение: .font -> forma_widget_set_font, виден через forma_widget_get_font. */
+	FormaWidget *root = NULL;
+	FormaWidget *label = NULL;
+	FormaUIResult result = forma_ui_build(window, FUI_BOX(
+		.box = forma_box_config(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+		.font = font,
+		.out = &root,
+		.children = FUI_CHILDREN(
+			FUI_LABEL(.label = forma_label_config(.text = "Sized"),
+				.font = font, .out = &label))));
+	CHECK(forma_ui_ok(result), 242, "build с .font");
+	CHECK(root != NULL && forma_widget_get_font(root) == font, 243, "font на Box");
+	CHECK(label != NULL && forma_widget_get_font(label) == font, 244, "font на Label");
+
+	/* Без .font: собственного шрифта нет, fallback остаётся на шрифт окна. */
+	FormaWidget *plain = NULL;
+	result = forma_ui_add(root, FUI_LABEL(
+		.label = forma_label_config(.text = "Plain"), .out = &plain));
+	CHECK(forma_ui_ok(result), 245, "build без .font");
+	CHECK(plain != NULL && forma_widget_get_font(plain) == NULL, 246, "fallback окна");
+
+	/* COMPONENT: узловые свойства узла не применяются; содержимое компонента
+	 * собирается своими дескрипторами, наследования .font нет. */
+	const FormaUINode component_node = {
+		.kind = FORMA_UI_COMPONENT,
+		.component = &(const FormaUIComponent){.build = forma_test_plain_label_build},
+		.font = font};
+	result = forma_ui_add(root, &component_node);
+	CHECK(forma_ui_ok(result), 247, "component с .font игнорируется");
+	FormaWidget *inner = forma_window_find_widget(window, "font_inner");
+	CHECK(inner != NULL && forma_widget_get_font(inner) == NULL, 248, "нет наследования font");
+
+	/* Font чужого Window отклоняется: ERR_PROPERTY, откат, parent не тронут.
+	 * Runtime допускает единственное живое окно, поэтому чужой font
+	 * смоделирован whitebox-структурой с window != owning Window; указатель
+	 * нигде не регистрируется и до setter'а не применяется. */
+	FormaFont forged;
+	memset(&forged, 0, sizeof(forged));
+
+	FormaWidget *bad = NULL;
+	result = forma_ui_add(root, FUI_LABEL(
+		.label = forma_label_config(.text = "Bad"), .font = &forged, .out = &bad));
+	CHECK(result.error == FORMA_UI_ERR_PROPERTY, 251, "ERR_PROPERTY");
+	CHECK(result.kind == FORMA_UI_LABEL && result.depth == 0 && result.child_index == 0,
+		252, "диагностика узла");
+	CHECK(bad == NULL, 253, ".out очищен");
+	CHECK(forma_window_get_root(window) == root, 254, "root не тронут");
+
+	/* Жизненный цикл: destroy шрифта обнуляет ссылки виджетов, UI рендерится. */
+	CHECK(forma_font_destroy(font), 255, "forma_font_destroy");
+	CHECK(forma_widget_get_font(label) == NULL && forma_widget_get_font(root) == NULL,
+		256, "ссылки обнулены");
+	forma_window_render(window);
+	CHECK(forma_window_is_open(window), 257, "render после destroy font");
+
+	/* ERR_PROPERTY на forma_ui_build: прежний корень заменён, окно без корня. */
+	result = forma_ui_build(window, FUI_BOX(
+		.box = forma_box_config(.width = forma_size_fill(), .height = forma_size_fill()),
+		.font = &forged, .out = &bad));
+	CHECK(result.error == FORMA_UI_ERR_PROPERTY, 258, "build: ERR_PROPERTY");
+	CHECK(bad == NULL && forma_window_get_root(window) == NULL, 259, "без корня, .out очищен");
+	CHECK(window->tree.count == 0, 260, "tree пуст");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 19. forma_ui_error_name ----------------------------------------------- */
 
 static int test_error_name(void) {
 	static const FormaUIError codes[] = {
@@ -1152,6 +1238,7 @@ int main(void) {
 		{"popup", test_popup},
 		{"recycler", test_recycler},
 		{"dispatch_rejected", test_dispatch_rejected},
+		{"font_property", test_font_property},
 		{"error_name", test_error_name}
 	};
 

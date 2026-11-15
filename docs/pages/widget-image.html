@@ -1,0 +1,106 @@
+<section id="image" data-search="image изображение картинка fit масштабирование кроп region tint подкраска">
+<h2 id="image-title">Image</h2>
+<p>Назначение: отрисовка загруженного изображения с выбором масштабирования (<code>fit</code>), выравнивания, необязательного кропа (<code>region</code>) и подкраски (<code>tint</code>). Ресурс <code>FormaImage</code> загружается отдельно <a href="api-media.html#forma_image_load">forma_image_load</a> и принадлежит окну; виджет лишь ссылается на него.</p>
+</section>
+<section id="image-create" data-search="forma_image_create forma_image_load создание source окно fit CONTAIN">
+<h2 id="image-create-title">Создание</h2>
+<p><a href="api-media.html#forma_image_create">forma_image_create</a>(window, config); <code>NULL</code> конфигурация допустима. <code>source</code> обязан принадлежать тому же окну, что и виджет: create и <a href="api-media.html#forma_image_set">forma_image_set</a> сверяют окно ресурса и отклоняют несовпадение. Виджет создаётся неприсоединённым — <a href="api-widget.html#forma_widget_add">forma_widget_add</a>.</p>
+<pre><code>FormaImage *logo = forma_image_load(window, "assets/logo.png");
+FormaWidget *picture = logo ? forma_image_create(window, forma_image_config(
+    .source = logo,
+    .fit = FORMA_IMAGE_FIT_CONTAIN,
+    .width = forma_size_fixed(200.0f),
+    .height = forma_size_fixed(120.0f)
+)) : NULL;
+if (picture) forma_widget_add(parent, picture);</code></pre>
+</section>
+<section id="image-config" data-search="FormaImageConfig поля конфигурация source fit alignment region tint NULL">
+<h2 id="image-config-title">Конфигурация</h2>
+<p>Значения по умолчанию всех полей — <a href="configurations.html#image-config">справочник конфигураций</a>. Полный состав полей с точными объявлениями:</p>
+<article class="widget-guide" id="widget-image" data-search="Image"><h3>Image</h3><p>Показывает загруженное изображение с выбранным масштабированием и выравниванием.</p><h4>Поля <code>FormaImageConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaImage *source;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaImageFit fit;</code></td></tr><tr><td><code>FormaImageHorizontalAlign horizontal_alignment;</code></td></tr><tr><td><code>FormaImageVerticalAlign vertical_alignment;</code></td></tr><tr><td><code>FormaImageRegion region;</code></td></tr><tr><td><code>FormaColor tint;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Ресурс изображения и виджет должны принадлежать одному окну. Если одна ось задана как <code>FIXED</code>, а вторая оставлена <code>AUTO</code>, вторая ось вычисляется с сохранением пропорций источника — см. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p><pre><code>FormaImage *source = forma_image_load(window, &quot;assets/logo.png&quot;);
+FormaWidget *picture = source ? forma_image_create(window, forma_image_config(
+    .source = source,
+    .fit = FORMA_IMAGE_FIT_CONTAIN,
+    .width = forma_size_fixed(200.0f),
+    .height = forma_size_fixed(120.0f)
+)) : NULL;</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="widgets.html#attach-rules">прикрепление и ограничения</a>.</p></article>
+<p>Пояснения:</p>
+<ul>
+<li><code>source</code>: <code>NULL</code> при <code>set</code> сохраняет прежний ресурс; снять — <a href="api-media.html#forma_image_clear_source">forma_image_clear_source</a> (переводит поле в «не задано», это не прозрачный цвет).</li>
+<li><code>fit</code> — по умолчанию CONTAIN; <code>horizontal_alignment</code> — CENTER, <code>vertical_alignment</code> — MIDDLE; <code>tint</code> — RGBA(255,255,255,255), то есть изображение в исходных цветах.</li>
+<li>Если одна ось задана FIXED, а вторая оставлена AUTO, вторая ось вычисляется с сохранением пропорций источника (<a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>).</li>
+</ul>
+</section>
+<section id="image-fit" data-search="fit FILL CONTAIN COVER NONE SCALE_DOWN выравнивание region кроп нормализованные">
+<h2 id="image-fit-title">Fit, выравнивание, кроп</h2>
+<p>Режим <code>fit</code> (<a href="api-types.html#t-FormaImageFit">FormaImageFit</a>): FILL растягивает по обеим осям без сохранения пропорций; CONTAIN вписывает целиком, свободное место распределяется по выравниванию; COVER заполняет область с обрезкой лишнего; NONE рисует в пикселях источника без масштабирования; SCALE_DOWN — CONTAIN без увеличения. UNSET при <code>set</code> — «не менять».</p>
+<p>Выравнивание имеет смысл, только когда отрисовываемая часть уже области — при CONTAIN, NONE и SCALE_DOWN (<a href="api-types.html#t-FormaImageHorizontalAlign">горизонталь</a>, <a href="api-types.html#t-FormaImageVerticalAlign">вертикаль</a>).</p>
+<p><code>region</code> — кроп прямоугольником в нормализованных долях источника (<a href="api-types.html#t-FormaImageRegion">FormaImageRegion</a>): <code>forma_image_region(x, y, width, height)</code>, все компоненты в 0…1, <code>width</code>/<code>height</code> строго больше 0, <code>x + width &lt;= 1</code>, <code>y + height &lt;= 1</code>. Регион задаётся вместе с источником; отдельной clear-функции нет — отменить кроп можно, передав область всего источника: <code>forma_image_region(0.0f, 0.0f, 1.0f, 1.0f)</code>.</p>
+<pre><code>FormaImage *sheet = forma_image_load(window, "assets/icons.png");
+FormaWidget *icon = forma_image_create(window, forma_image_config(
+    .source = sheet,
+    .fit = FORMA_IMAGE_FIT_SCALE_DOWN,
+    .horizontal_alignment = FORMA_IMAGE_HORIZONTAL_ALIGN_RIGHT,
+    .region = forma_image_region(0.5f, 0.0f, 0.25f, 0.5f)
+));</code></pre>
+</section>
+<section id="image-update" data-search="forma_image_set forma_image_get forma_image_clear_source частичное обновление снимок">
+<h2 id="image-update-title">Обновление и чтение</h2>
+<p><a href="api-media.html#forma_image_set">forma_image_set</a> — частичное обновление: новое состояние проверяется целиком, при ошибке прежние настройки сохраняются. <code>source</code> с <code>set == false</code> (нулевая структура) сохраняет прежний ресурс. <a href="api-media.html#forma_image_get">forma_image_get</a> записывает снимок: указатель <code>source</code> остаётся собственностью окна. Callback-полей в <code>FormaImageConfig</code> нет — меняются только параметры отрисовки.</p>
+<pre><code>FormaWidget *picture = forma_image_create(window, NULL);
+/* Частичное обновление: меняются fit и выравнивание, source сохраняется. */
+forma_image_set(picture, forma_image_config(
+    .fit = FORMA_IMAGE_FIT_COVER,
+    .vertical_alignment = FORMA_IMAGE_VERTICAL_ALIGN_BOTTOM
+));
+forma_image_clear_source(picture); /* перевести source в «не задано» */</code></pre>
+</section>
+<section id="image-lifetime" data-search="forma_image_load forma_image_destroy время жизни GL_MAX_TEXTURE_SIZE destroy_pending фаза кадра">
+<h2 id="image-lifetime-title">Ресурс и время жизни</h2>
+<p><a href="api-media.html#forma_image_load">forma_image_load</a>(window, path) декодирует растр и создаёт <code>FormaImage</code>, принадлежащий окну: путь не сохраняется, буфер можно освобождать сразу после возврата. <code>NULL</code> возвращается при <code>NULL</code> окне, окне без платформы, пустом или <code>NULL</code> пути, нечитаемом файле или стороне больше <code>GL_MAX_TEXTURE_SIZE</code>. Фазу кадра функция не проверяет — в отличие от <a href="api-media.html#forma_image_destroy">forma_image_destroy</a> и <a href="api-media.html#forma_font_load">forma_font_load</a>, растровая и текстурная загрузка выполняются сразу; безопасный паттерн — загружать до <a href="api-window.html#forma_window_render">forma_window_render</a> (<a href="known-issues.html#image-load-phase-guard">известная проблема</a>).</p>
+<p><a href="api-media.html#forma_image_destroy">forma_image_destroy</a> запрещён во время кадра и при <code>destroy_pending</code> (<code>false</code>); после успеха указатель недействителен. Ссылки виджетов очищаются: все Image, показывавшие ресурс, получают <code>source == NULL</code> и продолжают работать, просто ничего не рисуют — виджет измеряется как 0×0. Неиспользованные изображения окно освобождает при уничтожении; отдельно освобождать их не нужно. Исходные размеры — <a href="api-media.html#forma_image_get_width">forma_image_get_width</a>/<a href="api-media.html#forma_image_get_height">forma_image_get_height</a> (0 для <code>NULL</code>). Подробности — <a href="resources-lifecycle.html#font-image-lifetime">время жизни шрифтов и изображений</a>.</p>
+<pre><code>static FormaImage *banner;
+
+static bool load_banner(void) {
+    banner = forma_image_load(window, "assets/banner.png");
+    return banner != NULL;
+}
+
+static void release_banner(void) {
+    /* Только вне кадра: внутри forma_window_render вернёт false. */
+    forma_image_destroy(banner);
+    banner = NULL;
+}</code></pre>
+</section>
+<section id="image-events" data-search="события image подписка MOUSE_UP DRAG forma_widget_on">
+<h2 id="image-events-title">События</h2>
+<p>Собственных событий и встроенных callback у Image нет: конфигурация не содержит полей обработчиков. Обычные подписки <a href="api-widget.html#forma_widget_on">forma_widget_on</a> работают как у любого виджета — <code>MOUSE_*</code> и <code>DRAG_*</code> полезны для клика по изображению или превью; drag-протокол и порог — в <a href="events.html#event-mouse">Мышь и перетаскивание</a>.</p>
+<pre><code>static void on_picture(FormaEvent *event, void *userdata) {
+    (void)event; (void)userdata;
+}
+
+static void bind_picture(FormaWidget *picture) {
+    forma_widget_on(picture, FORMA_EVENT_MOUSE_UP, on_picture, NULL);
+}</code></pre>
+</section>
+<section id="image-styling" data-search="стилизация image tint подкраска цвета шрифт эффекты">
+<h2 id="image-styling-title">Стилизация</h2>
+<p>Оформление Image — это параметры отрисовки: <code>source</code>, <code>fit</code>, выравнивание, <code>region</code> и <code>tint</code>. <code>tint</code> по умолчанию белый — изображение рисуется в исходных цветах; задайте другой цвет, чтобы подкрасить изображение (например, силуэты и иконки под тему). Отдельных цветов фона/текста и шрифта в <a href="configurations.html#image-config">FormaImageConfig</a> нет. Эффекты не поддерживаются: поле <code>effects</code> есть только у Box, Float, Label и Button.</p>
+<pre><code>FormaImage *photo = forma_image_load(window, "assets/photo.png");
+FormaWidget *picture = forma_image_create(window, forma_image_config(
+    .source = photo,
+    .tint = forma_rgba(255, 190, 190, 255),
+    .fit = FORMA_IMAGE_FIT_SCALE_DOWN
+));</code></pre>
+</section>
+<section id="image-limits" data-search="ограничения image окно ресурс destroy фаза кадра region clear">
+<h2 id="image-limits-title">Ограничения и особенности</h2>
+<ul>
+<li><code>source</code> и виджет обязаны принадлежать одному окну.</li>
+<li>Сторона изображения больше <code>GL_MAX_TEXTURE_SIZE</code> — <a href="api-media.html#forma_image_load">forma_image_load</a> вернёт <code>NULL</code>.</li>
+<li><a href="api-media.html#forma_image_destroy">forma_image_destroy</a> запрещён во время кадра и при <code>destroy_pending</code>; <a href="api-media.html#forma_image_load">forma_image_load</a> фазу кадра не проверяет.</li>
+<li>У <code>region</code> нет clear-функции — кроп отменяется передачей другой области.</li>
+<li>После <a href="api-media.html#forma_image_destroy">forma_image_destroy</a> виджеты продолжают работать с <code>source == NULL</code> и измеряются 0×0.</li>
+</ul>
+<p>См. также: <a href="api-media.html#header-forma_image">forma_image.h в справочнике API</a>, <a href="configurations.html#image-config">значения по умолчанию FormaImageConfig</a>, <a href="styling.html#styling-images">изображения</a>, <a href="resources-lifecycle.html#font-image-lifetime">время жизни шрифтов и изображений</a>, <a href="examples.html#font-image">Image со связкой</a>, <a href="known-issues.html#image-load-phase-guard">известная проблема загрузки</a>.</p>
+</section>

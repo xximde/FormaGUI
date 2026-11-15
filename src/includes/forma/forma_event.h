@@ -19,7 +19,8 @@ typedef struct FormaWidget FormaWidget;
  * кнопки: см. FORMA_EVENT_DRAG_THRESHOLD и as.drag.
  *
  * Window-level типы (KEY_DOWN, KEY_UP, TEXT_INPUT, WINDOW_FOCUS,
- * WINDOW_RESIZED, WINDOW_CLOSE_REQUESTED) адресуют окно целиком: target
+ * WINDOW_RESIZED, WINDOW_CLOSE_REQUESTED, DROP_FILE, DROP_TEXT) адресуют
+ * окно целиком: target
  * у них NONE, доставляются они window-подпискам (forma_window_on) и
  * sink'у. Widget-level типы доставляются подпискам виджета-цели
  * (forma_widget_on) - разделение 0.9.1: forma_widget_on с window-level
@@ -48,7 +49,9 @@ typedef enum {
 	FORMA_EVENT_DRAG_END,
 	FORMA_EVENT_TEXT_INPUT,
 	FORMA_EVENT_WINDOW_RESIZED,
-	FORMA_EVENT_WINDOW_CLOSE_REQUESTED
+	FORMA_EVENT_WINDOW_CLOSE_REQUESTED,
+	FORMA_EVENT_DROP_FILE,
+	FORMA_EVENT_DROP_TEXT
 } FormaEventType;
 
 /*
@@ -181,6 +184,11 @@ typedef struct FormaEvent {
 			float last_dx, last_dy; /* смещение от предыдущего drag-события;
 				                     * DRAG_START всегда 0, 0 */
 		} drag; /* DRAG_START / DRAG_MOVE / DRAG_END */
+		struct {
+			const char *data; /* DROP_FILE - путь файла, DROP_TEXT - текст;
+				               * UTF-8, валиден только внутри callback */
+			float x, y;       /* точка drop в logical space */
+		} drop; /* DROP_FILE / DROP_TEXT, window-level */
 	} as;
 } FormaEvent;
 

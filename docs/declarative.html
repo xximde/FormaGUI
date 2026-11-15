@@ -3,10 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Декларативный UI — документация FormaGUI">
+    <meta name="description" content="Макросы FUI_*, построение дерева, компоненты">
     <title>Декларативный UI — FormaGUI</title>
-        <script>try{var t=localStorage.getItem("formagui-docs-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
-    <link rel="stylesheet" href="styles.css">
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="shared/css/site.css?v=20261116">
 </head>
 <body data-page="declarative.html">
     <div class="layout">
@@ -17,33 +17,63 @@
             <div class="search-status" id="search-status" aria-live="polite"></div>
             <div id="search-results" class="search-results"></div>
             <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
-            <nav aria-label="Основная навигация">
-                <div class="nav-heading">Руководство</div>
+<nav aria-label="Основная навигация">
+            <div class="nav-heading">Руководство</div>
                 <a href="index.html">Обзор</a>
                 <a href="getting-started.html">Начало работы</a>
                 <a href="window.html">Окно</a>
-                <a href="architecture.html">Архитектура</a>
-                <a href="layout.html">Компоновка и размеры</a><a href="containers.html">Вложенные контейнеры</a>
+                <a href="layout.html">Компоновка и размеры</a>
+                <a href="containers.html">Вложенные контейнеры</a>
                 <a href="widgets.html">Виджеты</a>
-                <a href="declarative.html">Декларативный UI</a>
-                <a href="declarative.html">Декларативный UI</a>
-                <a href="screens-overlays.html">Экраны и всплывающие элементы</a>
+                <a href="declarative.html" class="active" aria-current="page">Декларативный UI</a>
+                <a href="events.html">События и ввод</a>
+                <a href="styling.html">Стилизация и графика</a>
+                <a href="screens-overlays.html">Экраны и overlay</a>
+                <a href="desktop.html">Интеграция с ОС</a>
                 <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
                 <a href="examples.html">Примеры</a>
-                <div class="nav-heading">Справочник</div>
-                <a href="configurations.html">Конфигурации</a>
-                <a href="api.html">Справочник API</a>
+            <div class="nav-heading">Виджеты</div>
+                <a href="widget-label.html">Label</a>
+                <a href="widget-button.html">Button</a>
+                <a href="widget-checkbox.html">Checkbox</a>
+                <a href="widget-switch.html">Switch</a>
+                <a href="widget-slider.html">Slider</a>
+                <a href="widget-spinner.html">Spinner</a>
+                <a href="widget-input.html">Input</a>
+                <a href="widget-progress.html">Progress</a>
+                <a href="widget-separator.html">Separator</a>
+                <a href="widget-image.html">Image</a>
+                <a href="widget-recycler.html">RecyclerView</a>
+            <div class="nav-heading">Устройство</div>
+                <a href="architecture.html">Архитектура</a>
+                <a href="internals.html">Сборка и внутренности</a>
                 <a href="known-issues.html">Известные проблемы</a>
+            <div class="nav-heading">Справочник</div>
+                <a href="configurations.html">Конфигурации</a>
+                <a href="api.html">API: обзор</a>
+                <a href="api-types.html">API: типы</a>
+                <a href="api-values.html">API: значения</a>
+                <a href="api-window.html">API: окно</a>
+                <a href="api-widget.html">API: виджеты</a>
+                <a href="api-containers.html">API: контейнеры</a>
+                <a href="api-controls-basic.html">API: базовые контролы</a>
+                <a href="api-controls-input.html">API: ввод и значения</a>
+                <a href="api-media.html">API: шрифты и изображения</a>
+                <a href="api-screens.html">API: экраны и Popup</a>
+                <a href="api-declarative.html">API: декларативный UI</a>
+                <a href="api-recycler.html">API: RecyclerView</a>
+                <a href="api-system.html">API: система и ОС</a>
             </nav>
         </aside>
-        <main><div class="content"><section id="declarative" data-search="декларативный ui forma_ui_build FUI макросы дескрипторы материализация дерево описание">
+        <main><header class="site-header"><span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span><span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span></header><div class="content">
+<section id="declarative" data-search="декларативный ui forma_ui_build FUI макросы дескрипторы материализация дерево описание">
             <h2 id="declarative-title">Декларативный UI</h2>
             <p class="lead">Декларативный слой — способ <em>описать</em> дерево интерфейса структурами-дескрипторами и материализовать его одним вызовом. Дерево по-прежнему состоит из обычных FormaWidget: отдельного layout engine, второго дерева состояний или обязательного Virtual DOM нет — после материализации остаются только знакомые виджеты и setters.</p>
-            <p>Три точки входа: <a href="api.html#forma_ui_build">forma_ui_build</a> собирает корень окна, <a href="api.html#forma_ui_add">forma_ui_add</a> достраивает поддерево под живой контейнер, <a href="api.html#forma_ui_popup">forma_ui_popup</a> наполняет содержимое popup. Канон типов и кодов ошибок — <a href="api.html#t-FormaUINode">FormaUINode</a>, <a href="api.html#t-FormaUIResult">FormaUIResult</a>, <a href="api.html#t-FormaUIError">FormaUIError</a>; рабочая демонстрация всех возможностей — <code>demos/declarative/main.c</code>.</p>
+            <p>Три точки входа: <a href="api-declarative.html#forma_ui_build">forma_ui_build</a> собирает корень окна, <a href="api-declarative.html#forma_ui_add">forma_ui_add</a> достраивает поддерево под живой контейнер, <a href="api-declarative.html#forma_ui_popup">forma_ui_popup</a> наполняет содержимое popup. Канон типов и кодов ошибок — <a href="api-types.html#t-FormaUINode">FormaUINode</a>, <a href="api-types.html#t-FormaUIResult">FormaUIResult</a>, <a href="api-types.html#t-FormaUIError">FormaUIError</a>; рабочая демонстрация всех возможностей — <code>demos/declarative/main.c</code>.</p>
             <p>Слой не заменяет императивный API, а ложится поверх него: оба стиля свободно смешиваются в одном дереве (см. <a href="#mixing">смешение</a>).</p>
 
             <h3 id="syntax">Макросы FUI_*: как читать описание</h3>
-            <p>Узел описывается макросом <code>FUI_*</code>, который создаёт указатель на временный <a href="api.html#t-FormaUINode">FormaUINode</a> и инжектирует только поле <code>kind</code>. Всё остальное — единый designated-список: конфигурация виджета соответствующего вида (<code>.box = forma_box_config(...)</code>, имя union-поля совпадает с kind) плюс узловые свойства. Несовпадение конфигурации и kind ловит компилятор.</p>
+            <p>Узел описывается макросом <code>FUI_*</code>, который создаёт указатель на временный <a href="api-types.html#t-FormaUINode">FormaUINode</a> и инжектирует только поле <code>kind</code>. Всё остальное — единый designated-список: конфигурация виджета соответствующего вида (<code>.box = forma_box_config(...)</code>, имя union-поля совпадает с kind) плюс узловые свойства. Несовпадение конфигурации и kind ловит компилятор.</p>
             <pre><code>static void on_click(FormaWidget *button, void *userdata) { (void)button; (void)userdata; }
 static void on_down(FormaEvent *event, void *userdata) { (void)event; (void)userdata; }
 
@@ -75,35 +105,62 @@ static void demo_build(FormaWindow *window) {
             <table>
                 <thead><tr><th>Макрос</th><th>Конфигурация</th><th>Виджет</th></tr></thead>
                 <tbody>
-                    <tr><td><code>FUI_BOX(...)</code></td><td><code>.box</code></td><td><a href="widgets.html#widget-box">Box</a></td></tr>
-                    <tr><td><code>FUI_FLOAT(...)</code></td><td><code>.fbox</code></td><td><a href="widgets.html#widget-float">Float</a></td></tr>
-                    <tr><td><code>FUI_LABEL(...)</code></td><td><code>.label</code></td><td>Label</td></tr>
-                    <tr><td><code>FUI_BUTTON(...)</code></td><td><code>.button</code></td><td>Button</td></tr>
-                    <tr><td><code>FUI_INPUT(...)</code></td><td><code>.input</code></td><td>Input</td></tr>
-                    <tr><td><code>FUI_CHECKBOX(...)</code></td><td><code>.checkbox</code></td><td>Checkbox</td></tr>
-                    <tr><td><code>FUI_SWITCH(...)</code></td><td><code>.switch_cfg</code></td><td>Switch</td></tr>
-                    <tr><td><code>FUI_SLIDER(...)</code></td><td><code>.slider</code></td><td>Slider</td></tr>
-                    <tr><td><code>FUI_SPINNER(...)</code></td><td><code>.spinner</code></td><td>Spinner</td></tr>
-                    <tr><td><code>FUI_PROGRESS(...)</code></td><td><code>.progress</code></td><td>Progress</td></tr>
-                    <tr><td><code>FUI_IMAGE(...)</code></td><td><code>.image</code></td><td>Image</td></tr>
-                    <tr><td><code>FUI_SEPARATOR(...)</code></td><td><code>.separator</code></td><td>Separator</td></tr>
-                    <tr><td><code>FUI_RECYCLER(...)</code></td><td><code>.recycler</code></td><td><a href="widgets.html#widget-recycler">RecyclerView</a></td></tr>
+                    <tr><td><code>FUI_BOX(...)</code></td><td><code>.box</code></td><td><a href="containers.html#widget-box">Box</a></td></tr>
+                    <tr><td><code>FUI_FLOAT(...)</code></td><td><code>.fbox</code></td><td><a href="containers.html#widget-float">Float</a></td></tr>
+                    <tr><td><code>FUI_LABEL(...)</code></td><td><code>.label</code></td><td><a href="widget-label.html">Label</a></td></tr>
+                    <tr><td><code>FUI_BUTTON(...)</code></td><td><code>.button</code></td><td><a href="widget-button.html">Button</a></td></tr>
+                    <tr><td><code>FUI_INPUT(...)</code></td><td><code>.input</code></td><td><a href="widget-input.html">Input</a></td></tr>
+                    <tr><td><code>FUI_CHECKBOX(...)</code></td><td><code>.checkbox</code></td><td><a href="widget-checkbox.html">Checkbox</a></td></tr>
+                    <tr><td><code>FUI_SWITCH(...)</code></td><td><code>.switch_cfg</code></td><td><a href="widget-switch.html">Switch</a></td></tr>
+                    <tr><td><code>FUI_SLIDER(...)</code></td><td><code>.slider</code></td><td><a href="widget-slider.html">Slider</a></td></tr>
+                    <tr><td><code>FUI_SPINNER(...)</code></td><td><code>.spinner</code></td><td><a href="widget-spinner.html">Spinner</a></td></tr>
+                    <tr><td><code>FUI_PROGRESS(...)</code></td><td><code>.progress</code></td><td><a href="widget-progress.html">Progress</a></td></tr>
+                    <tr><td><code>FUI_IMAGE(...)</code></td><td><code>.image</code></td><td><a href="widget-image.html">Image</a></td></tr>
+                    <tr><td><code>FUI_SEPARATOR(...)</code></td><td><code>.separator</code></td><td><a href="widget-separator.html">Separator</a></td></tr>
+                    <tr><td><code>FUI_RECYCLER(...)</code></td><td><code>.recycler</code></td><td><a href="widget-recycler.html#widget-recycler">RecyclerView</a></td></tr>
                     <tr><td><code>FUI_COMPONENT(...)</code></td><td><code>.component</code></td><td><a href="#components">компонент-функция</a></td></tr>
                 </tbody>
             </table>
 
-            <h3 id="properties">Свойства узла: .out, .events, pos, weight, margin</h3>
+            <h3 id="properties">Свойства узла: .out, .events, pos, weight, margin, font</h3>
             <p>Помимо конфигурации виджета, у узла есть свойства, которых в конфигурациях нет. Они применяются после создания виджета, до детей.</p>
             <dl class="api-details">
-                <dt>.out</dt><dd>Выходной указатель: после успешной материализации узла <code>*out</code> получает <code>FormaWidget*</code>. Это главный способ получить доступ к построенному дереву — наравне с <code>.name</code> + <a href="api.html#forma_window_find_widget">forma_window_find_widget</a>. При отказе сборки все заполненные <code>.out</code> дерева очищаются в NULL, поэтому после неудачного <code>forma_ui_build</code> висячих указателей не остаётся.</dd>
-                <dt>.events</dt><dd>Адрес <a href="api.html#t-FormaUIEvents">FormaUIEvents</a> — набор подписок Event Core уровня виджета (move/down/up/double_click/wheel/enter/leave/drag_*). Эквивалент десяти вызовов <a href="api.html#forma_widget_on">forma_widget_on</a>; NULL-поля не подписываются. Собственный <code>userdata</code> набора передаётся во все callback'и набора.</dd>
-                <dt>.pos_x / .pos_y</dt><dd><a href="api.html#t-FormaPos">FormaPos</a> для FloatLayout (unset — не менять). Отклонённое значение — <code>FORMA_UI_ERR_PROPERTY</code>.</dd>
-                <dt>.weight</dt><dd>Вес FILL-ребёнка Box (0 — не менять; отрицательное или не-конечное значение отклоняется с <code>FORMA_UI_ERR_PROPERTY</code>, <code>forma_widget.c:420</code>). Раскладка весов — <a href="api.html#forma_widget_set_weight">forma_widget_set_weight</a>.</dd>
+                <dt>.out</dt><dd>Выходной указатель: после успешной материализации узла <code>*out</code> получает <code>FormaWidget*</code>. Это главный способ получить доступ к построенному дереву — наравне с <code>.name</code> + <a href="api-window.html#forma_window_find_widget">forma_window_find_widget</a>. При отказе сборки все заполненные <code>.out</code> дерева очищаются в NULL, поэтому после неудачного <code>forma_ui_build</code> висячих указателей не остаётся.</dd>
+                <dt>.events</dt><dd>Адрес <a href="api-types.html#t-FormaUIEvents">FormaUIEvents</a> — набор подписок Event Core уровня виджета (move/down/up/double_click/wheel/enter/leave/drag_*). Эквивалент десяти вызовов <a href="api-widget.html#forma_widget_on">forma_widget_on</a>; NULL-поля не подписываются. Собственный <code>userdata</code> набора передаётся во все callback'и набора.</dd>
+                <dt>.pos_x / .pos_y</dt><dd><a href="api-types.html#t-FormaPos">FormaPos</a> для FloatLayout (unset — не менять). Отклонённое значение — <code>FORMA_UI_ERR_PROPERTY</code>.</dd>
+                <dt>.weight</dt><dd>Вес FILL-ребёнка Box (0 — не менять; отрицательное или не-конечное значение отклоняется с <code>FORMA_UI_ERR_PROPERTY</code>, <code>forma_widget.c:420</code>). Раскладка весов — <a href="api-widget.html#forma_widget_set_weight">forma_widget_set_weight</a>.</dd>
                 <dt>.margin</dt><dd>Внешний отступ в Box (0 — не менять; отрицательный отклоняется).</dd>
+                <dt>.font</dt><dd><code>FormaFont*</code> узла: применяется <a href="api-widget.html#forma_widget_set_font">forma_widget_set_font</a> после создания виджета (NULL — не менять, шрифт чужого Window отклоняется с <code>FORMA_UI_ERR_PROPERTY</code>). Наследования от контейнеров нет: font действует только на сам виджет узла — назначьте <code>.font</code> каждому текстовому child явно. Загрузка шрифтов остаётся императивной (<a href="api-media.html#forma_font_load">forma_font_load</a>, <a href="api-media.html#forma_font_load_many">forma_font_load_many</a>).</dd>
             </dl>
+            <pre><code>/* Узловые свойства в одном дереве: .out, .font, .weight, .margin. */
+static void build_preferences(FormaWindow *ui_window) {
+    FormaWidget *title = NULL;
+    FormaUIResult result = forma_ui_build(ui_window, FUI_FLOAT(
+            .fbox = forma_float_config(
+                .width = forma_size_fill(), .height = forma_size_fill()),
+            .children = FUI_CHILDREN(
+                FUI_LABEL(
+                    .label = forma_label_config(.text = "Preferences"),
+                    .font = font,          /* узловой шрифт: только на сам виджет */
+                    .out = &amp;title),
+                FUI_SLIDER(
+                    .slider = forma_slider_config(
+                        .min = forma_float(0.0f),
+                        .max = forma_float(100.0f),
+                        .value = forma_float(50.0f),
+                        .step = forma_float(1.0f)),
+                    .weight = 1.0f),       /* вес FILL-ребёнка Box */
+                FUI_SEPARATOR(
+                    .separator = forma_separator_config(
+                        .orientation = FORMA_SEPARATOR_HORIZONTAL),
+                    .margin = 8.0f))));   /* внешний отступ */
+    /* forma_ui_ok(result): при отказе диагностика в result, .out очищены. */
+    (void)result;
+    /* title — построенный Label (позицию ребёнка Float задаёт .pos_x/.pos_y). */
+}</code></pre>
 
             <h3 id="components">Компоненты</h3>
-            <p>Переиспользуемый фрагмент интерфейса оформляется компонентом. Компонент-<strong>функция</strong> вызывается walker'ом в точке узла <code>FUI_COMPONENT(&amp;component)</code> и достраивает содержимое под текущий parent сама, обычно через <a href="api.html#forma_ui_add">forma_ui_add</a>:</p>
+            <p>Переиспользуемый фрагмент интерфейса оформляется компонентом. Компонент-<strong>функция</strong> вызывается walker'ом в точке узла <code>FUI_COMPONENT(&amp;component)</code> и достраивает содержимое под текущий parent сама, обычно через <a href="api-declarative.html#forma_ui_add">forma_ui_add</a>:</p>
             <pre><code>typedef struct { int index; } CardState;
 
 static FormaUIResult card_build(FormaWidget *parent, void *userdata) {
@@ -127,12 +184,12 @@ static void demo_use_card(FormaWindow *window) {
             <div class="callout warning"><strong>Почему нельзя вернуть дерево из функции напрямую.</strong> Функция, возвращающая <code>FormaUINode*</code>, может отдать только указатель на свои локальные compound literals <code>FUI_*</code> — они умрут при выходе. Такой вариант небезопасен и сознательно не поддерживается: используйте макросы (раскрываются в месте вызова — времена жизни корректны автоматически) либо callback-компоненты <code>FormaUIComponent</code>.</div>
             <ul>
                 <li>При неудаче компонент обязан сам удалить созданное им (parent ему известен) либо быть готовым к откату всей сборки; возвращённая ошибка пробрасывается как <code>FORMA_UI_ERR_COMPONENT</code>.</li>
-                <li><code>.out</code> внутри содержимого компонента не поддерживается: дескрипторы компонента временны и гарантий отката для них нет. Получайте виджеты через <code>.name</code> и <a href="api.html#forma_window_find_widget">forma_window_find_widget</a> либо собственные переменные.</li>
+                <li><code>.out</code> внутри содержимого компонента не поддерживается: дескрипторы компонента временны и гарантий отката для них нет. Получайте виджеты через <code>.name</code> и <a href="api-window.html#forma_window_find_widget">forma_window_find_widget</a> либо собственные переменные.</li>
                 <li>Успех возвращайте конструктором <code>forma_ui_success()</code>.</li>
             </ul>
 
             <h3 id="errors">Ошибки и откат</h3>
-            <p>Каждая функция возвращает <a href="api.html#t-FormaUIResult">FormaUIResult</a>: код, вид узла отказа (<code>kind</code>), его глубину от корня вызова (<code>depth</code>) и индекс в children родителя (<code>child_index</code>). Читаемое имя — <a href="api.html#forma_ui_error_name">forma_ui_error_name</a>. Полный список кодов — <a href="api.html#t-FormaUIError">FormaUIError</a>.</p>
+            <p>Каждая функция возвращает <a href="api-types.html#t-FormaUIResult">FormaUIResult</a>: код, вид узла отказа (<code>kind</code>), его глубину от корня вызова (<code>depth</code>) и индекс в children родителя (<code>child_index</code>). Читаемое имя — <a href="api-declarative.html#forma_ui_error_name">forma_ui_error_name</a>. Полный список кодов — <a href="api-types.html#t-FormaUIError">FormaUIError</a>.</p>
             <p>Гарантия отката одна для всех трёх точек входа: неудача в любом месте оставляет дерево без частично прикреплённых виджетов, без висячих подписок и с очищенными <code>.out</code>. Для <code>forma_ui_add</code> откатывается только поддерево этого вызова; для <code>forma_ui_build</code> — всё построенное, окно остаётся без корня (учтите: старое дерево к этому моменту уже заменено).</p>
             <pre><code>static void demo_error(FormaWidget *parent) {
     FormaUIResult r = forma_ui_add(parent, FUI_BUTTON(
@@ -145,8 +202,8 @@ static void demo_use_card(FormaWindow *window) {
 }</code></pre>
 
             <h3 id="dynamic">Динамические изменения и dispatch</h3>
-            <p><a href="api.html#forma_ui_add">forma_ui_add</a> — штатный способ достроить интерфейс по ходу работы: добавить блок в список, собрать строку результатов. Структурные мутации дерева подчиняются правилам кадра FormaGUI: добавление запрещено во время dispatch событий — та же семантика, что у <a href="api.html#forma_widget_add">forma_widget_add</a>. Из callback-а <code>forma_ui_add</code> вернёт <code>FORMA_UI_ERR_ADD</code>, <code>forma_ui_build</code> — <code>FORMA_UI_ERR_ROOT_INSTALL</code>, <code>forma_ui_popup</code> — NULL.</p>
-            <div class="callout"><strong>Паттерн «флаг + применение между кадрами».</strong> Обработчик события выставляет флаг; структурную операцию выполняет main loop до следующего <a href="api.html#forma_window_render">forma_window_render</a>:</div>
+            <p><a href="api-declarative.html#forma_ui_add">forma_ui_add</a> — штатный способ достроить интерфейс по ходу работы: добавить блок в список, собрать строку результатов. Структурные мутации дерева подчиняются правилам кадра FormaGUI: добавление запрещено во время dispatch событий — та же семантика, что у <a href="api-widget.html#forma_widget_add">forma_widget_add</a>. Из callback-а <code>forma_ui_add</code> вернёт <code>FORMA_UI_ERR_ADD</code>, <code>forma_ui_build</code> — <code>FORMA_UI_ERR_ROOT_INSTALL</code>, <code>forma_ui_popup</code> — NULL.</p>
+            <div class="callout"><strong>Паттерн «флаг + применение между кадрами».</strong> Обработчик события выставляет флаг; структурную операцию выполняет main loop до следующего <a href="api-window.html#forma_window_render">forma_window_render</a>:</div>
             <pre><code>static bool g_add_requested;
 
 static void on_click_add(FormaWidget *button, void *userdata) {
@@ -166,10 +223,10 @@ static void demo_main_loop(FormaWindow *window, FormaWidget *host) {
         forma_window_render(window);
     }
 }</code></pre>
-            <p>Обновления конфигураций (<code>forma_label_set</code>, <code>forma_box_set</code>, …) и отложенные удаления (<a href="api.html#forma_widget_delete">forma_widget_delete</a>) из callback-ов разрешены — они не перестраивают дерево в середине кадра.</p>
+            <p>Обновления конфигураций (<code>forma_label_set</code>, <code>forma_box_set</code>, …) и отложенные удаления (<a href="api-widget.html#forma_widget_delete">forma_widget_delete</a>) из callback-ов разрешены — они не перестраивают дерево в середине кадра.</p>
 
             <h3 id="popup">Popup с декларативным содержимым</h3>
-            <p><a href="api.html#forma_ui_popup">forma_ui_popup</a> заменяет связку <a href="api.html#forma_popup_create">forma_popup_create</a> + серию <a href="api.html#forma_widget_add">forma_widget_add</a>. Панель возвращается <strong>закрытой</strong> — позиционирование и открытие выполняет обычный popup API:</p>
+            <p><a href="api-declarative.html#forma_ui_popup">forma_ui_popup</a> заменяет связку <a href="api-screens.html#forma_popup_create">forma_popup_create</a> + серию <a href="api-widget.html#forma_widget_add">forma_widget_add</a>. Панель возвращается <strong>закрытой</strong> — позиционирование и открытие выполняет обычный popup API:</p>
             <pre><code>static void on_close(FormaWidget *button, void *userdata) { (void)button; (void)userdata; }
 
 static void demo_popup(FormaWindow *window, FormaWidget *anchor_button) {
@@ -187,7 +244,7 @@ static void demo_popup(FormaWindow *window, FormaWidget *anchor_button) {
         forma_popup_open(popup); /* панель открывается только после успешного set_bounds */
     }
 }</code></pre>
-            <p>Popup владеет поддеревом контента и уничтожает его в <a href="api.html#forma_popup_destroy">forma_popup_destroy</a>. Создание popup из callback-а недоступно (см. <a href="#dynamic">dispatch</a>) — создавайте панель между кадрами по флагу.</p>
+            <p>Popup владеет поддеревом контента и уничтожает его в <a href="api-screens.html#forma_popup_destroy">forma_popup_destroy</a>. Создание popup из callback-а недоступно (см. <a href="#dynamic">dispatch</a>) — создавайте панель между кадрами по флагу.</p>
 
             <h3 id="recycler">RecyclerView</h3>
             <p>Виртуализированный список — декларативный узел <code>FUI_RECYCLER</code>; шаблоны строк регистрируются обычным способом после построения, по виджету из <code>.out</code>:</p>            <pre><code>static FormaWidget *row_create(unsigned template_id, void *userdata) {
@@ -219,7 +276,7 @@ static void demo_recycler(FormaWindow *window) {
             <p>Шаблоны и callback-и создания/привязки строк — те же, что и при императивном создании списка; декларативный слой ничего не дублирует.</p>
 
             <h3 id="mixing">Смешение с императивным API</h3>
-            <p>Деревья, собранные обоими стилями, взаимно проникают: <code>forma_ui_add</code> добавляет декларативное поддерево под императивный контейнер, а к построенному декларативно дереву применимы все setters, <a href="api.html#forma_widget_add">forma_widget_add</a> с виджетами, созданными вручную, экраны и т.д. После материализации различий нет — это обычные виджеты одного дерева окна.</p>
+            <p>Деревья, собранные обоими стилями, взаимно проникают: <code>forma_ui_add</code> добавляет декларативное поддерево под императивный контейнер, а к построенному декларативно дереву применимы все setters, <a href="api-widget.html#forma_widget_add">forma_widget_add</a> с виджетами, созданными вручную, экраны и т.д. После материализации различий нет — это обычные виджеты одного дерева окна.</p>
             <pre><code>FormaWidget *root = forma_box_create(window, forma_box_config(
     .width = forma_size_fill(), .height = forma_size_fill()));
 forma_window_set_root(window, root);
@@ -247,13 +304,17 @@ forma_widget_add(root, button);</code></pre>
             </table>
             <p>Разница растёт медленнее дерева (доля walker-а падает с ростом дерева) и на практике незаметна: сборка даже тысячи виджетов занимает ~1.2 мс, тогда как кадр — десятки миллисекунд. Перестраивать интерфейс <code>forma_ui_build</code> каждый кадр не нужно и не предполагается: это операция установки корня, а не immediate-mode описания.</p>
         </section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="widgets.html">&larr; Виджеты</a><a class="pager-link next" href="events.html">События и ввод &rarr;</a></nav>
             <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
         </div></main>
         <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
     </div>
     <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
-    <script src="search-index.js"></script>
-    <script src="ui.js"></script>
-    <script src="search.js"></script>
+    <script src="shared/js/theme.js?v=20261116"></script>
+    <script src="search-index.js?v=20261116"></script>
+    <script src="api-anchors.js?v=20261116"></script>
+    <script src="ui.js?v=20261116"></script>
+    <script src="search.js?v=20261116"></script>
 </body>
 </html>

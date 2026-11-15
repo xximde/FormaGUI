@@ -6,11 +6,16 @@
 
 #include <forma/forma_window.h>
 #include <forma/forma_font.h>
+#include <forma/forma_system.h>
+#include <forma/forma_clipboard.h>
+#include <forma/forma_dialog.h>
+#include <forma/forma_tray.h>
 #include "platform/platform_types.h"
 
 typedef struct FormaPlatformWindow FormaPlatformWindow;
 typedef struct FormaPlatformFont FormaPlatformFont;
 typedef struct FormaPlatformImage FormaPlatformImage;
+typedef struct FormaPlatformTray FormaPlatformTray;
 struct nk_context;
 struct nk_image;
 
@@ -257,5 +262,62 @@ unsigned forma_platform_input_text_overflow(const FormaPlatformWindow *window);
 size_t forma_platform_key_nk_mask(uint32_t keycode, uint32_t mods, int *out_keys);
 
 bool forma_platform_window_logical_size(const FormaPlatformWindow *window, float *width, float *height);
+
+/* Window: заголовок, прогресс панели задач, иконка, flash, видимость. */
+void forma_platform_window_set_title(FormaPlatformWindow *window, const char *title);
+bool forma_platform_window_set_progress_state(FormaPlatformWindow *window, FormaProgressState state);
+bool forma_platform_window_set_progress_value(FormaPlatformWindow *window, float value);
+bool forma_platform_window_set_icon(FormaPlatformWindow *window, const char *path);
+bool forma_platform_window_flash(FormaPlatformWindow *window, FormaFlashOperation operation);
+bool forma_platform_window_set_visible(FormaPlatformWindow *window, bool visible);
+
+/* Системное окружение и буфер обмена: platform passthrough SDL3.
+ * Владение возвращённых строк - контракт публичного API (forma_system.h,
+ * forma_clipboard.h): SDL-owned const либо caller-owned через forma_free. */
+const char *forma_platform_app_dir(void);
+char *forma_platform_pref_dir(const char *org, const char *app);
+const char *forma_platform_user_folder(FormaUserFolder folder);
+bool forma_platform_open_url(const char *url);
+
+bool forma_platform_clipboard_set_text(const char *text);
+char *forma_platform_clipboard_get_text(void);
+bool forma_platform_clipboard_has_text(void);
+bool forma_platform_clipboard_set_data(FormaClipboardDataCallback callback,
+	FormaClipboardCleanupCallback cleanup, void *userdata,
+	const char *const *mime_types, size_t mime_type_count);
+bool forma_platform_clipboard_clear_data(void);
+void *forma_platform_clipboard_get_data(const char *mime_type, size_t *size);
+bool forma_platform_clipboard_has_data(const char *mime_type);
+char **forma_platform_clipboard_get_mime_types(size_t *count);
+void forma_platform_free(void *memory);
+
+/* Нативный диалог выбора файла/каталога. callback вызывается ровно один
+ * раз (контракт SDL), с любого потока; filelist - контракт SDL (NULL -
+ * ошибка, пустой список - отмена), действителен только внутри callback.
+ * Строки configs/filters принадлежат вызывающему и действительны до callback. */
+typedef void (*FormaPlatformDialogCallbackFn)(void *userdata, const char *const *filelist);
+bool forma_platform_show_file_dialog(FormaFileDialogKind kind, FormaPlatformWindow *window,
+	const char *title, const char *accept, const char *cancel, const char *location,
+	const FormaFileDialogFilter *filters, size_t filter_count, bool many,
+	FormaPlatformDialogCallbackFn callback, void *userdata);
+
+/*
+ * System Tray. entries читаются (включая строки label) только во время
+ * create - SDL копирует их; callback доставляет клик пункта (entry_id -
+ * индекс в entries, checked - актуальное состояние checkbox) в потоке
+ * create (SDL срабатывает внутри pump), возможно внутри render - прямой
+ * доступ к дереву запрещён, только постановка задач.
+ *
+ * NULL-возврат: OOM, отсутствие tray-поддержки платформы. При успехе
+ * platform владеет SDL-объектом до forma_platform_tray_destroy.
+ */
+typedef void (*FormaPlatformTrayCallbackFn)(void *userdata, uint32_t entry_id, bool checked);
+FormaPlatformTray *forma_platform_tray_create(FormaPlatformWindow *window,
+	const char *icon_path, const char *tooltip,
+	const FormaTrayEntryConfig *entries, size_t entry_count,
+	FormaPlatformTrayCallbackFn callback, void *userdata);
+void forma_platform_tray_destroy(FormaPlatformTray *tray);
+bool forma_platform_tray_entry_set_checked(FormaPlatformTray *tray, uint32_t entry_id, bool checked);
+bool forma_platform_tray_entry_set_enabled(FormaPlatformTray *tray, uint32_t entry_id, bool enabled);
 
 #endif
