@@ -1,14 +1,14 @@
-
 when:
   - event: push
     branch: main
 
 steps:
   validate-docs:
-    image: alpine:3.21
+    image: python:3.14-trixie
     commands:
       - |
         set -eu
-        apk add --no-cache python3 gcc musl-dev
+        apt-get update
+        apt-get install -y --no-install-recommends gcc libc6-dev
         python3 docs/build_search_index.py
         python3 docs/validate_docs.py
