@@ -12,13 +12,24 @@
  * usage: test_nuklear_a03_utf_boundary
  * exit: 0 = pass, >0 = номер упавшей проверки
  */
+/* -std=c17 (CMAKE_C_EXTENSIONS OFF) на glibc прячет POSIX-объявления:
+ * без _DEFAULT_SOURCE нет sysconf/mmap/mprotect/MAP_ANONYMOUS. */
+#if !defined(_WIN32)
+#define _DEFAULT_SOURCE
+#endif
+
 #define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
 
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
+#include <sys/mman.h>
+#endif
 
 struct test_vertex {
 	float position[2];
@@ -95,12 +106,19 @@ static int draw_text_and_count(const char *text, int len) {
 }
 
 int main(void) {
+	int rc;
+#ifdef _WIN32
 	SYSTEM_INFO si;
 	BYTE *mem;
 	BYTE *guard;
 	BYTE *boundary;
 	DWORD old_protect;
-	int rc;
+#else
+	size_t page;
+	unsigned char *mem;
+	unsigned char *guard;
+	unsigned char *boundary;
+#endif
 
 	stub_font.query = stub_query;
 	stub_font.height = 14.0f;
@@ -111,6 +129,7 @@ int main(void) {
 	nk_buffer_init_default(&elems);
 
 	/* --- страница-страж: строка вплотную к концу страницы --------------- */
+#ifdef _WIN32
 	GetSystemInfo(&si);
 	mem = (BYTE *)VirtualAlloc(NULL, si.dwPageSize * 2,
 		MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -121,6 +140,21 @@ int main(void) {
 		return 11;
 	}
 	boundary = mem + si.dwPageSize;
+#else
+	{
+		long ps = sysconf(_SC_PAGESIZE);
+		page = (ps > 0) ? (size_t)ps : 4096;
+		mem = (unsigned char *)mmap(NULL, page * 2, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (mem == MAP_FAILED) return 10;
+		guard = mem + page;
+		if (mprotect(guard, page, PROT_NONE) != 0) {
+			munmap(mem, page * 2);
+			return 11;
+		}
+		boundary = mem + page;
+	}
+#endif
 
 	/* 'A' последним байтом страницы; len=1 */
 	boundary[-1] = 'A';
@@ -130,8 +164,8 @@ int main(void) {
 		return 20;
 	}
 	/* 2-байтовая UTF-8 последовательность целиком последними байтами */
-	boundary[-2] = (BYTE)0xC3;
-	boundary[-1] = (BYTE)0xA9;
+	boundary[-2] = (unsigned char)0xC3;
+	boundary[-1] = (unsigned char)0xA9;
 	rc = draw_text_and_count((const char *)(boundary - 2), 2);
 	if (rc != 4) {
 		printf("a03 guard utf8-2: FAIL vertices=%d expected 4\n", rc);
@@ -139,15 +173,20 @@ int main(void) {
 	}
 	/* обрезанный lead 'A' + 0xC3: второй байт - последний на странице */
 	boundary[-2] = 'A';
-	boundary[-1] = (BYTE)0xC3;
+	boundary[-1] = (unsigned char)0xC3;
 	rc = draw_text_and_count((const char *)(boundary - 2), 2);
 	if (rc != 4) {
 		printf("a03 guard truncated: FAIL vertices=%d expected 4\n", rc);
 		return 22;
 	}
 
+#ifdef _WIN32
 	VirtualProtect(guard, si.dwPageSize, PAGE_READWRITE, &old_protect);
 	VirtualFree(mem, 0, MEM_RELEASE);
+#else
+	mprotect(guard, page, PROT_READ | PROT_WRITE);
+	munmap(mem, page * 2);
+#endif
 
 	/* --- обычные счётчики глифов --------------------------------------- */
 	{

@@ -435,7 +435,8 @@ static FormaFont *font;
 static FormaImage *image;
 static void *userdata;
 static char buffer[256];
-static size_t index;
+/* имя index занято legacy-функцией из <strings.h> на glibc (_DEFAULT_SOURCE) */
+static size_t frag_index;
 static float value;
 static bool checked;
 """
