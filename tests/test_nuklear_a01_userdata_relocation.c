@@ -61,16 +61,20 @@ static void pa_free(nk_handle handle, void *ptr) {
 	struct poison_alloc *a = (struct poison_alloc *)handle.ptr;
 	int idx = pa_find(a, ptr);
 	if (idx >= 0) {
-		/* Отравляем и оставляем блок живым (утечка по дизайну): чтение
-		 * по устаревшему указателю даёт NaN и ловится проверкой
-		 * конечности. */
+		/* Отравляем и оставляем блок живым до конца теста: чтение по
+		 * устаревшему указателю даёт NaN и ловится проверкой конечности.
+		 * Запись не удаляется из трекера - pa_free_all освободит её после
+		 * всех проверок, чтобы тест не оставлял утечек. */
 		memset(ptr, 0xFF, a->sizes[idx]);
-		a->ptrs[idx] = a->ptrs[a->count - 1];
-		a->sizes[idx] = a->sizes[a->count - 1];
-		a->count--;
 		return;
 	}
 	free(ptr);
+}
+
+static void pa_free_all(struct poison_alloc *a) {
+	for (int i = 0; i < a->count; i++)
+		free(a->ptrs[i]);
+	a->count = 0;
 }
 
 struct test_vertex {
@@ -188,6 +192,7 @@ int main(void) {
 	nk_buffer_free(&cmds);
 	nk_buffer_free(&verts);
 	nk_buffer_free(&elems);
+	pa_free_all(&pa);
 	printf("test_nuklear_a01_userdata_relocation: PASS\n");
 	return 0;
 }

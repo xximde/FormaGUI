@@ -7,12 +7,14 @@
 # dbus — dbus-run-session (session bus для SDL_SetWindowProgressState);
 # xdotool — парковка курсора Xvfb перед прогоном тестов;
 # libayatana-appindicator3-1 — runtime для SDL tray на Linux (SDL dlopen-ит
-#   libayatana-appindicator3.so.1, без него SDL_CreateTray возвращает NULL).
+#   libayatana-appindicator3.so.1, без него SDL_CreateTray возвращает NULL);
+# llvm — llvm-symbolizer для ASan/UBSan: без него санитайзеры печатают
+#   "invalid path to external symbolizer" и сырые смещения вместо символов.
 _install_deps: &install_deps |
   apt-get update
   apt-get install -y --no-install-recommends \
     ca-certificates git cmake ninja-build \
-    gcc g++ clang libclang-rt-dev \
+    gcc g++ clang libclang-rt-dev llvm \
     pkg-config python3 \
     libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
     libx11-dev libxext-dev libxrandr-dev \
@@ -128,6 +130,7 @@ steps:
     image: debian:trixie
     environment:
       ASAN_OPTIONS: detect_leaks=1
+      ASAN_SYMBOLIZER_PATH: /usr/bin/llvm-symbolizer
     commands:
       - *install_deps
       - git submodule update --init --recursive

@@ -52,8 +52,11 @@ void forma_nuklear_effect_bridge_clear(void) {
 static const struct forma_effect_marker *forma_effect_marker_lookup(nk_handle handle) {
     const struct forma_effect_marker *key = handle.ptr;
     if (!forma_effect_index_sorted) {
-        qsort(forma_effect_index, forma_effect_index_count,
-              sizeof(*forma_effect_index), forma_effect_marker_addr_cmp);
+        /* 0/1 элемент отсортированы тривиально; при count==0 base==NULL, а
+         * qsort объявляет первый аргумент nonnull (UBSan). */
+        if (forma_effect_index_count > 1)
+            qsort(forma_effect_index, forma_effect_index_count,
+                  sizeof(*forma_effect_index), forma_effect_marker_addr_cmp);
         forma_effect_index_sorted = true;
     }
     size_t lo = 0, hi = forma_effect_index_count;

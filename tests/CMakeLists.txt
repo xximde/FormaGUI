@@ -73,6 +73,7 @@ set(FORMA_TESTS_WHITEBOX
     test_dynamic_tree
     test_effect_markers
     test_effect_render
+    test_effect_bridge_empty_lookup
     test_event_core
     test_event_lifetime
     test_event_semantics
@@ -144,6 +145,29 @@ foreach(t IN LISTS FORMA_TESTS_WHITEBOX)
     add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     set_tests_properties(${t} PROPERTIES TIMEOUT 300)
 endforeach()
+
+# --- P1 §6: внешний доказательный воспроизводитель SDL3+GL ------------------
+# Бинарник линкует ТОЛЬКО SDL3 — ни одного TU FormaGUI. Жизненный цикл
+# (окно + GL 3.3 контекст + destroy) воспроизводит Mesa-утечку libGLX_mesa
+# без FormaGUI: под LSan процесс обязан завершиться ненулевым кодом (23),
+# поэтому тест регистрируется с WILL_FAIL и остаётся «зелёным» ровно пока
+# внешняя утечка воспроизводится. Если Mesa/SDL перестанут течь, тест
+# начнёт падать и напомнит снять WILL_FAIL и пересмотреть suppression.
+# Отказ жизненного цикла SDL тоже даёт ненулевой exit — его отличают по
+# печати "repro: FAIL" в логе. Регистрируется только в sanitizer-сборках
+# на Linux (Windows: нет Mesa/LSan; gcc-пресеты: без LSan).
+if(NOT WIN32 AND FORMA_SANITIZE_ADDRESS)
+    add_executable(test_sdl_gl_external_repro test_sdl_gl_external_repro.c)
+    target_link_libraries(test_sdl_gl_external_repro PRIVATE ${FORMA_SDL_TARGET})
+    forma_target_flags(test_sdl_gl_external_repro)
+    forma_link_sanitizers(test_sdl_gl_external_repro)
+    forma_copy_runtime_dlls(test_sdl_gl_external_repro)
+    add_test(NAME test_sdl_gl_external_repro
+        COMMAND test_sdl_gl_external_repro
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(test_sdl_gl_external_repro
+        PROPERTIES TIMEOUT 120 WILL_FAIL TRUE)
+endif()
 
 # --- B02: переносимый свип отказов аллокатора ------------------------------
 # Тест линкуется с -Wl,--wrap=malloc/calloc/realloc/free (GNU ld/lld: MinGW,
@@ -406,6 +430,12 @@ if(FORMA_SANITIZE_ADDRESS)
         list(APPEND FORMA_SDK_DEPS_LIST "clang_rt.asan_dynamic*")
     else()
         list(APPEND FORMA_SDK_DEPS_LIST "libclang_rt.asan*")
+        # ELF: полный clangrt-рантайм линкуется в исполняемый SDK-потребитель
+        # статически и тянет в его DT_NEEDED раскрутчик стека (libgcc_s.so.1)
+        # и resolver ASan-интерцепторов (libresolv.so.2). libformagui.so.1
+        # остаётся чистой: forma_sdk_deps_dll зелёный в том же прогоне
+        # sanitize-CI. Release-сборка в этот список не попадает.
+        list(APPEND FORMA_SDK_DEPS_LIST "libgcc_s.so.1" "libresolv.so.2")
     endif()
 endif()
 

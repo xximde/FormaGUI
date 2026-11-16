@@ -27003,7 +27003,10 @@ NK_INTERN void nk_textedit_layout_row(struct nk_text_edit_row *r, struct nk_text
 	nk_rune unicode;
 	const char *remaining;
 	int len = nk_str_len_char(&edit->string);
-	const char *end = nk_str_get_const(&edit->string) + len;
+	/* nk_str_get_const возвращает NULL для пустой строки; NULL + 0 - UB
+	 * (UBSan pointer-overflow), end остаётся NULL. */
+	const char *end = nk_str_get_const(&edit->string);
+	if (end) end += len;
 	const char *text = nk_str_at_const(&edit->string, line_start_id, &unicode, &l);
 	const struct nk_vec2 size = nk_text_calculate_text_bounds(font,
 		text, (int)(end - text), row_height, &remaining, 0, &glyphs, NK_STOP_ON_NEW_LINE);
@@ -27043,7 +27046,9 @@ NK_INTERN int nk_textedit_locate_coord(struct nk_text_edit *edit, float x, float
 	float base_y = 0;
 	int i = 0;
 	const char *begin = nk_str_get_const(&edit->string);
-	const char *end_all = begin + nk_str_len_char(&edit->string);
+	/* NULL + 0 - UB (UBSan pointer-overflow); для пустой строки end_all
+	 * остаётся NULL и не используется (цикл `while (i < n)` не выполняется). */
+	const char *end_all = begin ? begin + nk_str_len_char(&edit->string) : 0;
 	const char *text = begin; /* начало строки с руной i */
 
 	r.x0 = r.x1 = 0;

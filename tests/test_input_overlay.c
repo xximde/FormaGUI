@@ -198,6 +198,8 @@ static int test_foreign_input_unblocked(void) {
 	forma_window_render(window);
 	if (!forma_test_text_is(inputs[0], "ok")) { forma_window_destroy(window); return 20; }
 
+	/* Popup user-owned: окно его не уничтожает (контракт forma_popup.h). */
+	forma_popup_destroy(popup);
 	forma_window_destroy(window);
 	return 0;
 }
@@ -239,6 +241,7 @@ static int test_covered_input_no_focus(void) {
 	forma_window_render(window);
 	if (!forma_test_text_is(inputs[2], "")) { forma_window_destroy(window); return 39; }
 
+	forma_popup_destroy(popup);
 	forma_window_destroy(window);
 	return 0;
 }
@@ -302,6 +305,7 @@ static int test_active_input_no_caret_through_panel(void) {
 	forma_window_render(window);
 	if (!forma_test_text_is(inputs[1], "helloqzy")) { forma_window_destroy(window); return 53; }
 
+	forma_popup_destroy(popup);
 	forma_window_destroy(window);
 	return 0;
 }
@@ -339,6 +343,7 @@ static int test_input_behind_modal_no_keyboard(void) {
 	forma_window_render(window);
 	if (!forma_test_text_is(inputs[1], "y")) { forma_window_destroy(window); return 69; }
 
+	forma_popup_destroy(modal);
 	forma_window_destroy(window);
 	return 0;
 }
@@ -389,6 +394,7 @@ static int test_input_inside_modal_and_restore(void) {
 	forma_window_render(window);
 	if (!forma_test_text_is(inputs[1], "yw")) { forma_window_destroy(window); return 83; }
 
+	forma_popup_destroy(modal);
 	forma_window_destroy(window);
 	return 0;
 }

@@ -58,16 +58,20 @@ static void pa_free(nk_handle handle, void *ptr) {
 	struct poison_alloc *a = (struct poison_alloc *)handle.ptr;
 	int idx = pa_find(a, ptr);
 	if (idx >= 0) {
-		/* Отравляем и оставляем блок живым (утечка по дизайну): чтение
-		 * по устаревшему указателю даёт NaN и ловится проверкой
-		 * конечности. */
+		/* Отравляем и оставляем блок живым до конца теста: чтение по
+		 * устаревшему указателю даёт NaN и ловится проверкой конечности.
+		 * Запись не удаляется из трекера - pa_free_all освободит её после
+		 * всех проверок, чтобы тест не оставлял утечек. */
 		memset(ptr, 0xFF, a->sizes[idx]);
-		a->ptrs[idx] = a->ptrs[a->count - 1];
-		a->sizes[idx] = a->sizes[a->count - 1];
-		a->count--;
 		return;
 	}
 	free(ptr);
+}
+
+static void pa_free_all(struct poison_alloc *a) {
+	for (int i = 0; i < a->count; i++)
+		free(a->ptrs[i]);
+	a->count = 0;
 }
 
 static float stub_width(nk_handle handle, float height, const char *text, int len) {
@@ -173,6 +177,7 @@ int main(void) {
 	if (count < 3) return 18;
 
 	nk_free(&ctx);
+	pa_free_all(&pa);
 	printf("test_nuklear_a02_build_before_begin: PASS\n");
 	return 0;
 }

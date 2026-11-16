@@ -5,9 +5,11 @@
  * одним проходом указателя.
  *
  * Reference в тесте - дословная копия прежней реализации (str_at_const +
- * get_width + nk_str_rune_at). Для корпуса (ASCII/кириллица/CJK/эмодзи/
- * invalid UTF-8/многострочные с пустыми и завершающими строками) тройка
- * координат x,y обязана давать идентичный индекс каретки бит-в-бит.
+ * get_width + nk_str_rune_at). Для корпуса (пустая строка/ASCII/кириллица/
+ * CJK/эмодзи/invalid UTF-8/многострочные с пустыми и завершающими строками)
+ * тройка координат x,y обязана давать идентичный индекс каретки бит-в-бит.
+ * Пустой edit дополнительно прогоняет click/drag/клавиши: до исправления
+ * layout_row и locate_coord выполняли `NULL + 0` (UBSan pointer-overflow).
  * Тайминг long single-line (4000 рун) и multi-line (80 строк) печатается
  * для обоих путей.
  *
@@ -91,6 +93,7 @@ struct b09_case {
 };
 
 static struct b09_case b09_cases[] = {
+	{"empty", ""},
 	{"ascii", "Hello, World! 123"},
 	{"cyrillic", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82, \xD0\xBC\xD0\xB8\xD1\x80"},
 	{"cjk", "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E \xE6\xBC\xA2\xE5\xAD\x97"},
@@ -235,6 +238,54 @@ int main(void) {
 		double t_new = b09_now_ms() - t0;
 		printf("b09 multi(80x50): ref=%.3f ms new=%.3f ms (%d calls each)\n",
 			t_ref, t_new, iters * (int)(sizeof(ys)/sizeof(ys[0])));
+		b09_teardown();
+	}
+
+	/* Пустой edit: locate_coord/click/drag обязаны возвращать 0, клавиши
+	 * (включая пути find_charpos -> layout_row) не должны двигать курсор.
+	 * До исправления layout_row/locate_coord вычисляли `NULL + 0` -
+	 * UBSan pointer-overflow на nk_str_get_const(...)==NULL пустой строки. */
+	{
+		static const float xs_empty[] = {-2.0f, 0.0f, 8.0f, 1000.0f};
+		static const enum nk_keys keys[] = {
+			NK_KEY_UP, NK_KEY_DOWN,
+			NK_KEY_TEXT_LINE_START, NK_KEY_TEXT_LINE_END
+		};
+		b09_setup("");
+		for (size_t xi = 0; xi < sizeof(xs_empty)/sizeof(xs_empty[0]); xi++) {
+			int r_new = nk_textedit_locate_coord(&b09_edit, xs_empty[xi], 8.0f, &b09_font, b09_row_height);
+			checks++;
+			if (r_new != 0) {
+				printf("b09 empty: FAIL locate_coord x=%f new=%d\n", xs_empty[xi], r_new);
+				fails++;
+			}
+		}
+		nk_textedit_click(&b09_edit, 40.0f, 8.0f, &b09_font, b09_row_height);
+		checks++;
+		if (b09_edit.cursor != 0) { printf("b09 empty: FAIL click cursor=%d\n", b09_edit.cursor); fails++; }
+		nk_textedit_drag(&b09_edit, 40.0f, 8.0f, &b09_font, b09_row_height);
+		checks++;
+		if (b09_edit.cursor != 0 || b09_edit.select_start != 0 || b09_edit.select_end != 0) {
+			printf("b09 empty: FAIL drag cursor=%d sel=%d..%d\n",
+				b09_edit.cursor, b09_edit.select_start, b09_edit.select_end);
+			fails++;
+		}
+		for (size_t ki = 0; ki < sizeof(keys)/sizeof(keys[0]); ki++) {
+			nk_textedit_key(&b09_edit, keys[ki], nk_false, &b09_font, b09_row_height);
+			checks++;
+			if (b09_edit.cursor != 0) {
+				printf("b09 empty: FAIL key=%d cursor=%d\n", (int)keys[ki], b09_edit.cursor);
+				fails++;
+			}
+		}
+		/* single_line: UP/DOWN уходят в LEFT/RIGHT без find_charpos. */
+		b09_edit.single_line = nk_true;
+		nk_textedit_key(&b09_edit, NK_KEY_UP, nk_false, &b09_font, b09_row_height);
+		checks++;
+		if (b09_edit.cursor != 0) {
+			printf("b09 empty: FAIL single_line UP cursor=%d\n", b09_edit.cursor);
+			fails++;
+		}
 		b09_teardown();
 	}
 
