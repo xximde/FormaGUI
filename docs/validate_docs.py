@@ -540,10 +540,10 @@ def check_inventory(report: CheckReport, fix: bool = False) -> None:
     page = page_path.read_text(encoding="utf-8", newline="")
     failures_before = len(report.errors)
     if fix:
-        # Счётчики живут в исходнике pages/index.html (из него build_pages
+        # Счётчики живут в исходнике docs/pages/index.html (из него build_pages
         # пересобирает артефакт при каждой сборке) и в собранном артефакте:
         # правятся оба, иначе следующая сборка затирает правку артефакта.
-        fix_targets = [page_path, ROOT / "pages" / "index.html"]
+        fix_targets = [page_path, DOCS / "pages" / "index.html"]
         for target in fix_targets:
             if not target.is_file():
                 continue
