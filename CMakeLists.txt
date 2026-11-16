@@ -191,7 +191,14 @@ endfunction()
 
 function(forma_link_sanitizers target)
     if(TARGET forma_sanitizers)
-        target_link_libraries(${target} PRIVATE forma_sanitizers)
+        # $<BUILD_INTERFACE>: внутренняя INTERFACE-цель не входит в export set.
+        # У STATIC-библиотеки даже PRIVATE-зависимость попадает в интерфейс
+        # ($<LINK_ONLY:forma_sanitizers>) — install(EXPORT FormaGUITargets)
+        # без обёртки падает с "requires target forma_sanitizers that is not
+        # in any export set". В сборке флаги транслируются как раньше
+        # (библиотека инструментирована, тесты получают -fsanitize в линковку),
+        # в установленный SDK зависимость не попадает.
+        target_link_libraries(${target} PRIVATE $<BUILD_INTERFACE:forma_sanitizers>)
     endif()
 endfunction()
 
@@ -291,6 +298,16 @@ if(FORMA_BUILD_STATIC)
 
     forma_link_sanitizers(FormaGUIStatic)
     forma_target_flags(FormaGUIStatic)
+
+    # Сами флаги (не ссылка на внутреннюю forma_sanitizers — таргет не входит
+    # в export set) экспортируются потребителю SDK: статический потребитель
+    # сборки с ASan/UBSan обязан инструментировать свой код и линковать
+    # рантайм, иначе линковка падает с undefined __asan_*. SHARED-потребителям
+    # флаги не нужны: рантайм живёт внутри FormaGUI.dll/.so.
+    if(TARGET forma_sanitizers)
+        target_compile_options(FormaGUIStatic INTERFACE ${FORMA_SANITIZE_FLAGS})
+        target_link_options(FormaGUIStatic INTERFACE ${FORMA_SANITIZE_FLAGS})
+    endif()
 
     # Windows: импорт-библиотека SHARED-варианта называется
     # libFormaGUI.dll.a; у статической .a собственное имя, чтобы ни при

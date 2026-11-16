@@ -4,6 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include <forma/forma.h>
+#include "core/object/forma_object_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/window/forma_window_internal.h"
 
@@ -232,6 +233,7 @@ static int test_delete_from_callback(void) {
 	FormaRect bounds;
 	if (!forma_widget_get_bounds(g_sibling, &bounds)) { forma_window_destroy(window); return 5; }
 	float sibling_y = bounds.y;
+	FormaObjectId sibling_id = forma_object_id(&g_sibling->object);
 
 	/* Клик по killer (y 0..60): callback удаляет sibling (y 60..120) и child. */
 	forma_test_push_motion(400, 30);
@@ -242,9 +244,9 @@ static int test_delete_from_callback(void) {
 
 	if (g_clicks_b != 1) { forma_window_destroy(window); return 6; }
 
-	/* После commit sibling исчез: bounds недоступны, клик по его месту идёт мимо. */
+	/* После commit sibling исчез: узла нет в дереве, клик по его месту идёт мимо. */
 	forma_window_render(window);
-	if (forma_widget_get_bounds(g_sibling, &bounds)) { forma_window_destroy(window); return 8; }
+	if (forma_tree_find(&window->tree, sibling_id) != FORMA_NODE_INVALID) { forma_window_destroy(window); return 8; }
 	if (!forma_test_near(sibling_y, 60.0f)) { forma_window_destroy(window); return 9; }
 
 	forma_window_destroy(window);

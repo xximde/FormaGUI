@@ -41,3 +41,37 @@ CMakeUserPresets.json
 
 # Локальные конфиги инструментов
 opencode.json
+
+# Диагностические логи инструментов (git/GCM/ctest/ASan) — вне build/ тоже
+*.log
+
+# SDK publish-бридж: локальный путь к DOCS-Web конкретной машины
+# (publish_docsweb.py принимает явный --to, файл нужен только локально)
+docs/.publish-target
+
+# Результаты компиляции вне build/ (in-tree сборки, распакованные SDK)
+*.a
+*.lib
+*.obj
+*.pdb
+*.so
+*.so.*
+*.dylib
+
+# Core dumps — только корень репозитория (src/core/ — каталог исходников,
+# без корневой привязки правило игнорировало бы его новые файлы)
+/core
+/core.*
+
+# IDE и редакторы
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# CTest-выход при запуске из корня (канонический путь — внутри build/)
+/Testing/
+
+# Временные файлы редакторов
+*~

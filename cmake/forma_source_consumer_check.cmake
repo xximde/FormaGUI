@@ -11,7 +11,10 @@
 # CMakeLists.txt: демо и тесты FormaGUI в сборку потребителя не попадают.
 #
 # Аргументы: MODE, SOURCE_ROOT, CONSUMER_DIR, CONSUMER_BINARY_DIR,
-# GENERATOR, MAKE_PROGRAM, C_COMPILER, EXPECT_CONSUMERS (опционально).
+# GENERATOR, MAKE_PROGRAM, C_COMPILER, EXPECT_CONSUMERS (опционально),
+# CXX_COMPILER (опционально — тот же тулчейн, что у родительской сборки),
+# TOOLCHAIN_FILE (опционально — пробрасывается в consumer configure: без файла
+# cross-тулчейн теряет target/sysroot/flags).
 
 if(NOT DEFINED MODE OR NOT MODE MATCHES "^(subdir|fetchcontent)$")
     message(FATAL_ERROR "forma_source_consumer: MODE=${MODE} — ожидается subdir|fetchcontent")
@@ -23,6 +26,14 @@ foreach(v IN ITEMS SOURCE_ROOT CONSUMER_DIR CONSUMER_BINARY_DIR
     endif()
 endforeach()
 
+set(forma_sc_cxx "")
+if(CXX_COMPILER)
+    list(APPEND forma_sc_cxx -DCMAKE_CXX_COMPILER=${CXX_COMPILER})
+endif()
+set(forma_sc_toolchain "")
+if(TOOLCHAIN_FILE)
+    list(APPEND forma_sc_toolchain -DCMAKE_TOOLCHAIN_FILE=${TOOLCHAIN_FILE})
+endif()
 set(forma_sc_extra "")
 if(MODE STREQUAL "fetchcontent")
     list(APPEND forma_sc_extra
@@ -31,6 +42,11 @@ if(MODE STREQUAL "fetchcontent")
 else()
     list(APPEND forma_sc_extra -DFORMA_SOURCE_ROOT=${SOURCE_ROOT})
 endif()
+
+# Дерево сборки потребителя — одноразовое: устаревший CMakeCache из прежнего
+# запуска (с другим тулчейном) не перепроверяет компилятор и маскирует
+# переданные флаги. Повторный запуск обязан стартовать с чистого дерева.
+file(REMOVE_RECURSE "${CONSUMER_BINARY_DIR}")
 
 # ВАЖНО: в execute_process кавычки вокруг ${VAR} не снимаются — путь
 # передаётся без обрамляющих кавычек (см. forma_sdk_find_package_check.cmake).
@@ -41,6 +57,8 @@ execute_process(
         -G "${GENERATOR}"
         -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}
         -DCMAKE_C_COMPILER=${C_COMPILER}
+        ${forma_sc_cxx}
+        ${forma_sc_toolchain}
         -DCMAKE_BUILD_TYPE=Debug
         -DFORMA_INTEGRATION_MODE=${MODE}
         ${forma_sc_extra}

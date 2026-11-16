@@ -41,9 +41,8 @@ typedef struct {
 
 struct FormaPlatformFont {
 	struct nk_font *font;
-	/* P11: членство поколения — font_set проверяет owner+generation за O(1)
-	 * вместо прохода по массиву fonts. */
-	FormaPlatformWindow *owner;
+	/* P11: font_set проверяет членство указателя в текущем наборе и
+	 * generation; owner не хранится — чужой window-handle не входит в набор. */
 	uint64_t generation;
 };
 
@@ -494,7 +493,6 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 	for (size_t i = 0; i < count; i++) {
 		forma_platform_font_apply_scale(built[i], configs[i].size, raster_scale);
 		target[i].font = built[i];
-		target[i].owner = window;
 		target[i].generation = generation;
 	}
 	window->default_font = default_font;
@@ -553,11 +551,19 @@ bool forma_platform_font_set(FormaPlatformWindow *window, const FormaPlatformFon
 		return true;
 	}
 
+	/* Членство в текущем наборе — сравнением указателей, без разыменования:
+	 * handle прежнего поколения (после destroy/load) указывает в
+	 * освобождённый calloc-массив (см. forma_platform_fonts_rebuild), чтение
+	 * его полей было бы use-after-free. DPI-rebuild сохраняет массив — те же
+	 * указатели проходят членство, а устаревший generation отклоняется.
+	 * Чужой window-handle не входит в этот набор и отсекается здесь же. */
+	bool member = false;
+	for (size_t i = 0; i < window->font_count; i++) {
+		if (font == &window->fonts[i]) { member = true; break; }
+	}
+	if (!member) return false;
 	if (!font->font) return false;
-	/* P11: членство через поколение за O(1). Handle прежнего поколения
-	 * (после destroy/load/DPI-rebuild) отклоняется: slot мог быть занят
-	 * другим font нового набора. */
-	if (font->owner != window || font->generation != window->fonts_generation) return false;
+	if (font->generation != window->fonts_generation) return false;
 	nk_style_set_font(window->nk, &font->font->handle);
 	return true;
 }

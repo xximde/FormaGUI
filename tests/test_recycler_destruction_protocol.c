@@ -439,6 +439,7 @@ static int test_sticky_destroy_oom(void) {
 	}
 
 	FormaTree *tree = &g_window->tree;
+	FormaObjectId rec_id = forma_object_id(&rec->object);
 	forma_tree_mutation_scope_begin(tree);
 	for (int i = 0; i < 16; i++)
 		CHECK(forma_widget_detach(fillers[i]), 7, "filler detach queues mutation");
@@ -462,7 +463,7 @@ static int test_sticky_destroy_oom(void) {
 	bool third = forma_recycler_set_count(rec, 7);
 	CHECK(third == false, 14, "operation after accepted destroy request must be rejected");
 	forma_tree_mutation_scope_end(tree);
-	CHECK(forma_tree_find(tree, forma_object_id(&rec->object)) == FORMA_NODE_INVALID, 15, "deferred delete not committed");
+	CHECK(forma_tree_find(tree, rec_id) == FORMA_NODE_INVALID, 15, "deferred delete not committed");
 	CHECK(g_height_calls == 1, 16, "height_fn called during recovery");
 
 	forma_window_destroy(g_window);

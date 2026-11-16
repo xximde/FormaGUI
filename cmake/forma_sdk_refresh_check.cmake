@@ -11,7 +11,10 @@
 #
 # Аргументы: SOURCE_DIR, BINARY_DIR, PREFIX_OLD, PREFIX_NEW, CONSUMER_DIR,
 # CONSUMER_BINARY_DIR (база: рядом создаются <base>-old и <base>-new),
-# GENERATOR, MAKE_PROGRAM, C_COMPILER.
+# GENERATOR, MAKE_PROGRAM, C_COMPILER, CXX_COMPILER (опционально — тот же
+# тулчейн, что у родительской сборки), TOOLCHAIN_FILE (опционально —
+# пробрасывается в consumer configure: без файла cross-тулчейн теряет
+# target/sysroot/flags).
 
 foreach(v IN ITEMS SOURCE_DIR BINARY_DIR PREFIX_OLD PREFIX_NEW CONSUMER_DIR
         CONSUMER_BINARY_DIR GENERATOR MAKE_PROGRAM C_COMPILER)
@@ -20,7 +23,17 @@ foreach(v IN ITEMS SOURCE_DIR BINARY_DIR PREFIX_OLD PREFIX_NEW CONSUMER_DIR
     endif()
 endforeach()
 
-file(REMOVE_RECURSE "${PREFIX_OLD}" "${PREFIX_NEW}")
+set(forma_rf_cxx "")
+if(CXX_COMPILER)
+    list(APPEND forma_rf_cxx -DCMAKE_CXX_COMPILER=${CXX_COMPILER})
+endif()
+set(forma_rf_toolchain "")
+if(TOOLCHAIN_FILE)
+    list(APPEND forma_rf_toolchain -DCMAKE_TOOLCHAIN_FILE=${TOOLCHAIN_FILE})
+endif()
+
+file(REMOVE_RECURSE "${PREFIX_OLD}" "${PREFIX_NEW}"
+    "${CONSUMER_BINARY_DIR}-old" "${CONSUMER_BINARY_DIR}-new")
 
 function(forma_refresh_install prefix)
     execute_process(
@@ -43,6 +56,8 @@ function(forma_refresh_consumer prefix bin_dir)
             -G "${GENERATOR}"
             -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}
             -DCMAKE_C_COMPILER=${C_COMPILER}
+            ${forma_rf_cxx}
+            ${forma_rf_toolchain}
             -DCMAKE_PREFIX_PATH=${prefix}
             -DCMAKE_BUILD_TYPE=Debug
         RESULT_VARIABLE forma_rf_res

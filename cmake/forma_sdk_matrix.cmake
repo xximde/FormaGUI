@@ -21,7 +21,10 @@
 # GENERATOR, MAKE_PROGRAM, C_COMPILER, OPT_SHARED, OPT_STATIC, OPT_SDL_STATIC,
 # EXPECT_CONFIG_FAIL (опционально: комбинация должна быть отклонена на
 # configure), EXPECT_CONSUMERS (опционально: сколько consumer-exe должно
-# собраться из установленного пакета).
+# собраться из установленного пакета), CXX_COMPILER (опционально — тот же
+# тулчейн, что у родительской сборки), TOOLCHAIN_FILE (опционально —
+# пробрасывается в оба configure: без файла cross-тулчейн теряет
+# target/sysroot/flags).
 
 foreach(v IN ITEMS SOURCE_DIR BINARY_DIR PREFIX CONSUMER_DIR CONSUMER_BINARY_DIR
         GENERATOR MAKE_PROGRAM C_COMPILER OPT_SHARED OPT_STATIC OPT_SDL_STATIC)
@@ -29,6 +32,19 @@ foreach(v IN ITEMS SOURCE_DIR BINARY_DIR PREFIX CONSUMER_DIR CONSUMER_BINARY_DIR
         message(FATAL_ERROR "forma_sdk_matrix: не задан -D${v}")
     endif()
 endforeach()
+
+set(forma_mx_cxx "")
+if(CXX_COMPILER)
+    list(APPEND forma_mx_cxx -DCMAKE_CXX_COMPILER=${CXX_COMPILER})
+endif()
+set(forma_mx_toolchain "")
+if(TOOLCHAIN_FILE)
+    list(APPEND forma_mx_toolchain -DCMAKE_TOOLCHAIN_FILE=${TOOLCHAIN_FILE})
+endif()
+
+# Деревья одноразовые: устаревший CMakeCache из прежнего запуска (с другим
+# тулчейном) не перепроверяет компилятор и маскирует переданные флаги.
+file(REMOVE_RECURSE "${BINARY_DIR}" "${CONSUMER_BINARY_DIR}" "${PREFIX}")
 
 set(forma_mx_combo "SHARED=${OPT_SHARED} STATIC=${OPT_STATIC} SDL_STATIC=${OPT_SDL_STATIC}")
 
@@ -40,6 +56,8 @@ execute_process(
         -G "${GENERATOR}"
         -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}
         -DCMAKE_C_COMPILER=${C_COMPILER}
+        ${forma_mx_cxx}
+        ${forma_mx_toolchain}
         -DCMAKE_BUILD_TYPE=Debug
         -DFORMA_BUILD_SHARED=${OPT_SHARED}
         -DFORMA_BUILD_STATIC=${OPT_STATIC}
@@ -96,6 +114,8 @@ execute_process(
         -G "${GENERATOR}"
         -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}
         -DCMAKE_C_COMPILER=${C_COMPILER}
+        ${forma_mx_cxx}
+        ${forma_mx_toolchain}
         -DCMAKE_PREFIX_PATH=${PREFIX}
         -DCMAKE_BUILD_TYPE=Debug
     RESULT_VARIABLE forma_mx_res

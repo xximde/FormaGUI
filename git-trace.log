@@ -1,9 +1,0 @@
-11:17:54.678753 exec-cmd.c:266          trace: resolved executable dir: G:/Programs/win/Git/mingw64/bin
-11:17:54.684808 git.c:476               trace: built-in: git ls-remote origin HEAD
-11:17:54.685807 run-command.c:668       trace: run_command: GIT_DIR=.git git remote-https origin https://git.xximde.tech/xximde/FormaGUI.git
-11:17:54.685807 run-command.c:929       trace: start_command: git remote-https origin https://git.xximde.tech/xximde/FormaGUI.git
-11:17:54.694913 exec-cmd.c:266          trace: resolved executable dir: G:/Programs/win/Git/mingw64/libexec/git-core
-11:17:54.695913 git.c:771               trace: exec: git-remote-https origin https://git.xximde.tech/xximde/FormaGUI.git
-11:17:54.695913 run-command.c:668       trace: run_command: git-remote-https origin https://git.xximde.tech/xximde/FormaGUI.git
-11:17:54.698219 run-command.c:929       trace: start_command: git-remote-https origin https://git.xximde.tech/xximde/FormaGUI.git
-11:17:54.707236 exec-cmd.c:266          trace: resolved executable dir: G:/Programs/win/Git/mingw64/libexec/git-core

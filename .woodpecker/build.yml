@@ -46,6 +46,50 @@ when:
   - event: manual
 
 steps:
+  # Чистота репозитория: отслеживаемые артефакты, целность SDL-сабмодуля,
+  # покрытие .gitignore. Быстрая джоба — не требует сборки и SDL.
+  repo-hygiene:
+    image: debian:trixie
+    commands:
+      - |
+        set -eu
+        apt-get update >/dev/null
+        apt-get install -y --no-install-recommends git >/dev/null
+
+        # 1) Среди отслеживаемых файлов нет сборочных/диагностических артефактов.
+        #    allowlist — намеренные исключения; список должен оставаться явным.
+        allowed=""
+        artefact_re='(^|/)(build|dist|out|output|__pycache__|\.cache|Testing)(/|$)|\.(exe|dll|so(\.[0-9]+)?|dylib|a|lib|obj|o|pdb|pyc|log|dump|bak|tmp|orig|rej|swp|gcda|gcno|gcov|zip|tar|tgz|7z|bin|dat)$|(^|/)core(\.[0-9]+)?$'
+        junk=$(git ls-files | grep -E "$artefact_re" || true)
+        if [ -n "$allowed" ] && [ -n "$junk" ]; then
+          junk=$(echo "$junk" | grep -Ev "$allowed" || true)
+        fi
+        if [ -n "$junk" ]; then
+          echo "ERROR: build/diagnostic artifacts are tracked:"
+          echo "$junk"
+          exit 1
+        fi
+
+        # 2) SDL3 — сабмодуль (gitlink mode 160000), а не закоммиченные файлы.
+        bad=$(git ls-files -s vendor/SDL | grep -cv '^160000 ' || true)
+        if [ "$bad" != "0" ]; then
+          echo "ERROR: vendor/SDL contains tracked regular files:"
+          git ls-files -s vendor/SDL | grep -v '^160000 '
+          exit 1
+        fi
+        grep -q 'submodule "vendor/SDL"' .gitmodules
+
+        # 3) .gitignore покрывает типовые артефакты: новый файл не уйдёт в git.
+        for probe in build/x.o out.log app.exe libfoo.a libfoo.so foo.obj \
+                     foo.pdb __pycache__/m.pyc core.1234 docs/.publish-target; do
+          git check-ignore -q "$probe" || {
+            echo "ERROR: .gitignore does not cover: $probe"
+            exit 1
+          }
+        done
+
+        echo "repo-hygiene: tracked files clean, SDL3 is a submodule, .gitignore covers artifacts"
+
   gcc-debug:
     image: debian:trixie
     commands:
@@ -55,6 +99,13 @@ steps:
       - cmake --build --preset linux-debug
       - *test_env
       - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-debug --output-on-failure"
+      # Сборка и тесты не должны менять отслеживаемые файлы.
+      - |
+        if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+          echo "ERROR: build/test modified tracked files:"
+          git status --porcelain --untracked-files=no
+          exit 1
+        fi
 
   gcc-release:
     image: debian:trixie
@@ -65,6 +116,13 @@ steps:
       - cmake --build --preset linux-release
       - *test_env
       - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-release --output-on-failure"
+      # Сборка и тесты не должны менять отслеживаемые файлы.
+      - |
+        if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+          echo "ERROR: build/test modified tracked files:"
+          git status --porcelain --untracked-files=no
+          exit 1
+        fi
 
   clang-asan-ubsan:
     image: debian:trixie
@@ -77,3 +135,10 @@ steps:
       - cmake --build --preset linux-clang-sanitize
       - *test_env
       - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure"
+      # Сборка и тесты не должны менять отслеживаемые файлы.
+      - |
+        if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+          echo "ERROR: build/test modified tracked files:"
+          git status --porcelain --untracked-files=no
+          exit 1
+        fi

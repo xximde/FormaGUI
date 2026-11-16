@@ -9,6 +9,15 @@ steps:
       - |
         set -eu
         apt-get update
-        apt-get install -y --no-install-recommends gcc libc6-dev
+        apt-get install -y --no-install-recommends gcc libc6-dev git
+        python3 docs/build_pages.py
         python3 docs/build_search_index.py
         python3 docs/validate_docs.py
+        # Сгенерированная документация (docs/*.html, search-index, anchors)
+        # коммитится вместе с исходниками pages/: регенерация не должна
+        # отличаться от закоммиченного — иначе артефакты забыли пересобрать.
+        if [ -n "$(git status --porcelain --untracked-files=no -- docs)" ]; then
+          echo "ERROR: docs regeneration differs from committed files:"
+          git status --porcelain --untracked-files=no -- docs
+          exit 1
+        fi

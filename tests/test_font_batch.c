@@ -12,7 +12,7 @@
  * (последовательные forma_font_load перестраивают на каждый font), быть
  * транзакционной при отказе (пакет либо целиком, либо ничего) и
  * формировать handles, валидные только для текущего поколения набора:
- * handle прежнего поколения отклоняется forma_platform_font_set за O(1).
+ * handle прежнего поколения отклоняется forma_platform_font_set.
  *
  * Наблюдаемость — forma_platform_fonts_build_hook (счёт попыток build).
  */
@@ -179,7 +179,7 @@ static int test_destroy_active_font(void) {
 /* ---------- 4. Перекрёстные окна ---------- */
 /* Пропущено: FormaGUI поддерживает единственное нативное окно приложения
  * (forma_platform_window_create), второго окна публичный API не даёт.
- * Отказ чужих window-handles покрыт проверкой owner в forma_platform_font_set. */
+ * Отказ чужих window-handles покрыт проверкой членства в forma_platform_font_set. */
 
 int main(void) {
 	forma_platform_fonts_build_hook = hook_count;

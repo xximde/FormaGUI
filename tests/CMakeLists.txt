@@ -398,6 +398,17 @@ else()
     set(FORMA_SDK_DEPS_TOOL_OPT "-DREADELF=${FORMA_SDK_DEPS_TOOL}")
 endif()
 
+# SDK, собранный с ASan: FormaGUI.dll/.so импортируют clangrt-рантайм
+# (PE — clang_rt.asan_dynamic-x86_64.dll, ELF — libclang_rt.asan*.so).
+# Это ожидаемая зависимость sanitize-сборки, а не посторонний импорт.
+if(FORMA_SANITIZE_ADDRESS)
+    if(WIN32)
+        list(APPEND FORMA_SDK_DEPS_LIST "clang_rt.asan_dynamic*")
+    else()
+        list(APPEND FORMA_SDK_DEPS_LIST "libclang_rt.asan*")
+    endif()
+endif()
+
 if(FORMA_BUILD_SHARED AND FORMA_SDK_DEPS_TOOL)
     add_test(NAME forma_sdk_deps_dll
         COMMAND ${CMAKE_COMMAND}
@@ -442,6 +453,24 @@ if(FORMA_BUILD_STATIC)
         set_tests_properties(forma_sdk_deps_consumer_static PROPERTIES TIMEOUT 120)
     endif()
 
+# Потребители SDK и исходников собираются тем же C/C++ тулчейном, что и
+# родитель: без CXX-компилятора main.cpp-потребители получают системный g++,
+# несовместимый с clang-флагами SDL-подпроекта, а в sanitize-сборках у него
+# нет asan-рантайма. Тулчейн передаётся целиком: один путь компилятора не
+# несёт target/sysroot/flags — consumer configure у cross-тулчейна падает
+# ещё на проверке компилятора (clang по умолчанию берёт MSVC-flavor).
+# Блок стоит выше первого add_test, который эти переменные раскрывает.
+if(CMAKE_CXX_COMPILER)
+    set(FORMA_CONSUMER_CXX "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}")
+else()
+    set(FORMA_CONSUMER_CXX "")
+endif()
+if(CMAKE_TOOLCHAIN_FILE)
+    set(FORMA_CONSUMER_TOOLCHAIN "-DTOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
+else()
+    set(FORMA_CONSUMER_TOOLCHAIN "")
+endif()
+
     # Install + find_package roundtrip: полный цикл SDK (install →
     # find_package(FormaGUI) → линковка Shared и Static потребителем).
     add_test(NAME forma_sdk_install
@@ -457,6 +486,8 @@ if(FORMA_BUILD_STATIC)
             -DGENERATOR=${CMAKE_GENERATOR}
             -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
             -DC_COMPILER=${CMAKE_C_COMPILER}
+            ${FORMA_CONSUMER_CXX}
+            ${FORMA_CONSUMER_TOOLCHAIN}
             -P ${CMAKE_SOURCE_DIR}/cmake/forma_sdk_find_package_check.cmake)
     set_tests_properties(forma_sdk_find_package PROPERTIES
         DEPENDS forma_sdk_install
@@ -477,6 +508,8 @@ set(FORMA_SDK_MATRIX_COMMON
     -DGENERATOR=${CMAKE_GENERATOR}
     -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
     -DC_COMPILER=${CMAKE_C_COMPILER}
+    ${FORMA_CONSUMER_CXX}
+    ${FORMA_CONSUMER_TOOLCHAIN}
     -P ${CMAKE_SOURCE_DIR}/cmake/forma_sdk_matrix.cmake)
 
 add_test(NAME forma_sdk_matrix_guard
@@ -538,6 +571,8 @@ if(FORMA_BUILD_STATIC)
             -DGENERATOR=${CMAKE_GENERATOR}
             -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
             -DC_COMPILER=${CMAKE_C_COMPILER}
+            ${FORMA_CONSUMER_CXX}
+            ${FORMA_CONSUMER_TOOLCHAIN}
             -P ${CMAKE_SOURCE_DIR}/cmake/forma_sdk_refresh_check.cmake)
     set_tests_properties(forma_sdk_refresh PROPERTIES TIMEOUT 900)
 endif()
@@ -555,6 +590,8 @@ set(FORMA_SOURCE_CONSUMER_COMMON
     -DGENERATOR=${CMAKE_GENERATOR}
     -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
     -DC_COMPILER=${CMAKE_C_COMPILER}
+    ${FORMA_CONSUMER_CXX}
+    ${FORMA_CONSUMER_TOOLCHAIN}
     -P ${CMAKE_SOURCE_DIR}/cmake/forma_source_consumer_check.cmake)
 
 add_test(NAME forma_source_subdir

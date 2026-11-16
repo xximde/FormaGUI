@@ -394,6 +394,7 @@ static int test_popup_lifecycle(void) {
 
 	/* удаление хоста (owner) публичным API закрывает и убирает overlay */
 	FormaWidget *host = forma_popup_get_content(popup);
+	FormaObjectId host_id = forma_object_id(&host->object);
 	if (!forma_widget_delete(host)) return 12;
 	forma_window_render(window);
 	if (forma_popup_is_open(popup)) return 13;
@@ -403,7 +404,7 @@ static int test_popup_lifecycle(void) {
 	if (!forma_popup_destroy(popup)) return 14;
 	forma_window_render(window);
 	FormaTree *tree = &window->tree;
-	if (forma_tree_find(tree, forma_object_id(&host->object)) != FORMA_NODE_INVALID) return 15;
+	if (forma_tree_find(tree, host_id) != FORMA_NODE_INVALID) return 15;
 
 	if (g_main_clicks != 0) return 16;
 	forma_window_destroy(window);
