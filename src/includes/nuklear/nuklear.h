@@ -9310,6 +9310,17 @@ NK_API const char* nk_str_at_const(const struct nk_str *str, int pos, nk_rune *u
 
 	text = (char*)str->buffer.memory.ptr;
 	text_len = (int)str->buffer.allocated;
+	/* Пустая строка: декодер с clen==0 возвращает 0, цикл не выполняется
+	 * и функция возвращала бы text+0 (не NULL) с незаписанным *len.
+	 * Caller'ы вычисляют длины относительно nk_str_get_const (NULL для
+	 * пустой): layout_row получал мусорную (int)(end - text) - на PIE
+	 * положительную - и декодировал за пределами буфера (SegFault
+	 * test_nuklear_b09, Linux gcc Debug). */
+	if (!text || !text_len) {
+		*unicode = 0;
+		*len = 0;
+		return 0;
+	}
 	glyph_len = nk_utf_decode(text, unicode, text_len);
 	while (glyph_len) {
 		if (i == pos) {
@@ -27027,7 +27038,10 @@ NK_INTERN void nk_textedit_layout_row_at(struct nk_text_edit_row *r, struct nk_t
 	int glyphs = 0;
 	const char *remaining;
 	int len = nk_str_len_char(&edit->string);
-	const char *end = nk_str_get_const(&edit->string) + len;
+	/* NULL + 0 - UB (UBSan pointer-overflow); пустая строка сюда не доходит
+	 * (locate_coord зовёт только при n > 0), но контракт тот же, что в
+	 * layout_row. */
+	const char *end = len ? nk_str_get_const(&edit->string) + len : 0;
 	const struct nk_vec2 size = nk_text_calculate_text_bounds(font,
 		text, (int)(end - text), row_height, &remaining, 0, &glyphs, NK_STOP_ON_NEW_LINE);
 	(void)remaining;

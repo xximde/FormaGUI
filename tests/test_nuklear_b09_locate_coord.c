@@ -252,6 +252,20 @@ int main(void) {
 			NK_KEY_TEXT_LINE_START, NK_KEY_TEXT_LINE_END
 		};
 		b09_setup("");
+		/* at_const на пустой строке обязан вернуть NULL и записать *len=0
+		 * (консистентно с nk_str_get_const): не-NULL с незаписанным *len
+		 * давал layout_row мусорную (int)(end - text) и декодирование за
+		 * буфером (SegFault, Linux gcc PIE). */
+		{
+			nk_rune u = 12345;
+			int l = -1;
+			const char *p = nk_str_at_const(&b09_edit.string, 0, &u, &l);
+			checks++;
+			if (p != NULL || u != 0 || l != 0) {
+				printf("b09 empty: FAIL at_const p=%p u=%u l=%d\n", (void*)p, (unsigned)u, l);
+				fails++;
+			}
+		}
 		for (size_t xi = 0; xi < sizeof(xs_empty)/sizeof(xs_empty[0]); xi++) {
 			int r_new = nk_textedit_locate_coord(&b09_edit, xs_empty[xi], 8.0f, &b09_font, b09_row_height);
 			checks++;
