@@ -1,0 +1,39 @@
+# FormaGUI — сборка релизных артефактов Linux по тегу.
+# Запускается при публикации тега (v1.0.0 и далее): linux-release →
+# полный ctest → cpack. Pipeline — гейт сборки пакета на теге: релизные
+# TGZ-архивы собираются и верифицируются, но НЕ публикуются автоматически —
+# загрузка в Forgejo требует секретов репозитория, которых у проекта нет;
+# артефакт прикладывается к релизу вручную из build/linux-release
+# (FormaGUI-<версия>-linux-<архитектура>.tar.gz). Windows-архив остаётся
+# ручной процедурой: CI-агенты Woodpecker — только Linux
+# (см. README, «Дистрибутив SDK» в getting-started).
+
+# Общая установка зависимостей (дубликат _install_deps из build.yml —
+# YAML-якоря не действуют между файлами)
+_install_deps: &install_deps |
+  apt-get update
+  apt-get install -y --no-install-recommends \
+    ca-certificates git cmake ninja-build \
+    gcc g++ clang libclang-rt-dev \
+    pkg-config python3 \
+    libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+    libx11-dev libxext-dev libxrandr-dev \
+    libxcursor-dev libxi-dev libxtst-dev \
+    libwayland-dev libxkbcommon-dev \
+    libxinerama-dev libxfixes-dev libxss-dev \
+    libasound2-dev libpulse-dev libdbus-1-dev \
+    libudev-dev xvfb xauth
+
+when:
+  - event: tag
+
+steps:
+  linux-release-artifacts:
+    image: debian:trixie
+    commands:
+      - *install_deps
+      - git submodule update --init --recursive
+      - cmake --preset linux-release
+      - cmake --build --preset linux-release
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a ctest --preset linux-release --output-on-failure
+      - cd build/linux-release && cpack && ls -l FormaGUI-*.tar.gz

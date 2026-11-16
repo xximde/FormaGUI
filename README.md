@@ -72,7 +72,7 @@ find_package(FormaGUI CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE FormaGUI::Static)
 ```
 
-Публичные заголовки самодостаточны: типов Nuklear/GLAD/SDL в них нет, поэтому устанавливается только `include/forma`. Работает и `add_subdirectory` с корнем репозитория. Если один из вариантов отключён (`FORMA_BUILD_SHARED=OFF` / `FORMA_BUILD_STATIC=OFF`), экспорт содержит только реально собранные targets.
+Публичные заголовки самодостаточны: типов Nuklear/GLAD/SDL в них нет, поэтому устанавливается только `include/forma`. Работает и `add_subdirectory` с корнем репозитория (и `FetchContent`): при подключении как подпроекта демо и тесты FormaGUI в сборку потребителя не попадают. Если один из вариантов отключён (`FORMA_BUILD_SHARED=OFF` / `FORMA_BUILD_STATIC=OFF`), экспорт содержит только реально собранные targets. Обновление существующего проекта до новой версии — submodule, FetchContent, SDK и DLL — описано в разделе «Обновление» документации (`docs/pages/getting-started.html`).
 
 ## Дистрибутив SDK
 

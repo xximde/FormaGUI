@@ -1110,6 +1110,15 @@ static void forma_platform_frame_process_event(FormaPlatformWindow *window, SDL_
 struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
 	if (!window || !window->nk) return NULL;
 
+	/* X11: SDL_SetWindowSize/SetWindowPosition асинхронны — запрос уходит на
+	 * сервер без flush и применяется лишь когда очередь вывода сбросится
+	 * (обычно при следующей отрисовке), поэтому первый после изменения
+	 * размера кадр строится по старой геометрии. Sync до pump применяет
+	 * ожидающие геометрические операции: layout читает актуальный размер
+	 * уже в этом кадре. На бэкендах без SyncWindow (Windows) SDL_SyncWindow
+	 * — мгновенный no-op. */
+	SDL_SyncWindow(window->handle);
+
 	Uint64 current_ticks = SDL_GetTicks();
 	Uint64 elapsed_ticks = current_ticks - window->last_frame_ticks;
 	window->last_frame_ticks = current_ticks;

@@ -3,7 +3,9 @@
 # Release blocker для 1.0.0:
 # GCC Debug, GCC Release, Clang ASan/UBSan.
 
-# Общая установка зависимостей
+# Общая установка зависимостей.
+# dbus — dbus-run-session (session bus для SDL_SetWindowProgressState);
+# xdotool — парковка курсора Xvfb перед прогоном тестов.
 _install_deps: &install_deps |
   apt-get update
   apt-get install -y --no-install-recommends \
@@ -16,7 +18,24 @@ _install_deps: &install_deps |
     libwayland-dev libxkbcommon-dev \
     libxinerama-dev libxfixes-dev libxss-dev \
     libasound2-dev libpulse-dev libdbus-1-dev \
-    libudev-dev xvfb xauth
+    libudev-dev xvfb xauth \
+    dbus xdotool
+
+# Провижининг тестового окружения под Xvfb (контейнер — не десктоп):
+#   ~/.config/user-dirs.dirs — иначе SDL_GetUserFolder(DOCUMENTS)
+#     возвращает NULL (fallback SDL есть только для DESKTOP);
+#   XDG_RUNTIME_DIR — обязателен Wayland-пробе SDL, без него libwayland
+#     пишет ошибку на каждую инициализацию видеодрайвера;
+#   dbus-run-session — session bus: без него DBUS_ApplyWindowProgress
+#     возвращает false и SDL_SetWindowProgressState падает;
+#   xdotool mousemove 99999 99999 — курсор в угол экрана. Xvfb стартует
+#     с курсором в центре: первое окно теста (800x600 в (0,0)) оказывается
+#     под ним, map/focus порождают ambient mouse motion, который попадает
+#     в поток событий FormaGUI и ломает строгие проверки количества
+#     событий (test_drag).
+_test_env: &test_env |
+  mkdir -p /tmp/xdg-runtime && chmod 700 /tmp/xdg-runtime
+  mkdir -p ~/.config && printf 'XDG_DOCUMENTS_DIR="$HOME/Documents"\n' > ~/.config/user-dirs.dirs
 
 when:
   - event: push
@@ -32,7 +51,8 @@ steps:
       - git submodule update --init --recursive
       - cmake --preset linux-debug
       - cmake --build --preset linux-debug
-      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a ctest --preset linux-debug --output-on-failure
+      - *test_env
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-debug --output-on-failure"
 
   gcc-release:
     image: debian:trixie
@@ -41,7 +61,8 @@ steps:
       - git submodule update --init --recursive
       - cmake --preset linux-release
       - cmake --build --preset linux-release
-      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a ctest --preset linux-release --output-on-failure
+      - *test_env
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-release --output-on-failure"
 
   clang-asan-ubsan:
     image: debian:trixie
@@ -52,4 +73,5 @@ steps:
       - git submodule update --init --recursive
       - cmake --preset linux-clang-sanitize
       - cmake --build --preset linux-clang-sanitize
-      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a ctest --preset linux-clang-sanitize --output-on-failure
+      - *test_env
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure"

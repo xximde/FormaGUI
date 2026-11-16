@@ -16,6 +16,15 @@
 - Тестирование: 3 новых CTest-теста (`test_platform_system`, `test_drop_events`, `test_window_desktop`); всего 107 тестов CTest.
 - Документация: 4 новых заголовка (29 public headers, 216 функций); api.html (4 раздела заголовков, типы, callbacks, enum-значения), configurations.html (FormaTrayConfig, FormaTrayEntryConfig, FormaFileDialogConfig), счётчики index.html, валидатор — 13/13 PASSED.
 
+### Установка и обновление (подготовка 1.0.0)
+
+- Корневой CMakeLists: демо, тесты и CPack-цели собираются только при верхнеуровневой конфигурации (`PROJECT_IS_TOP_LEVEL`); при подключении FormaGUI как подпроекта (`add_subdirectory`/FetchContent) в сборку потребителя попадает только библиотека с SDL3, а `BUILD_TESTING` родительского проекта FormaGUI не задаёт и не меняет.
+- FormaGUIConfig: SDL3-пакет ищется строго рядом с FormaGUI (`find_dependency` c `PATHS <libdir>/cmake/SDL3 NO_DEFAULT_PATH`) — чужой SDL3 из другого префикса к статическому потребителю не подмешивается; если SDL3-цель уже определена в проекте потребителя, конфигурация не переопределяет её (find_dependency пропускается) и предупреждает о смешении сборок SDL3.
+- Комментарий ABI-политики в `forma_version.h` приведён в соответствие с фактическими гарантиями: SOVERSION различает только мажорные версии, FormaGUI.dll на Windows безверсионна, замена библиотеки без пересборки не поддерживается; runtime-проверка — `forma_version()`.
+- Тесты: 3 новых интеграционных CTest-сценария — `forma_sdk_refresh` (обновление SDK в отдельном префиксе: install в старый/новый, повторный install поверх того же префикса, пересборка потребителя против нового префикса, старый префикс нетронут), `forma_source_subdir` и `forma_source_fetchcontent` (подключение из исходников как подпроекта; FetchContent — из локального checkout без обращения к сети).
+- Документация: раздел «Обновление FormaGUI» в getting-started (submodule, FetchContent, SDK/find_package, замена DLL, различия Windows/Linux, откат, runtime-проверка версии).
+- CI: новый `.woodpecker/release.yml` — linux-release сборка, полный ctest и cpack при публикации тега; артефакт прикладывается к релизу вручную (upload в Forgejo требует секретов, которых у проекта нет).
+
 ### Декларативный слой
 
 - Узловое свойство `.font` у `FUI_*`-дескрипторов: шрифт назначается виджету прямо в описании дерева через `forma_widget_set_font` (NULL — не менять; шрифт чужого Window — `FORMA_UI_ERR_PROPERTY`). Наследования от контейнеров нет, `.font` в конфигурациях виджетов не появился; загрузка шрифтов остаётся императивной (`forma_font_load`/`forma_font_load_many`).

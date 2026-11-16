@@ -6,7 +6,8 @@
 #
 # PE: имена зависимостей берутся из `objdump -p` ("DLL Name:"), сравнение
 #     регистронезависимое; элемент ALLOWED с '*' трактуется как префикс.
-# ELF: имена берутся из `readelf -d` (DT_NEEDED), сравнение точное.
+# ELF: имена берутся из `readelf -d` (DT_NEEDED), сравнение также
+#     регистронезависимое (паттерны и имена приводятся к нижнему регистру).
 # Нарушение — фатальная ошибка скрипта (ctest-тест падает), не предупреждение.
 
 if(NOT MODE OR NOT FILE)
@@ -47,6 +48,7 @@ elseif(MODE STREQUAL "ELF")
     string(REGEX MATCHALL "\\(NEEDED\\)[^\r\n]*" forma_deps_lines "${forma_deps_raw}")
     foreach(_l ${forma_deps_lines})
         string(REGEX REPLACE ".*\\[(.*)\\].*" "\\1" _n "${_l}")
+        string(TOLOWER "${_n}" _n)
         list(APPEND FORMA_DEPS "${_n}")
     endforeach()
 else()

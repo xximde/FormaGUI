@@ -374,6 +374,8 @@ if(WIN32)
         kernel32.dll user32.dll gdi32.dll shell32.dll advapi32.dll
         ole32.dll oleaut32.dll imm32.dll version.dll winmm.dll
         setupapi.dll opengl32.dll "api-ms-win-crt-*")
+    # SDK-потребитель импортирует саму FormaGUI.dll.
+    set(FORMA_SDK_DEPS_SELF "formagui.dll")
     if(CMAKE_OBJDUMP)
         set(FORMA_SDK_DEPS_TOOL "${CMAKE_OBJDUMP}")
     else()
@@ -385,6 +387,9 @@ else()
     set(FORMA_SDK_DEPS_LIST
         "ld-linux-*" "libc.so*" "libm.so*" "libdl.so*" "libpthread.so*"
         "librt.so*" "libGL.so*" "libEGL.so*")
+    # SDK-потребитель получает DT_NEEDED libFormaGUI.so.1 — это сама
+    # библиотека, а не посторонняя зависимость.
+    set(FORMA_SDK_DEPS_SELF "libformagui.so*")
     if(CMAKE_READELF)
         set(FORMA_SDK_DEPS_TOOL "${CMAKE_READELF}")
     else()
@@ -414,7 +419,7 @@ if(FORMA_BUILD_SHARED AND FORMA_SDK_DEPS_TOOL)
             -DMODE=${FORMA_SDK_DEPS_MODE}
             ${FORMA_SDK_DEPS_TOOL_OPT}
             -DFILE=$<TARGET_FILE:sdk_consumer_shared>
-            "-DALLOWED=${FORMA_SDK_DEPS_LIST};formagui.dll"
+            "-DALLOWED=${FORMA_SDK_DEPS_LIST};${FORMA_SDK_DEPS_SELF}"
             -P ${CMAKE_SOURCE_DIR}/cmake/forma_check_runtime_deps.cmake)
     set_tests_properties(forma_sdk_deps_consumer_shared PROPERTIES TIMEOUT 120)
 endif()
@@ -513,3 +518,57 @@ add_test(NAME forma_sdk_matrix_static_only
         -DOPT_SHARED=OFF -DOPT_STATIC=ON -DOPT_SDL_STATIC=OFF
         ${FORMA_SDK_MATRIX_COMMON})
 set_tests_properties(forma_sdk_matrix_static_only PROPERTIES TIMEOUT 1800)
+
+# --- Обновление SDK в отдельном префиксе -------------------------------------
+# Рецепт «Обновление» из документации: потребитель переключается со старого
+# префикса на новый, повторный install поверх того же префикса не ломает
+# пакет, старый префикс остаётся нетронутым (путь отката). Цикл:
+# install(PREFIX_OLD) → consumer → install(PREFIX_NEW) → install(PREFIX_NEW)
+# повторно → consumer из PREFIX_NEW.
+
+if(FORMA_BUILD_STATIC)
+    add_test(NAME forma_sdk_refresh
+        COMMAND ${CMAKE_COMMAND}
+            -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
+            -DBINARY_DIR=${CMAKE_BINARY_DIR}
+            -DPREFIX_OLD=${CMAKE_BINARY_DIR}/sdk-refresh-old
+            -DPREFIX_NEW=${CMAKE_BINARY_DIR}/sdk-refresh-new
+            -DCONSUMER_DIR=${CMAKE_CURRENT_SOURCE_DIR}/sdk_find_package_consumer
+            -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-refresh-consumer
+            -DGENERATOR=${CMAKE_GENERATOR}
+            -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+            -DC_COMPILER=${CMAKE_C_COMPILER}
+            -P ${CMAKE_SOURCE_DIR}/cmake/forma_sdk_refresh_check.cmake)
+    set_tests_properties(forma_sdk_refresh PROPERTIES TIMEOUT 900)
+endif()
+
+# --- Подключение из исходников: add_subdirectory и FetchContent --------------
+# FormaGUI как подпроект потребителя, без установленного SDK; демо и тесты
+# при этом в сборку потребителя не попадают (гейтинг PROJECT_IS_TOP_LEVEL
+# в корневом CMakeLists.txt). FetchContent работает из локального checkout
+# без обращения к сети: FETCHCONTENT_SOURCE_DIR_FORMAGUI указывает на корень
+# репозитория, FETCHCONTENT_FULLY_DISCONNECTED=ON запрещает загрузку.
+
+set(FORMA_SOURCE_CONSUMER_COMMON
+    -DSOURCE_ROOT=${CMAKE_SOURCE_DIR}
+    -DCONSUMER_DIR=${CMAKE_CURRENT_SOURCE_DIR}/source_integration_consumer
+    -DGENERATOR=${CMAKE_GENERATOR}
+    -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+    -DC_COMPILER=${CMAKE_C_COMPILER}
+    -P ${CMAKE_SOURCE_DIR}/cmake/forma_source_consumer_check.cmake)
+
+add_test(NAME forma_source_subdir
+    COMMAND ${CMAKE_COMMAND}
+        -DMODE=subdir
+        -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-source-subdir
+        -DEXPECT_CONSUMERS=2
+        ${FORMA_SOURCE_CONSUMER_COMMON})
+set_tests_properties(forma_source_subdir PROPERTIES TIMEOUT 1800)
+
+add_test(NAME forma_source_fetchcontent
+    COMMAND ${CMAKE_COMMAND}
+        -DMODE=fetchcontent
+        -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-source-fetchcontent
+        -DEXPECT_CONSUMERS=2
+        ${FORMA_SOURCE_CONSUMER_COMMON})
+set_tests_properties(forma_source_fetchcontent PROPERTIES TIMEOUT 1800)

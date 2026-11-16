@@ -5,12 +5,51 @@ include(CMakeFindDependencyMacro)
 # FormaGUITargets.cmake в конце проверяет, что все транзитивные импортируемые
 # targets уже определены, поэтому SDL3 нужно найти ДО включения targets,
 # а не после. SDL3 нужен только потребителям FormaGUI::Static (INTERFACE
-# транслирует SDL3::SDL3-static; в SHARED-варианте SDL спрятан внутри DLL
-# и потребителю не требуется). SDL3-пакет ставится рядом в том же префиксе.
+# транслирует SDL3-цель, вариант зафиксирован при сборке SDK; в SHARED-варианте
+# SDL спрятан внутри DLL и потребителю не требуется).
 set(FORMAGUI_HAS_STATIC @FORMA_CONFIG_HAS_STATIC@)
 
 if(FORMAGUI_HAS_STATIC)
-    find_dependency(SDL3 CONFIG)
+    set(FORMAGUI_SDL_STATIC @FORMA_CONFIG_SDL_STATIC@)
+    if(FORMAGUI_SDL_STATIC)
+        set(FORMAGUI_SDL_TARGET SDL3::SDL3-static)
+    else()
+        set(FORMAGUI_SDL_TARGET SDL3::SDL3-shared)
+    endif()
+
+    if(TARGET ${FORMAGUI_SDL_TARGET})
+        # SDL3-цель уже определена: потребитель сам нашёл SDL3-пакет или
+        # собирает SDL3 как подпроект. Повторное включение SDL3-пакета упало
+        # бы на дубликате импортированной цели, поэтому find_dependency
+        # пропускается. Сборка FormaGUI::Static выполнена против SDL3 из
+        # того же SDK-префикса; чужая сборка SDL3 (другой префикс, версия
+        # или опции) может оказаться несовместимой — предупреждение указывает
+        # на источник риска.
+        message(WARNING
+            "FormaGUI: target ${FORMAGUI_SDL_TARGET} is already defined before FormaGUIConfig ran. "
+            "FormaGUI::Static is built against the SDL3 shipped in the same SDK prefix; "
+            "a foreign SDL3 (other prefix/build) may be incompatible. "
+            "Use the SDL3 package from the FormaGUI SDK prefix.")
+    else()
+        # SDL3 ищется строго рядом с FormaGUI (<libdir>/cmake/SDL3): SDK ставит
+        # SDL3-пакет в тот же префикс (SDL_INSTALL при FORMA_BUILD_STATIC=ON),
+        # поэтому соседний каталог существует всегда. Поиск без системных путей
+        # исключает подмешивание чужого SDL3 (vcpkg, собственная сборка
+        # потребителя) из другого префикса: FormaGUI::Static линкуется с той
+        # сборкой SDL3, с которой SDK собран, а чужая может отличаться
+        # версией или опциями.
+        set(FORMAGUI_SDL3_DIR "${CMAKE_CURRENT_LIST_DIR}/../SDL3")
+        if(NOT EXISTS "${FORMAGUI_SDL3_DIR}/SDL3Config.cmake")
+            message(FATAL_ERROR
+                "FormaGUI: SDL3 package not found beside FormaGUI (expected at \"${FORMAGUI_SDL3_DIR}\"). "
+                "FormaGUI::Static requires the SDL3 package installed by the same SDK. "
+                "Reinstall the FormaGUI SDK (FORMA_BUILD_STATIC=ON installs SDL3 beside it) "
+                "or point CMAKE_PREFIX_PATH at a prefix containing both packages.")
+        endif()
+        find_dependency(SDL3 CONFIG
+            PATHS "${FORMAGUI_SDL3_DIR}"
+            NO_DEFAULT_PATH)
+    endif()
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/FormaGUITargets.cmake")

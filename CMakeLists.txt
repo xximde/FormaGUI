@@ -276,12 +276,18 @@ if(FORMA_BUILD_STATIC)
     target_compile_definitions(FormaGUIStatic PUBLIC FORMA_STATIC)
 
     # Статическая библиотека обязана транслировать зависимости конечному
-    # приложению: SDL3 (статический), GL и системные библиотеки SDL.
+    # приложению: SDL3 (статический), GL и системные библиотеки SDL. На
+    # non-Windows добавляется libm: математика FormaGUI (exp в шейдере
+    # гауссова блюра, round/floor в отрисовке) иначе даёт неустранимый
+    # undefined reference to exp@GLIBC, когда SDL3 линкуется динамически и
+    # её интерфейс не тянет libm ("DSO missing from command line"). На
+    # Windows математические функции живут в msvcrt — отдельной библиотеки
+    # нет.
     target_link_libraries(FormaGUIStatic
         PUBLIC
             ${FORMA_SDL_TARGET}
             $<$<PLATFORM_ID:Windows>:opengl32>
-            $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+            $<$<NOT:$<PLATFORM_ID:Windows>>:GL;m>)
 
     forma_link_sanitizers(FormaGUIStatic)
     forma_target_flags(FormaGUIStatic)
@@ -298,14 +304,21 @@ if(FORMA_BUILD_STATIC)
 endif()
 
 # --- Демо и тесты ---------------------------------------------------------
+# Только для верхнеуровневой сборки. Когда FormaGUI подключается как
+# подпроект (add_subdirectory / FetchContent), PROJECT_IS_TOP_LEVEL=FALSE:
+# демо и тесты в сборку потребителя не попадают, а include(CTest) не
+# выполняется — BUILD_TESTING родительского проекта FormaGUI не задаёт и
+# не меняет.
 
-if(FORMA_BUILD_DEMOS)
+if(FORMA_BUILD_DEMOS AND PROJECT_IS_TOP_LEVEL)
     add_subdirectory(demos)
 endif()
 
-include(CTest)
-if(BUILD_TESTING)
-    add_subdirectory(tests)
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
+    if(BUILD_TESTING)
+        add_subdirectory(tests)
+    endif()
 endif()
 
 # --- Install: публичный пакет FormaGUI ------------------------------------
@@ -341,10 +354,14 @@ install(EXPORT FormaGUITargets
     NAMESPACE FormaGUI::
     DESTINATION ${FORMA_INSTALL_CMAKEDIR})
 
-# Флаг подставляется в FormaGUIConfig: включает find_dependency(SDL3) для
-# потребителей FormaGUI::Static (см. комментарий в FormaGUIConfig.cmake.in).
+# Флаги подставляются в FormaGUIConfig: FORMA_CONFIG_HAS_STATIC включает
+# find_dependency(SDL3) для потребителей FormaGUI::Static; FORMA_CONFIG_SDL_
+# STATIC указывает, на какую импортированную цель SDL3 ссылается INTERFACE
+# (SDL3::SDL3-static или SDL3::SDL3-shared) — конфиг проверяет наличие
+# именно её и не переопределяет SDL3-цели, уже определённые потребителем.
 if(FORMA_BUILD_STATIC)
     set(FORMA_CONFIG_HAS_STATIC TRUE)
+    set(FORMA_CONFIG_SDL_STATIC "${FORMA_SDL_STATIC}")
 endif()
 
 configure_package_config_file(
@@ -384,4 +401,8 @@ set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 set(CPACK_PACKAGE_FILE_NAME
     "FormaGUI-${PROJECT_VERSION}-${FORMA_CPACK_SYSTEM}-${CMAKE_SYSTEM_PROCESSOR}")
 
-include(CPack)
+# CPack — упаковка SDK FormaGUI: операция верхнеуровневой сборки. В роли
+# подпроекта FormaGUI не создаёт package-цели в проекте потребителя.
+if(PROJECT_IS_TOP_LEVEL)
+    include(CPack)
+endif()
