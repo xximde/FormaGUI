@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Проверяет статическую документацию FormaGUI средствами стандартной библиотеки."""
+"""Проверяет статическую документацию FormaGUI средствами стандартной библиотеки.
+
+Запуск: python3 docs/validate_docs.py [--fix]
+  --fix — перед проверкой перезаписывает счётчики Inventory в index.html
+          актуальными значениями (числовые слоты; структурные расхождения
+          остаются ошибками).
+"""
 
 from __future__ import annotations
 
@@ -37,11 +43,14 @@ class CheckReport:
     warnings: list[str] = field(default_factory=list)
     passed: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    fixed: list[str] = field(default_factory=list)
 
     def error(self, check: str, detail: str) -> None:
         self.errors.append(f"{check}: {detail}")
 
     def show(self) -> None:
+        for item in self.fixed:
+            print("FIXED:", item)
         for item in self.passed:
             print("PASSED:", item)
         for item in self.skipped:
@@ -497,8 +506,14 @@ def check_c_examples(documents: dict[Path, DocumentParser], report: CheckReport)
         report.passed.append(f"C syntax: GCC проверил {checked} фрагментов (полные примеры и обрывки кода)")
 
 
-def check_inventory(report: CheckReport) -> None:
-    """Сверяет публикуемые счётчики с текущим деревом исходников."""
+def check_inventory(report: CheckReport, fix: bool = False) -> None:
+    """Сверяет публикуемые счётчики с текущим деревом исходников.
+
+    fix=True перед проверкой перезаписывает числовые слоты счётчиков в
+    исходнике pages/index.html и собранном артефакте docs/index.html
+    (структурные расхождения — новые модули, отсутствующие слоты —
+    остаются ошибками проверки).
+    """
     source_dirs = (ROOT / "src" / "core", ROOT / "src" / "rendering", ROOT / "src" / "shaders", ROOT / "src" / "platform")
     c_files = sorted(path for directory in source_dirs for path in directory.rglob("*.c"))
     c_files.append(ROOT / "demos" / "basic" / "main.c")
@@ -520,8 +535,26 @@ def check_inventory(report: CheckReport) -> None:
         "public headers": len(headers),
         "тестов": len(tests),
     }
-    page = (DOCS / "index.html").read_text(encoding="utf-8")
+    # newline="": файл LF-only, без перевода окончаний при чтении/записи.
+    page_path = DOCS / "index.html"
+    page = page_path.read_text(encoding="utf-8", newline="")
     failures_before = len(report.errors)
+    if fix:
+        # Счётчики живут в исходнике pages/index.html (из него build_pages
+        # пересобирает артефакт при каждой сборке) и в собранном артефакте:
+        # правятся оба, иначе следующая сборка затирает правку артефакта.
+        fix_targets = [page_path, ROOT / "pages" / "index.html"]
+        for target in fix_targets:
+            if not target.is_file():
+                continue
+            target_text = target.read_text(encoding="utf-8", newline="")
+            target_text, fixed_slots = fix_inventory_counters(target_text, expected, exported, inline)
+            if fixed_slots:
+                target.write_text(target_text, encoding="utf-8", newline="")
+                report.fixed.extend(
+                    f"Inventory: {target.relative_to(ROOT).as_posix()} {item}" for item in fixed_slots
+                )
+        page = page_path.read_text(encoding="utf-8", newline="")
     for label, value in expected.items():
         shown = f"{value:,}".replace(",", " ")
         pattern = rf"<strong>{re.escape(shown)}</strong>{re.escape(label)}"
@@ -558,10 +591,60 @@ def module_files(directory: Path, roots: tuple[str, ...], singletons: tuple[str,
     return files
 
 
+def lines_of(files: list[Path]) -> int:
+    return sum(len(path.read_text(encoding="utf-8", errors="replace").splitlines()) for path in files)
+
+
+def fix_inventory_counters(
+    page: str, expected: dict[str, int], exported: int, inline: int
+) -> tuple[str, list[str]]:
+    """Перезаписывает числовые слоты index.html актуальными значениями.
+
+    Слот считается найденным, только если паттерн совпал ровно один раз:
+    неоднозначные совпадения не трогаются и остаются ошибками проверки.
+    """
+    fixed: list[str] = []
+    result = page
+
+    def replace_unique(pattern: str, replacement: str, label: str) -> None:
+        nonlocal result
+        new, count = re.subn(pattern, replacement, result)
+        if count != 1:
+            return
+        if new != result:
+            fixed.append(label)
+        result = new
+
+    for label, value in expected.items():
+        shown = f"{value:,}".replace(",", " ")
+        replace_unique(
+            rf"<strong>[0-9 ]+</strong>{re.escape(label)}",
+            f"<strong>{shown}</strong>{label}",
+            f"{label} -> {shown}")
+
+    split = f"{exported} + {inline}"
+    replace_unique(
+        r"<strong>[0-9 ]+ \+ [0-9 ]+</strong>exported \+ inline",
+        f"<strong>{split}</strong>exported + inline",
+        f"exported + inline -> {split}")
+
+    for label, roots, singletons in MODULE_GROUPS:
+        files = module_files(ROOT, roots, singletons)
+        shown = f"{len(files)} / {lines_of(files):,}".replace(",", " ")
+        replace_unique(
+            rf"<tr><td>{re.escape(label)}</td><td>[0-9]+ / [0-9 ]+</td>",
+            f"<tr><td>{label}</td><td>{shown}</td>",
+            f"модуль «{label}» -> {shown}")
+
+    return result, fixed
+
+
 def check_inventory_modules(page: str, c_files: list[Path], report: CheckReport) -> None:
-    """Таблица модулей на index.html обязана сходиться с деревом исходников и с общим счётчиком строк."""
-    def lines_of(files: list[Path]) -> int:
-        return sum(len(path.read_text(encoding="utf-8", errors="replace").splitlines()) for path in files)
+    """Таблица модулей на index.html обязана сходиться с деревом исходников и с общим счётчиком строк.
+
+    Числовые слоты строк модулей при fix=True уже перезаписаны в
+    check_inventory (fix_inventory_counters); здесь только проверка.
+    """
 
     counted: set[Path] = set()
     for label, roots, singletons in MODULE_GROUPS:
@@ -782,6 +865,7 @@ def check_nav(report: CheckReport) -> None:
 
 
 def main() -> int:
+    fix = "--fix" in sys.argv[1:]
     report = CheckReport()
     try:
         documents = parse_documents(report)
@@ -792,7 +876,7 @@ def main() -> int:
         check_config_reference(report)
         check_javascript(report)
         check_asset_links(report)
-        check_inventory(report)
+        check_inventory(report, fix=fix)
         check_c_examples(documents, report)
         check_example_identifiers(documents, report)
         check_enum_values(report)

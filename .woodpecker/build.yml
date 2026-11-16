@@ -5,7 +5,9 @@
 
 # Общая установка зависимостей.
 # dbus — dbus-run-session (session bus для SDL_SetWindowProgressState);
-# xdotool — парковка курсора Xvfb перед прогоном тестов.
+# xdotool — парковка курсора Xvfb перед прогоном тестов;
+# libayatana-appindicator3-1 — runtime для SDL tray на Linux (SDL dlopen-ит
+#   libayatana-appindicator3.so.1, без него SDL_CreateTray возвращает NULL).
 _install_deps: &install_deps |
   apt-get update
   apt-get install -y --no-install-recommends \
@@ -19,7 +21,7 @@ _install_deps: &install_deps |
     libxinerama-dev libxfixes-dev libxss-dev \
     libasound2-dev libpulse-dev libdbus-1-dev \
     libudev-dev xvfb xauth \
-    dbus xdotool
+    dbus xdotool libayatana-appindicator3-1
 
 # Провижининг тестового окружения под Xvfb (контейнер — не десктоп):
 #   ~/.config/user-dirs.dirs — иначе SDL_GetUserFolder(DOCUMENTS)

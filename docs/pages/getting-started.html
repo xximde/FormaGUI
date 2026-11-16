@@ -38,7 +38,7 @@ cmake --install build/windows-release --prefix C:/SDK/FormaGUI-1.0.1</code></pre
                     <h4>Проверка версии во время выполнения</h4>
                     <pre><code>#include &lt;forma/forma.h&gt;
 
-static int forma_check_loaded_version(void) {
+static int check_loaded_version(void) {
     /* FORMA_VERSION описывает заголовки, forma_version() — фактическую
      * загруженную библиотеку. Несовпадение major — несовместимый ABI. */
     if (forma_version() != FORMA_VERSION) {

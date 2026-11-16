@@ -5226,6 +5226,12 @@ window.FORMA_SEARCH_INDEX = [
     "url": "getting-started.html#sdk-package"
   },
   {
+    "title": "Обновление FormaGUI",
+    "text": "Обновление FormaGUI",
+    "kind": "Раздел",
+    "url": "getting-started.html#updating"
+  },
+  {
     "title": "Использование без CMake",
     "text": "Использование без CMake",
     "kind": "Раздел",

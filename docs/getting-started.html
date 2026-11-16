@@ -81,6 +81,39 @@ ctest --preset windows-debug</code></pre>
                     <div class="callout warning"><strong>Единый список исходников — корневой <code>CMakeLists.txt</code>.</strong> Все 42 translate units заданы явно, без glob-поиска: новый <code>.c</code>-файл добавляется в список <code>FORMA_LIBRARY_SOURCES</code> в корневом <code>CMakeLists.txt</code>, иначе он молча не попадёт в сборку ни на одной платформе.</div>
                     <h3 id="sdk-package">Дистрибутив SDK</h3>
                     <p>Готовый архив пакуется CPack из той же конфигурации (ZIP на Windows, TGZ на Linux): <code>cmake --preset windows-release</code>, сборка, <code>ctest --preset windows-release</code> и затем <code>cd build/windows-release &amp;&amp; cpack</code>. Результат — <code>FormaGUI-&lt;версия&gt;-windows-AMD64.zip</code>. В архиве: заголовки <code>include/forma</code> и <code>include/SDL3</code>, <code>bin/FormaGUI.dll</code>, <code>lib/libFormaGUI.dll.a</code>; при сборке по умолчанию (<code>FORMA_BUILD_STATIC=ON</code>) рядом ставятся <code>lib/libFormaGUIStatic.a</code>, <code>lib/libSDL3.a</code>, CMake-пакеты <code>lib/cmake/FormaGUI</code> и <code>lib/cmake/SDL3</code>, <code>lib/pkgconfig/sdl3.pc</code> и лицензия SDL3 (при <code>FORMA_SDL_STATIC=OFF</code> — ещё и <code>bin/SDL3.dll</code>). Комбинация <code>FORMA_BUILD_STATIC=OFF</code> + <code>FORMA_SDL_STATIC=OFF</code> не поддерживается: конфигурация падает с явной ошибкой, потому что установленный SDK не доставляет рантайм-зависимость разделяемой библиотеки. Исходников, тестов и демок в архиве нет. Архив переносим: распаковывать можно в любую директорию, CMake-пакеты резолвят пути относительно себя (исключение — <code>sdl3.pc</code>: его префикс фиксируется при установке, что стандартно для pkg-config).</p>
+                    <h3 id="updating">Обновление FormaGUI</h3>
+                    <p>Версия фиксируется тегом <code>vX.Y.Z</code> в репозитории, состав изменений — в <code>CHANGELOG.md</code>. Пересборка обязательна: двоичная совместимость между релизами не декларируется (политика ABI — в комментарии <code>forma_version.h</code>), потребитель обязан собираться с заголовками той же минорной версии, с которой собрана библиотека. FormaGUI приносит собственную копию SDL3 (submodule <code>vendor/SDL</code>): она обновляется вместе с фреймворком, вторая сборка SDL3 в тот же процесс не подключается.</p>
+                    <div class="callout warning"><strong>Замена библиотеки без пересборки не поддерживается.</strong> Подмена <code>FormaGUI.dll</code> или <code>libFormaGUI.so</code> из другой версии проходит незаметно: имя DLL на Windows безверсионно, Linux-SONAME <code>libFormaGUI.so.1</code> различает только мажор. Защита — пересборка с заголовками своей минорной версии и runtime-проверка <code>forma_version()</code>.</div>
+                    <h4>Git submodule</h4>
+                    <pre><code>git -C FormaGUI fetch --tags
+git -C FormaGUI checkout v1.0.1
+git -C FormaGUI submodule update --init --recursive
+git add FormaGUI
+git commit -m "Bump FormaGUI to v1.0.1"</code></pre>
+                    <p><code>submodule update --init --recursive</code> синхронизирует SDL3 с gitlink'ом новой версии. Затем пересборка и <code>ctest --preset windows-debug</code> (или linux-пресет): обновление считается применённым только после зелёного прогона тестов.</p>
+                    <h4>FetchContent</h4>
+                    <p>Замените <code>GIT_TAG</code> в <code>FetchContent_Declare(FormaGUI ...)</code> на новый тег (или SHA) и пересоберите: загрузка обновляет submodule SDL3 вместе с репозиторием, закрепление SHA равнозначно тегу.</p>
+                    <h4>Установленный SDK (find_package)</h4>
+                    <pre><code>cmake --preset windows-release
+cmake --build build/windows-release
+ctest --preset windows-release
+cmake --install build/windows-release --prefix C:/SDK/FormaGUI-1.0.1</code></pre>
+                    <p>В проекте потребителя обновите <code>CMAKE_PREFIX_PATH</code> на новый префикс и пересоберите приложение. Каждый релиз ставится в собственный префикс: повторная установка поверх того же префикса работает (regression-тест <code>forma_sdk_refresh</code>), но не удаляет заголовки, исчезнувшие из новой версии, а на Linux оставляет прежний <code>libFormaGUI.so.1.0.0</code> рядом с новой библиотекой. SDL3-пакет ставится рядом с FormaGUI и ищется только в том же префиксе (FormaGUIConfig): чужой SDL3 из другого префикса к статическому потребителю не подмешивается; если SDL3-цели уже определены в проекте, конфигурация предупреждает об этом.</p>
+                    <h4>Windows и Linux</h4>
+                    <p>Windows: <code>FormaGUI.dll</code> кладётся рядом с exe — после пересборки из <code>bin/</code> нового SDK; имя безверсионно, соответствие проверяется только <code>forma_version()</code> в рантайме. Linux: <code>libFormaGUI.so.1</code> — симлинк на <code>libFormaGUI.so.&lt;версия&gt;</code>; при установке поверх того же префикса симлинк переключается на новую библиотеку, старый файл остаётся; при отдельном префиксе ничего не переключается — потребитель линкуется с тем, что нашёл в <code>CMAKE_PREFIX_PATH</code>.</p>
+                    <h4>Откат</h4>
+                    <p>Submodule: <code>git -C FormaGUI checkout v1.0.0</code> и пересборка. FetchContent: вернуть прежний <code>GIT_TAG</code>. SDK: вернуть <code>CMAKE_PREFIX_PATH</code> на прежний префикс — обновление его не затрагивало, либо распаковать сохранённый архив прошлой версии. DLL: восстановить <code>FormaGUI.dll</code> из архива той версии, с которой приложение пересобрано.</p>
+                    <h4>Проверка версии во время выполнения</h4>
+                    <pre><code>#include &lt;forma/forma.h&gt;
+
+static int check_loaded_version(void) {
+    /* FORMA_VERSION описывает заголовки, forma_version() — фактическую
+     * загруженную библиотеку. Несовпадение major — несовместимый ABI. */
+    if (forma_version() != FORMA_VERSION) {
+        return 1;
+    }
+    return 0;
+}</code></pre>
                     <h3 id="no-cmake">Использование без CMake</h3>
                     <p>Нужны только заголовки и библиотеки из архива — исходники FormaGUI, Nuklear, GLAD и SDL не требуются. Проверенные команды GCC (MinGW-w64):</p>
                     <pre><code>gcc -std=c17 -I&lt;sdk&gt;/include app.c -L&lt;sdk&gt;/lib -lFormaGUI -o app.exe
