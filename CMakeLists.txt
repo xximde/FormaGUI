@@ -245,6 +245,20 @@ if(FORMA_BUILD_SHARED)
     forma_link_sanitizers(FormaGUI)
     forma_target_flags(FormaGUI)
 
+    # ELF (clang на Linux): рантайм санитайзеров встраивается только в exe —
+    # в -shared идёт лишь asan_static-клей, __asan_*/__ubsan_* остаются UND в
+    # .so и разрешаются из инструментированного exe (--export-dynamic).
+    # Не-инструментированный потребитель .so падает на линковке с undefined
+    # reference to __asan_init, поэтому флаги экспортируются в интерфейс —
+    # как у FormaGUIStatic. PE (Windows): рантайм целиком внутри
+    # FormaGUI.dll, потребителю флаги не нужны (и вредны: линковка потянула
+    # бы clangrt-dll, которой нет в deployment потребителя). Экспорт только
+    # в sanitize-сборке: Release SDK не навязывает потребителю ничего.
+    if(TARGET forma_sanitizers AND NOT WIN32)
+        target_compile_options(FormaGUI INTERFACE ${FORMA_SANITIZE_FLAGS})
+        target_link_options(FormaGUI INTERFACE ${FORMA_SANITIZE_FLAGS})
+    endif()
+
     # GCC резолвит _Thread_local через emutls: без этого флага FormaGUI.dll
     # импортирует libgcc_s_seh-1.dll (единственный сторонний runtime), а .so
     # получает libgcc_s.so.1 в DT_NEEDED. Флаг PRIVATE: политика линковки
@@ -300,10 +314,11 @@ if(FORMA_BUILD_STATIC)
     forma_target_flags(FormaGUIStatic)
 
     # Сами флаги (не ссылка на внутреннюю forma_sanitizers — таргет не входит
-    # в export set) экспортируются потребителю SDK: статический потребитель
-    # сборки с ASan/UBSan обязан инструментировать свой код и линковать
-    # рантайм, иначе линковка падает с undefined __asan_*. SHARED-потребителям
-    # флаги не нужны: рантайм живёт внутри FormaGUI.dll/.so.
+    # в export set) экспортируются потребителю SDK: потребитель сборки с
+    # ASan/UBSan обязан инструментировать свой код и линковать рантайм, иначе
+    # линковка падает с undefined __asan_*. Для Static это верно и на PE, и на
+    # ELF (undefined __asan_* есть в .a в обоих случаях); для Shared флаги
+    # экспортируются в его блоке выше и только на ELF.
     if(TARGET forma_sanitizers)
         target_compile_options(FormaGUIStatic INTERFACE ${FORMA_SANITIZE_FLAGS})
         target_link_options(FormaGUIStatic INTERFACE ${FORMA_SANITIZE_FLAGS})
