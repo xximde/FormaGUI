@@ -155,7 +155,10 @@ endforeach()
 # начнёт падать и напомнит снять WILL_FAIL и пересмотреть suppression.
 # Отказ жизненного цикла SDL тоже даёт ненулевой exit — его отличают по
 # печати "repro: FAIL" в логе. Регистрируется только в sanitizer-сборках
-# на Linux (Windows: нет Mesa/LSan; gcc-пресеты: без LSan).
+# на Linux (Windows: нет Mesa/LSan; gcc-пресеты: без LSan). Родитель
+# подтверждает Mesa-сигнатуру в дочернем процессе с LSAN_OPTIONS без
+# suppressions — тест красный, если Mesa перестала течь (сигнал снять
+# tests/sanitizers/lsan_mesa.supp) или жизненный цикл SDL деградировал.
 if(NOT WIN32 AND FORMA_SANITIZE_ADDRESS)
     add_executable(test_sdl_gl_external_repro test_sdl_gl_external_repro.c)
     target_link_libraries(test_sdl_gl_external_repro PRIVATE ${FORMA_SDL_TARGET})
@@ -166,7 +169,22 @@ if(NOT WIN32 AND FORMA_SANITIZE_ADDRESS)
         COMMAND test_sdl_gl_external_repro
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     set_tests_properties(test_sdl_gl_external_repro
-        PROPERTIES TIMEOUT 120 WILL_FAIL TRUE)
+        PROPERTIES TIMEOUT 120)
+endif()
+
+# Контроль detection при активном Mesa suppression: дочерние режимы того
+# же бинарника порождают утечку приложения / heap-buffer-overflow /
+# невыровненную загрузку, родитель требует сигнатуры в выводе. Зелёный
+# тест доказывает, что lsan_mesa.supp не скрывает ошибки памяти
+# приложения и LSan/ASan/UBSan живы.
+if(NOT WIN32 AND FORMA_SANITIZE_ADDRESS)
+    add_executable(test_lsan_control test_lsan_control.c)
+    forma_target_flags(test_lsan_control)
+    forma_link_sanitizers(test_lsan_control)
+    add_test(NAME test_lsan_control
+        COMMAND test_lsan_control
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(test_lsan_control PROPERTIES TIMEOUT 120)
 endif()
 
 # --- B02: переносимый свип отказов аллокатора ------------------------------

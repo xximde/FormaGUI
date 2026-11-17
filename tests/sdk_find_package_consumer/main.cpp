@@ -21,10 +21,13 @@
 namespace {
 
 bool check_config_macros() {
+	/* В C++ фабрики возвращают указатель на временный, живущий до конца
+	 * полного выражения: копируем структуру в том же выражении
+	 * (инициализаторе), значения читаем уже из копии. */
 	if (![] {
-		const FormaWindowConfig *wc = forma_window_config(
+		const FormaWindowConfig wc = *forma_window_config(
 			.title = "cpp", .width = 1280, .height = 720, .resizable = true);
-		return wc && wc->width == 1280 && wc->title != NULL;
+		return wc.width == 1280 && wc.title != NULL;
 	}()) return false;
 
 	if (!forma_box_config(
@@ -33,10 +36,10 @@ bool check_config_macros() {
 		.spacing = forma_metric(8.0f))) return false;
 
 	if (![] {
-		const FormaInputConfig *ic = forma_input_config(
+		const FormaInputConfig ic = *forma_input_config(
 			.text = "hello", .placeholder = "ph",
 			.width = forma_size_fill(), .height = forma_size_fixed(40.0f));
-		return ic && ic->text != NULL;
+		return ic.text != NULL;
 	}()) return false;
 
 	if (!forma_constraints(
@@ -65,7 +68,13 @@ bool check_fui_macros() {
 	 * const-объектом (обычный паттерн FUI_COMPONENT — static const). */
 	static const FormaUIComponent k_component = {NULL, NULL};
 	if (![] {
-		const FormaUINode *root = FUI_BOX(
+		/* Временные FormaUINode и FormaUIChildren умирают в конце полного
+		 * выражения: копируем узел и children одной лямбдой — вызов,
+		 * разыменования и копии происходят в одном полном выражении. */
+		struct Snapshot { FormaUINode node; FormaUIChildren children; };
+		const Snapshot snap = [](const FormaUINode *n) {
+			return Snapshot{*n, *n->children};
+		}(FUI_BOX(
 			.box = forma_box_config(
 				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 				.width = forma_size_fill(), .height = forma_size_fill()),
@@ -74,16 +83,15 @@ bool check_fui_macros() {
 				FUI_INPUT(.input = forma_input_config(
 					.text = "", .width = forma_size_fill(),
 					.height = forma_size_fixed(40.0f))),
-				FUI_COMPONENT(&k_component)));
-		return root && root->kind == FORMA_UI_BOX &&
-			root->children && root->children->count == 3;
+				FUI_COMPONENT(&k_component))));
+		return snap.node.kind == FORMA_UI_BOX && snap.children.count == 3;
 	}()) return false;
 
 	if (![] {
-		const FormaUINode *single = FUI_LABEL(
+		const FormaUINode single = *FUI_LABEL(
 			.label = forma_label_config(.text = "Solo"),
 			.pos_x = forma_pos_center(0.5f), .weight = 1.0f, .margin = 2.0f);
-		return single && single->kind == FORMA_UI_LABEL;
+		return single.kind == FORMA_UI_LABEL;
 	}()) return false;
 	return true;
 }

@@ -137,7 +137,12 @@ steps:
       - cmake --preset linux-clang-sanitize
       - cmake --build --preset linux-clang-sanitize
       - *test_env
-      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure"
+      # LSAN_OPTIONS=suppressions — только узкая внешняя Mesa-утечка
+      # (leak:libGLX_mesa.so.0, см. tests/sanitizers/lsan_mesa.supp):
+      # reproduce-канарейка переопределяет LSAN_OPTIONS в дочернем
+      # процессе, а test_lsan_control доказывает, что утечки приложения
+      # продолжают обнаруживаться при активном файле.
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime LSAN_OPTIONS="suppressions=$PWD/tests/sanitizers/lsan_mesa.supp" xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure"
       # Сборка и тесты не должны менять отслеживаемые файлы.
       - |
         if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
