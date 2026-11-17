@@ -3,6 +3,7 @@
 
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
+#include <forma/forma_popup.h>
 #include <forma/forma_window.h>
 
 #include "core/resources/forma_font_internal.h"
@@ -61,6 +62,13 @@ static void forma_window_cleanup(FormaWindow *window) {
 	/* После drop очереди: отброшенные доставочные задачи tray не выполнятся,
 	 * pump внутри cleanup отсутствует - принудительное уничтожение безопасно. */
 	forma_tray_window_cleanup(window);
+	/* Popup-компоненты уничтожаются штатным forma_popup_destroy до
+	 * overlays/tree/event-очистки: он снимает overlay, content-поддерево
+	 * (дерево вне кадра удаляет немедленно), mouse-observer и window-подписку,
+	 * освобождая записи реестра popups_head. Окно уничтожается вне render -
+	 * overlays.rendering false, deferred-путь не задействуется, структура
+	 * popup освобождается сразу. */
+	while (window->popups_head) (void)forma_popup_destroy(window->popups_head);
 	forma_overlay_destroy(&window->overlays);
 	forma_tree_destroy(&window->tree);
 	forma_screen_manager_destroy_all(window);
@@ -101,10 +109,12 @@ fail:
 void forma_window_destroy(FormaWindow *window) {
 	FORMA_THREAD_REJECT_VOID();
 	if (!window) return;
-	if (window->render_depth || window->tree.visit_depth || window->tree.mutation_scope_depth) {
+	if (window->render_depth || window->tree.visit_depth || window->tree.mutation_scope_depth ||
+		window->task_drain_depth) {
 		/* T2: destroy_pending читается worker-потоками в forma_window_post
 		 * под task_lock - запись синхронна с ним, иначе пост проскочит
-		 * закрывающееся окно. */
+		 * закрывающееся окно. T3: drain-фаза задач откладывает destroy так
+		 * же - задача не освобождает окно под ногами flush. */
 		forma_platform_lock_acquire(window->task_lock);
 		window->destroy_pending = true;
 		forma_platform_lock_release(window->task_lock);
@@ -212,7 +222,27 @@ static void forma_window_flush_tasks(FormaWindow *window);
 
 void forma_window_render(FormaWindow *window) {
 	FORMA_THREAD_REJECT_VOID();
-	if (!window || !window->platform || !window->open || window->destroy_pending || window->render_depth) return;
+	if (!window || !window->platform || !window->open || window->destroy_pending ||
+		window->render_depth || window->task_drain_depth) return;
+	/* T3: задачи forma_window_post исполняются в UI-потоке до открытия
+	 * кадра: render_depth == 0 и mutation_scope не активен, поэтому
+	 * структурные мутации из задач разрешены штатными гейтами
+	 * (forma_widget_add/delete, forma_ui_add/build, forma_window_set_root),
+	 * а guards внутри кадра остаются без изменений. Древовидные правки
+	 * применяются немедленно, как между кадрами, и видны dispatch/traversal
+	 * этого же кадра. Одна партия на render: задача, поставленная во время
+	 * исполнения других задач, уходит на следующий кадр - непрерывный
+	 * поток постов не превращает render в бесконечный drain; FIFO
+	 * сохраняется, включая posted-из-posted. task_drain_depth отклоняет
+	 * повторный render из задачи и откладывает forma_window_destroy. */
+	window->task_drain_depth++;
+	forma_window_flush_tasks(window);
+	window->task_drain_depth--;
+	if (window->destroy_pending) {
+		/* Задача запросила destroy (deferred-контракт): кадр не открывается,
+		 * фактическое освобождение выполняет повторный forma_window_destroy. */
+		return;
+	}
 	window->render_depth++;
 	window->needs_render = false;
 	forma_widget_measure_cache_begin();
@@ -222,9 +252,6 @@ void forma_window_render(FormaWindow *window) {
 	float width;
 	float height;
 	if (!forma_platform_window_logical_size(window->platform, &width, &height)) { forma_platform_frame_end(window->platform); goto finish; }
-	/* T1: задачи forma_window_post выполняются в UI-потоке до dispatch:
-	 * их мутации видны разрешению цели и traversal этого же кадра. */
-	forma_window_flush_tasks(window);
 	/* Точка dispatch Event Core (этап 3): до traversal, по паре (hit-регионы
 	 * кадра N-1, закоммиченное дерево на начало N). Target resolution не
 	 * зависит от колбэков кадра N; их мутации видят разрешение с кадра N+1.
@@ -339,9 +366,10 @@ static bool forma_window_tasks_pending(FormaWindow *window) {
 	return pending;
 }
 
-/* T1: flush task-очереди в UI-потоке (render, до dispatch). Задачи
- * выполняются FIFO; destroy_pending в середине очереди прекращает
- * выполнение, остаток освобождается. */
+/* T1/T3: flush task-очереди в UI-потоке. Задачи выполняются FIFO;
+ * destroy_pending в середине очереди прекращает выполнение, остаток
+ * освобождается. Вызывается из drain-фазы forma_window_render до
+ * открытия кадра - структурные мутации из задач разрешены. */
 static void forma_window_flush_tasks(FormaWindow *window) {
 	if (!window->task_lock) return;
 	forma_platform_lock_acquire(window->task_lock);

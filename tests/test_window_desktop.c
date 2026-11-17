@@ -114,12 +114,19 @@ static void *forma_test_alloc_fail(size_t size) {
 
 static void forma_test_task_hide(FormaWindow *window, void *userdata) {
 	(void)userdata;
-	forma_window_hide(window); /* render_depth > 0: отклоняется */
+	forma_window_hide(window); /* T3: до открытия кадра - применяется */
 }
 
 static void forma_test_task_show(FormaWindow *window, void *userdata) {
 	(void)userdata;
-	forma_window_show(window); /* render_depth > 0: отклоняется */
+	forma_window_show(window); /* T3: до открытия кадра - применяется */
+}
+
+static bool g_dispatch_hide_done;
+static void forma_test_dispatch_hide_cb(FormaEvent *event, void *userdata) {
+	(void)event;
+	forma_window_hide((FormaWindow *)userdata); /* render_depth > 0: отклоняется */
+	g_dispatch_hide_done = true;
 }
 
 static bool g_hidden_key_seen;
@@ -175,14 +182,27 @@ static int test_hide_show_render_guard(void) {
 	FormaWindow *window = forma_test_window("FormaGUI desktop hide guard");
 	if (!window) return 1;
 
+	/* T3: задача исполняется до открытия кадра (render_depth == 0) -
+	 * hide/show применяются как обычные между-кадровые вызовы. */
 	if (!forma_window_post(window, forma_test_task_hide, NULL)) { forma_window_destroy(window); return 2; }
 	forma_window_render(window);
-	if (forma_window_is_hidden(window)) { forma_window_destroy(window); return 3; }
-
-	forma_window_hide(window);
+	if (!forma_window_is_hidden(window)) { forma_window_destroy(window); return 3; }
 	if (!forma_window_post(window, forma_test_task_show, NULL)) { forma_window_destroy(window); return 4; }
 	forma_window_render(window);
-	if (!forma_window_is_hidden(window)) { forma_window_destroy(window); return 5; }
+	if (forma_window_is_hidden(window)) { forma_window_destroy(window); return 5; }
+
+	/* Guard render-фазы сохранён: hide из колбэка dispatch отклоняется. */
+	g_dispatch_hide_done = false;
+	if (!forma_window_on(window, FORMA_EVENT_KEY_DOWN, forma_test_dispatch_hide_cb, window)) { forma_window_destroy(window); return 6; }
+	SDL_Event key;
+	SDL_zero(key);
+	key.type = SDL_EVENT_KEY_DOWN;
+	key.key.key = SDLK_A;
+	key.key.down = true;
+	SDL_PushEvent(&key);
+	forma_window_render(window);
+	if (!g_dispatch_hide_done) { forma_window_destroy(window); return 7; }
+	if (forma_window_is_hidden(window)) { forma_window_destroy(window); return 8; }
 
 	forma_window_destroy(window);
 	return 0;

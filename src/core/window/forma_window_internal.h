@@ -89,6 +89,16 @@ struct FormaWindow {
 	FormaWindowTask *task_head;
 	FormaWindowTask *task_tail;
 
+	/*
+	 * T3: глубина drain-фазы posted-задач — исполнение очереди в начале
+	 * forma_window_render до открытия кадра (render_depth == 0 и
+	 * mutation_scope не активен: структурные мутации из задач разрешены
+	 * штатными гейтами). Ненулевой счётчик откладывает forma_window_destroy
+	 * (окно не освобождается под ногами у исполняемых задач) и отклоняет
+	 * повторный forma_window_render из задачи.
+	 */
+	uint32_t task_drain_depth;
+
 	/* Запущенные file dialog'и (forma_dialog_internal.h): refcount-контексты,
 	 * уничтожаются с окном. Cleanup - до drop task-очереди (порядок в
 	 * forma_window_cleanup). */

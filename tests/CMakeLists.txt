@@ -101,6 +101,7 @@ set(FORMA_TESTS_WHITEBOX
     test_popup
     test_popup_focus
     test_popup_registry_fail
+    test_post_structural
     test_raw_events
     test_recycler
     test_recycler_destruction_protocol
@@ -212,6 +213,28 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
         COMMAND test_alloc_sweep
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     set_tests_properties(test_alloc_sweep PROPERTIES TIMEOUT 900)
+endif()
+
+# --- Popup ownership: баланс аллокаций цикла окна ---------------------------
+# Живой счётчик аллокаций процесса через -Wl,--wrap (та же переносимая
+# механика, что у test_alloc_sweep; MSVC-фронтенд не поддерживается).
+# Сценарии popup-жизненного цикла обязаны возвращать счётчик к значению
+# до цикла create/destroy - без sanitizer-сборки это контроль утечек
+# popup-реестра, content-поддеревьев и overlay-записей.
+
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+    add_executable(test_popup_cleanup test_popup_cleanup.c)
+    target_link_libraries(test_popup_cleanup PRIVATE forma_test_instrumented)
+    forma_target_flags(test_popup_cleanup)
+    forma_link_sanitizers(test_popup_cleanup)
+    target_link_options(test_popup_cleanup PRIVATE
+        "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
+        "-Wl,--wrap=realloc" "-Wl,--wrap=free")
+    forma_copy_runtime_dlls(test_popup_cleanup)
+    add_test(NAME test_popup_cleanup
+        COMMAND test_popup_cleanup
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(test_popup_cleanup PROPERTIES TIMEOUT 300)
 endif()
 
 # --- B02: бенчмарк-харнес W01-W14 (вручную, не CTest) ------------------------

@@ -488,11 +488,12 @@ static int test_post_destroyed_widget_target(void) {
 	}
 	forma_window_render(window);
 	if (g_task_count != 1) { forma_window_destroy(window); return 93; }
-	/* forma_widget_delete в задаче отложен mutation scope кадра: имя живо
-	 * до commit, find во второй задаче возвращает тот же указатель
-	 * (pending delete) — не мусор и не NULL. */
-	if (g_found_widget != victim) { forma_window_destroy(window); return 94; }
-	/* После возврата из render pending-delete закоммичен: имени нет. */
+	/* T3: задачи исполняются до открытия кадра, вне mutation scope -
+	 * delete из задачи немедленный, как мутация между кадрами: имя снято,
+	 * find второй задачи возвращает NULL (вторая задача обращается только
+	 * по имени - UAF на освободившийся указатель нет). */
+	if (g_found_widget != NULL) { forma_window_destroy(window); return 94; }
+	/* Имя отсутствует и после возврата из render. */
 	if (forma_window_find_widget(window, "victim")) { forma_window_destroy(window); return 95; }
 
 	forma_window_destroy(window);

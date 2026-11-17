@@ -1,0 +1,422 @@
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+#include <forma/forma.h>
+#include "core/components/popup/forma_popup_internal.h"
+#include "core/overlay/forma_overlay_internal.h"
+#include "core/window/forma_window_internal.h"
+#include "platform/platform.h"
+
+/*
+ * Popup ownership при уничтожении Window: forma_window_cleanup освобождает
+ * все popup-компоненты реестра popups_head (структуру popup, content-хост
+ * с поддеревом, overlay, mouse-observer, window-подписку).
+ *
+ * Протокол: живой счётчик аллокаций процесса через обёртки
+ * -Wl,--wrap=malloc/calloc/realloc/free (та же переносимая механика GNU
+ * ld/lld, что у test_alloc_sweep). Сценарий чист, если счётчик вернулся к
+ * значению до цикла create/destroy. Ленивые кэши SDL (рост очереди
+ * событий) прогреваются до измерений отдельным циклом с пачкой push.
+ *
+ * Сценарии: окно без popup (базовая балансировка); popup без bounds и
+ * открытый popup без явного destroy; несколько popup (plain/modal/anchor);
+ * explicit forma_popup_destroy до destroy окна; popup с детьми; destroy
+ * popup из колбэка dispatch; destroy popup из on_click внутри
+ * overlay-render (defer_free path); anchor удалён (auto-close); повторные
+ * окна после полного destroy.
+ */
+
+/* ---------- обёртки аллокатора ---------- */
+
+void *__real_malloc(size_t size);
+void *__real_calloc(size_t nmemb, size_t size);
+void *__real_realloc(void *ptr, size_t size);
+void __real_free(void *ptr);
+
+static long g_live;
+
+void *__wrap_malloc(size_t size) {
+	void *ptr = __real_malloc(size);
+	if (ptr) g_live++;
+	return ptr;
+}
+
+void *__wrap_calloc(size_t nmemb, size_t size) {
+	void *ptr = __real_calloc(nmemb, size);
+	if (ptr) g_live++;
+	return ptr;
+}
+
+void *__wrap_realloc(void *ptr, size_t size) {
+	if (ptr) g_live--;
+	void *out = __real_realloc(ptr, size);
+	if (out) g_live++;
+	return out;
+}
+
+void __wrap_free(void *ptr) {
+	if (ptr) g_live--;
+	__real_free(ptr);
+}
+
+/* ---------- каркас ---------- */
+
+static FormaWindow *forma_test_window(const char *title) {
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = title, .width = 400, .height = 300
+	));
+	if (!window) return NULL;
+	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
+	if (!font || !forma_window_set_font(window, font)) {
+		forma_window_destroy(window);
+		return NULL;
+	}
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill()
+	));
+	if (!root || !forma_window_set_root(window, root)) {
+		forma_window_destroy(window);
+		return NULL;
+	}
+	return window;
+}
+
+static void forma_test_push_motion(float x, float y) {
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = SDL_EVENT_MOUSE_MOTION;
+	event.motion.x = x;
+	event.motion.y = y;
+	SDL_PushEvent(&event);
+}
+
+static void forma_test_push_button(int button, bool down, float x, float y) {
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+	event.button.button = (Uint8)button;
+	event.button.x = x;
+	event.button.y = y;
+	event.button.clicks = 1;
+	event.button.down = down;
+	SDL_PushEvent(&event);
+}
+
+static void forma_test_push_key(SDL_Keycode code, bool down) {
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+	event.key.key = code;
+	event.key.scancode = SDL_GetScancodeFromKey(code, NULL);
+	event.key.mod = SDL_KMOD_NONE;
+	event.key.down = down;
+	event.key.repeat = false;
+	SDL_PushEvent(&event);
+}
+
+static int forma_test_scenario(int (*scenario)(void), const char *name) {
+	/* Протокол стабильности: первый прогон оседает одноразовыми ленивыми
+	 * кэшами SDL/библиотеки, повторный обязан вернуть счётчик к значению
+	 * первого - постоянный прирост в повторе означает утечку сценария. */
+	int code = scenario();
+	if (code) {
+		fprintf(stderr, "%s: FAIL %d (live %ld)\n", name, code, g_live);
+		return 1;
+	}
+	long settled = g_live;
+	code = scenario();
+	if (code) {
+		fprintf(stderr, "%s: FAIL %d on repeat (live %ld)\n", name, code, g_live);
+		return 2;
+	}
+	if (g_live != settled) {
+		fprintf(stderr, "%s: LEAK repeat live %ld -> %ld (delta %ld)\n", name, settled, g_live, g_live - settled);
+		return 3;
+	}
+	return 0;
+}
+
+/* ---------- сценарии ---------- */
+
+static int scenario_plain(void) {
+	FormaWindow *window = forma_test_window("popup plain");
+	if (!window) return 1;
+	forma_window_render(window);
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* popup без bounds (overlay ещё не создавался) + открытый popup; окно
+ * уничтожается без явного forma_popup_destroy. */
+static int scenario_implicit_destroy(void) {
+	FormaWindow *window = forma_test_window("popup implicit");
+	if (!window) return 1;
+	FormaPopup *never = forma_popup_create(window, NULL);
+	if (!never) return 2;
+	FormaPopup *popup = forma_popup_create(window, NULL);
+	if (!popup) return 3;
+	FormaWidget *host = forma_popup_get_content(popup);
+	if (!host) return 4;
+	FormaWidget *label = forma_label_create(window, forma_label_config(
+		.text = "panel item"));
+	if (!label || !forma_widget_add(host, label)) return 5;
+	if (!forma_popup_set_bounds(popup, 40.0f, 30.0f, 200.0f, 120.0f)) return 6;
+	if (!forma_popup_open(popup)) return 7;
+	forma_window_render(window);
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* три popup: открытый plain, открытый modal, открытый anchored. */
+static int scenario_multiple_modal_anchor(void) {
+	FormaWindow *window = forma_test_window("popup multi");
+	if (!window) return 1;
+	FormaWidget *root = forma_window_get_root(window);
+	FormaWidget *anchor = forma_button_create(window, forma_button_config(
+		.text = "anchor", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)));
+	if (!anchor || !forma_widget_add(root, anchor)) return 2;
+	forma_window_render(window);
+
+	FormaPopup *plain = forma_popup_create(window, NULL);
+	if (!plain) return 3;
+	if (!forma_popup_set_bounds(plain, 10.0f, 10.0f, 150.0f, 80.0f)) return 4;
+	if (!forma_popup_open(plain)) return 5;
+
+	FormaPopup *modal = forma_popup_create(window, forma_popup_config(.modal = true));
+	if (!modal) return 6;
+	if (!forma_popup_set_bounds(modal, 120.0f, 100.0f, 160.0f, 90.0f)) return 7;
+	if (!forma_popup_open(modal)) return 8;
+
+	FormaPopup *anchored = forma_popup_create(window, NULL);
+	if (!anchored) return 9;
+	if (!forma_popup_set_anchor(anchored, anchor)) return 10;
+	if (!forma_popup_set_bounds(anchored, 110.0f, 50.0f, 140.0f, 70.0f)) return 11;
+	if (!forma_popup_open(anchored)) return 12;
+	forma_window_render(window);
+	forma_window_render(window);
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* explicit forma_popup_destroy обоих popup до destroy окна. */
+static int scenario_explicit_destroy(void) {
+	FormaWindow *window = forma_test_window("popup explicit");
+	if (!window) return 1;
+	FormaPopup *first = forma_popup_create(window, NULL);
+	FormaPopup *second = forma_popup_create(window, NULL);
+	if (!first || !second) return 2;
+	if (!forma_popup_set_bounds(first, 10.0f, 10.0f, 150.0f, 80.0f)) return 3;
+	if (!forma_popup_open(first)) return 4;
+	if (!forma_popup_set_bounds(second, 20.0f, 20.0f, 150.0f, 80.0f)) return 5;
+	if (!forma_popup_open(second)) return 6;
+	forma_window_render(window);
+	if (!forma_popup_destroy(first)) return 7;
+	if (!forma_popup_destroy(second)) return 8;
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* popup с детьми (label + кнопка), панель открыта; окно уничтожается. */
+static int scenario_popup_children(void) {
+	FormaWindow *window = forma_test_window("popup children");
+	if (!window) return 1;
+	FormaPopup *popup = forma_popup_create(window, NULL);
+	if (!popup) return 2;
+	FormaWidget *host = forma_popup_get_content(popup);
+	if (!host) return 3;
+	FormaWidget *label = forma_label_create(window, forma_label_config(.text = "title"));
+	FormaWidget *button = forma_button_create(window, forma_button_config(
+		.text = "close", .width = forma_size_fixed(80.0f), .height = forma_size_fixed(30.0f)));
+	if (!label || !button || !forma_widget_add(host, label) || !forma_widget_add(host, button)) return 4;
+	if (!forma_popup_set_bounds(popup, 30.0f, 30.0f, 220.0f, 120.0f)) return 5;
+	if (!forma_popup_open(popup)) return 6;
+	forma_window_render(window);
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* destroy popup из колбэка dispatch (window KEY_DOWN): структура
+ * освобождается сразу (overlays.rendering false), content-поддерево
+ * уходит в deferred removal mutation scope кадра. */
+static void forma_test_dispatch_destroy_popup(FormaEvent *event, void *userdata) {
+	(void)event;
+	(void)forma_popup_destroy((FormaPopup *)userdata);
+}
+
+static int scenario_destroy_from_dispatch(void) {
+	FormaWindow *window = forma_test_window("popup dispatch destroy");
+	if (!window) return 1;
+	FormaPopup *popup = forma_popup_create(window, NULL);
+	if (!popup) return 2;
+	if (!forma_popup_set_bounds(popup, 40.0f, 30.0f, 200.0f, 120.0f)) return 3;
+	if (!forma_popup_open(popup)) return 4;
+	forma_window_render(window);
+	FormaOverlayId overlay_id = ((FormaPopup *)popup)->overlay_id;
+	if (!overlay_id) return 5;
+	if (!forma_window_on(window, FORMA_EVENT_KEY_DOWN, forma_test_dispatch_destroy_popup, popup)) return 6;
+
+	forma_test_push_key(SDLK_D, true);
+	forma_window_render(window);
+	/* overlay снят; popup-структура освобождена - обращаемся только по id. */
+	if (forma_overlay_is_open(&window->overlays, overlay_id)) return 7;
+	forma_test_push_key(SDLK_D, false);
+	forma_window_render(window);
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* destroy popup из on_click кнопки внутри панели: forma_overlay_render
+ * активна, финализация откладывается до конца overlay-render (defer_free). */
+static FormaPopup *g_overlay_popup;
+static void forma_test_click_destroy_popup(FormaWidget *widget, void *userdata) {
+	(void)widget;
+	(void)userdata;
+	(void)forma_popup_destroy(g_overlay_popup);
+}
+
+static int scenario_destroy_from_overlay_render(void) {
+	FormaWindow *window = forma_test_window("popup overlay destroy");
+	if (!window) return 1;
+	FormaPopup *popup = forma_popup_create(window, NULL);
+	if (!popup) return 2;
+	g_overlay_popup = popup;
+	FormaWidget *host = forma_popup_get_content(popup);
+	if (!host) return 3;
+	FormaWidget *button = forma_button_create(window, forma_button_config(
+		.text = "destroy", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f),
+		.on_click = forma_test_click_destroy_popup));
+	if (!button || !forma_widget_add(host, button)) return 4;
+	if (!forma_popup_set_bounds(popup, 100.0f, 10.0f, 200.0f, 120.0f)) return 5;
+	if (!forma_popup_open(popup)) return 6;
+	forma_window_render(window);
+	FormaOverlayId overlay_id = ((FormaPopup *)popup)->overlay_id;
+	if (!overlay_id) return 7;
+
+	/* Клик по кнопке панели: позиция курсора + DOWN в одном кадре;
+	 * on_click срабатывает в кадре нажатия (инъекция по кадрам).
+	 * Инъекция идёт в физических пикселях SDL, платформа делит их на
+	 * ui_scale при захвате (sdl3.c), поэтому точку клика считаем от
+	 * логических границ кнопки и ui_scale снапшота последнего кадра. */
+	FormaRect bounds;
+	if (!forma_widget_get_bounds(button, &bounds)) return 8;
+	FormaRawEventBatch batch = forma_platform_raw_events(window->platform);
+	if (!(batch.ui_scale > 0.0f) || !isfinite(batch.ui_scale)) return 9;
+	float cx = (bounds.x + bounds.width * 0.5f) * batch.ui_scale;
+	float cy = (bounds.y + bounds.height * 0.5f) * batch.ui_scale;
+	forma_test_push_motion(cx, cy);
+	forma_test_push_button(SDL_BUTTON_LEFT, true, cx, cy);
+	forma_window_render(window);
+	if (forma_overlay_is_open(&window->overlays, overlay_id)) return 10;
+	forma_test_push_button(SDL_BUTTON_LEFT, false, cx, cy);
+	forma_window_render(window);
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* anchor удалён: overlay закрывается автоматически (on_widget_destroy);
+ * popup остаётся жив до destroy окна и освобождается cleanup-ом. */
+static int scenario_anchor_deleted(void) {
+	FormaWindow *window = forma_test_window("popup anchor deleted");
+	if (!window) return 1;
+	FormaWidget *root = forma_window_get_root(window);
+	FormaWidget *anchor = forma_button_create(window, forma_button_config(
+		.text = "anchor", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)));
+	if (!anchor || !forma_widget_add(root, anchor)) return 2;
+	forma_window_render(window);
+
+	FormaPopup *popup = forma_popup_create(window, NULL);
+	if (!popup) return 3;
+	if (!forma_popup_set_anchor(popup, anchor)) return 4;
+	if (!forma_popup_set_bounds(popup, 110.0f, 50.0f, 140.0f, 70.0f)) return 5;
+	if (!forma_popup_open(popup)) return 6;
+	forma_window_render(window);
+	if (!forma_popup_is_open(popup)) return 7;
+
+	/* Удаление anchor между кадрами: немедленное, overlay закрывается. */
+	if (!forma_widget_delete(anchor)) return 8;
+	forma_window_render(window);
+	if (forma_popup_is_open(popup)) return 9;
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* повторные окна после полного destroy: popup в каждом цикле. */
+static int scenario_recreate_cycles(void) {
+	for (int cycle = 0; cycle < 4; cycle++) {
+		FormaWindow *window = forma_test_window("popup recreate");
+		if (!window) return 1;
+		FormaPopup *popup = forma_popup_create(window, NULL);
+		if (!popup) return 2;
+		if (!forma_popup_set_bounds(popup, 10.0f, 10.0f, 150.0f, 80.0f)) return 3;
+		if (!forma_popup_open(popup)) return 4;
+		forma_window_render(window);
+		if (!forma_popup_is_open(popup)) return 5;
+		forma_window_destroy(window);
+	}
+	return 0;
+}
+
+/* закрытый (не открытый) popup в момент destroy окна. */
+static int scenario_closed_at_destroy(void) {
+	FormaWindow *window = forma_test_window("popup closed");
+	if (!window) return 1;
+	FormaPopup *popup = forma_popup_create(window, NULL);
+	if (!popup) return 2;
+	if (!forma_popup_set_bounds(popup, 10.0f, 10.0f, 150.0f, 80.0f)) return 3;
+	if (!forma_popup_open(popup)) return 4;
+	forma_window_render(window);
+	if (!forma_popup_close(popup)) return 5;
+	if (forma_popup_is_open(popup)) return 6;
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+int main(void) {
+	/* Прогрев ленивых кэшей SDL и библиотеки ДО измерений: первый
+	 * SDL_Init и первый курсор/клавиатура остаются жить после destroy
+	 * окна (+сотни блоков), поэтому сами прогревочные циклы не
+	 * проверяются на баланс. Пачка push (ключ + мышь) растит очередь
+	 * событий SDL один раз; рендер прокачивает её. */
+	if (scenario_plain()) return 1;
+	for (int i = 0; i < 8; i++) forma_test_push_key(SDLK_W, true);
+	forma_test_push_button(SDL_BUTTON_LEFT, true, 10.0f, 10.0f);
+	forma_test_push_button(SDL_BUTTON_LEFT, false, 10.0f, 10.0f);
+	{
+		FormaWindow *window = forma_test_window("warmup events");
+		if (!window) return 2;
+		forma_window_render(window);
+		forma_window_destroy(window);
+	}
+
+	int failures = 0;
+	failures += forma_test_scenario(scenario_plain, "scenario_plain");
+	failures += forma_test_scenario(scenario_implicit_destroy, "scenario_implicit_destroy");
+	failures += forma_test_scenario(scenario_multiple_modal_anchor, "scenario_multiple_modal_anchor");
+	failures += forma_test_scenario(scenario_explicit_destroy, "scenario_explicit_destroy");
+	failures += forma_test_scenario(scenario_popup_children, "scenario_popup_children");
+	failures += forma_test_scenario(scenario_destroy_from_dispatch, "scenario_destroy_from_dispatch");
+	failures += forma_test_scenario(scenario_destroy_from_overlay_render, "scenario_destroy_from_overlay_render");
+	failures += forma_test_scenario(scenario_anchor_deleted, "scenario_anchor_deleted");
+	failures += forma_test_scenario(scenario_closed_at_destroy, "scenario_closed_at_destroy");
+	failures += forma_test_scenario(scenario_recreate_cycles, "scenario_recreate_cycles");
+	if (failures) {
+		fprintf(stderr, "test_popup_cleanup: FAIL (%d scenarios)\n", failures);
+		return 1;
+	}
+	printf("test_popup_cleanup: OK\n");
+	return 0;
+}
