@@ -82,13 +82,7 @@ static int check_output(const char *path, const char *const *needles) {
 }
 
 int main(int argc, char **argv) {
-	if (argc == 2) {
-		/* UBSan по умолчанию в recover-режиме: печатает ошибку и продолжает,
-		 * ребёнок выходил бы с 0. halt_on_error превращает misalign-child в
-		 * ненулевой exit; leak/overflow-детям флаг безразличен. */
-		setenv("UBSAN_OPTIONS", "halt_on_error=1", 1);
-		return child_exit(argv[1]);
-	}
+	if (argc == 2) return child_exit(argv[1]);
 
 	static const char *const leak_needles[] = {
 		"LeakSanitizer: detected memory leaks",
@@ -110,6 +104,15 @@ int main(int argc, char **argv) {
 		return 1;
 	}
 	exe[n] = '\0';
+
+	/* UBSan в recover-режиме печатает ошибку и продолжает: misalign-child
+	 * выходил бы с 0. Флаги UBSan парсятся при инициализации процесса до
+	 * main, поэтому setenv внутри ребёнка опоздал бы — родитель кладёт
+	 * halt_on_error в окружение до system(): pre-init ребёнка его видит
+	 * и misaligned load умирает с ненулевым кодом. Leak/overflow-детям
+	 * флаг безразличен (LSan читает LSAN_OPTIONS, ASan-ошибки фатальны
+	 * всегда). */
+	setenv("UBSAN_OPTIONS", "halt_on_error=1", 1);
 
 	int fails = 0;
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
