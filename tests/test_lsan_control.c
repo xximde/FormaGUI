@@ -16,6 +16,11 @@
  * Только Linux (fork/exec и /proc/self/exe); регистрируется в
  * sanitizer-сборках наряду с test_sdl_gl_external_repro.
  */
+/* -std=c17 (CMAKE_C_EXTENSIONS OFF) на glibc прячет POSIX-объявления:
+ * без _DEFAULT_SOURCE нет readlink. */
+#if !defined(_WIN32)
+#define _DEFAULT_SOURCE
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>

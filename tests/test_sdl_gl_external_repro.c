@@ -23,6 +23,12 @@
  *
  * Только Linux; регистрируется в sanitizer-сборках.
  */
+/* -std=c17 (CMAKE_C_EXTENSIONS OFF) на glibc прячет POSIX-объявления:
+ * без _DEFAULT_SOURCE нет fork/readlink/execv/waitpid. SDL.h приходит
+ * первым и уже тянет glibc-заголовки, поэтому define — до него. */
+#if !defined(_WIN32)
+#define _DEFAULT_SOURCE
+#endif
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
