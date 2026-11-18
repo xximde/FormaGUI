@@ -18696,6 +18696,14 @@ NK_API void nk_input_button(struct nk_context *ctx, enum nk_buttons id, int x, i
 	btn->clicked++;
 	/* FormaGUI fork: see the press-edge note in struct nk_mouse_button. */
 	if (down) btn->pressed = nk_true;
+	/* FormaGUI fork: button events carry the true cursor position, so keep
+	 * mouse.pos in sync with the transition. nk_button_behavior derives
+	 * hover from mouse.pos, which nk_input_motion alone fed: a DOWN without
+	 * a preceding MOTION (window shown under the cursor, X11 move under a
+	 * stationary pointer, touch tap) left hover stale and silently dropped
+	 * the click. Motion still owns pos during grabs. */
+	in->mouse.pos.x = (float)x;
+	in->mouse.pos.y = (float)y;
 
 	/* Fix Click-Drag for touch events. */
 	in->mouse.delta.x = 0;

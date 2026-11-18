@@ -155,13 +155,25 @@ static int test_callback_mutation_visible_same_frame(void) {
 	 * клик гарантированно внутри по (400, 15). */
 	for (int i = 0; i < 2; i++) forma_window_render(window);
 
+	/* Парковка nk-позиции мыши вне окна: эмуляция xvfb-окружения CI,
+	 * где в окно не приходит ни одного motion-события. */
+	SDL_Event park; SDL_zero(park);
+	park.type = SDL_EVENT_MOUSE_MOTION;
+	park.motion.x = 99000.0f;
+	park.motion.y = 99000.0f;
+	SDL_PushEvent(&park);
+	forma_window_render(window);
+
 	FormaRect before;
 	if (!forma_widget_get_bounds(label, &before)) {
 		forma_window_destroy(window);
 		return step_failed(code + 6, "get_bounds before");
 	}
 
-	/* DOWN-кадр вызывает on_click (is_mouse_pressed); кадры разделены. */
+	/* Hover-кадра нет: координаты DOWN синхронизируют mouse.pos в
+	 * nk_input_button (позиционный фикс форка), поэтому клик срабатывает
+	 * без предшествующего MOTION — регрессионный сценарий CI/xvfb, где
+	 * в окно не приходит ни одного движения мыши. */
 	SDL_Event down, up;
 	SDL_zero(down); SDL_zero(up);
 	down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;

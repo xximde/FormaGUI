@@ -218,6 +218,93 @@ static int test_button_click(void) {
 	return 0;
 }
 
+/* --- 2b. Позиция курсора: клик без MOVE, переход между кнопками,
+ *         release вне кнопки, отсутствие двойного вызова ------------------- */
+
+static int g_pos_click_a;
+static int g_pos_click_b;
+
+static void forma_test_click_a_cb(FormaWidget *widget, void *userdata) {
+	(void)widget; (void)userdata;
+	g_pos_click_a++;
+}
+
+static void forma_test_click_b_cb(FormaWidget *widget, void *userdata) {
+	(void)widget; (void)userdata;
+	g_pos_click_b++;
+}
+
+static int test_button_click_positioning(void) {
+	FormaWindow *window = forma_test_window("ui click positioning");
+	CHECK(window != NULL, 40, "create window");
+
+	g_pos_click_a = 0;
+	g_pos_click_b = 0;
+	FormaUIResult result = forma_ui_build(window, FUI_BOX(
+		.box = forma_box_config(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+		.children = FUI_CHILDREN(
+			FUI_BUTTON(
+				.button = forma_button_config(
+					.text = "A", .height = forma_size_fixed(60.0f),
+					.on_click = forma_test_click_a_cb)),
+			FUI_BUTTON(
+				.button = forma_button_config(
+					.text = "B", .height = forma_size_fixed(60.0f),
+					.on_click = forma_test_click_b_cb)))));
+	CHECK(forma_ui_ok(result), 41, "forma_ui_build");
+
+	forma_window_render(window);
+	forma_window_render(window);
+
+	/* Парковка позиции мыши вне окна: эмуляция курсора, ни разу не
+	 * пошевелившегося над окном (CI/xvfb, окно открыто под курсором). */
+	forma_test_push_motion(99000.0f, 99000.0f);
+	forma_window_render(window);
+
+	/* Клик по A (y 0..60) без предшествующего hover-кадра: координаты
+	 * DOWN синхронизируют mouse.pos в nk_input_button. */
+	forma_test_push_button(SDL_BUTTON_LEFT, true, 400.0f, 30.0f);
+	forma_window_render(window);
+	CHECK(g_pos_click_a == 1, 42, "on_click A без MOVE");
+	CHECK(g_pos_click_b == 0, 43, "B не сработал от чужого клика");
+	forma_test_push_button(SDL_BUTTON_LEFT, false, 400.0f, 30.0f);
+	forma_window_render(window);
+	CHECK(g_pos_click_a == 1, 44, "двойного on_click A нет");
+
+	/* Переход между кнопками: MOVE к B (y 60..120), клик B — ровно
+	 * один вызов B, A не задет. */
+	forma_test_push_motion(400.0f, 90.0f);
+	forma_window_render(window);
+	forma_test_push_button(SDL_BUTTON_LEFT, true, 400.0f, 90.0f);
+	forma_window_render(window);
+	CHECK(g_pos_click_a == 1, 45, "A не сработал повторно");
+	CHECK(g_pos_click_b == 1, 46, "on_click B после MOVE");
+	forma_test_push_button(SDL_BUTTON_LEFT, false, 400.0f, 90.0f);
+	forma_window_render(window);
+
+	/* Release за пределами кнопки: DOWN на A, увод на B, UP над B.
+	 * Чужой release не активирует B; счётчики стабильны на лишнем кадре. */
+	forma_test_push_motion(400.0f, 30.0f);
+	forma_window_render(window);
+	forma_test_push_button(SDL_BUTTON_LEFT, true, 400.0f, 30.0f);
+	forma_window_render(window);
+	CHECK(g_pos_click_a == 2, 47, "on_click A (второй клик)");
+	forma_test_push_motion(400.0f, 90.0f);
+	forma_window_render(window);
+	forma_test_push_button(SDL_BUTTON_LEFT, false, 400.0f, 90.0f);
+	forma_window_render(window);
+	CHECK(g_pos_click_b == 1, 48, "B не активируется чужим release");
+	forma_window_render(window);
+	CHECK(g_pos_click_b == 1, 49, "B стабилен после релиза");
+	CHECK(g_pos_click_a == 2, 50, "A стабилен после релиза");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
 /* --- 3. Геометрия узлов: weight в Box, margin, pos во FloatLayout --------- */
 
 static int test_layout_properties(void) {
@@ -1218,6 +1305,7 @@ int main(void) {
 	} tests[] = {
 		{"build_label", test_build_label},
 		{"button_click", test_button_click},
+		{"button_click_positioning", test_button_click_positioning},
 		{"layout_properties", test_layout_properties},
 		{"all_widgets", test_all_widgets},
 		{"events_userdata", test_events_userdata},

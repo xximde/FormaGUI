@@ -624,6 +624,15 @@ static void forma_event_handle_button(FormaWindow *window, const FormaRawEvent *
 	float y = raw->as.mouse_button.y;
 	unsigned clicks = raw->as.mouse_button.clicks;
 
+	/* DOWN/UP несут актуальные координаты курсора: без предшествующего MOVE
+	 * (окно открыто под курсором, перенос окна X11 под неподвижным
+	 * указателем) позиция оставалась бы от последнего движения, и wheel
+	 * hit-тест маршрутизировал бы по устаревшей точке или NONE. Hover
+	 * подписчиков (ENTER/LEAVE/MOVE) остаётся motion-управляемым. */
+	core->mouse_x = x;
+	core->mouse_y = y;
+	core->mouse_seen = true;
+
 	FormaHitTestTarget hit = forma_window_hit_test(window, x, y);
 	FormaEventTargetKind kind = hit.kind == FORMA_HIT_TEST_WIDGET ? FORMA_EVENT_TARGET_WIDGET : (FormaEventTargetKind)hit.kind;
 	FormaWidget *target = hit.kind == FORMA_HIT_TEST_WIDGET ? forma_event_widget_by_id(window, hit.id) : NULL;
