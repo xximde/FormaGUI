@@ -11,6 +11,7 @@
 #include "core/forma_validate_internal.h"
 #include "core/widgets/image/forma_image_internal.h"
 #include "core/widgets/forma_nuklear_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/window/forma_window_internal.h"
 #include "platform/platform.h"
@@ -438,6 +439,7 @@ bool forma_image_set(FormaWidget *widget, const FormaImageConfig *config) {
 	image_widget->tint = tint;
 	forma_widget_constraints_apply(widget, &constraints);
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
+	forma_widget_measure_cache_invalidate();
 	return true;
 }
 
@@ -469,5 +471,6 @@ bool forma_image_clear_source(FormaWidget *widget) {
 	FormaImageWidget *image_widget = forma_image_from_widget(widget);
 	if (!image_widget) return false;
 	image_widget->source = NULL;
+	forma_widget_measure_cache_invalidate();
 	return true;
 }

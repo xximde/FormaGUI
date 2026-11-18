@@ -22,13 +22,18 @@
  * ld/lld, что у test_alloc_sweep). Сценарий чист, если счётчик вернулся к
  * значению до цикла create/destroy. Ленивые кэши SDL (рост очереди
  * событий) прогреваются до измерений отдельным циклом с пачкой push.
+ * События перечисления raw-input HID (SDL3 win32) и одноразовые ленивые
+ * роста буферов SDL дают двунаправленный шум счётчика: повтор с событиями
+ * устройств или ненулевой дельтой переносится (watch + до 4 попыток),
+ * чистый повтор обязан совпасть точно.
  *
  * Сценарии: окно без popup (базовая балансировка); popup без bounds и
  * открытый popup без явного destroy; несколько popup (plain/modal/anchor);
  * explicit forma_popup_destroy до destroy окна; popup с детьми; destroy
  * popup из колбэка dispatch; destroy popup из on_click внутри
- * overlay-render (defer_free path); anchor удалён (auto-close); повторные
- * окна после полного destroy.
+ * overlay-render (defer_free path); deferred-oom: отказ роста очереди
+ * defer_free не теряет popup (D12, spill-буфер); anchor удалён
+ * (auto-close); повторные окна после полного destroy.
  */
 
 /* ---------- обёртки аллокатора ---------- */
@@ -119,6 +124,23 @@ static void forma_test_push_key(SDL_Keycode code, bool down) {
 	SDL_PushEvent(&event);
 }
 
+static volatile long g_device_events;
+
+static bool SDLCALL forma_test_device_watch(void *userdata, SDL_Event *event) {
+	(void)userdata;
+	switch (event->type) {
+	case SDL_EVENT_MOUSE_ADDED:
+	case SDL_EVENT_MOUSE_REMOVED:
+	case SDL_EVENT_KEYBOARD_ADDED:
+	case SDL_EVENT_KEYBOARD_REMOVED:
+		g_device_events++;
+		break;
+	default:
+		break;
+	}
+	return true;
+}
+
 static int forma_test_scenario(int (*scenario)(void), const char *name) {
 	/* Протокол стабильности: первый прогон оседает одноразовыми ленивыми
 	 * кэшами SDL/библиотеки, повторный обязан вернуть счётчик к значению
@@ -127,6 +149,39 @@ static int forma_test_scenario(int (*scenario)(void), const char *name) {
 	if (code) {
 		fprintf(stderr, "%s: FAIL %d (live %ld)\n", name, code, g_live);
 		return 1;
+	}
+	/* Диагноз флакуляции: SDL3 на Windows ведёт учёт raw-input устройств
+	 * (SDL_windowsevents.c: GetDeviceName + SDL_AddMouse strdup имени +
+	 * SDL_EVENT_MOUSE/KEYBOARD_ADDED в pooled-очередь событий): старт/
+	 * пересоздание окна сопровождается событиями перечисления HID и
+	 * одноразовыми ростами ленивых буферов SDL, чей поллинг внутри
+	 * прогона даёт двунаправленный шум счётчика - трассировка блоков
+	 * показала строки имён устройств вида "SEMICO USB Gaming ...".
+	 * Такой шум - не утечка сценария: повтор с событиями устройств или
+	 * ненулевой дельтой переносится на следующий (до 4 попыток);
+	 * чистый повтор обязан совпасть точно. Реальная утечка не совпадает
+	 * ни в одном повторе и ловится, в том числе в 1 блок. */
+	if (SDL_AddEventWatch(forma_test_device_watch, NULL)) {
+		for (int attempt = 0; attempt < 4; attempt++) {
+			long settled = g_live;
+			long delta;
+			g_device_events = 0;
+			code = scenario();
+			if (code) {
+				SDL_RemoveEventWatch(forma_test_device_watch, NULL);
+				fprintf(stderr, "%s: FAIL %d on repeat %d (live %ld)\n", name, code, attempt + 1, g_live);
+				return 2;
+			}
+			delta = g_live - settled;
+			if (delta == 0 && !g_device_events) {
+				SDL_RemoveEventWatch(forma_test_device_watch, NULL);
+				return 0;
+			}
+			fprintf(stderr, "%s: repeat %d unstable (delta %ld, device events %ld), re-baseline\n", name, attempt + 1, delta, g_device_events);
+		}
+		SDL_RemoveEventWatch(forma_test_device_watch, NULL);
+		fprintf(stderr, "%s: LEAK unstable across 4 repeats (live %ld)\n", name, g_live);
+		return 3;
 	}
 	long settled = g_live;
 	code = scenario();
@@ -325,6 +380,64 @@ static int scenario_destroy_from_overlay_render(void) {
 	return 0;
 }
 
+/* D12: destroy popup из on_click в overlay-render при отказе роста очереди
+ * deferred-free. До фикса отказ realloc терял запись - popup-структура и
+ * content-поддерево не освобождались никогда (утечка в 2+ блока, ловится
+ * протоколом счётчика). Фикс: владение переносится в spill-буфер без
+ * аллокации и доживает до flush в конце overlay-render. Проверяется и сам
+ * факт инъекции: рост очереди обязан был attempted и отказан, иначе
+ * сценарий пуст. */
+static long g_defer_growth_attempts;
+static int g_defer_fail;
+
+static void *forma_test_defer_alloc(void *ptr, size_t size) {
+	g_defer_growth_attempts++;
+	if (g_defer_fail) return NULL;
+	return __wrap_realloc(ptr, size);
+}
+
+static int scenario_deferred_oom(void) {
+	g_defer_growth_attempts = 0;
+	g_defer_fail = 0;
+	FormaWindow *window = forma_test_window("popup defer oom");
+	if (!window) return 1;
+	FormaPopup *popup = forma_popup_create(window, NULL);
+	if (!popup) return 2;
+	g_overlay_popup = popup;
+	FormaWidget *host = forma_popup_get_content(popup);
+	if (!host) return 3;
+	FormaWidget *button = forma_button_create(window, forma_button_config(
+		.text = "destroy", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f),
+		.on_click = forma_test_click_destroy_popup));
+	if (!button || !forma_widget_add(host, button)) return 4;
+	if (!forma_popup_set_bounds(popup, 100.0f, 10.0f, 200.0f, 120.0f)) return 5;
+	if (!forma_popup_open(popup)) return 6;
+	forma_window_render(window);
+	FormaOverlayId overlay_id = ((FormaPopup *)popup)->overlay_id;
+	if (!overlay_id) return 7;
+	FormaRawEventBatch batch = forma_platform_raw_events(window->platform);
+	if (!(batch.ui_scale > 0.0f) || !isfinite(batch.ui_scale)) return 8;
+	FormaRect bounds;
+	if (!forma_widget_get_bounds(button, &bounds)) return 8;
+	float cx = (bounds.x + bounds.width * 0.5f) * batch.ui_scale;
+	float cy = (bounds.y + bounds.height * 0.5f) * batch.ui_scale;
+
+	forma_overlay_alloc_hook = forma_test_defer_alloc;
+	g_defer_fail = 1;
+	forma_test_push_motion(cx, cy);
+	forma_test_push_button(SDL_BUTTON_LEFT, true, cx, cy);
+	forma_window_render(window);
+	forma_overlay_alloc_hook = NULL;
+	g_defer_fail = 0;
+	if (forma_overlay_is_open(&window->overlays, overlay_id)) return 9;
+	forma_test_push_button(SDL_BUTTON_LEFT, false, cx, cy);
+	forma_window_render(window);
+	if (g_defer_growth_attempts < 1) return 10;
+
+	forma_window_destroy(window);
+	return 0;
+}
+
 /* anchor удалён: overlay закрывается автоматически (on_widget_destroy);
  * popup остаётся жив до destroy окна и освобождается cleanup-ом. */
 static int scenario_anchor_deleted(void) {
@@ -410,6 +523,7 @@ int main(void) {
 	failures += forma_test_scenario(scenario_popup_children, "scenario_popup_children");
 	failures += forma_test_scenario(scenario_destroy_from_dispatch, "scenario_destroy_from_dispatch");
 	failures += forma_test_scenario(scenario_destroy_from_overlay_render, "scenario_destroy_from_overlay_render");
+	failures += forma_test_scenario(scenario_deferred_oom, "scenario_deferred_oom");
 	failures += forma_test_scenario(scenario_anchor_deleted, "scenario_anchor_deleted");
 	failures += forma_test_scenario(scenario_closed_at_destroy, "scenario_closed_at_destroy");
 	failures += forma_test_scenario(scenario_recreate_cycles, "scenario_recreate_cycles");

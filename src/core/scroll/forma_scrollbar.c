@@ -278,6 +278,8 @@ void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const For
 	/* Viewport для scroll_max резервируется только на осях с активной
 	 * полосой (флаги прошлого кадра - они же применены в layout этого
 	 * кадра): без полосы прокрутка невозможна, с полосой scroll_max > 0. */
+	float applied_x_before = state->offset.x;
+	float applied_y_before = state->offset.y;
 	forma_scroll_update_geometry(state,
 		state->bar_v ? NK_MAX(unreserved_x - thickness_x, 0.0f) : unreserved_x,
 		state->bar_h ? NK_MAX(unreserved_y - thickness_y, 0.0f) : unreserved_y,
@@ -321,6 +323,14 @@ void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const For
 	 * устаревший layout до следующего события). Решётка {0,1}^2 сходится
 	 * за <=2 шага, поэтому контрольный кадр не порождает серии. */
 	if (state->bar_v != bar_v_applied || state->bar_h != bar_h_applied) window->needs_render = true;
+
+	/* L2b (SONUS D06): clamp offset при новой геометрии меняет применённый
+	 * offset без смены флагов полос — layout этого кадра ушёл со старым
+	 * смещением (push в Nuklear был на enter), и event-driven окно спит
+	 * до внешнего события. Корректирующий кадр переносит layout на
+	 * ограниченный offset; повторный clamp идемпотентен, серия не растёт. */
+	if (state->offset.x != applied_x_before || state->offset.y != applied_y_before)
+		window->needs_render = true;
 
 	/* Track вычисляется только при активной полосе и обнуляется иначе:
 	 * устаревший strip создал бы фантомные hit-регионы и hover после

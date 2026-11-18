@@ -1,9 +1,11 @@
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
 
 #include <forma/forma.h>
+#include "core/scroll/forma_scroll_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/window/forma_window_internal.h"
 
@@ -190,6 +192,78 @@ static int test_guards(void) {
 	return 0;
 }
 
+/* ---------- 5. D06: clamp offset при сжатии контента требует кадр ---------- */
+
+static bool near_f(float a, float b) {
+	return fabsf(a - b) < 0.5f;
+}
+
+/*
+ * Прокрутка в низ, затем сжатие контента с сохранением overflow (bar_v
+ * не меняется): leave() клампит offset под новую геометрию уже после
+ * layout, и event-driven окно обязано получить корректирующий кадр
+ * (L2b), иначе спит с layout по устаревшему смещению. Исправление
+ * идемпотентно: один контрольный кадр возвращает окно в покой.
+ */
+static int test_scroll_clamp_frame(void) {
+	FormaWindow *window = test_window("P12 scroll clamp");
+	if (!window) return 1;
+	FormaWidget *root = test_root(window);
+	if (!root) { forma_window_destroy(window); return 2; }
+
+	FormaWidget *scroller = forma_box_create(window, forma_box_config(
+		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(100.0f),
+		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.scrollable = forma_bool(true)
+	));
+	if (!scroller || !forma_widget_add(root, scroller)) { forma_window_destroy(window); return 3; }
+	FormaWidget *items[6];
+	for (int i = 0; i < 6; i++) {
+		items[i] = forma_button_create(window, forma_button_config(
+			.text = "item",
+			.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		));
+		if (!items[i] || !forma_widget_add(scroller, items[i])) { forma_window_destroy(window); return 4; }
+	}
+
+	forma_window_render(window);
+	forma_window_render(window);
+	drain_sdl();
+	forma_window_render(window);
+	if (forma_window_wait_event(window, 0)) { forma_window_destroy(window); return 5; }
+
+	/* Прокрутка в низ: offset 140 = scroll_max (контент 240, viewport 100). */
+	forma_box_scroll(scroller)->offset.y = 140.0f;
+	forma_window_render(window);
+	if (forma_window_wait_event(window, 0)) { forma_window_destroy(window); return 6; }
+
+	/* Сжатие контента вдвое с сохранением overflow (120 > 100): bar_v не
+	 * меняется, старый offset 140 выходит за новый scroll_max 20. */
+	for (int i = 3; i < 6; i++) {
+		if (!forma_widget_delete(items[i])) { forma_window_destroy(window); return 7; }
+	}
+	forma_window_render(window);
+
+	/* D06: кадр сжатия ушел в layout со старым offset - нужен контрольный. */
+	if (!forma_window_wait_event(window, 0)) { forma_window_destroy(window); return 8; }
+	FormaScrollState *scroll = forma_box_scroll(scroller);
+	if (!scroll || !near_f(scroll->offset.y, 20.0f)) { forma_window_destroy(window); return 9; }
+
+	/* Корректирующий кадр: layout по клампнутому offset, повторный кламп
+	 * идемпотентен - окно снова в покое, серия не растёт. */
+	forma_window_render(window);
+	if (forma_window_wait_event(window, 0)) { forma_window_destroy(window); return 10; }
+	if (!near_f(scroll->offset.y, 20.0f)) { forma_window_destroy(window); return 11; }
+
+	/* Геометрия корректирующего кадра: низ последней строки на нижней
+	 * границе viewport (контент 120, offset 20). */
+	if (!near_f(items[2]->bounds_y + items[2]->bounds_h, 100.0f)) { forma_window_destroy(window); return 12; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
 int main(void) {
 	int rc = test_idle();
 	if (rc) { fprintf(stderr, "window wait FAIL %d (idle)\n", rc); return rc; }
@@ -199,7 +273,9 @@ int main(void) {
 	if (rc) { fprintf(stderr, "window wait FAIL %d (click_cycle)\n", rc); return 200 + rc; }
 	rc = test_guards();
 	if (rc) { fprintf(stderr, "window wait FAIL %d (guards)\n", rc); return 300 + rc; }
+	rc = test_scroll_clamp_frame();
+	if (rc) { fprintf(stderr, "window wait FAIL %d (scroll_clamp)\n", rc); return 400 + rc; }
 
-	puts("OK window wait: idle blocks, events wake without consumption, input frames demand a follow-up frame, click duty cycle ends idle, invalidate contract holds");
+	puts("OK window wait: idle blocks, events wake without consumption, input frames demand a follow-up frame, click duty cycle ends idle, invalidate contract holds, offset clamp demands a corrective frame");
 	return 0;
 }

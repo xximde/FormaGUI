@@ -15,6 +15,7 @@
 #include "core/widgets/forma_nuklear_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/widgets/forma_widget_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
 #include "core/window/forma_window_internal.h"
 
 #include "core/forma_internal.h"
@@ -337,7 +338,11 @@ static FormaWidgetSize forma_box_measure_constrained(FormaWidget *widget, void *
 	FormaTree *tree = &widget->window->tree;
 	FormaNodeIndex child_node = forma_tree_first_child(tree, node);
 
-	FormaWidgetSize intrinsic = forma_box_measure(widget, context);
+	/* OPT-02: intrinsic через публичный memo-measure. Прямой вызов статической
+	 * forma_box_measure миновал кэш measure и на каждом constrained-спуске
+	 * повторял обход children; forma_widget_measure возвращает тот же
+	 * klass->measure, но попадает в кэш и при тёплом кадре стоит O(1). */
+	FormaWidgetSize intrinsic = forma_widget_measure(widget, context);
 	float width;
 	switch (widget->layout.width.mode) {
 		case FORMA_SIZE_FIXED: width = widget->layout.width.value; break;
@@ -755,6 +760,7 @@ bool forma_box_set(FormaWidget *widget, const FormaBoxConfig *config) {
 
 	forma_box_commit_state(box, &state);
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
+	forma_widget_measure_cache_invalidate();
 	return true;
 }
 

@@ -41,4 +41,9 @@ typedef struct {
 	void *on_submit_userdata;
 } FormaInput;
 
+/* Хук fault-injection тестов: подменяет malloc аллокаций Input
+ * (forma_input_copy_text и рост буферов text/snapshot в forma_input_set).
+ * NULL означает штатный malloc. */
+extern void *(*forma_input_alloc_hook)(size_t size);
+
 #endif

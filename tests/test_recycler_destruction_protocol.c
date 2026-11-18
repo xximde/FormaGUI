@@ -234,7 +234,11 @@ static int test_scope_balance_after_failed_set(void) {
 	CHECK(forma_recycler_set_count(rec, 5), 6, "set_count after rejected set (scope leak)");
 	CHECK(forma_recycler_set_count(rec, UINT64_MAX) == false, 7, "prefix reserve overflow must be rejected");
 	CHECK(forma_recycler_set_count(rec, 7), 8, "set_count after balanced reserve failure");
-	CHECK(g_height_calls == 12, 9, "height_fn call count mismatch");
+	/* OPT-03: heights-кэш измеряет полный диапазон только при первом
+	 * заполнении (5 вызовов), равный count не вызывает height_fn, рост
+	 * перечитывает только новые записи (5 -> 7: два вызова). До OPT-03
+	 * каждый рост перестраивал префикс целиком: 5 + 0 + 7 = 12. */
+	CHECK(g_height_calls == 7, 9, "height_fn call count mismatch");
 
 	forma_window_destroy(g_window);
 

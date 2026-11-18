@@ -14,6 +14,7 @@
 #include "core/forma_validate_internal.h"
 #include "core/focus/forma_focus_internal.h"
 #include "core/widgets/forma_nuklear_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
 #include "core/overlay/forma_overlay_internal.h"
 #include "core/window/forma_window_internal.h"
 #include "platform/platform.h"
@@ -615,7 +616,15 @@ static void forma_spinner_overlay_render(FormaWindow *window, struct nk_context 
 
 		if (content_height > 0.0f && stride > 0.0f) {
 			float rows = floorf((content_height + spinner->item_spacing) / stride);
-			if (rows >= 1.0f) visible = (size_t)rows;
+			if (rows >= 1.0f) {
+				/* H02: item_height валиден при любом finite > 0, крошечный
+				 * stride даёт rows до inf; float→size_t вне диапазона — UB.
+				 * Кламп до value_count до конверсии, семантика прежняя
+				 * (после конверсии всё равно клампится тем же значением). */
+				float max_rows = (float)spinner->value_count;
+				if (rows > max_rows) rows = max_rows;
+				visible = (size_t)rows;
+			}
 		}
 		if (visible > spinner->value_count) visible = spinner->value_count;
 
@@ -647,9 +656,16 @@ static void forma_spinner_overlay_render(FormaWindow *window, struct nk_context 
 		double scroll_y = (double)*panel->offset_y;
 		if (viewport > 0.0f && (double)space_height > (double)viewport) {
 			double row = scroll_y / (double)stride;
+			/* H02: клампы до сужающих конверсий - крошечный stride даёт
+			 * row/visible_rows за диапазоном size_t; семантика прежняя,
+			 * обе величины дальше ограничены value_count. */
+			double max_row = (double)spinner->value_count;
+			if (row > max_row) row = max_row;
 			first_row = row > 0.0 ? (size_t)row : 0;
 			if (first_row > spinner->value_count) first_row = spinner->value_count;
 			double visible_rows = ceil((double)viewport / (double)stride) + 1.0;
+			double max_visible_rows = (double)(spinner->value_count - first_row);
+			if (visible_rows > max_visible_rows) visible_rows = max_visible_rows;
 			if (visible_rows < 1.0) visible_rows = 1.0;
 			last_row = first_row + (size_t)visible_rows;
 			if (last_row > spinner->value_count) last_row = spinner->value_count;
@@ -917,6 +933,7 @@ bool forma_spinner_set(FormaWidget *widget, const FormaSpinnerConfig *config) {
 	if (config->values.set) forma_spinner_free_values(old_values, old_value_count);
 	if (config->placeholder) free(old_placeholder);
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
+	forma_widget_measure_cache_invalidate();
 	return true;
 
 fail:

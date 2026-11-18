@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "shaders/forma_gaussian_gl_internal.h"
+#include "rendering/forma_coord_narrow_internal.h"
 
 #define FORMA_SHADER_VERSION "#version 330 core\n"
 
@@ -87,13 +88,7 @@ static bool forma_gl_blur_init(FormaGaussianGL *dev) {
     glGenTextures(2, dev->blur_textures);
     glGenFramebuffers(1, &dev->blur_fbo);
     glGenVertexArrays(1, &dev->blur_vao);
-    glGenTextures(1, &dev->weight_texture);
-    if (!dev->blur_textures[0] || !dev->blur_textures[1] || !dev->blur_fbo || !dev->blur_vao || !dev->weight_texture) goto fail;
-    glBindTexture(GL_TEXTURE_1D, dev->weight_texture);
-    glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glBindTexture(GL_TEXTURE_1D, 0);
+    if (!dev->blur_textures[0] || !dev->blur_textures[1] || !dev->blur_fbo || !dev->blur_vao) goto fail;
     dev->blur_source = glGetUniformLocation(dev->blur_prog, "source");
     dev->blur_extent = glGetUniformLocation(dev->blur_prog, "extent");
     dev->blur_direction = glGetUniformLocation(dev->blur_prog, "direction");
@@ -145,12 +140,27 @@ fail:
     return false;
 }
 
-/* G05: нормированные веса ядра считаются на CPU один раз на радиус и
- * кэшируются в R32F-текстуре; шейдер берёт вес texelFetch-ом без exp и
- * без деления на каждом фрагменте. Формула сигмы совпадает с прежним
- * шейдером: fmax(0.5, radius/3), чтобы вид не изменился. */
+/* OPT-04: нормированные веса ядра (G05) кэшируются в ограниченном наборе
+ * R32F-текстур, по одной на радиус, вытеснение LRU. Ранее слот был один:
+ * при двух разных радиусах в кадре (несколько backdrop-виджетов или
+ * rx!=ry при неравномерном масштабе) каждый проход трэшил слот и веса
+ * пересчитывались на CPU и заливались в GPU заново. Формула сигмы прежняя:
+ * fmax(0.5, radius/3), чтобы вид не изменился. */
 static bool forma_gl_blur_weights(FormaGaussianGL *dev, int radius) {
-    if (dev->weight_radius == radius) return true;
+    for (int i = 0; i < FORMA_GAUSS_WEIGHT_SLOTS; i++) {
+        if (dev->weight_slots[i].texture && dev->weight_slots[i].radius == radius) {
+            dev->weight_slots[i].stamp = ++dev->weight_stamp;
+            return true;
+        }
+    }
+    FormaGaussianWeightSlot *slot = NULL;
+    for (int i = 0; i < FORMA_GAUSS_WEIGHT_SLOTS && !slot; i++)
+        if (!dev->weight_slots[i].texture) slot = &dev->weight_slots[i];
+    if (!slot) {
+        slot = &dev->weight_slots[0];
+        for (int i = 1; i < FORMA_GAUSS_WEIGHT_SLOTS; i++)
+            if (dev->weight_slots[i].stamp < slot->stamp) slot = &dev->weight_slots[i];
+    }
     float *weights = malloc((size_t)(radius + 1) * sizeof(float));
     if (!weights) return false;
     float sigma = fmaxf(0.5f, (float)radius / 3.0f);
@@ -160,12 +170,31 @@ static bool forma_gl_blur_weights(FormaGaussianGL *dev, int radius) {
     double total = weights[0];
     for (int i = 1; i <= radius; i++) total += 2.0 * weights[i];
     for (int i = 0; i <= radius; i++) weights[i] = (float)(weights[i] / total);
-    glBindTexture(GL_TEXTURE_1D, dev->weight_texture);
+    GLuint texture = slot->texture;
+    if (!texture) {
+        glGenTextures(1, &texture);
+        if (!texture) { free(weights); return false; }
+        glBindTexture(GL_TEXTURE_1D, texture);
+        glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    } else {
+        glBindTexture(GL_TEXTURE_1D, texture);
+    }
     while (glGetError()!=GL_NO_ERROR) {}
     glTexImage1D(GL_TEXTURE_1D, 0, GL_R32F, radius + 1, 0, GL_RED, GL_FLOAT, weights);
     bool ok = glGetError()==GL_NO_ERROR;
     free(weights);
-    if (ok) dev->weight_radius = radius;
+    if (!ok) {
+        /* Свежая текстура с несостоявшейся заливкой не нужна; при вытеснении
+         * валидный прежний слот не тронут (radius/stamp обновляются только
+         * после успешной заливки). */
+        if (!slot->texture) glDeleteTextures(1, &texture);
+        return false;
+    }
+    slot->texture = texture;
+    slot->radius = radius;
+    slot->stamp = ++dev->weight_stamp;
     return ok;
 }
 
@@ -174,12 +203,14 @@ void forma_gaussian_gl_render(FormaGaussianGL *dev,
     const FormaGaussianBounds *marker, FormaGaussianRect clip,
     FormaGaussianScale scale, int framebuffer_w, int framebuffer_h) {
     if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return;
-    int bx0=(int)floorf(marker->bounds.x*scale.x);
-    int by0=(int)floorf(marker->bounds.y*scale.y);
-    int bx1=(int)ceilf((marker->bounds.x+marker->bounds.w)*scale.x);
-    int by1=(int)ceilf((marker->bounds.y+marker->bounds.h)*scale.y);
-    int cx0=(int)floorf(clip.x*scale.x), cy0=(int)floorf(clip.y*scale.y);
-    int cx1=(int)ceilf((clip.x+clip.w)*scale.x), cy1=(int)ceilf((clip.y+clip.h)*scale.y);
+    /* H02: конверсии через forma_coord_narrow - валидная геометрия даёт
+     * координаты за диапазоном int до отсечения framebuffer. */
+    int bx0=forma_coord_narrow(floorf(marker->bounds.x*scale.x));
+    int by0=forma_coord_narrow(floorf(marker->bounds.y*scale.y));
+    int bx1=forma_coord_narrow(ceilf((marker->bounds.x+marker->bounds.w)*scale.x));
+    int by1=forma_coord_narrow(ceilf((marker->bounds.y+marker->bounds.h)*scale.y));
+    int cx0=forma_coord_narrow(floorf(clip.x*scale.x)), cy0=forma_coord_narrow(floorf(clip.y*scale.y));
+    int cx1=forma_coord_narrow(ceilf((clip.x+clip.w)*scale.x)), cy1=forma_coord_narrow(ceilf((clip.y+clip.h)*scale.y));
     int left=bx0>cx0?bx0:cx0, top=by0>cy0?by0:cy0;
     int right=bx1<cx1?bx1:cx1, bottom=by1<cy1?by1:cy1;
     if(left<0)left=0;
@@ -293,7 +324,8 @@ void forma_gaussian_gl_destroy(FormaGaussianGL *dev) {
     if (dev->blur_prog) glDeleteProgram(dev->blur_prog);
     if (dev->composite_prog) glDeleteProgram(dev->composite_prog);
     if (dev->blur_textures[0] || dev->blur_textures[1]) glDeleteTextures(2, dev->blur_textures);
-    if (dev->weight_texture) glDeleteTextures(1, &dev->weight_texture);
+    for (int i = 0; i < FORMA_GAUSS_WEIGHT_SLOTS; i++)
+        if (dev->weight_slots[i].texture) glDeleteTextures(1, &dev->weight_slots[i].texture);
     if (dev->blur_fbo) glDeleteFramebuffers(1, &dev->blur_fbo);
     if (dev->blur_vao) glDeleteVertexArrays(1, &dev->blur_vao);
     memset(dev, 0, sizeof(*dev));

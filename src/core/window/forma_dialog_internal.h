@@ -55,4 +55,8 @@ typedef struct FormaDialogContext {
 bool forma_dialog_show(FormaWindow *window, const FormaFileDialogConfig *config);
 void forma_dialog_window_cleanup(FormaWindow *window);
 
+/* Тестовый хук отказа выделения (NULL) и подсчёта аллокаций show-этапа:
+ * маршрутизирует строковые копии и массив фильтров. */
+extern void *(*forma_dialog_alloc_hook)(size_t size);
+
 #endif

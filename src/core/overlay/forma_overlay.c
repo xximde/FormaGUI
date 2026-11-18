@@ -9,6 +9,8 @@
 #include "core/tree/forma_tree_internal.h"
 #include "core/window/forma_window_internal.h"
 
+void *(*forma_overlay_alloc_hook)(void *ptr, size_t size) = NULL;
+
 static FormaOverlay *forma_overlay_find(const FormaOverlayManager *manager, FormaOverlayId id) {
 	if (!manager || !id) return NULL;
 	uintptr_t value = 0;
@@ -199,10 +201,15 @@ void forma_overlay_defer_free(FormaOverlayManager *manager, void *object, void (
 	if (!manager || !object || !destructor) return;
 	if (manager->deferred_count == manager->deferred_capacity) {
 		size_t capacity = manager->deferred_capacity ? manager->deferred_capacity * 2 : 4;
-		FormaOverlayDeferredFree *grown = realloc(manager->deferred, capacity * sizeof(*grown));
+		void *(*alloc_fn)(void *, size_t) = forma_overlay_alloc_hook ? forma_overlay_alloc_hook : realloc;
+		FormaOverlayDeferredFree *grown = alloc_fn(manager->deferred, capacity * sizeof(*grown));
 		if (!grown) {
 			/* OOM в defer: освободить немедленно нельзя — render-фаза ещё
-			 * дерзит userdata. Намеренная утечка вместо use-after-free. */
+			 * дерзит userdata. Владение переносится в spill-буфер (без
+			 * аллокации) и доживает до ближайшего flush; потеря объекта —
+			 * только при переполнении spill в одной render-фазе. */
+			if (manager->deferred_spill_count < FORMA_OVERLAY_DEFERRED_SPILL_MAX)
+				manager->deferred_spill[manager->deferred_spill_count++] = (FormaOverlayDeferredFree){.object = object, .destructor = destructor};
 			return;
 		}
 		manager->deferred = grown;
@@ -212,15 +219,22 @@ void forma_overlay_defer_free(FormaOverlayManager *manager, void *object, void (
 }
 
 static void forma_overlay_flush_deferred(FormaOverlayManager *manager) {
-	/* LIFO: деструктор может поставить в очередь новые записи — цикл
-	 * обрабатывает и их. */
-	while (manager->deferred_count > 0) {
-		FormaOverlayDeferredFree entry = manager->deferred[--manager->deferred_count];
+	/* Основная очередь и spill обрабатываются одним циклом: деструктор может
+	 * поставить в очередь новые записи — цикл обрабатывает и их. */
+	for (;;) {
+		FormaOverlayDeferredFree entry;
+		if (manager->deferred_count > 0)
+			entry = manager->deferred[--manager->deferred_count];
+		else if (manager->deferred_spill_count > 0)
+			entry = manager->deferred_spill[--manager->deferred_spill_count];
+		else
+			break;
 		entry.destructor(entry.object);
 	}
 	free(manager->deferred);
 	manager->deferred = NULL;
 	manager->deferred_capacity = 0;
+	manager->deferred_spill_count = 0;
 }
 
 FormaOverlayId forma_overlay_add(FormaOverlayManager *manager, FormaObjectId owner_id, FormaOverlayBounds bounds, FormaOverlayRenderFn render, void *userdata) {
@@ -244,6 +258,10 @@ FormaOverlayId forma_overlay_add(FormaOverlayManager *manager, FormaObjectId own
 	else manager->head = overlay;
 	manager->tail = overlay;
 	return overlay->id;
+}
+
+bool forma_overlay_exists(const FormaOverlayManager *manager, FormaOverlayId id) {
+	return manager && id && forma_overlay_find(manager, id) != NULL;
 }
 
 bool forma_overlay_remove(FormaOverlayManager *manager, FormaOverlayId id) {

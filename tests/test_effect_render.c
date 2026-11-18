@@ -108,9 +108,60 @@ static int test_effect_validation_and_render(void) {
 	return 0;
 }
 
+/*
+ * H02: экстремальная, но валидная геометрия (fixed-размеры и popup bounds
+ * принимают любой finite float) не должна вызывать UB float→int: gaussian
+ * получает marker bounds за диапазоном int, popup даёт clip_rect за
+ * диапазоном int обычному draw-пути. Фикс — сатурация до конверсии.
+ */
+static int test_extreme_geometry_render(void) {
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = "FormaGUI effect extreme",
+		.width = 400,
+		.height = 300
+	));
+	if (!window) return 30;
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+	));
+	FormaWidget *huge = forma_box_create(window, forma_box_config(
+		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.width = forma_size_fixed(1.0e30f), .height = forma_size_fixed(1.0e30f),
+		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(24.0f)))
+	));
+	if (!root || !huge || !forma_window_set_root(window, root) || !forma_widget_add(root, huge)) {
+		forma_window_destroy(window);
+		return 31;
+	}
+	forma_window_render(window);
+	forma_window_render(window);
+
+	/* Обычный draw-путь (non-effect команды): clip_rect повторяет popup
+	 * bounds и проходит через те же конверсии в nuklear_sdl3_gl3.h. */
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config());
+	FormaWidget *content = popup ? forma_popup_get_content(popup) : NULL;
+	FormaWidget *button = forma_button_create(window, forma_button_config(.text = "x"));
+	if (!popup || !content || !button || !forma_widget_add(content, button) ||
+		!forma_popup_set_bounds(popup, 0.0f, 0.0f, 1.0e30f, 1.0e30f) ||
+		!forma_popup_open(popup)) {
+		forma_window_destroy(window);
+		return 32;
+	}
+	forma_window_render(window);
+	forma_window_render(window);
+
+	forma_window_destroy(window);
+	return 0;
+}
+
 int main(void) {
 	int status = test_effect_validation_and_render();
 	if (status) return status;
+	status = test_extreme_geometry_render();
+	if (status) { fprintf(stderr, "extreme geometry FAIL %d\n", status); return status; }
 	printf("gaussian backdrop effect: OK\n");
 	return 0;
 }

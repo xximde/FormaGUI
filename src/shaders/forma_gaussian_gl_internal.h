@@ -8,15 +8,23 @@ typedef struct { float x, y, w, h; } FormaGaussianRect;
 typedef struct { float x, y; } FormaGaussianScale;
 typedef struct { FormaGaussianRect bounds; float blur_radius; float corner_radius; } FormaGaussianBounds;
 
+/* OPT-04: ограниченный набор текстур весов ядра (по одной на радиус).
+ * Достаточно для реалистичных сцен: несколько backdrop-виджетов с разными
+ * радиусами и/или rx!=ry при неравномерном масштабе. Вытеснение LRU. */
+#define FORMA_GAUSS_WEIGHT_SLOTS 8
+
+typedef struct { int radius; GLuint texture; unsigned stamp; } FormaGaussianWeightSlot;
+
 typedef struct FormaGaussianGL {
     GLuint blur_prog, blur_vert, blur_frag, composite_prog, composite_frag;
-    GLuint blur_textures[2], blur_fbo, blur_vao, weight_texture;
+    GLuint blur_textures[2], blur_fbo, blur_vao;
     GLint blur_source, blur_extent, blur_direction, blur_radius, blur_premultiplied_input;
     GLint blur_weights;
     GLint composite_source, composite_origin, composite_extent, composite_capacity;
     GLint composite_shape_origin, composite_shape_extent, composite_corner_radius, composite_scale;
     int blur_capacity_w, blur_capacity_h;
-    int weight_radius;
+    FormaGaussianWeightSlot weight_slots[FORMA_GAUSS_WEIGHT_SLOTS];
+    unsigned weight_stamp;
     bool blur_failed;
 } FormaGaussianGL;
 

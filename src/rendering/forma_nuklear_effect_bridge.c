@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <stdint.h>
 
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
@@ -35,10 +36,15 @@ static size_t forma_effect_index_capacity;
 static bool forma_effect_index_sorted;
 static FormaGaussianGL forma_effect_gaussian;
 
+/* D09: указатели меток из разных malloc-чанков - несвязанные объекты,
+ * реляционное сравнение "<"/">" для них не определено стандартом; порядок
+ * задаётся целочисленным сравнением адресов (uintptr_t). */
 static int forma_effect_marker_addr_cmp(const void *left, const void *right) {
     const struct forma_effect_marker *const *a = left;
     const struct forma_effect_marker *const *b = right;
-    return (*a > *b) - (*a < *b);
+    uintptr_t ia = (uintptr_t)*a;
+    uintptr_t ib = (uintptr_t)*b;
+    return (ia > ib) - (ia < ib);
 }
 
 void forma_nuklear_effect_bridge_clear(void) {
@@ -60,10 +66,12 @@ static const struct forma_effect_marker *forma_effect_marker_lookup(nk_handle ha
         forma_effect_index_sorted = true;
     }
     size_t lo = 0, hi = forma_effect_index_count;
+    uintptr_t ikey = (uintptr_t)key;
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
-        if (forma_effect_index[mid] == key) return forma_effect_index[mid];
-        if (forma_effect_index[mid] < key) lo = mid + 1;
+        uintptr_t imid = (uintptr_t)forma_effect_index[mid];
+        if (imid == ikey) return forma_effect_index[mid];
+        if (imid < ikey) lo = mid + 1;
         else hi = mid;
     }
     return NULL;

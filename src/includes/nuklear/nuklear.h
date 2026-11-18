@@ -6368,6 +6368,8 @@ NK_LIB void nk_mfree(nk_handle unused, void *ptr);
 #endif
 NK_LIB void* nk_buffer_align(void *unaligned, nk_size align, nk_size *alignment, enum nk_buffer_allocation_type type);
 NK_LIB void* nk_buffer_alloc(struct nk_buffer *b, enum nk_buffer_allocation_type type, nk_size size, nk_size align);
+/* OPT-01: откат хвоста последней FRONT-аллокации без освобождения памяти. */
+NK_LIB void nk_buffer_shrink_last(struct nk_buffer *b, nk_size bytes);
 NK_LIB void* nk_buffer_realloc(struct nk_buffer *b, nk_size capacity, nk_size *size);
 
 /* draw */
@@ -6497,6 +6499,14 @@ NK_LIB float nk_scrollbar_behavior(nk_flags *state, struct nk_input *in, int has
 NK_LIB void nk_draw_scrollbar(struct nk_command_buffer *out, nk_flags state, const struct nk_style_scrollbar *style, const struct nk_rect *bounds, const struct nk_rect *scroll);
 NK_LIB float nk_do_scrollbarv(nk_flags *state, struct nk_command_buffer *out, struct nk_rect scroll, int has_scrolling, float offset, float target, float step, float button_pixel_inc, const struct nk_style_scrollbar *style, struct nk_input *in, const struct nk_user_font *font);
 NK_LIB float nk_do_scrollbarh(nk_flags *state, struct nk_command_buffer *out, struct nk_rect scroll, int has_scrolling, float offset, float target, float step, float button_pixel_inc, const struct nk_style_scrollbar *style, struct nk_input *in, const struct nk_user_font *font);
+
+/* H02 (SONUS): экстремальная, но валидная геометрия (finite размеры до
+ * ~1e38 достижимы через layout) даёт контент за диапазоном int; конверсия
+ * float→int вне диапазона — UB (C17 6.3.1.4p2). Скролл-оффсет живёт в
+ * nk_uint и клампится в [0, target], поэтому сатурация к ±2e9 сохраняет
+ * поведение (целевой диапазон не помещается в nk_uint целиком в любом
+ * случае) и делает конверсию определённой. */
+NK_LIB float nk_scroll_target_narrow(float value);
 
 /* selectable */
 NK_LIB void nk_draw_selectable(struct nk_command_buffer *out, nk_flags state, const struct nk_style_selectable *style, nk_bool active, const struct nk_rect *bounds, const struct nk_rect *icon, const struct nk_image *img, enum nk_symbol_type sym, const char *string, int len, nk_flags align, const struct nk_user_font *font);
@@ -8826,6 +8836,27 @@ NK_LIB void* nk_buffer_alloc(struct nk_buffer *b, enum nk_buffer_allocation_type
 	b->needed += alignment;
 	b->calls++;
 	return memory;
+}
+
+/* OPT-01 (SONUS): откат хвоста последней FRONT-аллокации без освобождения
+ * памяти: nk_draw_list_add_text аллоцирует верхнюю границу под весь текст
+ * (один блок, B04), пишет только видимые глифы и возвращает неписаный
+ * хвост, чтобы used-bytes upload не включал невидимую геометрию.
+ * Применимо только к FRONT-буферам draw list (vertices/elements): их
+ * аллокации непрерывны от начала, BACK-аллокаций в них нет, и между
+ * нашей аллокацией и откатом других аллокаций в буфер не было. */
+NK_LIB void nk_buffer_shrink_last(struct nk_buffer *b, nk_size bytes)
+{
+	NK_ASSERT(b);
+	if (!b || !bytes) return;
+	NK_ASSERT(bytes <= b->allocated);
+	if (bytes > b->allocated) return;
+	b->allocated -= bytes;
+	/* needed - сумма size+alignment тех же аллокаций, поэтому уменьшается
+	 * на тот же хвост; capacity (memory.size) сохраняется до reset кадра. */
+	NK_ASSERT(bytes <= b->needed);
+	if (bytes > b->needed) return;
+	b->needed -= bytes;
 }
 
 NK_API void nk_buffer_push(struct nk_buffer *b, enum nk_buffer_allocation_type type, const void *memory, nk_size size, nk_size align)
@@ -11193,6 +11224,17 @@ NK_API void nk_draw_list_add_image(struct nk_draw_list *list, struct nk_image te
 
 NK_API void nk_draw_list_add_text(struct nk_draw_list *list, const struct nk_user_font *font, struct nk_rect rect, const char *text, int len, float font_height, struct nk_color fg)
 {
+	/* OPT-01 (SONUS): длинные строки (Input 100x2048) конвертировались в
+	 * геометрию целиком - scissor отсекал только пиксели, но не CPU-запись
+	 * вершин и не VBO/EBO upload (21,4 МБ/кадр). Аллокация остаётся верхней
+	 * границей под весь текст (один блок, B04), но quad пишется только при
+	 * пересечении clip, а неписаный хвост возвращается буферам и команде
+	 * после прохода (nk_buffer_shrink_last), поэтому upload включает ровно
+	 * видимые глифы. Пропуск глифа - только когда весь его quad (с учётом
+	 * offset/bearing и pixel_round) вне clip; у правого края видимость
+	 * немонотонна (за широким видимым глифом может идти невидимый), поэтому
+	 * проверяется каждый глиф. Pen advance сохраняется для всех глифов,
+	 * порядок и координаты quads совпадают с прежним кодом попиксельно. */
 	float x = 0;
 	int text_len = 0;
 	nk_rune unicode = 0;
@@ -11200,18 +11242,23 @@ NK_API void nk_draw_list_add_text(struct nk_draw_list *list, const struct nk_use
 	int glyph_len = 0;
 	int next_glyph_len = 0;
 	struct nk_user_font_glyph g;
+	const struct nk_rect clip = list->clip_rect;
 	/* B04: вершинный и индексный блоки выделяются одной аллокацией на весь
-	 * текст вместо пары аллокаций на каждый глиф. */
+	 * текст вместо пары аллокаций на каждый глиф; неиспользованный хвост
+	 * возвращается буферу после прохода. */
 	void *vtx;
 	nk_draw_index *ids;
 	nk_draw_index index;
 	unsigned glyphs = 0;
+	unsigned written = 0;
+	unsigned skipped;
+	struct nk_draw_command *cmd;
 	struct nk_colorf col;
 
 	NK_ASSERT(list);
 	if (!list || !len || !text) return;
 	if (!NK_INTERSECT(rect.x, rect.y, rect.w, rect.h,
-		list->clip_rect.x, list->clip_rect.y, list->clip_rect.w, list->clip_rect.h)) return;
+		clip.x, clip.y, clip.w, clip.h)) return;
 
 	nk_draw_list_push_image(list, font->texture);
 	x = rect.x;
@@ -11276,29 +11323,51 @@ NK_API void nk_draw_list_add_text(struct nk_draw_list *list, const struct nk_use
 			gx = nk_roundf(gx / q) * q;
 			gy = nk_roundf(gy / q) * q;
 		}
-		a = nk_vec2(gx, gy);
-		c = nk_vec2(gx + gw, gy + gh);
-		b = nk_vec2(c.x, a.y);
-		d = nk_vec2(a.x, c.y);
-		uva = g.uv[0];
-		uvc = g.uv[1];
-		uvb = nk_vec2(uvc.x, uva.y);
-		uvd = nk_vec2(uva.x, uvc.y);
-		vtx = nk_draw_vertex(vtx, list, a, uva, col);
-		vtx = nk_draw_vertex(vtx, list, b, uvb, col);
-		vtx = nk_draw_vertex(vtx, list, c, uvc, col);
-		vtx = nk_draw_vertex(vtx, list, d, uvd, col);
-		ids[0] = index; ids[1] = (nk_draw_index)(index+1);
-		ids[2] = (nk_draw_index)(index+2); ids[3] = index;
-		ids[4] = (nk_draw_index)(index+2); ids[5] = (nk_draw_index)(index+3);
-		ids += 6;
-		index = (nk_draw_index)(index + 4);
+		/* OPT-01: quad пишется только при пересечении clip; невидимые глифы
+		 * продолжают накапливать pen advance, и их хвост возвращается
+		 * буферу ниже. */
+		if (NK_INTERSECT(gx, gy, gw, gh, clip.x, clip.y, clip.w, clip.h)) {
+			a = nk_vec2(gx, gy);
+			c = nk_vec2(gx + gw, gy + gh);
+			b = nk_vec2(c.x, a.y);
+			d = nk_vec2(a.x, c.y);
+			uva = g.uv[0];
+			uvc = g.uv[1];
+			uvb = nk_vec2(uvc.x, uva.y);
+			uvd = nk_vec2(uva.x, uvc.y);
+			vtx = nk_draw_vertex(vtx, list, a, uva, col);
+			vtx = nk_draw_vertex(vtx, list, b, uvb, col);
+			vtx = nk_draw_vertex(vtx, list, c, uvc, col);
+			vtx = nk_draw_vertex(vtx, list, d, uvd, col);
+			ids[0] = index; ids[1] = (nk_draw_index)(index+1);
+			ids[2] = (nk_draw_index)(index+2); ids[3] = index;
+			ids[4] = (nk_draw_index)(index+2); ids[5] = (nk_draw_index)(index+3);
+			ids += 6;
+			index = (nk_draw_index)(index + 4);
+			written++;
+		}
 
 		/* offset next glyph */
 		text_len += glyph_len;
 		x += g.xadvance;
 		glyph_len = next_glyph_len;
 		unicode = next;
+	}
+
+	/* OPT-01: возврат неписаного хвоста аллокации. Между аллокацией и этим
+	 * местом других аллокаций в vertices/elements и новых команд не было,
+	 * поэтому хвост обеих аллокаций и elem_count последней команды -
+	 * ровно невыровненные нами данные. */
+	skipped = glyphs - written;
+	if (skipped) {
+		unsigned skipped_vtx = skipped * 4;
+		nk_buffer_shrink_last(list->vertices, (nk_size)skipped_vtx * list->config.vertex_size);
+		nk_buffer_shrink_last(list->elements, (nk_size)skipped * 6 * sizeof(nk_draw_index));
+		list->vertex_count -= skipped_vtx;
+		list->element_count -= skipped * 6;
+		cmd = nk_draw_list_command_last(list);
+		NK_ASSERT(cmd && cmd->elem_count >= skipped * 6);
+		if (cmd) cmd->elem_count -= skipped * 6;
 	}
 }
 
@@ -20758,7 +20827,7 @@ NK_LIB void nk_panel_end(struct nk_context *ctx)
 			scroll_offset = (float)*layout->offset_y;
 			scroll_step = scroll.h * 0.10f;
 			scroll_inc = scroll.h * 0.01f;
-			scroll_target = (float)(int)(layout->at_y - scroll.y);
+			scroll_target = nk_scroll_target_narrow(layout->at_y - scroll.y);
 			scroll_offset = nk_do_scrollbarv(&state, out, scroll, scroll_has_scrolling,
 				scroll_offset, scroll_target, scroll_step, scroll_inc,
 				&ctx->style.scrollv, in, style->font);
@@ -20775,7 +20844,7 @@ NK_LIB void nk_panel_end(struct nk_context *ctx)
 			scroll.h = scrollbar_size.y;
 
 			scroll_offset = (float)*layout->offset_x;
-			scroll_target = (float)(int)(layout->max_x - scroll.x);
+			scroll_target = nk_scroll_target_narrow(layout->max_x - scroll.x);
 			scroll_step = layout->max_x * 0.05f;
 			scroll_inc = layout->max_x * 0.005f;
 			scroll_offset = nk_do_scrollbarh(&state, out, scroll, scroll_has_scrolling,
@@ -26801,6 +26870,13 @@ NK_LIB void nk_draw_scrollbar(struct nk_command_buffer *out, nk_flags state, con
 	}
 }
 
+NK_LIB float nk_scroll_target_narrow(float value)
+{
+	if (!(value > -2.0e9f)) return -2.0e9f;
+	if (value > 2.0e9f) return 2.0e9f;
+	return (float)(int)value;
+}
+
 NK_LIB float nk_do_scrollbarv(nk_flags *state, struct nk_command_buffer *out, struct nk_rect scroll, int has_scrolling, float offset, float target, float step, float button_pixel_inc, const struct nk_style_scrollbar *style, struct nk_input *in, const struct nk_user_font *font)
 {
 	struct nk_rect empty_north;
@@ -28172,7 +28248,24 @@ NK_LIB void nk_edit_draw_text(struct nk_command_buffer *out, const struct nk_sty
 			glyph_len = nk_utf_decode(text + text_len, &unicode, byte_len-text_len);
 			continue;
 		}
-		glyph_width = font->width(font->userdata, font->height, text+text_len, glyph_len);
+		/* OPT-06: текст редактора рисуется глиф за глифом, и прежний путь
+		 * звал font->width на ОДНУ руну каждый раз: колбэк заново декодировал
+		 * руну и искал глиф, плюс диспетчеризация через указатель — на длинных
+		 * текстах это доминировало в кадре (2048 вызовов на Input на кадр).
+		 * Для baked-шрифтов ширина руны аддитивна и считается здесь без
+		 * колбэка: xadvance*scale, где scale = font->height/info.height —
+		 * те же слагаемые в том же порядке, результат побитово совпадает.
+		 * Для произвольных коллбеков - прежний путь. */
+#ifdef NK_INCLUDE_FONT_BAKING
+		if (font->width == nk_font_text_width) {
+			const struct nk_font *f = (const struct nk_font*)font->userdata.ptr;
+			glyph_width = nk_font_find_glyph(f, unicode)->xadvance *
+				(font->height / f->info.height);
+		} else
+#endif
+		{
+			glyph_width = font->width(font->userdata, font->height, text+text_len, glyph_len);
+		}
 		line_width += (float)glyph_width;
 		text_len += glyph_len;
 		glyph_len = nk_utf_decode(text + text_len, &unicode, byte_len-text_len);

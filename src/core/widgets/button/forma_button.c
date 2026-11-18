@@ -14,6 +14,7 @@
 #include "core/focus/forma_focus_internal.h"
 #include "core/overlay/forma_overlay_internal.h"
 #include "core/widgets/forma_nuklear_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
 #include "core/widgets/forma_text_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 
@@ -388,6 +389,7 @@ bool forma_button_set(FormaWidget *widget, const FormaButtonConfig *config) {
 
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
 	forma_widget_constraints_apply(widget, &constraints);
+	forma_widget_measure_cache_invalidate();
 	return true;
 }
 

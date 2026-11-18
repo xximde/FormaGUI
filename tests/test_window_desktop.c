@@ -7,6 +7,7 @@
 #include <forma/forma.h>
 #include "core/window/forma_window_internal.h"
 #include "core/window/forma_tray_internal.h"
+#include "core/window/forma_dialog_internal.h"
 
 /*
  * Window desktop-функции Phase 3: title/progress/icon/flash, hide/show,
@@ -526,6 +527,104 @@ static int test_tray_window_cleanup(void) {
 	return 0;
 }
 
+/* Tray с реальным изображением: полный путь stbi_load -> SDL_Surface ->
+ * SDL_CreateTray; поверхность обязана владеть пикселями (SONUS D01 - под
+ * ASan старый вариант читал освобождённый stbi-буфер). */
+static int test_tray_icon_image(void) {
+	FormaWindow *window = forma_test_window("FormaGUI tray icon");
+	if (!window) return 1;
+
+	SDL_Surface *src = SDL_CreateSurface(16, 16, SDL_PIXELFORMAT_RGBA32);
+	if (!src) { forma_window_destroy(window); return 2; }
+	SDL_memset4(src->pixels, 0xFF3366AAu, 16 * 16);
+	if (!SDL_SaveBMP(src, "test_tray_icon_tmp.bmp")) { SDL_DestroySurface(src); forma_window_destroy(window); return 3; }
+	SDL_DestroySurface(src);
+
+	static const FormaTrayEntryConfig entries[] = {
+		{ .type = FORMA_TRAY_BUTTON, .label = "Icon" }
+	};
+	FormaTray *tray = forma_window_tray_create(window, forma_tray_config(
+		.icon_path = "test_tray_icon_tmp.bmp", .tooltip = "FormaGUI",
+		.entries = entries, .entry_count = 1));
+	remove("test_tray_icon_tmp.bmp");
+	if (!tray) { forma_window_destroy(window); return 4; }
+
+	forma_window_render(window);
+	forma_tray_destroy(tray);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* OOM этапов show file-dialog: cleanup обязан корректно освобождать
+ * частично инициализированный контекст (SONUS D03: filter_count уже
+ * записан, массив фильтров не выделен). Порядок hooked-аллокаций:
+ * title, массив фильтров, name1, pattern1, name2, pattern2 - всего 6. */
+static int g_dialog_oom_fail_at;
+static size_t g_dialog_oom_filter_bytes;
+static int g_dialog_oom_calls;
+
+static void *forma_test_dialog_oom_alloc(size_t size) {
+	g_dialog_oom_calls++;
+	if ((int)g_dialog_oom_calls == g_dialog_oom_fail_at) return NULL;
+	if (g_dialog_oom_calls == 2 && size == g_dialog_oom_filter_bytes) return NULL;
+	void *ptr = malloc(size);
+	if (ptr) memset(ptr, 0, size);
+	return ptr;
+}
+
+static int test_dialog_show_oom(void) {
+	FormaWindow *window = forma_test_window("FormaGUI dialog oom");
+	if (!window) return 1;
+
+	static const FormaFileDialogFilter filters[] = {
+		{ .name = "Images", .pattern = "*.png;*.jpg" },
+		{ .name = "Text", .pattern = "*.txt" }
+	};
+	const FormaFileDialogConfig base = {
+		.kind = FORMA_FILE_DIALOG_OPEN,
+		.title = "FormaGUI dialog oom",
+		.filters = filters,
+		.filter_count = 2,
+		.callback = forma_test_dialog_cb,
+		.userdata = (void *)7
+	};
+
+	/* Отказ на каждом hooked-этапе: show возвращает false, cleanup не
+	 * падает на частично инициализированном контексте (массив фильтров
+	 * отсутствует либо заполнен частично). */
+	for (int fail_at = 1; fail_at <= 6; fail_at++) {
+		g_dialog_oom_calls = 0;
+		g_dialog_oom_fail_at = fail_at;
+		g_dialog_oom_filter_bytes = 0;
+		forma_dialog_alloc_hook = forma_test_dialog_oom_alloc;
+		bool ok = forma_window_show_file_dialog(window, &base);
+		forma_dialog_alloc_hook = NULL;
+		if (ok) { forma_window_destroy(window); return 2; }
+	}
+
+	/* Точечный отказ именно массива фильтров (2-я hooked-аллокация),
+	 * остальные этапы успешны. */
+	g_dialog_oom_calls = 0;
+	g_dialog_oom_fail_at = 0;
+	g_dialog_oom_filter_bytes = 2 * sizeof(FormaFileDialogFilter);
+	forma_dialog_alloc_hook = forma_test_dialog_oom_alloc;
+	if (forma_window_show_file_dialog(window, &base)) {
+		forma_dialog_alloc_hook = NULL;
+		forma_window_destroy(window);
+		return 3;
+	}
+	forma_dialog_alloc_hook = NULL;
+
+	/* Успешный проход после отказов: lifetime-протокол не повреждён. */
+	g_dialog_calls = 0;
+	g_dialog_flag = false;
+	if (!forma_window_show_file_dialog(window, &base)) { forma_window_destroy(window); return 4; }
+	forma_window_render(window);
+	forma_window_destroy(window);
+	if (g_dialog_calls != 1 || !g_dialog_flag) return 5;
+	return 0;
+}
+
 /* ---------- main ---------- */
 
 int main(void) {
@@ -551,10 +650,12 @@ int main(void) {
 	if ((code = test_dialog_destroy_pending_no_callback())) { fprintf(stderr, "test_dialog_destroy_pending_no_callback: FAIL %d\n", code); return code; }
 	if ((code = test_dialog_hidden_delivery())) { fprintf(stderr, "test_dialog_hidden_delivery: FAIL %d\n", code); return code; }
 	if ((code = test_tray_rejections())) { fprintf(stderr, "test_tray_rejections: FAIL %d\n", code); return code; }
+	if ((code = test_tray_icon_image())) { fprintf(stderr, "test_tray_icon_image: FAIL %d\n", code); return code; }
 	if ((code = test_tray_delivery())) { fprintf(stderr, "test_tray_delivery: FAIL %d\n", code); return code; }
 	if ((code = test_tray_destroy_pending_delivery())) { fprintf(stderr, "test_tray_destroy_pending_delivery: FAIL %d\n", code); return code; }
 	if ((code = test_tray_reentrant_destroy())) { fprintf(stderr, "test_tray_reentrant_destroy: FAIL %d\n", code); return code; }
 	if ((code = test_tray_window_cleanup())) { fprintf(stderr, "test_tray_window_cleanup: FAIL %d\n", code); return code; }
+	if ((code = test_dialog_show_oom())) { fprintf(stderr, "test_dialog_show_oom: FAIL %d\n", code); return code; }
 	printf("test_window_desktop: OK\n");
 	return 0;
 }

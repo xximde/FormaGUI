@@ -48,6 +48,17 @@ static void forma_tray_deliver_task(FormaWindow *window, void *userdata) {
 	forma_tray_release(tray);
 }
 
+/* D07: отмена доставки (drop очереди при destroy окна, остаток flush с
+ * destroy_pending): тело задачи не выполнится, поэтому delivery и task-ref
+ * tray освобождаются здесь. Релиз не достигает нуля, пока жив владелец
+ * (owner-ref) либо уже уничтоженный tray (owner снял ref) - в обоих
+ * случаях forma_tray_release безопасен на UI-потоке. */
+static void forma_tray_delivery_discard(void *userdata) {
+	FormaTrayDelivery *delivery = userdata;
+	forma_tray_release(delivery->tray);
+	free(delivery);
+}
+
 void forma_tray_platform_callback(void *userdata, uint32_t entry_id, bool checked) {
 	FormaTray *tray = userdata;
 	if (entry_id >= tray->entry_count) return;
@@ -63,7 +74,8 @@ void forma_tray_platform_callback(void *userdata, uint32_t entry_id, bool checke
 	/* tray уже уничтожен явно (SDL-объект снят, window обнулён): post
 	 * отклоняется, клик теряется - консистентно с документированной
 	 * деградацией OOM. */
-	if (!forma_window_post(tray->window, forma_tray_deliver_task, delivery)) {
+	if (!forma_window_post_with_dtor(tray->window, forma_tray_deliver_task,
+		forma_tray_delivery_discard, delivery)) {
 		tray->refs--;
 		free(delivery);
 	}

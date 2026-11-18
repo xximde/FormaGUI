@@ -40,6 +40,7 @@ int nk_sdl3_key_map(int keycode, unsigned int mod, int down,
 #include <stdbool.h>
 #include "../../platform/forma_gl_unpack_internal.h"
 #include "../../rendering/forma_nuklear_effect_bridge_internal.h"
+#include "../../rendering/forma_coord_narrow_internal.h"
 
 /* OpenGL-ресурсы renderer backend. */
 struct nk_sdl3_device {
@@ -403,10 +404,12 @@ NK_API void nk_sdl3_render(enum nk_anti_aliasing AA, int max_vertex_buffer, int 
         float x1f = (cmd->clip_rect.x + cmd->clip_rect.w) * scale.x;
         float y1f = (cmd->clip_rect.y + cmd->clip_rect.h) * scale.y;
 
-        int left = (int)floorf(x0f);
-        int top = (int)floorf(y0f);
-        int right = (int)ceilf(x1f);
-        int bottom = (int)ceilf(y1f);
+        /* H02: clip_rect команды повторяет bounds валидной экстремальной
+         * геометрии; конверсия через forma_coord_narrow. */
+        int left = forma_coord_narrow(floorf(x0f));
+        int top = forma_coord_narrow(floorf(y0f));
+        int right = forma_coord_narrow(ceilf(x1f));
+        int bottom = forma_coord_narrow(ceilf(y1f));
 
         if (left < 0) left = 0;
         if (top < 0) top = 0;

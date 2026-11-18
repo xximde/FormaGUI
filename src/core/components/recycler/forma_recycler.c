@@ -120,12 +120,67 @@ static bool forma_recycler_prefix_reserve(FormaRecycler *recycler, uint64_t entr
 	return true;
 }
 
+/* OPT-03: резерв heights-массива под entries записей. */
+static bool forma_recycler_heights_reserve(FormaRecycler *recycler, uint64_t entries) {
+	if (entries == 0 || entries == UINT64_MAX) return false;
+	if (recycler->heights && entries <= recycler->heights_capacity) return true;
+
+	size_t bytes = (size_t)entries * sizeof(double);
+	if (bytes / sizeof(double) != entries) return false;
+
+	double *grown = realloc(recycler->heights, bytes);
+	if (!grown) return false;
+	recycler->heights = grown;
+	recycler->heights_capacity = entries;
+	return true;
+}
+
+/* OPT-03: heights-кэш соответствует текущим height_fn/height_userdata.
+ * Смена fn/userdata (forma_recycler_set) инвалидирует кэш целиком. */
+static bool forma_recycler_heights_valid(const FormaRecycler *recycler) {
+	return recycler->heights_fn == recycler->height_fn &&
+		recycler->heights_userdata == recycler->height_userdata;
+}
+
+/* OPT-03: арифметика префикса из heights-кэша, без вызовов height_fn.
+ * Вызывается только при валидном кэше — прерываться не может. */
+static void forma_recycler_prefix_from_cache(FormaRecycler *recycler, uint64_t from) {
+	if (from > recycler->item_count) from = recycler->item_count;
+	for (uint64_t i = from; i < recycler->item_count; i++)
+		recycler->prefix[i + 1] = recycler->prefix[i] + recycler->heights[i];
+}
+
+/* OPT-03: перечитывает высоты записей [from, to) в heights-кэш и помечает
+ * его валидным. Вызывается при валидном кэше (старые записи уже актуальны)
+ * либо на полном покрытии [0, item_count). Контроль gone-запросов из
+ * height_fn — как в prefix_rebuild. */
+static bool forma_recycler_heights_fill(FormaRecycler *recycler, uint64_t from, uint64_t to) {
+	FormaNodeIndex self = recycler->widget.window
+		? forma_tree_find(&recycler->widget.window->tree, forma_object_id(&recycler->widget.object))
+		: FORMA_NODE_INVALID;
+	uint32_t deletes_snap = 0;
+	if (self != FORMA_NODE_INVALID && recycler->widget.window) {
+		deletes_snap = recycler->widget.window->tree.deletes_pending;
+		if (deletes_snap && forma_tree_is_pending_delete(&recycler->widget.window->tree, self)) return false;
+	}
+	for (uint64_t i = from; i < to; i++) {
+		if (forma_recycler_gone_prefix(recycler, self, &deletes_snap)) return false;
+		recycler->heights[i] = (double)forma_recycler_height_of(recycler, i);
+	}
+	recycler->heights_fn = recycler->height_fn;
+	recycler->heights_userdata = recycler->height_userdata;
+	return true;
+}
+
 /* Перестраивает prefix[0..item_count]; префикс зарезервирован заранее.
  * Запрос уничтожения из height_fn (форма_recycler_gone) останавливает
  * вызовы колбэка. Возврат: true — префикс полон; false — перестройка
  * прервана (recycler погибает), хвост prefix содержит устаревшие значения
  * и НЕ ДОЛЖЕН читаться: вызывающая сторона пропускает зависимые операции
- * (reposition/spacer) — recycler в этом состоянии умирает в конце мутации. */
+ * (reposition/spacer) — recycler в этом состоянии умирает в конце мутации.
+ * OPT-03: полный перезапрос также заполняет heights-кэш; при отказе
+ * выделения heights кэш не заполняется (остаётся невалидным), префикс
+ * строится как прежде. */
 static bool forma_recycler_prefix_rebuild(FormaRecycler *recycler) {
 	FormaNodeIndex self = recycler->widget.window
 		? forma_tree_find(&recycler->widget.window->tree, forma_object_id(&recycler->widget.object))
@@ -135,10 +190,17 @@ static bool forma_recycler_prefix_rebuild(FormaRecycler *recycler) {
 		deletes_snap = recycler->widget.window->tree.deletes_pending;
 		if (deletes_snap && forma_tree_is_pending_delete(&recycler->widget.window->tree, self)) return false;
 	}
+	bool cache = recycler->item_count > 0 && forma_recycler_heights_reserve(recycler, recycler->item_count);
 	recycler->prefix[0] = 0.0;
 	for (uint64_t i = 0; i < recycler->item_count; i++) {
 		if (forma_recycler_gone_prefix(recycler, self, &deletes_snap)) return false;
-		recycler->prefix[i + 1] = recycler->prefix[i] + (double)forma_recycler_height_of(recycler, i);
+		double height = (double)forma_recycler_height_of(recycler, i);
+		if (cache) recycler->heights[i] = height;
+		recycler->prefix[i + 1] = recycler->prefix[i] + height;
+	}
+	if (cache) {
+		recycler->heights_fn = recycler->height_fn;
+		recycler->heights_userdata = recycler->height_userdata;
 	}
 	return true;
 }
@@ -861,6 +923,7 @@ static void forma_recycler_destroy_widget(FormaWidget *widget) {
 	free(recycler->templates);
 	free(recycler->instances);
 	free(recycler->prefix);
+	free(recycler->heights);
 	free(recycler->sync_scratch);
 	free(recycler);
 }
@@ -1047,6 +1110,7 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 		}
 		forma_widget_constraints_apply(widget, &constraints);
 	}
+	float uniform_default_before = forma_recycler_default_height(recycler);
 	if (config->default_item_height.set) recycler->default_item_height = config->default_item_height;
 	if (config->height_fn || config->height_userdata) {
 		/* P05: переход uniform -> variable материализует префикс; отказ
@@ -1054,7 +1118,9 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 		 * одной fn на другую (A -> B) префикс не перестраивает: высоты
 		 * перечитываются при следующей мутации, как и до P05. */
 		bool was_uniform = recycler->height_fn == NULL;
-		if (config->height_fn && was_uniform && recycler->item_count &&
+		/* Резерв обязателен и для пустого recycler (item_count == 0): prefix[0]
+		 * - член prefix-массива, prefix_rebuild пишет его безусловно. */
+		if (config->height_fn && was_uniform &&
 			(!recycler->prefix || recycler->prefix_capacity < recycler->item_count + 1) &&
 			!forma_recycler_prefix_reserve(recycler, recycler->item_count + 1)) {
 			free(staged_name);
@@ -1084,6 +1150,15 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 			forma_tree_mutation_scope_end(tree);
 			return false;
 		}
+	}
+	/* Смена default_item_height в uniform-режиме (без перехода на variable)
+	 * меняет top/bottom всех записей: привязанные экземпляры и spacer
+	 * перепозиционируются сразу — sync рендера привязанные экземпляры
+	 * пропускает. */
+	if (!recycler->height_fn && config->default_item_height.set &&
+		forma_recycler_uniform_h(recycler) != (double)uniform_default_before) {
+		forma_recycler_reposition_from(recycler, 0);
+		forma_recycler_sync_spacer(recycler);
 	}
 	if (config->template_fn || config->template_userdata) {
 		recycler->template_fn = config->template_fn;
@@ -1137,19 +1212,39 @@ bool forma_recycler_set_count(FormaWidget *widget, uint64_t count) {
 	}
 	/* P05: uniform-список (height_fn == NULL) обходится без prefix-массива. */
 	if (recycler->height_fn) {
-		if (!forma_recycler_prefix_reserve(recycler, count + 1)) {
+		if (!forma_recycler_prefix_reserve(recycler, count + 1) ||
+			(forma_recycler_heights_valid(recycler) && count > recycler->item_count &&
+				!forma_recycler_heights_reserve(recycler, count))) {
 			forma_recycler_end_mutation(recycler);
 			forma_tree_mutation_scope_end(tree);
 			return false;
 		}
 	}
 
+	uint64_t old_count = recycler->item_count;
 	recycler->item_count = count;
 	/* Прерванная перестройка (destroy-запрос из height_fn): неполный prefix
-	 * не читается, новые unbind-колбэки не запускаются. */
-	if (recycler->height_fn && forma_recycler_prefix_rebuild(recycler)) {
-		forma_recycler_detach_out_of_count(recycler);
-		forma_recycler_sync_spacer(recycler);
+	 * не читается, новые unbind-колбэки не запускаются.
+	 * OPT-03: при валидном heights-кэше рост перечитывает только новые
+	 * записи, усечение/равенство не вызывает height_fn вовсе — высоты
+	 * существующих индексов не меняются (set_count GEOMETRY-ONLY). */
+	bool geometry_ok = false;
+	if (recycler->height_fn) {
+		if (forma_recycler_heights_valid(recycler) && count > old_count) {
+			geometry_ok = forma_recycler_heights_fill(recycler, old_count, count);
+			if (geometry_ok) forma_recycler_prefix_from_cache(recycler, old_count);
+		}
+		else if (forma_recycler_heights_valid(recycler)) {
+			forma_recycler_prefix_from_cache(recycler, count);
+			geometry_ok = true;
+		}
+		else {
+			geometry_ok = forma_recycler_prefix_rebuild(recycler);
+		}
+		if (geometry_ok) {
+			forma_recycler_detach_out_of_count(recycler);
+			forma_recycler_sync_spacer(recycler);
+		}
 	}
 	forma_recycler_end_mutation(recycler);
 	forma_tree_mutation_scope_end(tree);
@@ -1176,7 +1271,9 @@ bool forma_recycler_notify_inserted(FormaWidget *widget, uint64_t index, uint64_
 	}
 
 	uint64_t new_count = recycler->item_count + count;
-	if (recycler->height_fn && !forma_recycler_prefix_reserve(recycler, new_count + 1)) {
+	uint64_t old_count = recycler->item_count;
+	if (recycler->height_fn && (!forma_recycler_prefix_reserve(recycler, new_count + 1) ||
+		(forma_recycler_heights_valid(recycler) && !forma_recycler_heights_reserve(recycler, new_count)))) {
 		forma_recycler_end_mutation(recycler);
 		forma_tree_mutation_scope_end(tree);
 		return false;
@@ -1221,7 +1318,29 @@ bool forma_recycler_notify_inserted(FormaWidget *widget, uint64_t index, uint64_
 	}
 
 	recycler->item_count = new_count;
-	if (recycler->height_fn && forma_recycler_prefix_rebuild(recycler)) {
+	/* Геометрия привязанных экземпляров обновляется независимо от режима
+	 * высот: в uniform-режиме префикса нет, но индексы сдвинутых записей
+	 * меняют top/bottom.
+	 * OPT-03: при валидном heights-кэше высоты сдвинутых записей переносятся
+	 * memmove (записи [index+count, ...) — те же содержимые, что и до
+	 * вставки), перезапрос — только новые [index, index+count). */
+	if (recycler->height_fn) {
+		bool geometry_ok = false;
+		if (forma_recycler_heights_valid(recycler)) {
+			memmove(recycler->heights + index + count, recycler->heights + index,
+				(size_t)(old_count - index) * sizeof(double));
+			geometry_ok = forma_recycler_heights_fill(recycler, index, index + count);
+			if (geometry_ok) forma_recycler_prefix_from_cache(recycler, index);
+		}
+		else {
+			geometry_ok = forma_recycler_prefix_rebuild(recycler);
+		}
+		if (geometry_ok) {
+			forma_recycler_reposition_from(recycler, index);
+			forma_recycler_sync_spacer(recycler);
+		}
+	}
+	else {
 		forma_recycler_reposition_from(recycler, index);
 		forma_recycler_sync_spacer(recycler);
 	}
@@ -1301,7 +1420,27 @@ bool forma_recycler_notify_removed(FormaWidget *widget, uint64_t index, uint64_t
 	}
 
 	recycler->item_count -= count;
-	if (recycler->height_fn && forma_recycler_prefix_rebuild(recycler)) {
+	/* Геометрия независимо от режима высот (см. notify_inserted).
+	 * OPT-03: при валидном heights-кэше высоты сдвинутых записей переносятся
+	 * memmove — записи [index, ...) после удаления — те же содержимые, что
+	 * и записи [index+count, ...) до него, height_fn не вызывается. */
+	if (recycler->height_fn) {
+		bool geometry_ok = false;
+		if (forma_recycler_heights_valid(recycler)) {
+			memmove(recycler->heights + index, recycler->heights + removed_end,
+				(size_t)(recycler->item_count - index) * sizeof(double));
+			forma_recycler_prefix_from_cache(recycler, index);
+			geometry_ok = true;
+		}
+		else {
+			geometry_ok = forma_recycler_prefix_rebuild(recycler);
+		}
+		if (geometry_ok) {
+			forma_recycler_reposition_from(recycler, index);
+			forma_recycler_sync_spacer(recycler);
+		}
+	}
+	else {
 		forma_recycler_reposition_from(recycler, index);
 		forma_recycler_sync_spacer(recycler);
 	}
@@ -1324,8 +1463,21 @@ bool forma_recycler_notify_changed(FormaWidget *widget, uint64_t index, uint64_t
 		return false;
 	}
 
-	if (recycler->height_fn && forma_recycler_prefix_rebuild_from(recycler, index)) {
-		forma_recycler_reposition_from(recycler, index);
+	/* OPT-03: при валидном heights-кэше перечитываются только высоты
+	 * диапазона [index, changed_end) — по контракту «высоты диапазона
+	 * перечитываются»; арифметика префикса за диапазоном — из кэша.
+	 * Невалидный кэш (смена height_fn) сохраняет прежнее поведение:
+	 * перечитываются высоты всех записей >= index. */
+	if (recycler->height_fn) {
+		bool geometry_ok = false;
+		if (forma_recycler_heights_valid(recycler)) {
+			geometry_ok = forma_recycler_heights_fill(recycler, index, changed_end);
+			if (geometry_ok) forma_recycler_prefix_from_cache(recycler, index);
+		}
+		else {
+			geometry_ok = forma_recycler_prefix_rebuild_from(recycler, index);
+		}
+		if (geometry_ok) forma_recycler_reposition_from(recycler, index);
 	}
 
 	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->widget.object));
@@ -1361,7 +1513,13 @@ bool forma_recycler_refresh(FormaWidget *widget) {
 		return false;
 	}
 
-	if (recycler->height_fn && forma_recycler_prefix_rebuild(recycler)) {
+	/* Геометрия независимо от режима высот: смена default_item_height в
+	 * uniform-режиме меняет top/bottom всех записей. */
+	if (recycler->height_fn) {
+		if (forma_recycler_prefix_rebuild(recycler))
+			forma_recycler_reposition_from(recycler, 0);
+	}
+	else {
 		forma_recycler_reposition_from(recycler, 0);
 	}
 

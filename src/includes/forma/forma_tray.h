@@ -61,6 +61,12 @@ typedef struct {
  * разрушен сразу после возврата.
  */
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_tray_config - см.
+	 * FormaPopupConfig.forma_reserved в forma_popup.h: макрос всегда
+	 * инициализирует его первым, пустой вызов остаётся строгим C17.
+	 * Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	const char *icon_path;
 	const char *tooltip;
 	const FormaTrayEntryConfig *entries;
@@ -70,7 +76,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_tray_config(...) (&static_cast<const FormaTrayConfig&>(FormaTrayConfig{__VA_ARGS__}))
 #else
-#define forma_tray_config(...) (&(FormaTrayConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaTrayConfig.forma_reserved): пустой
+ * вызов forma_tray_config() раскрывается в непустой initializer и
+ * остаётся строгим C17. */
+#define forma_tray_config(...) (&(FormaTrayConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 /*

@@ -9,12 +9,14 @@
 # (см. README, «Дистрибутив SDK» в getting-started).
 
 # Общая установка зависимостей (дубликат _install_deps из build.yml —
-# YAML-якоря не действуют между файлами)
+# YAML-якоря не действуют между файлами; состав обязан совпадать с ним —
+# D11: релизный ctest воспроизводит desktop-окружение build.yml, иначе
+# tray/dbus/XDG-тесты падают только на теге).
 _install_deps: &install_deps |
   apt-get update
   apt-get install -y --no-install-recommends \
     ca-certificates git cmake ninja-build \
-    gcc g++ clang libclang-rt-dev \
+    gcc g++ clang libclang-rt-dev llvm \
     pkg-config python3 \
     libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
     libx11-dev libxext-dev libxrandr-dev \
@@ -22,7 +24,13 @@ _install_deps: &install_deps |
     libwayland-dev libxkbcommon-dev \
     libxinerama-dev libxfixes-dev libxss-dev \
     libasound2-dev libpulse-dev libdbus-1-dev \
-    libudev-dev xvfb xauth
+    libudev-dev xvfb xauth \
+    dbus xdotool libayatana-appindicator3-1
+
+# Провижининг тестового окружения под Xvfb (дубликат _test_env из build.yml).
+_test_env: &test_env |
+  mkdir -p /tmp/xdg-runtime && chmod 700 /tmp/xdg-runtime
+  mkdir -p ~/.config && printf 'XDG_DOCUMENTS_DIR="$HOME/Documents"\n' > ~/.config/user-dirs.dirs
 
 when:
   - event: tag
@@ -35,5 +43,6 @@ steps:
       - git submodule update --init --recursive
       - cmake --preset linux-release
       - cmake --build --preset linux-release
-      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a ctest --preset linux-release --output-on-failure
+      - *test_env
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-release --output-on-failure"
       - cd build/linux-release && cpack && ls -l FormaGUI-*.tar.gz

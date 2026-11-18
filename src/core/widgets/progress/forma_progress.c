@@ -10,6 +10,7 @@
 #include "core/forma_validate_internal.h"
 #include "core/widgets/forma_primitives.h"
 #include "core/widgets/forma_widget_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
 
 #include "core/forma_internal.h"
 
@@ -214,6 +215,7 @@ bool forma_progress_set(FormaWidget *widget, const FormaProgressConfig *config) 
 		return false;
 	}
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
+	forma_widget_measure_cache_invalidate();
 	return true;
 }
 

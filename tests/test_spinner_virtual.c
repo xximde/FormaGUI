@@ -280,6 +280,79 @@ static int test_repeated_open(void) {
 	return 0;
 }
 
+/* ---------- 4. H02: экстремальные, но валидные метрики строк ---------- */
+
+/*
+ * item_height валиден при любом finite > 0. Крошечный height + нулевой
+ * spacing даёт rows/visible_rows за диапазоном size_t (до inf) в
+ * scroll_to_selected; огромный height даёт контент popup за диапазоном
+ * int в скролл-математике Nuklear. Оба пути обязаны быть определёнными.
+ */
+static int test_extreme_metrics(void) {
+	/* Крошечный stride: scroll_to_selected клампит rows до конверсии. */
+	FormaWindow *window = test_window("H02 spinner tiny stride");
+	if (!window) return 1;
+	FormaWidget *root = test_root(window);
+	if (!root) { forma_window_destroy(window); return 2; }
+	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
+		.values = forma_spinner_values(g_values, 3),
+		.selected = forma_spinner_selection(0),
+		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f),
+		.popup_padding = forma_metric(4.0f),
+		.item_height = forma_metric(1.0e-38f),
+		.item_spacing = forma_metric(0.0f),
+		.on_select = select_cb
+	));
+	if (!spinner || !forma_widget_add(root, spinner)) { forma_window_destroy(window); return 3; }
+	forma_window_render(window);
+
+	g_hook_calls = 0;
+	push_click(spinner->bounds_x + 30.0f, 20.0f);
+	forma_window_render(window);
+	if (!any_open(window)) { forma_window_destroy(window); return 4; }
+	if (g_hook_calls != 3) {
+		fprintf(stderr, "tiny stride hooks=%d\n", g_hook_calls);
+		forma_window_destroy(window);
+		return 5;
+	}
+	forma_window_destroy(window);
+
+	/* Огромный height: popup ужимается до viewport, контент (at_y) за
+	 * диапазоном int — сатурация scroll_target в Nuklear. */
+	window = test_window("H02 spinner huge item");
+	if (!window) return 6;
+	root = test_root(window);
+	if (!root) { forma_window_destroy(window); return 7; }
+	spinner = forma_spinner_create(window, forma_spinner_config(
+		.values = forma_spinner_values(g_values, 3),
+		.selected = forma_spinner_selection(0),
+		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f),
+		.popup_padding = forma_metric(4.0f),
+		.item_height = forma_metric(1.0e30f),
+		.item_spacing = forma_metric(0.0f),
+		.on_select = select_cb
+	));
+	if (!spinner || !forma_widget_add(root, spinner)) { forma_window_destroy(window); return 8; }
+	forma_window_render(window);
+
+	g_hook_calls = 0;
+	push_click(spinner->bounds_x + 30.0f, 20.0f);
+	forma_window_render(window);
+	if (!any_open(window)) { forma_window_destroy(window); return 9; }
+	/* Второй кадр: скролл-блок Nuklear выполняется каждый открытый кадр;
+	 * строка = first_row + ceil(viewport/stride) + 1 = 2 при огромном
+	 * stride (ceil крошечного частного = 1). */
+	g_hook_calls = 0;
+	forma_window_render(window);
+	if (g_hook_calls != 2) {
+		fprintf(stderr, "huge item hooks=%d\n", g_hook_calls);
+		forma_window_destroy(window);
+		return 10;
+	}
+	forma_window_destroy(window);
+	return 0;
+}
+
 int main(void) {
 	forma_spinner_item_render_hook = hook_count;
 	init_values(LARGE_COUNT);
@@ -290,7 +363,9 @@ int main(void) {
 	if (rc) { fprintf(stderr, "spinner virtual FAIL %d (virtual_large)\n", rc); return 100 + rc; }
 	rc = test_repeated_open();
 	if (rc) { fprintf(stderr, "spinner virtual FAIL %d (repeated_open)\n", rc); return 200 + rc; }
+	rc = test_extreme_metrics();
+	if (rc) { fprintf(stderr, "spinner virtual FAIL %d (extreme_metrics)\n", rc); return 300 + rc; }
 
-	puts("OK spinner virtual: popup renders visible interval only, tail scroll-to-selected covered, render-all branch intact, selections hit first/middle/last rows");
+	puts("OK spinner virtual: popup renders visible interval only, tail scroll-to-selected covered, render-all branch intact, selections hit first/middle/last rows, extreme metrics defined");
 	return 0;
 }

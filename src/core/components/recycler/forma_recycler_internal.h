@@ -48,6 +48,17 @@ typedef struct {
 	uint64_t prefix_capacity;
 	uint64_t item_count;
 
+	/* OPT-03: heights[i] — кэш высоты записи i, сопровождающий prefix.
+	 * Валиден, когда heights_fn/heights_userdata совпадают с текущими
+	 * height_fn/height_userdata (смена fn инвалидирует кэш целиком и
+	 * локальные пути мутаций переключаются на полный перезапрос heights
+	 * прежней семантики). При валидном кэше локальные мутации перечитывают
+	 * высоты только затронутого диапазона, сдвиги переносятся memmove. */
+	double *heights;
+	uint64_t heights_capacity;
+	FormaRecyclerHeightFn heights_fn;
+	void *heights_userdata;
+
 	FormaMetric default_item_height;
 	FormaRecyclerHeightFn height_fn;
 	void *height_userdata;

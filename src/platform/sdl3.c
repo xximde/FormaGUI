@@ -403,7 +403,9 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	if (!nk_sdl3_font_stash_begin(&atlas)) goto fail;
 
 	window->font_raster_scale = forma_platform_font_raster_scale(window->handle);
-	window->default_font = nk_font_atlas_add_default(atlas, 13.0f * window->font_raster_scale, NULL);
+	struct nk_font_config default_config = nk_font_config(13.0f * window->font_raster_scale);
+	default_config.oversample_h = 1;
+	window->default_font = nk_font_atlas_add_default(atlas, 13.0f * window->font_raster_scale, &default_config);
 	if (!window->default_font) {
 		nk_sdl3_font_stash_abort();
 		goto fail;
@@ -473,12 +475,22 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 	struct nk_font_atlas *atlas = NULL;
 	if (!nk_sdl3_font_stash_begin(&atlas)) { free(built); return false; }
 
-	struct nk_font *default_font = nk_font_atlas_add_default(atlas, 13.0f * raster_scale, NULL);
+	struct nk_font_config default_config = nk_font_config(13.0f * raster_scale);
+	default_config.oversample_h = 1;
+	struct nk_font *default_font = nk_font_atlas_add_default(atlas, 13.0f * raster_scale, &default_config);
 	if (!default_font) goto abort;
 	for (size_t i = 0; i < count; i++) {
 		float bake_size = configs[i].size * raster_scale;
 		if (!isfinite(bake_size) || bake_size <= 0.0f) goto abort;
 		struct nk_font_config config = nk_font_config(bake_size);
+		/* FONT-01 (12.5-C): A14 квантует позиции глифов в физические пиксели,
+		 * поэтому субпиксельное позиционирование, ради которого stb печёт
+		 * oversample_h=3, не используется; замер стенда (осесимметричные
+		 * captures font_lab) показывает 3.9% больше промежуточных пикселей на
+		 * ребро при oversample 3 против 1 при включённом снапе, атлас при
+		 * oversample 1 вдвое уже. Документация Nuklear предписывает пару
+		 * pixel_snap -> oversample (1,1). Метрики глифов (advance) не меняются. */
+		config.oversample_h = 1;
 		config.range = configs[i].glyphs == FORMA_FONT_GLYPHS_ICONS ? forma_platform_font_ranges_icons : forma_platform_font_ranges_text;
 		built[i] = nk_font_atlas_add_from_file(atlas, configs[i].path, bake_size, &config);
 		if (!built[i]) goto abort;
@@ -1425,13 +1437,15 @@ bool forma_platform_show_file_dialog(FormaFileDialogKind kind, FormaPlatformWind
 	if (!bridge) { SDL_DestroyProperties(props); return false; }
 
 	if (filter_count) {
-		/* Layout FormaFileDialogFilter совпадает с SDL_DialogFileFilter
-		 * (name, pattern); копия массива принадлежит bridge и живёт до
-		 * callback, строки - в core-контексте (dialog-ref). */
+		/* Копия массива принадлежит bridge и живёт до callback; строки - в
+		 * core-контексте (dialog-ref). Форма-фильтр копируется по полям:
+		 * чтение через SDL_DialogFileFilter* нарушило бы strict-aliasing. */
 		sdl_filters = malloc(filter_count * sizeof(*sdl_filters));
 		if (!sdl_filters) { free(bridge); SDL_DestroyProperties(props); return false; }
-		for (size_t i = 0; i < filter_count; i++)
-			sdl_filters[i] = *(const SDL_DialogFileFilter *)(const void *)&filters[i];
+		for (size_t i = 0; i < filter_count; i++) {
+			sdl_filters[i].name = filters[i].name;
+			sdl_filters[i].pattern = filters[i].pattern;
+		}
 	}
 
 	bridge->callback = callback;
@@ -1487,7 +1501,15 @@ static SDL_Surface *forma_platform_tray_load_icon(const char *path) {
 		stbi_image_free(pixels);
 		return NULL;
 	}
-	SDL_Surface *surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, pixels, width * 4);
+	/* Поверхность обязана владеть пикселями: SDL_CreateSurfaceFrom не
+	 * копирует буфер, а SDL_CreateTray читает surface после возврата
+	 * (windows backend строит HICON из pixels). */
+	SDL_Surface *surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
+	if (!surface) {
+		stbi_image_free(pixels);
+		return NULL;
+	}
+	memcpy(surface->pixels, pixels, (size_t)surface->pitch * (size_t)height);
 	stbi_image_free(pixels);
 	return surface;
 }

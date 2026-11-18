@@ -95,6 +95,9 @@ static int test_clipboard_mime_data(void) {
 static const void *forma_test_provider(void *userdata, const char *mime_type, size_t *size) {
 	(void)mime_type;
 	if (strcmp((const char *)userdata, "go") != 0) return NULL;
+	/* D16/H01: callback может вызываться синхронно из setter; owner-thread
+	 * API FormaGUI внутри него остаётся работоспособен. */
+	if (!forma_app_dir()) return NULL;
 	static const char payload[] = "FORMA";
 	*size = 5;
 	return payload;
@@ -129,6 +132,15 @@ static int test_clipboard_provider(void) {
 	if (!forma_clipboard_clear_data()) return 8;
 	if (g_cleanup_calls < 1) return 9;
 	if (forma_clipboard_has_data("text/plain")) return 10;
+
+	/* D16: замена активного провайдера вызывает cleanup предыдущего
+	 * синхронно, до возврата setter (SDL core отменяет предыдущих
+	 * провайдеров перед установкой новых). */
+	if (!forma_clipboard_set_data(forma_test_provider, forma_test_provider_cleanup, "go", mimes, 1)) return 11;
+	g_cleanup_calls = 0;
+	if (!forma_clipboard_set_data(forma_test_provider, forma_test_provider_cleanup, "go", mimes, 1)) return 12;
+	if (g_cleanup_calls < 1) return 13;
+	if (!forma_clipboard_clear_data()) return 14;
 	return 0;
 }
 
@@ -161,10 +173,22 @@ int main(void) {
 	if ((code = test_clipboard_provider())) { fprintf(stderr, "test_clipboard_provider: FAIL %d\n", code); return code; }
 	if ((code = test_thread_guard())) { fprintf(stderr, "test_thread_guard: FAIL %d\n", code); return code; }
 
-	/* Гигиена: тест не должен оставлять своё содержимое в системном буфере. */
-	forma_clipboard_clear_data();
+	/* D16/H01: cleanup провайдера при завершении runtime. Уничтожение
+	 * последнего окна останавливает runtime (SDL_QuitSubSystem(VIDEO) →
+	 * SDL_VideoQuit → SDL_CancelClipboardData) — cleanup обязан вызваться
+	 * до возврата forma_window_destroy. Провайдер остаётся в системном
+	 * буфере: runtime-end очистка заменяет ручную гигиену. */
+	{
+		static const char *const mimes[] = { "text/plain" };
+		g_cleanup_calls = 0;
+		if (!forma_clipboard_set_data(forma_test_provider, forma_test_provider_cleanup, "go", mimes, 1)) {
+			fprintf(stderr, "main: clipboard provider install FAIL\n");
+			return 1;
+		}
+	}
 
 	forma_window_destroy(g_window);
+	if (g_cleanup_calls != 1) { fprintf(stderr, "main: runtime-end clipboard cleanup FAIL\n"); return 1; }
 	printf("test_platform_system: OK\n");
 	return 0;
 }

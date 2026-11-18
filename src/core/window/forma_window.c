@@ -34,11 +34,14 @@ static bool forma_window_config_valid(const FormaWindowConfig *config) {
 
 static void forma_window_destroy_remaining_widgets(FormaWindow *window) { while (window->widgets_head) forma_widget_destroy_unchecked(window->widgets_head); }
 
-/* T1: снятие очереди без выполнения — window уничтожается. */
+/* T1: снятие очереди без выполнения — window уничтожается. D07: задачи,
+ * владеющие userdata, освобождают его через dtor - тело задачи не
+ * выполнится никогда. */
 static void forma_window_tasks_drop(FormaWindow *window) {
 	FormaWindowTask *task = window->task_head;
 	while (task) {
 		FormaWindowTask *next = task->next;
+		if (task->dtor) task->dtor(task->userdata);
 		free(task);
 		task = next;
 	}
@@ -331,11 +334,13 @@ void forma_window_invalidate(FormaWindow *window) {
 	window->needs_render = true;
 }
 
-bool forma_window_post(FormaWindow *window, FormaWindowTaskFn task, void *userdata) {
+bool forma_window_post_with_dtor(FormaWindow *window, FormaWindowTaskFn task,
+	void (*dtor)(void *userdata), void *userdata) {
 	if (!window || !task || !window->task_lock) return false;
 	FormaWindowTask *node = forma_window_task_alloc_hook ? forma_window_task_alloc_hook(sizeof(*node)) : malloc(sizeof(*node));
 	if (!node) return false;
 	node->fn = task;
+	node->dtor = dtor;
 	node->userdata = userdata;
 	node->next = NULL;
 	forma_platform_lock_acquire(window->task_lock);
@@ -356,6 +361,10 @@ bool forma_window_post(FormaWindow *window, FormaWindowTaskFn task, void *userda
 	 * очередь перед ожиданием. */
 	forma_platform_wakeup(window->platform);
 	return true;
+}
+
+bool forma_window_post(FormaWindow *window, FormaWindowTaskFn task, void *userdata) {
+	return forma_window_post_with_dtor(window, task, NULL, userdata);
 }
 
 static bool forma_window_tasks_pending(FormaWindow *window) {
@@ -381,6 +390,8 @@ static void forma_window_flush_tasks(FormaWindow *window) {
 	while (task) {
 		FormaWindowTask *next = task->next;
 		if (window->destroy_pending) {
+			/* D07: отменённая задача освобождает userdata через dtor. */
+			if (task->dtor) task->dtor(task->userdata);
 			free(task);
 		} else {
 			task->fn(window, task->userdata);
@@ -466,6 +477,7 @@ bool forma_window_set_font(FormaWindow *window, FormaFont *font) {
 	if (!window || window->destroy_pending) return false;
 	if (font && font->window != window) return false;
 	window->font = font;
+	forma_widget_measure_cache_invalidate();
 	return true;
 }
 

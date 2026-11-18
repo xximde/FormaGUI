@@ -45,6 +45,13 @@ typedef struct FormaWidget FormaWidget;
 typedef struct FormaPopup FormaPopup;
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_popup_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	/* Модальный режим (Dialog): fullscreen-щит блокирует указатель и
 	 * клавиатурный обход вне панели. */
 	bool modal;
@@ -64,7 +71,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_popup_config(...) (&static_cast<const FormaPopupConfig&>(FormaPopupConfig{__VA_ARGS__}))
 #else
-#define forma_popup_config(...) (&(FormaPopupConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaPopupConfig.forma_reserved): пустой
+ * вызов forma_popup_config() раскрывается в непустой initializer и
+ * остаётся строгим C17; trailing comma после него валиден. */
+#define forma_popup_config(...) (&(FormaPopupConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 /*

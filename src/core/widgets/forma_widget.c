@@ -373,6 +373,7 @@ bool forma_widget_set_layout(FormaWidget *widget, FormaLayout layout) {
 	if (!widget || !forma_required_size_valid(layout.width) || !forma_required_size_valid(layout.height)) return false;
 
 	widget->layout = layout;
+	forma_widget_measure_cache_invalidate();
 	return true;
 }
 
@@ -429,6 +430,7 @@ bool forma_widget_set_margin(FormaWidget *widget, float margin) {
 	if (!widget || !widget->window || widget->window->destroy_pending) return false;
 	if (!isfinite(margin) || margin < 0.0f) return false;
 	widget->margin = margin;
+	forma_widget_measure_cache_invalidate();
 	return true;
 }
 
@@ -552,7 +554,9 @@ bool forma_widget_apply_config_constraints(FormaWidget *widget, const FormaConst
 bool forma_widget_set_constraints(FormaWidget *widget, const FormaConstraints *constraints) {
 	FORMA_THREAD_REJECT(false);
 	if (!widget || !widget->window || widget->window->destroy_pending) return false;
-	return forma_widget_apply_config_constraints(widget, constraints);
+	if (!forma_widget_apply_config_constraints(widget, constraints)) return false;
+	forma_widget_measure_cache_invalidate();
+	return true;
 }
 
 bool forma_widget_get_constraints(const FormaWidget *widget, FormaConstraints *constraints) {
@@ -576,6 +580,7 @@ bool forma_widget_clear_constraints(FormaWidget *widget) {
 	widget->max_width = (FormaMetric){0};
 	widget->min_height = (FormaMetric){0};
 	widget->max_height = (FormaMetric){0};
+	forma_widget_measure_cache_invalidate();
 	return true;
 }
 
@@ -614,6 +619,7 @@ bool forma_widget_set_font(FormaWidget *widget, FormaFont *font) {
 	if (font && font->window != widget->window) return false;
 
 	widget->font = font;
+	forma_widget_measure_cache_invalidate();
 	return true;
 }
 
@@ -1021,13 +1027,14 @@ static FormaVisitResult forma_widget_visit_enter(FormaWidget *widget, void *cont
 	 * отдельного обхода дерева нет. */
 	if (widget->klass->focusable && forma_event_widget_enabled(widget))
 		forma_focus_order_append(widget->window, forma_object_id(&widget->object));
-	/* A previous sibling callback may have changed this subtree since the
-	 * parent's measure/arrange. The enter callback itself may also mutate
-	 * descendants, so invalidate on both sides of it. Built-in leave hooks do
-	 * not call user code or change measurement inputs. */
-	forma_widget_measure_cache_invalidate();
+	/* OPT-02: blanket per-enter invalidation removed. Measurement-input
+	 * mutations invalidate the cache at the mutator itself (property
+	 * setters, structural APIs, recycler rebind/retire paths), so the
+	 * contract "measures after a callback see fresh state" is preserved,
+	 * while non-mutating passes keep the cache alive for the whole
+	 * traversal — deep AUTO trees measure O(depth) instead of O(depth^2).
+	 * Built-in enter/leave hooks do not change measurement inputs. */
 	FormaVisitResult result = widget->klass->enter ? widget->klass->enter(widget, context) : FORMA_VISIT_CHILDREN;
-	forma_widget_measure_cache_invalidate();
 	return result;
 }
 

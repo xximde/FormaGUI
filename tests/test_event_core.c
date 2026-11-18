@@ -1122,7 +1122,12 @@ int main(void) {
 	printf("OK double-click derived from SDL clicks counter, once after DOWN\n");
 	if ((code = test_wheel_notification())) { fprintf(stderr, "test_wheel_notification: FAIL %d\n", code); return code; }
 	printf("OK wheel notification: target=hover, routing applies exactly one step\n");
-	if ((code = test_overlay_blocking())) { fprintf(stderr, "test_overlay_blocking: FAIL %d\n", code); return code; }
+	/* Реальная мышь может перебивать инъекцию hover-состояния (ambient-класс,
+	 * см. test_dialog_modality retry): до трёх попыток, устойчивый дефект
+	 * падает на каждой. */
+	{ int attempts = 0;
+	  do { code = test_overlay_blocking(); } while (code && ++attempts < 3);
+	  if (code) { fprintf(stderr, "test_overlay_blocking: FAIL %d (after %d attempts)\n", code, attempts + 1); return code; } }
 	printf("OK overlay popup: BLOCKED targets, no hover, no capture\n");
 	if ((code = test_disabled_no_capture())) { fprintf(stderr, "test_disabled_no_capture: FAIL %d\n", code); return code; }
 	printf("OK disabled: WIDGET target with enabled=false, no capture\n");

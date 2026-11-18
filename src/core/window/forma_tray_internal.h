@@ -25,8 +25,9 @@
  *     Новые SDL callback после destroy невозможны (объект SDL уничтожен).
  *   - forma_tray_window_cleanup: ПОСЛЕ tasks_drop - ожидающие задачи
  *     отброшены и не выполнятся, pump внутри cleanup отсутствует; обход
- *     списка: unlink + принудительное освобождение без refs (task-refs
- *     умерли вместе с задачами).
+ *     списка: unlink + принудительное освобождение без refs. Task-refs
+ *     сняты dtor-ом отброшенных задач (D07), для linked tray refs >= 1
+ *     (owner-ref).
  */
 typedef struct FormaTray {
 	struct FormaTray *next;

@@ -7,7 +7,7 @@
 static char *forma_dialog_string_copy(const char *src) {
 	if (!src) return NULL;
 	size_t length = strlen(src);
-	char *copy = malloc(length + 1);
+	char *copy = forma_dialog_alloc_hook ? forma_dialog_alloc_hook(length + 1) : malloc(length + 1);
 	if (!copy) return NULL;
 	memcpy(copy, src, length + 1);
 	return copy;
@@ -38,6 +38,8 @@ static char **forma_dialog_files_copy(const char *const *filelist) {
 	return copy;
 }
 
+void *(*forma_dialog_alloc_hook)(size_t size) = NULL;
+
 static void forma_dialog_context_free(FormaDialogContext *ctx) {
 	if (!ctx) return;
 	if (ctx->lock) forma_platform_lock_destroy(ctx->lock);
@@ -45,9 +47,11 @@ static void forma_dialog_context_free(FormaDialogContext *ctx) {
 	free(ctx->accept);
 	free(ctx->cancel);
 	free(ctx->location);
-	for (size_t i = 0; i < ctx->filter_count; i++) {
-		free((void *)ctx->filters[i].name);
-		free((void *)ctx->filters[i].pattern);
+	if (ctx->filters) {
+		for (size_t i = 0; i < ctx->filter_count; i++) {
+			free((void *)ctx->filters[i].name);
+			free((void *)ctx->filters[i].pattern);
+		}
 	}
 	free(ctx->filters);
 	forma_dialog_files_free(ctx->files);
@@ -140,8 +144,10 @@ bool forma_dialog_show(FormaWindow *window, const FormaFileDialogConfig *config)
 	if (ok && config->cancel) { ctx->cancel = forma_dialog_string_copy(config->cancel); ok = ctx->cancel != NULL; }
 	if (ok && config->location) { ctx->location = forma_dialog_string_copy(config->location); ok = ctx->location != NULL; }
 	if (ok && config->filter_count) {
+		size_t filters_bytes = config->filter_count * sizeof(*ctx->filters);
 		ctx->filter_count = config->filter_count;
-		ctx->filters = calloc(config->filter_count, sizeof(*ctx->filters));
+		ctx->filters = forma_dialog_alloc_hook ? forma_dialog_alloc_hook(filters_bytes) : calloc(config->filter_count, sizeof(*ctx->filters));
+		if (ctx->filters && forma_dialog_alloc_hook) memset(ctx->filters, 0, filters_bytes);
 		ok = ctx->filters != NULL;
 		for (size_t i = 0; ok && i < config->filter_count; i++) {
 			ctx->filters[i].name = forma_dialog_string_copy(config->filters[i].name);

@@ -12,6 +12,7 @@
 #include "core/overlay/forma_overlay_internal.h"
 #include "core/widgets/input/forma_input_internal.h"
 #include "core/widgets/forma_nuklear_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/window/forma_window_internal.h"
 
@@ -27,10 +28,12 @@
 
 static const FormaWidgetClass forma_input_class;
 
+void *(*forma_input_alloc_hook)(size_t size) = NULL;
+
 static char *forma_input_copy_text(const char *text) {
 	if (!text) text = "";
 	size_t size = strlen(text) + 1;
-	char *copy = malloc(size);
+	char *copy = forma_input_alloc_hook ? forma_input_alloc_hook(size) : malloc(size);
 	if (!copy) return NULL;
 	memcpy(copy, text, size);
 	return copy;
@@ -439,6 +442,19 @@ bool forma_input_set(FormaWidget *widget, const FormaInputConfig *config) {
 	char *new_placeholder = NULL;
 	bool text_in_place = false;
 
+	/* D08: транзакционность setter - отказ (OOM) до первой мутации.
+	 * In-place путь текста не отказывает, поэтому копия placeholder
+	 * (последний способный отказать шаг) выполняется до блока текста:
+	 * после неё мутации безотказны, и false не оставляет частичного
+	 * применения. */
+	if (config->placeholder) {
+		new_placeholder = forma_input_copy_text(config->placeholder);
+		if (!new_placeholder) {
+			free(staged_name);
+			return false;
+		}
+	}
+
 	if (config->text || max_length != input->max_length) {
 		/* P08: тот же текст при той же ёмкости не трогает буферы; изменившийся
 		 * max_length переиспользует буферы при достаточной capacity (ёмкость
@@ -453,27 +469,18 @@ bool forma_input_set(FormaWidget *widget, const FormaInputConfig *config) {
 				input->max_length = max_length;
 				text_in_place = true;
 			} else {
-				new_text = malloc(max_length + 1);
-				new_snapshot = malloc(max_length + 1);
+				new_text = forma_input_alloc_hook ? forma_input_alloc_hook(max_length + 1) : malloc(max_length + 1);
+				new_snapshot = forma_input_alloc_hook ? forma_input_alloc_hook(max_length + 1) : malloc(max_length + 1);
 				if (!new_text || !new_snapshot) {
 					free(new_text);
 					free(new_snapshot);
+					free(new_placeholder);
 					free(staged_name);
 					return false;
 				}
 				memcpy(new_text, text, length + 1);
 				memcpy(new_snapshot, text, length + 1);
 			}
-		}
-	}
-
-	if (config->placeholder) {
-		new_placeholder = forma_input_copy_text(config->placeholder);
-		if (!new_placeholder) {
-			free(new_text);
-			free(new_snapshot);
-			free(staged_name);
-			return false;
 		}
 	}
 
@@ -517,6 +524,7 @@ bool forma_input_set(FormaWidget *widget, const FormaInputConfig *config) {
 
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
 	forma_widget_constraints_apply(widget, &constraints);
+	forma_widget_measure_cache_invalidate();
 
 	return true;
 }

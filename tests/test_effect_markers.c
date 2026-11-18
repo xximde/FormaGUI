@@ -104,7 +104,9 @@ static int run_frame(int markers, int foreign, size_t *recognized, nk_handle *se
 
 static int cmp_handle_ptr(const void *a, const void *b) {
 	const nk_handle *ha = a, *hb = b;
-	return (ha->ptr > hb->ptr) - (ha->ptr < hb->ptr);
+	/* uintptr_t: указатели из разных аллокаций, "<"/">" для них UB (D09). */
+	uintptr_t ia = (uintptr_t)ha->ptr, ib = (uintptr_t)hb->ptr;
+	return (ia > ib) - (ia < ib);
 }
 
 static int test_growth_and_membership(void) {

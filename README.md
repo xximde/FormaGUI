@@ -50,7 +50,7 @@ ctest --preset linux-debug
 5. `oom_hardening` (`tests/run_oom_tests.py`) — guard pages + VEH + owner registry (~380 case), полный отчёт в `tests/oom_test_results.txt`.
 6. SDK-упаковочные тесты (`forma_sdk_*`): install + find_package-потребители C17/C++20 × Shared/Static против реально установленного SDK, проверка сторонних DLL в импортах.
 
-CI: `.github/workflows/linux.yml` прогоняет сборку и тесты на Linux (gcc Debug/Release, Clang ASan+UBSan, headless GL через xvfb). До первого зелёного прогона этого workflow Linux-цель следует считать не валидированной.
+CI: `.woodpecker/build.yml` прогоняет сборку и тесты на Linux (gcc Debug/Release, Clang ASan+UBSan, headless GL через xvfb/llvmpipe, dbus-сессия; `libayatana-appindicator3-1` — runtime SDL tray).
 
 ## Установка и внешнее подключение
 

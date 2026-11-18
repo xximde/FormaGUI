@@ -25,6 +25,9 @@ typedef void (*FormaOverlayStyleFn)(FormaWindow *window, struct nk_context *nk, 
  * freelist менеджера. */
 typedef struct FormaOverlay FormaOverlay;
 
+/* Предел spill-буфера deferred-free при OOM роста очереди (см. manager). */
+#define FORMA_OVERLAY_DEFERRED_SPILL_MAX 8
+
 typedef struct FormaOverlayInterest {
 	FormaOverlay *overlay;
 	struct FormaOverlayInterest *next;
@@ -72,6 +75,10 @@ typedef struct {
 	FormaOverlayDeferredFree *deferred;
 	size_t deferred_count;
 	size_t deferred_capacity;
+	/* OOM роста очереди: владение переносится в буфер без аллокации и
+	 * доживает до ближайшего flush вместо потери объекта. */
+	FormaOverlayDeferredFree deferred_spill[FORMA_OVERLAY_DEFERRED_SPILL_MAX];
+	size_t deferred_spill_count;
 	/* P10: индексы. overlay_map — id -> FormaOverlay* (поиск set_open,
 	 * is_open, get_resolved_bounds без прохода по списку). interest_map —
 	 * anchor/area widget_id -> цепочка FormaOverlayInterest (capture_anchor
@@ -88,6 +95,9 @@ typedef struct {
 void forma_overlay_init(FormaOverlayManager *manager);
 void forma_overlay_destroy(FormaOverlayManager *manager);
 FormaOverlayId forma_overlay_add(FormaOverlayManager *manager, FormaObjectId owner_id, FormaOverlayBounds bounds, FormaOverlayRenderFn render, void *userdata);
+/* Жив ли overlay с данным id: ненулевой overlay_id потребителя (popup) не
+ * доказательство жизни — overlay собирается при destroy owner/anchor. */
+bool forma_overlay_exists(const FormaOverlayManager *manager, FormaOverlayId id);
 bool forma_overlay_remove(FormaOverlayManager *manager, FormaOverlayId id);
 bool forma_overlay_set_open(FormaOverlayManager *manager, FormaOverlayId id, bool open);
 bool forma_overlay_is_open(const FormaOverlayManager *manager, FormaOverlayId id);
@@ -123,4 +133,8 @@ bool forma_overlay_apply_area_bounds(FormaOverlayManager *manager, FormaOverlayI
 void forma_overlay_on_widget_destroy(FormaOverlayManager *manager, FormaObjectId widget_id);
 void forma_overlay_render(FormaWindow *window, struct nk_context *nk);
 void forma_overlay_defer_free(FormaOverlayManager *manager, void *object, void (*destructor)(void *));
+/* OOM-инъекция тестами: подмена realloc роста очереди deferred-free
+ * (D12 - отказ расширения не должен терять объект; см. spill-буфер).
+ * NULL означает штатный realloc. */
+extern void *(*forma_overlay_alloc_hook)(void *ptr, size_t size);
 #endif

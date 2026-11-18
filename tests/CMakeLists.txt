@@ -88,11 +88,13 @@ set(FORMA_TESTS_WHITEBOX
     test_input_identity
     test_input_idle_work
     test_input_overlay
+    test_input_set_oom
     test_key_track
     test_keyboard_widgets
     test_label_wrap
     test_layout_geometry
     test_layout_completion
+    test_measure_cache_invalidation
     test_multiline_scrollbar
     test_namemap
     test_numeric_bounds
@@ -105,6 +107,7 @@ set(FORMA_TESTS_WHITEBOX
     test_raw_events
     test_recycler
     test_recycler_destruction_protocol
+    test_recycler_height_cache
     test_recycler_refresh_hit
     test_recycler_scrollbar
     test_recycler_self_destroy
@@ -237,6 +240,46 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
     set_tests_properties(test_popup_cleanup PROPERTIES TIMEOUT 300)
 endif()
 
+# --- D07: tray-доставка как владеющая задача очереди Window ------------------
+# Тот же протокол wrap-аллокатора, что у test_popup_cleanup: отмена доставки
+# (drop очереди при destroy, остаток flush с destroy_pending) обязана
+# освобождать FormaTrayDelivery и task-ref tray через dtor задачи.
+
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+    add_executable(test_tray_delivery test_tray_delivery.c)
+    target_link_libraries(test_tray_delivery PRIVATE forma_test_instrumented)
+    forma_target_flags(test_tray_delivery)
+    forma_link_sanitizers(test_tray_delivery)
+    target_link_options(test_tray_delivery PRIVATE
+        "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
+        "-Wl,--wrap=realloc" "-Wl,--wrap=free")
+    forma_copy_runtime_dlls(test_tray_delivery)
+    add_test(NAME test_tray_delivery
+        COMMAND test_tray_delivery
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(test_tray_delivery PROPERTIES TIMEOUT 300)
+endif()
+
+# --- D13 (SONUS): строгий C17 для пустых config-макросов ---------------------
+# Отдельная цель с C_EXTENSIONS OFF (-std=c17, без GNU-расширений) и
+# -Werror=pedantic: forma_popup_config()/forma_tray_config() без аргументов
+# обязаны компилироваться (пустые {} недопустимы до C23; фикс - ведущий
+# designated-член forma_reserved). Проверка выполняется компиляцией цели;
+# рантайм подтверждает нулевой дефолт раскрытия.
+
+add_executable(test_config_macros_strict test_config_macros_strict.c)
+target_link_libraries(test_config_macros_strict PRIVATE forma_test_instrumented)
+forma_target_flags(test_config_macros_strict)
+forma_link_sanitizers(test_config_macros_strict)
+set_target_properties(test_config_macros_strict PROPERTIES C_EXTENSIONS OFF)
+target_compile_options(test_config_macros_strict PRIVATE
+    $<$<C_COMPILER_ID:GNU,Clang>:-Werror=pedantic>)
+forma_copy_runtime_dlls(test_config_macros_strict)
+add_test(NAME test_config_macros_strict
+    COMMAND test_config_macros_strict
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_config_macros_strict PROPERTIES TIMEOUT 60)
+
 # --- B02: бенчмарк-харнес W01-W14 (вручную, не CTest) ------------------------
 # Запускается в отдельном Release-каталоге сборки; в Debug-числах смысла нет.
 # -Wl,--wrap даёт счётчики аллокаций на секцию измерения (для P-фаз). В CTest
@@ -265,6 +308,7 @@ foreach(t test_font_atlas_overflow test_style_stack_stress test_nuklear_short_do
     test_nuklear_a13_text_clamp test_nuklear_b01_clamp_linear test_nuklear_b03_vertex_fast
     test_nuklear_b05_add_clip
     test_nuklear_b04_add_text_batch
+    test_nuklear_opt01_add_text_cull
     test_nuklear_b08_atlas_alpha8
     test_nuklear_b09_locate_coord
     test_nuklear_convert_alloc_failures)
@@ -333,6 +377,9 @@ add_test(NAME test_nuklear_b05_add_clip
 add_test(NAME test_nuklear_b04_add_text_batch
     COMMAND test_nuklear_b04_add_text_batch
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_opt01_add_text_cull
+    COMMAND test_nuklear_opt01_add_text_cull
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_test(NAME test_nuklear_b08_atlas_alpha8
     COMMAND test_nuklear_b08_atlas_alpha8
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
@@ -352,6 +399,7 @@ set_tests_properties(test_font_atlas_overflow test_style_stack_stress_static
     test_nuklear_b03_vertex_fast
     test_nuklear_b05_add_clip
     test_nuklear_b04_add_text_batch
+    test_nuklear_opt01_add_text_cull
     test_nuklear_b08_atlas_alpha8
     test_nuklear_b09_locate_coord
     test_nuklear_convert_alloc_failures PROPERTIES TIMEOUT 300)
@@ -506,6 +554,27 @@ if(FORMA_BUILD_SHARED AND FORMA_SDK_DEPS_TOOL)
     set_tests_properties(forma_sdk_deps_consumer_shared PROPERTIES TIMEOUT 120)
 endif()
 
+# Потребители SDK и исходников собираются тем же C/C++ тулчейном, что и
+# родитель: без CXX-компилятора main.cpp-потребители получают системный g++,
+# несовместимый с clang-флагами SDL-подпроекта, а в sanitize-сборках у него
+# нет asan-рантайма. Тулчейн передаётся целиком: один путь компилятора не
+# несёт target/sysroot/flags — consumer configure у cross-тулчейна падает
+# ещё на проверке компилятора (clang по умолчанию берёт MSVC-flavor).
+# D14 (SONUS): инициализация обязана быть вне if(FORMA_BUILD_STATIC) -
+# forma_sdk_matrix_* и forma_source_* раскрывают эти переменные без
+# условия, и в SHARED-only сборке иначе теряют CXX/toolchain. Блок стоит
+# выше первого add_test, который эти переменные раскрывает.
+if(CMAKE_CXX_COMPILER)
+    set(FORMA_CONSUMER_CXX "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}")
+else()
+    set(FORMA_CONSUMER_CXX "")
+endif()
+if(CMAKE_TOOLCHAIN_FILE)
+    set(FORMA_CONSUMER_TOOLCHAIN "-DTOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
+else()
+    set(FORMA_CONSUMER_TOOLCHAIN "")
+endif()
+
 if(FORMA_BUILD_STATIC)
     if(FORMA_SDK_DEPS_TOOL)
         # Потребитель STATIC: сторонних DLL быть не должно вовсе — FormaGUI.dll
@@ -523,24 +592,6 @@ if(FORMA_BUILD_STATIC)
                 -P ${CMAKE_SOURCE_DIR}/cmake/forma_check_runtime_deps.cmake)
         set_tests_properties(forma_sdk_deps_consumer_static PROPERTIES TIMEOUT 120)
     endif()
-
-# Потребители SDK и исходников собираются тем же C/C++ тулчейном, что и
-# родитель: без CXX-компилятора main.cpp-потребители получают системный g++,
-# несовместимый с clang-флагами SDL-подпроекта, а в sanitize-сборках у него
-# нет asan-рантайма. Тулчейн передаётся целиком: один путь компилятора не
-# несёт target/sysroot/flags — consumer configure у cross-тулчейна падает
-# ещё на проверке компилятора (clang по умолчанию берёт MSVC-flavor).
-# Блок стоит выше первого add_test, который эти переменные раскрывает.
-if(CMAKE_CXX_COMPILER)
-    set(FORMA_CONSUMER_CXX "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}")
-else()
-    set(FORMA_CONSUMER_CXX "")
-endif()
-if(CMAKE_TOOLCHAIN_FILE)
-    set(FORMA_CONSUMER_TOOLCHAIN "-DTOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
-else()
-    set(FORMA_CONSUMER_TOOLCHAIN "")
-endif()
 
     # Install + find_package roundtrip: полный цикл SDK (install →
     # find_package(FormaGUI) → линковка Shared и Static потребителем).

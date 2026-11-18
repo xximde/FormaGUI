@@ -15,6 +15,7 @@
 #include "core/widgets/forma_nuklear_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/widgets/forma_widget_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
 #include "core/window/forma_window_internal.h"
 
 #include "core/forma_internal.h"
@@ -439,6 +440,7 @@ bool forma_float_set(FormaWidget *widget, const FormaFloatConfig *config) {
 
 	forma_float_commit_state(floating, &state);
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
+	forma_widget_measure_cache_invalidate();
 	return true;
 }
 

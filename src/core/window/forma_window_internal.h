@@ -26,6 +26,10 @@ typedef struct FormaPopup FormaPopup;
 /* T1: узел cross-thread task-очереди Window (forma_window_post). */
 typedef struct FormaWindowTask {
 	void (*fn)(FormaWindow *window, void *userdata);
+	/* D07: освобождение userdata отменённой задачи (drop очереди при
+	 * destroy окна, остаток flush с destroy_pending). NULL - userdata
+	 * задачей не владеет. */
+	void (*dtor)(void *userdata);
 	void *userdata;
 	struct FormaWindowTask *next;
 } FormaWindowTask;
@@ -263,5 +267,10 @@ extern void *(*forma_window_hit_region_alloc_hook)(void *ptr, size_t size);
 extern void *(*forma_window_task_alloc_hook)(size_t size);
 
 bool forma_window_is_rendering(const FormaWindow *window);
+
+/* D07: внутренний пост задач, владеющих userdata: dtor вызывается на
+ * отмене (tasks_drop, остаток flush с destroy_pending). */
+bool forma_window_post_with_dtor(FormaWindow *window, FormaWindowTaskFn task,
+	void (*dtor)(void *userdata), void *userdata);
 
 #endif

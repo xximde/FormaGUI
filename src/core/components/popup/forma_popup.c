@@ -144,6 +144,16 @@ static void forma_popup_registry_unlink(FormaWindow *window, FormaPopup *popup) 
 	popup->next_popup = NULL;
 }
 
+/* СОНУС D05: overlay собирается при destroy owner/anchor (collect) —
+ * ненулевой overlay_id сам по себе не доказательство жизни. Устаревший id
+ * сбрасывается: следующий open пересоздаёт overlay, close/is_open/observers
+ * корректно считают панель закрытой. */
+static void forma_popup_overlay_validate(FormaPopup *popup) {
+	if (!popup || !popup->window || !popup->overlay_id) return;
+	if (forma_overlay_exists(&popup->window->overlays, popup->overlay_id)) return;
+	popup->overlay_id = 0;
+}
+
 /* Создаёт overlay с текущими bounds и привязками. overlay_id становится
  * ненулевым и живёт до forma_popup_destroy. */
 static bool forma_popup_ensure_overlay(FormaPopup *popup) {
@@ -229,6 +239,7 @@ bool forma_popup_set_bounds(FormaPopup *popup, float x, float y, float width, fl
 	FORMA_THREAD_REJECT(false);
 	if (!popup || !popup->window) return false;
 	if (!isfinite(x) || !isfinite(y) || !isfinite(width) || !isfinite(height) || width <= 0.0f || height <= 0.0f) return false;
+	forma_popup_overlay_validate(popup);
 
 	popup->bounds_x = x;
 	popup->bounds_y = y;
@@ -265,7 +276,16 @@ static bool forma_popup_sync_anchor(FormaPopup *popup) {
 
 bool forma_popup_set_anchor(FormaPopup *popup, const FormaWidget *anchor) {
 	FORMA_THREAD_REJECT(false);
-	if (!popup || !popup->window || !anchor || anchor->window != popup->window) return false;
+	if (!popup || !popup->window) return false;
+	forma_popup_overlay_validate(popup);
+	if (!anchor) {
+		/* Контракт заголовка: anchor = NULL отвязывает (SONUS D15). */
+		popup->anchor_id = 0;
+		if (popup->overlay_id)
+			return forma_overlay_set_anchor(&popup->window->overlays, popup->overlay_id, 0);
+		return true;
+	}
+	if (anchor->window != popup->window) return false;
 	popup->anchor_id = forma_object_id(&anchor->object);
 	return forma_popup_sync_anchor(popup);
 }
@@ -273,6 +293,7 @@ bool forma_popup_set_anchor(FormaPopup *popup, const FormaWidget *anchor) {
 bool forma_popup_clear_anchor(FormaPopup *popup) {
 	FORMA_THREAD_REJECT(false);
 	if (!popup || !popup->window) return false;
+	forma_popup_overlay_validate(popup);
 	popup->anchor_id = 0;
 	if (popup->overlay_id)
 		return forma_overlay_set_anchor(&popup->window->overlays, popup->overlay_id, 0);
@@ -302,6 +323,7 @@ static bool forma_popup_sync_area(FormaPopup *popup) {
 bool forma_popup_set_placement_area(FormaPopup *popup, const FormaWidget *area) {
 	FORMA_THREAD_REJECT(false);
 	if (!popup || !popup->window) return false;
+	forma_popup_overlay_validate(popup);
 	if (area && area->window != popup->window) return false;
 	popup->area_id = area ? forma_object_id(&area->object) : 0;
 	if (!popup->area_id && popup->overlay_id)
@@ -311,7 +333,9 @@ bool forma_popup_set_placement_area(FormaPopup *popup, const FormaWidget *area) 
 
 bool forma_popup_open(FormaPopup *popup) {
 	FORMA_THREAD_REJECT(false);
-	if (!popup || !popup->window || !popup->bounds_set || !forma_popup_ensure_overlay(popup)) return false;
+	if (!popup || !popup->window || !popup->bounds_set) return false;
+	forma_popup_overlay_validate(popup);
+	if (!forma_popup_ensure_overlay(popup)) return false;
 
 	FormaWindow *window = popup->window;
 	if (!forma_popup_sync_anchor(popup)) return false;
@@ -380,7 +404,9 @@ static void forma_popup_restore_focus(FormaPopup *popup) {
 
 bool forma_popup_close(FormaPopup *popup) {
 	FORMA_THREAD_REJECT(false);
-	if (!popup || !popup->window || !popup->overlay_id) return false;
+	if (!popup || !popup->window) return false;
+	forma_popup_overlay_validate(popup);
+	if (!popup->overlay_id) return false;
 	bool was_open = forma_overlay_is_open(&popup->window->overlays, popup->overlay_id);
 	if (!forma_overlay_set_open(&popup->window->overlays, popup->overlay_id, false)) return false;
 	if (was_open) forma_popup_restore_focus(popup);

@@ -277,6 +277,11 @@ int main(void) {
 		/* Новый путь, проходы: dev.blur_prog + весовая текстура production
 		 * (e2e уже залил веса для этого радиуса). tn0 <- захват эталона. */
 		GLuint tn0 = make_texture_2d(w, h), tn1 = make_texture_2d(w, h);
+		GLuint weight_texture = 0;
+		for (int s = 0; s < FORMA_GAUSS_WEIGHT_SLOTS; s++)
+			if (dev.weight_slots[s].texture && dev.weight_slots[s].radius == radius)
+				weight_texture = dev.weight_slots[s].texture;
+		if (!weight_texture) { fprintf(stderr, "radius %d: weight slot missing after e2e\n", radius); return 5; }
 		glBindFramebuffer(GL_FRAMEBUFFER, fbo_work);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pristine, 0);
 		glBindTexture(GL_TEXTURE_2D, tn0);
@@ -301,7 +306,7 @@ int main(void) {
 				glUniform2f(dev.blur_direction, pass == 0 ? 1.0f : 0.0f, pass == 1 ? 1.0f : 0.0f);
 				glUniform1i(dev.blur_premultiplied_input, pass == 0 ? 0 : 1);
 				glActiveTexture(GL_TEXTURE1);
-				glBindTexture(GL_TEXTURE_1D, dev.weight_texture);
+				glBindTexture(GL_TEXTURE_1D, weight_texture);
 				glActiveTexture(GL_TEXTURE0);
 				glBindTexture(GL_TEXTURE_2D, sources[pass]);
 				glBeginQuery(GL_TIME_ELAPSED, query);
