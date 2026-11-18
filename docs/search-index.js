@@ -643,7 +643,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "forma_recycler_set_count",
-    "text": "forma_recycler_set_count FORMA_API ⓘ bool forma_recycler_set_count(FormaWidget *recycler, uint64_t count); Что делает Задаёт число логических записей. Экземпляры записей за новым пределом отвязываются и уходят в pool; префикс высот перестраивается за O(n). Что передать recycler — Виджет, созданный forma_recycler_create . count — Новое число записей (0 — пустой список). Что вернёт true , если число записей применено. Технические подробности Данные RecyclerView данные не владеет и не копирует: bind-функция читает запись по индексу из пользовательского хранилища.",
+    "text": "forma_recycler_set_count FORMA_API ⓘ bool forma_recycler_set_count(FormaWidget *recycler, uint64_t count); Что делает Задаёт число логических записей. Экземпляры записей за новым пределом отвязываются и уходят в pool; высоты существующих записей сохраняются, height_fn вызывается только для новых записей (при росте); после смены height_fn через forma_recycler_set высоты перечитываются целиком. Что передать recycler — Виджет, созданный forma_recycler_create . count — Новое число записей (0 — пустой список). Что вернёт true , если число записей применено. Технические подробности Данные RecyclerView данные не владеет и не копирует: bind-функция читает запись по индексу из пользовательского хранилища.",
     "kind": "API",
     "url": "api-recycler.html#forma_recycler_set_count"
   },
@@ -655,13 +655,13 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "forma_recycler_notify_inserted",
-    "text": "forma_recycler_notify_inserted FORMA_API ⓘ bool forma_recycler_notify_inserted(FormaWidget *recycler, uint64_t index, uint64_t count); Что делает Сообщает о вставке записей [index, index + count) : индексы записей от index сдвигаются вверх, префикс высот перестраивается за O(n), отображение сместившихся записей обновляется к следующему кадру. Что передать recycler — Виджет, созданный forma_recycler_create . index , count — Диапазон вставленных записей. Что вернёт true , если вставка применена. Технические подробности Точечные изменения Для локальных правок содержимого без сдвига индексов дешевле forma_recycler_notify_changed ; полный пересбор данных — forma_recycler_refresh .",
+    "text": "forma_recycler_notify_inserted FORMA_API ⓘ bool forma_recycler_notify_inserted(FormaWidget *recycler, uint64_t index, uint64_t count); Что делает Сообщает о вставке записей [index, index + count) : индексы записей от index сдвигаются вверх, высоты сдвинувшихся записей переносятся, height_fn вызывается только для вставленного диапазона, отображение сместившихся записей обновляется к следующему кадру. Что передать recycler — Виджет, созданный forma_recycler_create . index , count — Диапазон вставленных записей. Что вернёт true , если вставка применена. Технические подробности Точечные изменения Для локальных правок содержимого без сдвига индексов дешевле forma_recycler_notify_changed ; полный пересбор данных — forma_recycler_refresh .",
     "kind": "API",
     "url": "api-recycler.html#forma_recycler_notify_inserted"
   },
   {
     "title": "forma_recycler_notify_removed",
-    "text": "forma_recycler_notify_removed FORMA_API ⓘ bool forma_recycler_notify_removed(FormaWidget *recycler, uint64_t index, uint64_t count); Что делает Сообщает об удалении записей [index, index + count) : индексы записей за диапазоном сдвигаются вниз, экземпляры удалённого диапазона отвязываются, префикс высот перестраивается за O(n). Что передать recycler — Виджет, созданный forma_recycler_create . index , count — Диапазон удалённых записей. Что вернёт true , если удаление применено. Технические подробности Unbind Перед переводом экземпляра в pool вызывается unbind шаблона; при уничтожении самого RecyclerView — не вызывается (см. forma_recycler_destroy ).",
+    "text": "forma_recycler_notify_removed FORMA_API ⓘ bool forma_recycler_notify_removed(FormaWidget *recycler, uint64_t index, uint64_t count); Что делает Сообщает об удалении записей [index, index + count) : индексы записей за диапазоном сдвигаются вниз, экземпляры удалённого диапазона отвязываются, высоты сдвинувшихся записей переносятся без вызовов height_fn. Что передать recycler — Виджет, созданный forma_recycler_create . index , count — Диапазон удалённых записей. Что вернёт true , если удаление применено. Технические подробности Unbind Перед переводом экземпляра в pool вызывается unbind шаблона; при уничтожении самого RecyclerView — не вызывается (см. forma_recycler_destroy ).",
     "kind": "API",
     "url": "api-recycler.html#forma_recycler_notify_removed"
   },
@@ -4404,6 +4404,12 @@ window.FORMA_SEARCH_INDEX = [
     "url": "configurations.html#cf-FormaImageConfig-name"
   },
   {
+    "title": "bool forma_reserved;",
+    "text": "bool bool modal; bool bool close_on_outside_click; bool <code id=\"cf-FormaPopupConfig-close_on_e",
+    "kind": "Поле конфигурации",
+    "url": "configurations.html#cf-FormaPopupConfig-forma_reserved"
+  },
+  {
     "title": "bool modal;",
     "text": "bool bool close_on_outside_click; bool bool close_on_escape; bool <code id=\"cf-FormaPo",
     "kind": "Поле конфигурации",
@@ -4528,6 +4534,12 @@ window.FORMA_SEARCH_INDEX = [
     "text": "FormaMetric FormaTrayConfig Конфигурация forma_window_tray_create : иконка в области уведомлений и плоское меню пунктов (подменю — расширение на будущее). icon_path — PNG/иное растровое изображение, декодируется st",
     "kind": "Поле конфигурации",
     "url": "configurations.html#cf-FormaRecyclerConfig-radius"
+  },
+  {
+    "title": "bool forma_reserved;",
+    "text": "bool const char *icon_path; const char * const char *tooltip; const char * <code id=\"cf-FormaTrayConfig-entri",
+    "kind": "Поле конфигурации",
+    "url": "configurations.html#cf-FormaTrayConfig-forma_reserved"
   },
   {
     "title": "const char *icon_path;",
