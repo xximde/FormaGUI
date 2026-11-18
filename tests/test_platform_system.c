@@ -126,6 +126,7 @@ static int test_clipboard_provider(void) {
 	const void *data = forma_clipboard_get_data("text/plain", &size);
 	if (!data || size != 5 || memcmp(data, "FORMA", 5) != 0) return 6;
 	if (!forma_clipboard_has_data("text/plain")) return 7;
+	forma_free((void *)data);
 
 	/* Очистка снимает публикацию и вызывает cleanup (SDL: clear освобождает
 	 * провайдеров). */

@@ -28,9 +28,12 @@
 #include <unistd.h>
 
 static int leak_mode(void) {
-	static void *volatile keep;
-	keep = malloc(4321);
-	return keep ? 0 : 10;
+	/* Блок не должен оставаться достижимым ни из одного корня LSan (глобалы,
+	 * стек живых кадров): static/global удержал бы его живым, и LSan не
+	 * увидел бы утечку. Volatile-локал умирает вместе с кадром. */
+	void *volatile leaked = malloc(4321);
+	(void)leaked;
+	return 0;
 }
 
 static int overflow_mode(void) {
@@ -79,7 +82,13 @@ static int check_output(const char *path, const char *const *needles) {
 }
 
 int main(int argc, char **argv) {
-	if (argc == 2) return child_exit(argv[1]);
+	if (argc == 2) {
+		/* UBSan по умолчанию в recover-режиме: печатает ошибку и продолжает,
+		 * ребёнок выходил бы с 0. halt_on_error превращает misalign-child в
+		 * ненулевой exit; leak/overflow-детям флаг безразличен. */
+		setenv("UBSAN_OPTIONS", "halt_on_error=1", 1);
+		return child_exit(argv[1]);
+	}
 
 	static const char *const leak_needles[] = {
 		"LeakSanitizer: detected memory leaks",

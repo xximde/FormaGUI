@@ -1237,6 +1237,7 @@ static int test_window_resize(void) {
 
 	/* рост: vh 900 */
 	SDL_SetWindowSize(windows[0], 800, 900);
+	SDL_free(windows);
 	forma_window_render(s.window);
 	if (!forma_test_near(scroll->viewport.y, 900.0f) ||
 		!forma_test_near(scroll->scroll_max.y, 6000.0f - 900.0f)) {

@@ -50,13 +50,15 @@ bool check_config_macros() {
 
 bool check_effects_macro() {
 	/* forma_effects возвращает FormaEffects по значению; items указывает в
-	 * временный FormaTempArray, живущий до конца полного выражения. */
-	if (![] {
-		const FormaEffects effects = forma_effects(
-			forma_effect_gauss_backdrop(forma_metric(8.0f)));
-		return effects.count == 1 && effects.items != NULL &&
-			effects.items->type == FORMA_EFFECT_GAUSS_BACKDROP;
-	}()) return false;
+	 * временный FormaTempArray, живущий до конца полного выражения. Чтение
+	 * через effects.items в отдельном statement'е было use-after-scope:
+	 * разыменование выполняет лямбда в том же выражении, где временный ещё
+	 * жив, значения читаются уже из копии элемента. */
+	if (![](const FormaEffects &e) {
+		const bool has_item = e.count == 1 && e.items != NULL;
+		const FormaEffect item = has_item ? *e.items : FormaEffect{};
+		return has_item && item.type == FORMA_EFFECT_GAUSS_BACKDROP;
+	}(forma_effects(forma_effect_gauss_backdrop(forma_metric(8.0f))))) return false;
 
 	const FormaEffects cleared = forma_effects_clear();
 	if (cleared.count != 0 || !cleared.set) return false;

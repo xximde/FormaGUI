@@ -389,6 +389,7 @@ static int test_window_resize(void) {
 	if (!state->bar_v || !forma_test_near(state->scroll_max.y, 50.0f)) { forma_window_destroy(window); return 69; }
 
 	SDL_SetWindowSize(windows[0], 800, 600);
+	SDL_free(windows);
 	forma_window_render(window);
 	forma_window_render(window);
 	if (state->bar_v || !forma_test_near(state->scroll_max.y, 0.0f) ||

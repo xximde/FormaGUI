@@ -757,6 +757,7 @@ static int test_popup_anchor_resize(void) {
 	SDL_Window **sdl_windows = SDL_GetWindows(&sdl_count);
 	if (!sdl_windows || sdl_count < 1) return 11;
 	SDL_SetWindowSize(sdl_windows[0], 400, 600);
+	SDL_free(sdl_windows);
 	forma_window_render(window);
 	if (!forma_popup_is_open(popup)) return 11;
 	FormaRect rect;
@@ -1105,6 +1106,7 @@ static int test_popup_area_resize(void) {
 	SDL_Window **sdl_windows = SDL_GetWindows(&sdl_count);
 	if (!sdl_windows || sdl_count < 1) return 10;
 	SDL_SetWindowSize(sdl_windows[0], 600, 800);
+	SDL_free(sdl_windows);
 	forma_window_render(window);
 	if (!forma_popup_is_open(menu)) return 11;
 	if (!forma_overlay_get_resolved_bounds(&window->overlays, menu->overlay_id, &resolved)) return 12;
