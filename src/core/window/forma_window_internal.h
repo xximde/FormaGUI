@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 #include <forma/forma_types.h>
+#include <forma/forma_tooltip.h>
 
 #include "core/overlay/forma_overlay_internal.h"
 #include "core/events/forma_event_internal.h"
@@ -16,12 +17,14 @@
 #include "platform/platform_types.h"
 
 typedef struct FormaFont FormaFont;
+typedef struct FormaFontVariantEntry FormaFontVariantEntry;
 typedef struct FormaImage FormaImage;
 typedef struct FormaPlatformWindow FormaPlatformWindow;
 typedef struct FormaPlatformLock FormaPlatformLock;
 typedef struct FormaScreenManager FormaScreenManager;
 typedef struct FormaWidget FormaWidget;
 typedef struct FormaPopup FormaPopup;
+typedef struct FormaTooltip FormaTooltip;
 
 /* T1: узел cross-thread task-очереди Window (forma_window_post). */
 typedef struct FormaWindowTask {
@@ -75,6 +78,9 @@ struct FormaWindow {
 	FormaFont *fonts_head;
 	FormaImage *images_head;
 	FormaFont *font;
+	/* Кэш size-вариантов шрифтов (forma_widget_set_font_size); записи
+	 * window-owned, освобождаются forma_font_destroy_all. */
+	FormaFontVariantEntry *font_variants;
 	FormaWidget *custom_titlebar;
 
 	/* Имена → widget; уникальность имён глобальна в пределах Window. */
@@ -86,6 +92,10 @@ struct FormaWindow {
 	/* Реестр popup-компонентов окна: topmost-Escape (F3), modal-scope
 	 * фокуса (F1). Интрузивный список, owner — окно. */
 	FormaPopup *popups_head;
+	/* Tooltip-компонент Window (forma_tooltip): ленивая инициализация при
+	 * первом set_tooltip с непустым текстом либо при первом tick с живым
+	 * hover-кандидатом. Освобождается forma_tooltip_window_cleanup. */
+	FormaTooltip *tooltip;
 
 	/* T1: cross-thread task-очередь (forma_window_post). FIFO под
 	 * task_lock; flush в UI-потоке в начале forma_window_render. */
@@ -132,6 +142,14 @@ struct FormaWindow {
 	FormaPlatformHitRegion *hit_regions;
 	size_t hit_region_count;
 	size_t hit_region_capacity;
+	/* Tooltip (forma_tooltip): traversal контента неинтерактивной панели не
+	 * публикует hit-регионы. Выставляется только вокруг traversal контента
+	 * tooltip — scoped, обычные overlay и основное дерево не затрагивает. */
+	bool suppress_hit_regions;
+	/* Стиль tooltip уровня Window (forma_window_set_tooltip_style). Хранится
+	 * в Window, а не в lazy-компоненте: стиль задаётся до первой панели и
+	 * читается компонентом каждый кадр. */
+	FormaTooltipStyle tooltip_style;
 
 	FormaWindowScrollRouting scroll_routing;
 
@@ -173,6 +191,11 @@ struct FormaWindow {
 	/* P12: кадр нужен (форма изменена с прошлого рендера: ввод прошлого
 	 * кадра, колбэки, invalidate). Снимается в начале каждого render. */
 	bool needs_render;
+	/* Метрики шрифтов изменились (успешное перестроение atlas из
+	 * forma_font_apply_descriptions): компоненты с кэшированной метрикой
+	 * (Recycler prefix) пересчитываются в drain-фазе следующего render,
+	 * до открытия кадра. */
+	bool fonts_metrics_dirty;
 	bool destroy_pending;
 	bool open;
 	/* Скрытое окно (forma_window_hide): runtime жив, задачи и dispatch
@@ -267,6 +290,11 @@ extern void *(*forma_window_hit_region_alloc_hook)(void *ptr, size_t size);
 extern void *(*forma_window_task_alloc_hook)(size_t size);
 
 bool forma_window_is_rendering(const FormaWindow *window);
+
+/* Пометка «метрики шрифтов изменились» (из forma_font_apply_descriptions).
+ * Флаг только ставится; потребление — в drain-фазе forma_window_render
+ * (forma_recycler_font_metrics_changed), до открытия кадра. */
+void forma_window_fonts_metrics_changed(FormaWindow *window);
 
 /* D07: внутренний пост задач, владеющих userdata: dtor вызывается на
  * отмене (tasks_drop, остаток flush с destroy_pending). */

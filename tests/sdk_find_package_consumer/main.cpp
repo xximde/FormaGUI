@@ -73,26 +73,29 @@ bool check_fui_macros() {
 		/* Временные FormaUINode и FormaUIChildren умирают в конце полного
 		 * выражения: копируем узел и children одной лямбдой — вызов,
 		 * разыменования и копии происходят в одном полном выражении. */
-		struct Snapshot { FormaUINode node; FormaUIChildren children; };
+		struct Snapshot { FormaUINode node; FormaUIBoxNode box; FormaUIChildren children; };
 		const Snapshot snap = [](const FormaUINode *n) {
-			return Snapshot{*n, *n->children};
+			/* .children живёт в дескрипторе вида (FormaUIBoxNode), не на
+			 * обёртке FormaUINode. */
+			return Snapshot{*n, *n->box, *n->box->children};
 		}(FUI_BOX(
-			.box = forma_box_config(
 				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-				.width = forma_size_fill(), .height = forma_size_fill()),
+				.width = forma_size_fill(), .height = forma_size_fill(),
 			.children = FUI_CHILDREN(
-				FUI_LABEL(.label = forma_label_config(.text = "Hello")),
-				FUI_INPUT(.input = forma_input_config(
+				FUI_LABEL(.text = "Hello"),
+				FUI_INPUT(
 					.text = "", .width = forma_size_fill(),
-					.height = forma_size_fixed(40.0f))),
+					.height = forma_size_fixed(40.0f)),
 				FUI_COMPONENT(&k_component))));
-		return snap.node.kind == FORMA_UI_BOX && snap.children.count == 3;
+		return snap.node.kind == FORMA_UI_BOX &&
+			snap.box.direction.value == FORMA_BOX_VERTICAL && snap.box.direction.set &&
+			snap.children.count == 3;
 	}()) return false;
 
 	if (![] {
 		const FormaUINode single = *FUI_LABEL(
-			.label = forma_label_config(.text = "Solo"),
-			.pos_x = forma_pos_center(0.5f), .weight = 1.0f, .margin = 2.0f);
+			.text = "Solo",
+			.pos_x = forma_pos_center(0.5f), .weight = 1.0f);
 		return single.kind == FORMA_UI_LABEL;
 	}()) return false;
 	return true;

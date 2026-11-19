@@ -320,7 +320,8 @@ static void build_layout_screen(void)
 	g_pd_lbl = ui_label(row2, g_pd_buf, C_TEXT);
 	ui_button(row2, "weights 2:1 / 1:1", weights_cb, NULL);
 
-	/* сцена Box: дети FIXED / FILL(+weight) / FIXED+margin / PERCENT */
+	/* сцена Box: дети FIXED / FILL(+weight) / FIXED во вложенном Box (внешний
+	 * отступ) / PERCENT */
 	g_stage = forma_box_create(g_win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(180.0f),
@@ -347,12 +348,15 @@ static void build_layout_screen(void)
 		.background = C_TEAL, .radius = forma_metric(4.0f)));
 	forma_widget_add(g_stage, c3);
 
+	/* Внешний отступ — вложенный Box с padding. */
+	FormaWidget *c4wrap = forma_box_create(g_win, forma_box_config(
+		.padding = forma_metric(8.0f)));
+	forma_widget_add(g_stage, c4wrap);
 	FormaWidget *c4 = forma_box_create(g_win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fixed(90.0f), .height = forma_size_fixed(26.0f),
 		.background = C_ORANGE, .radius = forma_metric(4.0f)));
-	forma_widget_add(g_stage, c4);
-	forma_widget_set_margin(c4, 8.0f);
+	forma_widget_add(c4wrap, c4);
 
 	FormaWidget *c5 = forma_box_create(g_win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
@@ -1120,10 +1124,15 @@ static void build_popups(void)
 			.text = "close", .background = C_PANEL2, .text_color = C_TEXT,
 			.radius = forma_metric(4.0f),
 			.on_click = pp_close_btn_cb, .userdata = g_pp_simple));
-		forma_widget_add(c, b);
+		/* Внешний отступ — вложенный Box с padding. */
+		FormaWidget *wrap = forma_box_create(g_win, forma_box_config(
+			.padding = forma_metric(10.0f)));
+		forma_widget_add(c, wrap);
+		forma_widget_set_layout(wrap, (FormaLayout){
+			.width = forma_size_fill(), .height = forma_size_fixed(50.0f)});
 		forma_widget_set_layout(b, (FormaLayout){
 			.width = forma_size_fill(), .height = forma_size_fixed(30.0f)});
-		forma_widget_set_margin(b, 10.0f);
+		forma_widget_add(wrap, b);
 	}
 
 	g_pp_anchored = forma_popup_create(g_win, forma_popup_config(
@@ -1141,10 +1150,14 @@ static void build_popups(void)
 			.text = "close", .background = C_PANEL2, .text_color = C_TEXT,
 			.radius = forma_metric(4.0f),
 			.on_click = pp_close_btn_cb, .userdata = g_pp_anchored));
-		forma_widget_add(c, b);
+		FormaWidget *wrap = forma_box_create(g_win, forma_box_config(
+			.padding = forma_metric(10.0f)));
+		forma_widget_add(c, wrap);
+		forma_widget_set_layout(wrap, (FormaLayout){
+			.width = forma_size_fill(), .height = forma_size_fixed(50.0f)});
 		forma_widget_set_layout(b, (FormaLayout){
 			.width = forma_size_fill(), .height = forma_size_fixed(30.0f)});
-		forma_widget_set_margin(b, 10.0f);
+		forma_widget_add(wrap, b);
 	}
 
 	g_pp_modal = forma_popup_create(g_win, forma_popup_config(
@@ -1173,18 +1186,26 @@ static void build_popups(void)
 			.text = "OK", .background = C_ACCENT_D, .text_color = C_TEXT,
 			.radius = forma_metric(4.0f),
 			.on_click = pp_dialog_btn_cb, .userdata = (void *)1));
-		forma_widget_add(row, ok);
+		FormaWidget *okwrap = forma_box_create(g_win, forma_box_config(
+			.padding = forma_metric(10.0f)));
+		forma_widget_add(row, okwrap);
+		forma_widget_set_layout(okwrap, (FormaLayout){
+			.width = forma_size_fill(), .height = forma_size_fill()});
 		forma_widget_set_layout(ok, (FormaLayout){
 			.width = forma_size_fill(), .height = forma_size_fill()});
-		forma_widget_set_margin(ok, 10.0f);
+		forma_widget_add(okwrap, ok);
 		FormaWidget *cancel = forma_button_create(g_win, forma_button_config(
 			.text = "Cancel", .background = C_PANEL2, .text_color = C_TEXT,
 			.radius = forma_metric(4.0f),
 			.on_click = pp_dialog_btn_cb, .userdata = NULL));
-		forma_widget_add(row, cancel);
+		FormaWidget *cancelwrap = forma_box_create(g_win, forma_box_config(
+			.padding = forma_metric(10.0f)));
+		forma_widget_add(row, cancelwrap);
+		forma_widget_set_layout(cancelwrap, (FormaLayout){
+			.width = forma_size_fill(), .height = forma_size_fill()});
 		forma_widget_set_layout(cancel, (FormaLayout){
 			.width = forma_size_fill(), .height = forma_size_fill()});
-		forma_widget_set_margin(cancel, 10.0f);
+		forma_widget_add(cancelwrap, cancel);
 	}
 
 	g_pp_menu = forma_popup_create(g_win, forma_popup_config(
@@ -1203,10 +1224,14 @@ static void build_popups(void)
 				.height = forma_size_fixed(30.0f),
 				.padding_x = forma_metric(14.0f),
 				.on_click = pp_menu_item_cb, .userdata = (void *)items[i]));
-			forma_widget_add(c, b);
+			FormaWidget *wrap = forma_box_create(g_win, forma_box_config(
+				.padding = forma_metric(3.0f)));
+			forma_widget_add(c, wrap);
+			forma_widget_set_layout(wrap, (FormaLayout){
+				.width = forma_size_fill(), .height = forma_size_fixed(36.0f)});
 			forma_widget_set_layout(b, (FormaLayout){
 				.width = forma_size_fill(), .height = forma_size_fixed(30.0f)});
-			forma_widget_set_margin(b, 3.0f);
+			forma_widget_add(wrap, b);
 		}
 	}
 }

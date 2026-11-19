@@ -62,7 +62,7 @@ static void forma_test_task_ui_add(FormaWindow *window, void *userdata) {
 	FormaWidget *root = forma_window_get_root(window);
 	if (!root) return;
 	FormaUIResult r = forma_ui_add(root, FUI_LABEL(
-		.label = forma_label_config(.text = "ui-added", .name = "ui_label")));
+		.text = "ui-added", .name = "ui_label"));
 	g_ui_add_ok = forma_ui_ok(r);
 }
 
@@ -71,14 +71,13 @@ static FormaWidget *g_built_root;
 static void forma_test_task_ui_build(FormaWindow *window, void *userdata) {
 	(void)userdata;
 	FormaUIResult r = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.name = "built_root"),
+			.name = "built_root",
 		.out = &g_built_root,
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(
-				.text = "built", .name = "built_label")))));
+			FUI_LABEL(
+				.text = "built", .name = "built_label"))));
 	g_ui_build_ok = forma_ui_ok(r);
 }
 
@@ -398,7 +397,7 @@ static void forma_test_handler_guards(FormaEvent *event, void *userdata) {
 	FormaWidget *root = forma_window_get_root(window);
 	g_add_rejected = !forma_widget_add(root, g_guard_label);
 	FormaUIResult r = forma_ui_add(root, FUI_LABEL(
-		.label = forma_label_config(.text = "no")));
+		.text = "no"));
 	g_ui_add_rejected = !forma_ui_ok(r) && r.error == FORMA_UI_ERR_ADD;
 	g_set_root_rejected = !forma_window_set_root(window, g_guard_box);
 }

@@ -18,11 +18,19 @@ typedef struct FormaPlatformImage FormaPlatformImage;
 typedef struct FormaPlatformTray FormaPlatformTray;
 struct nk_context;
 struct nk_image;
+struct nk_font;
 
 typedef struct {
 	const char *path;
 	float size;
 	FormaFontGlyphs glyphs;
+	/*
+	 * Плоский список пар диапазонов Unicode [first, last, ..., 0] в формате
+	 * nk_rune (uint32). Обязателен: описывает запекаемые кодовые точки и
+	 * живёт в runtime-запросах nk_font_find_glyph, поэтому platform
+	 * хранит собственную копию. Владение остаётся у caller.
+	 */
+	const uint32_t *ranges;
 } FormaPlatformFontConfig;
 
 /*
@@ -37,6 +45,13 @@ void forma_platform_runtime_stop(void);
  * смогла определить ID; core трактует 0 как «владелец неизвестен».
  */
 uint64_t forma_platform_current_thread_id(void);
+
+/*
+ * Монотонные миллисекунды от старта backend (SDL_GetTicks). Базис
+ * deadline-арифметики tooltip (hover-delay): сравнения только абсолютных
+ * значений и вычитание «deadline - now», переполнение исключено.
+ */
+uint64_t forma_platform_now_ms(void);
 
 /*
  * Создаёт и полностью инициализирует единственное нативное окно приложения.
@@ -66,6 +81,17 @@ bool forma_platform_fonts_rebuild(
 );
 
 /*
+ * Размер GPU-атласа шрифтов текущего поколения (tex_width x tex_height
+ * последнего успешного stash_end). Нулевые значения - атлас ещё не
+ * запечён. Для тестов и замеров стоимости диапазонов.
+ */
+bool forma_platform_font_atlas_size(
+	const FormaPlatformWindow *window,
+	int *width,
+	int *height
+);
+
+/*
  * Устанавливает font для последующих Nuklear операций.
  *
  * NULL означает встроенный default font backend.
@@ -74,6 +100,12 @@ bool forma_platform_font_set(
 	FormaPlatformWindow *window,
 	const FormaPlatformFont *font
 );
+
+/*
+ * Nuklear-представление platform font (для тестов и замеров: проба глифов
+ * через nk_font_find_glyph). NULL - у handle нет font текущего поколения.
+ */
+const struct nk_font *forma_platform_font_nuklear(const FormaPlatformFont *font);
 
 /*
  * P12: блокирует поток до появления события в очереди SDL или истечения

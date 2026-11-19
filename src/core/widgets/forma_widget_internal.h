@@ -144,23 +144,30 @@ struct FormaWidget {
 	FormaColor background;
 	float radius;
 	FormaFont *font;
+	/*
+	 * Локальное переопределение размера шрифта (forma_widget_set_font_size);
+	 * 0 — собственный размер font (или default font Window). Эффективный
+	 * шрифт — size-вариант базового из кэша Window (forma_font_internal.h);
+	 * отсутствующий вариант означает деградацию к базовому шрифту.
+	 */
+	float font_size;
 	bool draggable;
 	char *name;
+	/* Текст tooltip (forma_widget_set_tooltip); собственная копия widget,
+	 * освобождается в единой точке уничтожения. NULL — tooltip нет. */
+	char *tooltip;
 
 	/*
 	 * Layout-свойства child (0.9.2):
 	 * weight - доля FILL-ребёнка в main-axis распределении Box
 	 *   (water-filling уровня level: size_i = clamp(level * weight_i,
 	 *   min_i, max_i)); default 1 воспроизводит прежнее поровну-деление.
-	 * margin - внешние отступы child в Box (по обе стороны обеих осей);
-	 *   FloatLayout margin не читает (позиции там абсолютные).
 	 * pivot - точка child, которую anchor-режимы PX/PERCENT ставят в
 	 *   разрешённую координату (0 - начало, 0.5 - центр, 1 - конец);
 	 *   CENTER/END имеют собственные фиксированные pivot (0.5/1.0).
-	 * Значения по умолчанию: weight 1, margin 0, pivot (0, 0).
+	 * Значения по умолчанию: weight 1, pivot (0, 0).
 	 */
 	float weight;
-	float margin;
 	float pivot_x;
 	float pivot_y;
 

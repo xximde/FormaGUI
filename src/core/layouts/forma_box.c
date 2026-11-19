@@ -295,8 +295,8 @@ static FormaWidgetSize forma_box_measure(FormaWidget *widget, void *context) {
 		FormaWidget *child = forma_tree_widget(tree, child_node);
 		if (child && forma_tree_is_visible(tree, child_node)) {
 			FormaWidgetSize child_size = forma_widget_measure_both_axes(child, context);
-			float child_width = child_size.width + child->margin * 2.0f;
-			float child_height = child_size.height + child->margin * 2.0f;
+			float child_width = child_size.width;
+			float child_height = child_size.height;
 
 			if (box->direction == FORMA_BOX_VERTICAL) {
 				if (child_width > width) width = child_width;
@@ -358,11 +358,9 @@ static FormaWidgetSize forma_box_measure_constrained(FormaWidget *widget, void *
 	while (child_node != FORMA_NODE_INVALID) {
 		FormaWidget *child = forma_tree_widget(tree, child_node);
 		if (child && forma_tree_is_visible(tree, child_node)) {
-			float inset = inner_width - child->margin * 2.0f;
-			if (inset < 0.0f) inset = 0.0f;
-			float child_width = forma_widget_resolve_axis(child, FORMA_WIDGET_AXIS_WIDTH, inset, context);
+			float child_width = forma_widget_resolve_axis(child, FORMA_WIDGET_AXIS_WIDTH, inner_width, context);
 			float child_height = forma_widget_resolve_intrinsic_axis_constrained(child, FORMA_WIDGET_AXIS_HEIGHT, child_width, context);
-			height += child_height + child->margin * 2.0f;
+			height += child_height;
 			count++;
 		}
 		child_node = forma_tree_next_sibling(tree, child_node);
@@ -468,7 +466,6 @@ static void forma_box_children_begin(FormaWidget *widget, void *context) {
 		if (child && forma_tree_is_visible(tree, child_node)) {
 			FormaSize main_size = forma_box_axis_size(child, main_axis);
 			visible_count++;
-			used += child->margin * 2.0f;
 			if (main_size.mode == FORMA_SIZE_FILL) {
 				FormaMetric min_metric = forma_box_axis_min(child, main_axis);
 				FormaMetric max_metric = forma_box_axis_max(child, main_axis);
@@ -483,9 +480,7 @@ static void forma_box_children_begin(FormaWidget *widget, void *context) {
 			} else if (box->direction == FORMA_BOX_VERTICAL && main_size.mode == FORMA_SIZE_AUTO) {
 				/* L1: AUTO-высота при итоговой ширине child — та же
 				 * разрешающая последовательность, что в before_child. */
-				float inset = available_width - child->margin * 2.0f;
-				if (inset < 0.0f) inset = 0.0f;
-				float child_width = forma_widget_resolve_axis(child, FORMA_WIDGET_AXIS_WIDTH, inset, nk);
+				float child_width = forma_widget_resolve_axis(child, FORMA_WIDGET_AXIS_WIDTH, available_width, nk);
 				used += forma_widget_resolve_intrinsic_axis_constrained(child, main_axis, child_width, nk);
 			} else {
 				used += forma_widget_resolve_intrinsic_axis(child, main_axis, nk);
@@ -604,9 +599,8 @@ static void forma_box_children_begin(FormaWidget *widget, void *context) {
  * content-box главной оси.
  *
  * Cross-axis FIXED/AUTO сохраняет собственный размер и центрируется внутри
- * области, суженной margin child; FILL/PERCENT занимают её долю. Заданный
- * position-hint разрешается с pivot child внутри суженной области и
- * смещается на margin.
+ * content-box; FILL/PERCENT занимают её долю. Заданный position-hint
+ * разрешается с pivot child внутри content-box.
  */
 static void forma_box_before_child(FormaWidget *widget, FormaWidget *child, void *context) {
 	FormaBox *box = (FormaBox *)widget;
@@ -620,42 +614,39 @@ static void forma_box_before_child(FormaWidget *widget, FormaWidget *child, void
 		? box->main_available
 		: forma_box_fill_child_size(box, child);
 
-	float inset = box->cross_size - child->margin * 2.0f;
-	if (inset < 0.0f) inset = 0.0f;
+	float cross_available = box->cross_size;
 
 	float main_size, cross_size;
 	if (box->direction == FORMA_BOX_VERTICAL) {
 		/* L1: cross (width) разрешается до main (height) — AUTO-высота
 		 * измеряется при итоговой ширине child (та же ширина, что в
 		 * used children_begin). */
-		cross_size = forma_widget_resolve_axis(child, cross_axis, inset, nk);
+		cross_size = forma_widget_resolve_axis(child, cross_axis, cross_available, nk);
 		main_size = main_size_mode.mode == FORMA_SIZE_AUTO
 			? forma_widget_resolve_intrinsic_axis_constrained(child, main_axis, cross_size, nk)
 			: forma_widget_resolve_axis(child, main_axis, main_fill_size, nk);
 	} else {
 		main_size = forma_widget_resolve_axis(child, main_axis, main_fill_size, nk);
-		cross_size = forma_widget_resolve_axis(child, cross_axis, inset, nk);
+		cross_size = forma_widget_resolve_axis(child, cross_axis, cross_available, nk);
 	}
 	FormaPos cross_position = cross_axis == FORMA_WIDGET_AXIS_WIDTH ? child->position_x : child->position_y;
 	float cross_pivot = cross_axis == FORMA_WIDGET_AXIS_WIDTH ? child->pivot_x : child->pivot_y;
 	if (!cross_position.set) {
 		FormaSize size = forma_box_axis_size(child, cross_axis);
-		cross_position = size.mode != FORMA_SIZE_FILL && cross_size < inset
+		cross_position = size.mode != FORMA_SIZE_FILL && cross_size < cross_available
 			? forma_pos_center(0.5f)
 			: forma_pos_px(0.0f);
 	}
 	float cross_offset = 0.0f;
-	bool position_valid = forma_pos_resolve_pivot(cross_position, inset, cross_size, cross_pivot, &cross_offset);
+	bool position_valid = forma_pos_resolve_pivot(cross_position, cross_available, cross_size, cross_pivot, &cross_offset);
 	struct nk_rect rect;
 
-	/* cursor — начало margin box child: сам rect смещается на верхний
-	 * margin, advance включает обе стороны и justify-зазор. */
+	/* cursor — начало main box child; advance включает justify-зазор. */
 	box->main_cursor += box->justify_shift;
 	if (!position_valid) rect = nk_rect(0.0f, 0.0f, 0.0f, 0.0f);
 	else {
-		cross_offset += child->margin;
-		if (box->direction == FORMA_BOX_VERTICAL) rect = nk_rect(cross_offset, box->main_cursor + child->margin, cross_size, main_size);
-		else rect = nk_rect(box->main_cursor + child->margin, cross_offset, main_size, cross_size);
+		if (box->direction == FORMA_BOX_VERTICAL) rect = nk_rect(cross_offset, box->main_cursor, cross_size, main_size);
+		else rect = nk_rect(box->main_cursor, cross_offset, main_size, cross_size);
 
 		/* Content extent для scroll core: правый/нижний край child в
 		 * layout space (координаты до применения offset). */
@@ -668,7 +659,7 @@ static void forma_box_before_child(FormaWidget *widget, FormaWidget *child, void
 	}
 
 	nk_layout_space_push(nk, rect);
-	box->main_cursor += child->margin * 2.0f + main_size + box->justify_gap + box->spacing;
+	box->main_cursor += main_size + box->justify_gap + box->spacing;
 	box->justify_shift = 0.0f;
 }
 

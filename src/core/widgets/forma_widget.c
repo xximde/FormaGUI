@@ -14,6 +14,7 @@
 #include "core/forma_namemap.h"
 #include "core/forma_validate_internal.h"
 #include "core/components/popup/forma_popup_internal.h"
+#include "core/components/tooltip/forma_tooltip_internal.h"
 #include "core/resources/forma_font_internal.h"
 #include "core/widgets/forma_measure_cache_internal.h"
 #include "core/widgets/forma_nuklear_internal.h"
@@ -44,10 +45,25 @@ static void forma_widget_unregister(FormaWidget *widget) {
 	widget->owner_next = NULL;
 }
 
+/*
+ * Эффективный шрифт виджета: собственный font либо default font Window,
+ * при заданном font_size — size-вариант базового из кэша Window. Вариант
+ * ищется без создания: отсутствующий (не загружен / создание отложено)
+ * означает деградацию к базовому шрифту на этот проход measure/render.
+ */
+static FormaFont *forma_widget_effective_font(const FormaWidget *widget) {
+	FormaFont *font = widget->font ? widget->font : widget->window->font;
+	if (font && widget->font_size > 0.0f) {
+		FormaFont *variant = forma_font_variant_lookup(widget->window, font, widget->font_size);
+		if (variant) font = variant;
+	}
+	return font;
+}
+
 static bool forma_widget_apply_font(FormaWidget *widget) {
 	if (!widget || !widget->window || !widget->window->platform) return false;
 
-	FormaFont *font = widget->font ? widget->font : widget->window->font;
+	FormaFont *font = forma_widget_effective_font(widget);
 	return forma_platform_font_set(widget->window->platform, font ? font->platform : NULL);
 }
 
@@ -70,10 +86,11 @@ bool forma_widget_init(FormaWidget *widget, FormaWindow *window, const FormaWidg
 	widget->background = (FormaColor){0};
 	widget->radius = 0.0f;
 	widget->font = NULL;
+	widget->font_size = 0.0f;
 	widget->draggable = false;
 	widget->name = NULL;
+	widget->tooltip = NULL;
 	widget->weight = 1.0f;
-	widget->margin = 0.0f;
 	widget->pivot_x = 0.0f;
 	widget->pivot_y = 0.0f;
 	widget->bounds_valid = false;
@@ -204,6 +221,11 @@ void forma_widget_destroy_unchecked(FormaWidget *widget) {
 	forma_widget_name_clear(widget);
 	forma_widget_unregister(widget);
 	forma_widget_events_clear(widget);
+	/* Tooltip закрывается до освобождения текста: панель и pending-состояние
+	 * ссылаются на владельца по id, но перечитывают widget->tooltip. */
+	forma_tooltip_on_widget_destroy(window, id);
+	free(widget->tooltip);
+	widget->tooltip = NULL;
 	widget->klass->destroy(widget);
 }
 
@@ -425,17 +447,6 @@ bool forma_widget_set_weight(FormaWidget *widget, float weight) {
 
 float forma_widget_get_weight(const FormaWidget *widget) { FORMA_THREAD_REJECT(1.0f); return widget ? widget->weight : 1.0f; }
 
-bool forma_widget_set_margin(FormaWidget *widget, float margin) {
-	FORMA_THREAD_REJECT(false);
-	if (!widget || !widget->window || widget->window->destroy_pending) return false;
-	if (!isfinite(margin) || margin < 0.0f) return false;
-	widget->margin = margin;
-	forma_widget_measure_cache_invalidate();
-	return true;
-}
-
-float forma_widget_get_margin(const FormaWidget *widget) { FORMA_THREAD_REJECT(0.0f); return widget ? widget->margin : 0.0f; }
-
 bool forma_widget_set_pivot(FormaWidget *widget, float x, float y) {
 	FORMA_THREAD_REJECT(false);
 	if (!widget || !widget->window || widget->window->destroy_pending) return false;
@@ -619,6 +630,11 @@ bool forma_widget_set_font(FormaWidget *widget, FormaFont *font) {
 	if (font && font->window != widget->window) return false;
 
 	widget->font = font;
+	/* Size-override привязан к базовому шрифту: смена font сбрасывает его —
+	 * новая база применяет собственный размер, вариант под неё не создаётся
+	 * (создание во время render запрещено). FUI применяет .font раньше
+	 * .font_size. */
+	widget->font_size = 0.0f;
 	forma_widget_measure_cache_invalidate();
 	return true;
 }
@@ -626,6 +642,82 @@ bool forma_widget_set_font(FormaWidget *widget, FormaFont *font) {
 FormaFont *forma_widget_get_font(const FormaWidget *widget) {
 	FORMA_THREAD_REJECT(NULL);
 	return widget ? widget->font : NULL;
+}
+
+/*
+ * Локальное переопределение размера шрифта widget (0 — сброс).
+ *
+ * size > 0: виджет использует size-вариант базового шрифта (forma_widget_
+ * get_font, либо default font Window, если font не задан) того же файла и
+ * покрытия. Первый запрос варианта загружает его и перестраивает atlas
+ * Window один раз; вариант кэшируется Window'ом (ключ: базовый font +
+ * размер), освобождается вместе с Window и разделяется всеми виджетами с
+ * тем же запросом. Базовый FormaFont и шрифты других виджетов не меняются.
+ *
+ * forma_widget_set_font сбрасывает переопределение (новая база применяет
+ * собственный размер). Во время render вариант принимается из кэша сразу;
+ * создание нового варианта откладывается в drain-фазу следующего кадра
+ * (возврат true), до применения виджет метрики базового размера.
+ *
+ * false: NULL widget, destroy_pending, не-конечный или отрицательный size,
+ * в окне нет ни одного шрифта, отказ загрузки варианта вне render.
+ */
+bool forma_widget_set_font_size(FormaWidget *widget, float size) {
+	FORMA_THREAD_REJECT(false);
+	if (!widget || !widget->window || widget->window->destroy_pending) return false;
+	if (!isfinite(size) || size < 0.0f) return false;
+	FormaWindow *window = widget->window;
+	if (size == 0.0f) {
+		widget->font_size = 0.0f;
+		forma_widget_measure_cache_invalidate();
+		return true;
+	}
+	FormaFont *base = widget->font ? widget->font : window->font;
+	if (!base) return false;
+	if (!forma_window_is_rendering(window)) {
+		if (!forma_font_variant_get(window, base, size)) return false;
+	} else if (!forma_font_variant_lookup(window, base, size) &&
+		!forma_font_variant_post(window, base, size)) {
+		return false;
+	}
+	widget->font_size = size;
+	forma_widget_measure_cache_invalidate();
+	return true;
+}
+
+/* Заданное переопределение размера; 0 — виджет использует собственный
+ * размер шрифта. Для NULL возвращается 0. */
+float forma_widget_get_font_size(const FormaWidget *widget) {
+	FORMA_THREAD_REJECT(0.0f);
+	return widget ? widget->font_size : 0.0f;
+}
+
+bool forma_widget_set_tooltip(FormaWidget *widget, const char *text) {
+	FORMA_THREAD_REJECT(false);
+	if (!widget || !widget->window || widget->window->destroy_pending) return false;
+
+	if (!text) {
+		free(widget->tooltip);
+		widget->tooltip = NULL;
+		/* Hook после сброса: компонент перечитывает widget->tooltip и
+		 * закрывает/отменяет панель по факту «текста больше нет». */
+		forma_tooltip_on_widget_tooltip_changed(widget->window, widget);
+		return true;
+	}
+
+	size_t size = strlen(text) + 1;
+	char *copy = malloc(size);
+	if (!copy) return false;
+	memcpy(copy, text, size);
+	free(widget->tooltip);
+	widget->tooltip = copy;
+	forma_tooltip_on_widget_tooltip_changed(widget->window, widget);
+	return true;
+}
+
+const char *forma_widget_get_tooltip(const FormaWidget *widget) {
+	FORMA_THREAD_REJECT(NULL);
+	return widget ? widget->tooltip : NULL;
 }
 
 bool forma_widget_set_draggable(FormaWidget *widget, bool draggable) {
@@ -745,7 +837,7 @@ static FormaMeasureCacheEntry *forma_measure_cache_entry(const FormaWidget *widg
 
 FormaWidgetSize forma_widget_measure(FormaWidget *widget, void *context) {
 	if (!widget || !widget->klass || !widget->klass->measure) return (FormaWidgetSize){0};
-	FormaFont *font = widget->font ? widget->font : widget->window->font;
+	FormaFont *font = forma_widget_effective_font(widget);
 	bool cached = forma_measure_cache_active;
 	if (cached) {
 		FormaMeasureCacheEntry *entry = forma_measure_cache_entry(widget, false, 0.0f);
@@ -773,7 +865,7 @@ FormaWidgetSize forma_widget_measure_constrained(FormaWidget *widget, void *cont
 	if (!widget || !widget->klass) return (FormaWidgetSize){0};
 	bool usable = widget->klass->measure_constrained && isfinite(available_width) && available_width >= 0.0f;
 	if (!usable) return forma_widget_measure(widget, context);
-	FormaFont *font = widget->font ? widget->font : widget->window->font;
+	FormaFont *font = forma_widget_effective_font(widget);
 	bool cached = forma_measure_cache_active;
 	if (cached) {
 		FormaMeasureCacheEntry *entry = forma_measure_cache_entry(widget, true, available_width);
@@ -982,6 +1074,10 @@ static void forma_widget_capture_overlay_anchor(FormaWidget *widget, struct nk_c
  */
 static void forma_widget_register_hit_region(FormaWidget *widget, struct nk_context *nk) {
 	if (!widget || !widget->window || !nk) return;
+	/* Tooltip-контент: панели положено быть полностью прозрачной для ввода,
+	 * поэтому её виджеты не публикуют hit-регионы. Флаг scoped — стоит только
+	 * вокруг traversal контента tooltip и не влияет на другие overlay. */
+	if (widget->window->suppress_hit_regions) return;
 
 	struct nk_rect bounds = nk_widget_bounds(nk);
 	if (bounds.w <= 0.0f || bounds.h <= 0.0f) return;

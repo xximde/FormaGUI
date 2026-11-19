@@ -67,6 +67,7 @@ set(FORMA_LIBRARY_SOURCES
     src/core/widgets/separator/forma_separator.c
     src/core/components/recycler/forma_recycler.c
     src/core/components/popup/forma_popup.c
+    src/core/components/tooltip/forma_tooltip.c
     src/core/ui/forma_ui.c
     src/rendering/forma_nuklear_effect_bridge.c
     src/shaders/forma_gaussian_gl.c

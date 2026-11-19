@@ -3,8 +3,10 @@
  * вызовом forma_ui_build из FUI-дескрипторов; императивного построения
  * дерева нет. Только публичный API (<forma/forma.h>).
  *
- * Показано: конфигурации узлов (.box/.label/.button/.input/...), узловые
- * свойства, подписки .events, доступ к виджетам через .out, компонент-
+ * Показано: плоские поля узлов — те же имена, что у forma_*_config (у явных
+ * нулей forma_metric(0)/forma_bool(false) set-флаги сохраняются), локальный
+ * размер текста .font_size (карточки, без второго экземпляра шрифта),
+ * подписки .events, доступ к виджетам через .out, компонент-
  * функции (FUI_COMPONENT) с доступом по имени через forma_window_find_widget,
  * декларативное содержимое popup (forma_ui_popup), RecyclerView (декларативный
  * узел + обычная регистрация шаблона), динамические forma_ui_add с обработкой
@@ -42,7 +44,6 @@
 
 typedef struct {
 	FormaWindow *window;
-	FormaFont *small_font;
 	FormaWidget *root;
 	FormaWidget *status;
 	FormaWidget *slider_value;
@@ -80,16 +81,15 @@ static const char *const g_card_value_names[3] = {"card_value_frames", "card_val
 static FormaUIResult card_build(FormaWidget *parent, void *userdata) {
 	int index = (int)(intptr_t)userdata;
 	return forma_ui_add(parent, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 			.padding = forma_metric(8.0f), .spacing = forma_metric(2.0f),
-			.background = C_PANEL, .radius = forma_metric(6.0f)),
+			.background = C_PANEL, .radius = forma_metric(6.0f),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = g_card_titles[index], .text_color = C_MUT),
-				.font = g_app.small_font),
-			FUI_LABEL(.label = forma_label_config(
-				.text = "0", .name = g_card_value_names[index], .text_color = C_TEXT)))));
+			FUI_LABEL(.text = g_card_titles[index], .text_color = C_MUT,
+				.font_size = 13.0f),
+			FUI_LABEL(
+				.text = "0", .name = g_card_value_names[index], .text_color = C_TEXT))));
 }
 
 static const FormaUIComponent g_cards[3] = {
@@ -169,13 +169,12 @@ static void apply_add_block(void) {
 	int i = g_app.block_count;
 	snprintf(g_app.block_bufs[i], sizeof g_app.block_bufs[i], "block %d", i);
 	FormaUIResult r = forma_ui_add(g_app.host, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fixed(26.0f),
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 			.padding = forma_metric(6.0f), .spacing = forma_metric(0.0f),
-			.background = C_ACCENT, .radius = forma_metric(4.0f)),
+			.background = C_ACCENT, .radius = forma_metric(4.0f),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = g_app.block_bufs[i], .text_color = C_TEXT)))));
+			FUI_LABEL(.text = g_app.block_bufs[i], .text_color = C_TEXT))));
 	if (!forma_ui_ok(r)) {
 		snprintf(g_app.status_buf, sizeof g_app.status_buf,
 			"add failed: %s (kind=%d depth=%u index=%u)", forma_ui_error_name(r.error),
@@ -211,7 +210,7 @@ static void on_click_force_error(FormaWidget *widget, void *userdata) {
 static void apply_force_error(void) {
 	g_app.error_requested = false;
 	FormaUIResult r = forma_ui_add(g_app.host, FUI_BUTTON(
-		.button = forma_button_config(.text = "never created", .name = "Bad Name")));
+		.text = "never created", .name = "Bad Name"));
 	if (forma_ui_ok(r)) {
 		set_status("unexpected: error not reproduced");
 		return;
@@ -228,6 +227,20 @@ static void on_click_popup(FormaWidget *widget, void *userdata) {
 	g_app.popup_open_requested = true;
 }
 
+/* .events: подписки Event Core уровня виджета поверх конфигурационных
+ * on_click/on_change — набор callback-ов с общим userdata. */
+static void on_hover_enter(FormaEvent *event, void *userdata) {
+	(void)event;
+	(void)userdata;
+	set_status("hover: enter");
+}
+
+static void on_hover_leave(FormaEvent *event, void *userdata) {
+	(void)event;
+	(void)userdata;
+	set_status("hover: leave");
+}
+
 static void on_click_popup_close(FormaWidget *widget, void *userdata) {
 	(void)widget;
 	(void)userdata;
@@ -238,89 +251,96 @@ static void on_click_popup_close(FormaWidget *widget, void *userdata) {
 
 static bool build_ui(void) {
 	FormaUIResult r = forma_ui_build(g_app.window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 			.padding = forma_metric(10.0f), .spacing = forma_metric(8.0f),
-			.background = C_WINDOW),
+			.background = C_WINDOW,
 		.out = &g_app.root,
 		.children = FUI_CHILDREN(
 			/* заголовок + статус */
-			FUI_BOX(.box = forma_box_config(
+			FUI_BOX(
 					.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
 					.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-					.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f)),
+					.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f),
 				.children = FUI_CHILDREN(
-					FUI_LABEL(.label = forma_label_config(
-						.text = "FormaGUI - Declarative UI", .text_color = C_TEXT)),
-					FUI_LABEL(.label = forma_label_config(
+					FUI_LABEL(
+						.text = "FormaGUI - Declarative UI", .text_color = C_TEXT),
+					FUI_LABEL(
 						.text = "ready", .width = forma_size_fill(),
-						.alignment = FORMA_TEXT_ALIGN_RIGHT, .text_color = C_MUT),
+						.alignment = FORMA_TEXT_ALIGN_RIGHT, .text_color = C_MUT,
 						.out = &g_app.status))),
-			FUI_SEPARATOR(.separator = forma_separator_config(
-				.height = forma_size_fixed(1.0f), .color = C_PANEL)),
+			FUI_SEPARATOR(
+				.height = forma_size_fixed(1.0f), .color = C_PANEL),
 			/* карточки-компоненты */
-			FUI_BOX(.box = forma_box_config(
+			FUI_BOX(
 					.width = forma_size_fill(), .height = forma_size_fixed(64.0f),
 					.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-					.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f)),
+					.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f),
 				.children = FUI_CHILDREN(
 					FUI_COMPONENT(&g_cards[0]),
 					FUI_COMPONENT(&g_cards[1]),
 					FUI_COMPONENT(&g_cards[2]))),
 			/* контролы: checkbox / switch / input / slider */
-			FUI_BOX(.box = forma_box_config(
+			FUI_BOX(
 					.width = forma_size_fill(), .height = forma_size_fixed(26.0f),
 					.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-					.padding = forma_metric(0.0f), .spacing = forma_metric(12.0f)),
+					.padding = forma_metric(0.0f), .spacing = forma_metric(12.0f),
 				.children = FUI_CHILDREN(
-					FUI_CHECKBOX(.checkbox = forma_checkbox_config(
+					FUI_CHECKBOX(
 						.checked = forma_bool(true),
-						.on_change = on_checkbox_change)),
-					FUI_SWITCH(.switch_cfg = forma_switch_config(
-						.on_change = on_switch_change)),
-					FUI_INPUT(.input = forma_input_config(
+						.tooltip = "Demo checkbox: event updates the status line",
+						.on_change = on_checkbox_change),
+					FUI_SWITCH(
+						.tooltip = "Demo switch: same state API as checkbox",
+						.on_change = on_switch_change),
+					FUI_INPUT(
 						.placeholder = "type here",
 						.width = forma_size_fixed(180.0f),
-						.on_change = on_input_change)),
-					FUI_SLIDER(.slider = forma_slider_config(
+						.tooltip = "Echoes typed text into the status line",
+						.on_change = on_input_change),
+					FUI_SLIDER(
 						.min = forma_float(0.0f), .max = forma_float(100.0f),
 						.value = forma_float(50.0f), .width = forma_size_fill(),
-						.on_change = on_slider_change)),
-					FUI_LABEL(.label = forma_label_config(
+						.on_change = on_slider_change),
+					FUI_LABEL(
 						.text = "50.0", .width = forma_size_fixed(64.0f),
-						.alignment = FORMA_TEXT_ALIGN_RIGHT, .text_color = C_TEXT),
+						.alignment = FORMA_TEXT_ALIGN_RIGHT, .text_color = C_TEXT,
 						.out = &g_app.slider_value))),
 			/* кнопки действий */
-			FUI_BOX(.box = forma_box_config(
+			FUI_BOX(
 					.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
 					.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-					.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f)),
+					.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f),
 				.children = FUI_CHILDREN(
-					FUI_BUTTON(.button = forma_button_config(
+					FUI_BUTTON(
 						.text = "Add block", .width = forma_size_fill(),
-						.background = C_ACCENT, .on_click = on_click_add_block)),
-					FUI_BUTTON(.button = forma_button_config(
+						.background = C_ACCENT,
+						.tooltip = "Appends one card block to the list",
+						.on_click = on_click_add_block),
+					FUI_BUTTON(
 						.text = "Remove last", .width = forma_size_fill(),
-						.on_click = on_click_remove_block)),
-					FUI_BUTTON(.button = forma_button_config(
+						.tooltip = "Removes the last card block",
+						.on_click = on_click_remove_block),
+					FUI_BUTTON(
 						.text = "Force error", .width = forma_size_fill(),
-						.on_click = on_click_force_error)),
-					FUI_BUTTON(.button = forma_button_config(
+						.on_click = on_click_force_error),
+					FUI_BUTTON(
 						.text = "Popup", .width = forma_size_fill(),
-						.on_click = on_click_popup),
+						.on_click = on_click_popup,
+						.events = &(const FormaUIEvents){
+							.on_enter = on_hover_enter, .on_leave = on_hover_leave},
 						.out = &g_app.popup_button))),
 			/* область динамических блоков */
-			FUI_BOX(.box = forma_box_config(
+			FUI_BOX(
 					.width = forma_size_fill(), .height = forma_size_fixed(90.0f),
 					.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 					.padding = forma_metric(4.0f), .spacing = forma_metric(4.0f),
-					.background = C_PANEL, .radius = forma_metric(6.0f)),
+					.background = C_PANEL, .radius = forma_metric(6.0f),
 				.out = &g_app.host),
 			/* RecyclerView: декларативный узел, шаблон регистрируется обычно */
-			FUI_RECYCLER(.recycler = forma_recycler_config(
+			FUI_RECYCLER(
 				.name = "list", .width = forma_size_fill(), .height = forma_size_fixed(150.0f),
-				.background = C_PANEL, .radius = forma_metric(6.0f))))));
+				.background = C_PANEL, .radius = forma_metric(6.0f)))));
 	return forma_ui_ok(r);
 }
 
@@ -332,15 +352,14 @@ static void open_popup(void) {
 		"frames rendered: %u", g_app.frames);
 	g_app.popup = forma_ui_popup(g_app.window, forma_popup_config(.close_on_outside_click = false),
 		FUI_BOX(
-			.box = forma_box_config(
 				.width = forma_size_fill(), .height = forma_size_fill(),
 				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-				.padding = forma_metric(10.0f), .spacing = forma_metric(8.0f)),
+				.padding = forma_metric(10.0f), .spacing = forma_metric(8.0f),
 			.children = FUI_CHILDREN(
-				FUI_LABEL(.label = forma_label_config(
-					.text = g_app.popup_label_buf, .text_color = C_TEXT)),
-				FUI_BUTTON(.button = forma_button_config(
-					.text = "Close", .on_click = on_click_popup_close)))),
+				FUI_LABEL(
+					.text = g_app.popup_label_buf, .text_color = C_TEXT),
+				FUI_BUTTON(
+					.text = "Close", .on_click = on_click_popup_close))),
 		&err);
 	if (!forma_ui_ok(err)) {
 		set_status("popup: build failed");
@@ -374,12 +393,6 @@ int main(void) {
 	if (!g_app.window) return 1;
 	FormaFont *font = forma_font_load(g_app.window, "fonts/sharetech.otf", 18.0f);
 	if (!font || !forma_window_set_font(g_app.window, font)) {
-		forma_window_destroy(g_app.window);
-		return 1;
-	}
-	/* узловое .font: собственный шрифт отдельных виджетов поверх шрифта окна */
-	g_app.small_font = forma_font_load(g_app.window, "fonts/sharetech.otf", 13.0f);
-	if (!g_app.small_font) {
 		forma_window_destroy(g_app.window);
 		return 1;
 	}

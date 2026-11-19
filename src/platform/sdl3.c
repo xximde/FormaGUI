@@ -131,33 +131,11 @@ struct FormaPlatformLock {
 };
 
 /*
- * Текстовые диапазоны запекаются для каждого font. Icon-диапазоны добавляются
- * только к font'ам, загруженным с FORMA_FONT_GLYPHS_ICONS: иначе каждый
- * текстовый font платит за ~11k иконочных глифов в atlas.
+ * Текстовые диапазоны задаются caller'ом конфигов (configs[i].ranges —
+ * плоские пары nk_rune с терминатором 0). Platform хранит собственную
+ * копию массива: nk_font_config хранит указатель range до конца жизни
+ * font, массив caller'а действует только на время rebuild.
  */
-static const nk_rune forma_platform_font_ranges_text[] = {
-	0x0020, 0x00FF,   /* Latin */
-	0x0400, 0x052F,   /* Cyrillic */
-	0x2000, 0x206F,   /* General Punctuation */
-
-	0
-};
-
-static const nk_rune forma_platform_font_ranges_icons[] = {
-	0x0020, 0x00FF,   /* Latin */
-	0x0400, 0x052F,   /* Cyrillic */
-	0x2000, 0x206F,   /* General Punctuation */
-
-	0xE5FA, 0xE6B7,   /* Seti-UI + Custom */
-	0xE700, 0xE8EF,   /* Devicons */
-	0xEA60, 0xEC1E,   /* Codicons */
-	0xED00, 0xF2FF,   /* Font Awesome, Octicons и другие */
-	0xF300, 0xF381,   /* Weather Icons */
-	0xF400, 0xF533,   /* Octicons */
-	0xF0001, 0xF1AF0, /* Material Design Icons */
-
-	0
-};
 
 static bool forma_platform_make_context_current(FormaPlatformWindow *window) {
 	if (!window || !window->handle || !window->context) return false;
@@ -184,7 +162,10 @@ static float forma_platform_font_raster_scale(SDL_Window *handle) {
 
 static void forma_platform_font_configs_free(FormaPlatformFontConfig *configs, size_t count) {
 	if (!configs) return;
-	for (size_t i = 0; i < count; i++) free((void *)configs[i].path);
+	for (size_t i = 0; i < count; i++) {
+		free((void *)configs[i].path);
+		free((void *)configs[i].ranges);
+	}
 	free(configs);
 }
 
@@ -202,6 +183,19 @@ static FormaPlatformFontConfig *forma_platform_font_configs_copy(const FormaPlat
 		copy[i].path = path;
 		copy[i].size = configs[i].size;
 		copy[i].glyphs = configs[i].glyphs;
+		if (configs[i].ranges) {
+			/* Плоские пары с терминатором 0: [f, t, ..., 0]. */
+			size_t entries = 0;
+			while (configs[i].ranges[entries]) entries++;
+			if (entries % 2 != 0 || entries > SIZE_MAX / sizeof(uint32_t) - 1) {
+				forma_platform_font_configs_free(copy, count);
+				return NULL;
+			}
+			uint32_t *ranges = malloc((entries + 1) * sizeof(*ranges));
+			if (!ranges) { forma_platform_font_configs_free(copy, count); return NULL; }
+			memcpy(ranges, configs[i].ranges, (entries + 1) * sizeof(*ranges));
+			copy[i].ranges = ranges;
+		}
 	}
 	return copy;
 }
@@ -321,6 +315,8 @@ bool forma_platform_runtime_start(void) { return SDL_InitSubSystem(SDL_INIT_VIDE
 void forma_platform_runtime_stop(void) { SDL_QuitSubSystem(SDL_INIT_VIDEO); }
 
 uint64_t forma_platform_current_thread_id(void) { return (uint64_t)SDL_GetCurrentThreadID(); }
+
+uint64_t forma_platform_now_ms(void) { return (uint64_t)SDL_GetTicks(); }
 
 static float forma_platform_initial_ui_scale(void) {
 	SDL_DisplayID display = SDL_GetPrimaryDisplay();
@@ -491,7 +487,7 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 		 * oversample 1 вдвое уже. Документация Nuklear предписывает пару
 		 * pixel_snap -> oversample (1,1). Метрики глифов (advance) не меняются. */
 		config.oversample_h = 1;
-		config.range = configs[i].glyphs == FORMA_FONT_GLYPHS_ICONS ? forma_platform_font_ranges_icons : forma_platform_font_ranges_text;
+		config.range = (const nk_rune *)configs[i].ranges;
 		built[i] = nk_font_atlas_add_from_file(atlas, configs[i].path, bake_size, &config);
 		if (!built[i]) goto abort;
 	}
@@ -525,6 +521,9 @@ bool forma_platform_fonts_rebuild(FormaPlatformWindow *window, const FormaPlatfo
 	for (size_t i = 0; i < count; i++) {
 		if (!configs[i].path || !configs[i].path[0] || !isfinite(configs[i].size) || configs[i].size <= 0.0f) return false;
 		if (configs[i].glyphs != FORMA_FONT_GLYPHS_TEXT && configs[i].glyphs != FORMA_FONT_GLYPHS_ICONS) return false;
+		/* range обязателен и остаётся в runtime-запросах nk_font_find_glyph:
+		 * без него font не находит ни одного глифа. */
+		if (!configs[i].ranges) return false;
 	}
 	if (count > SIZE_MAX / sizeof(FormaPlatformFont)) return false;
 	FormaPlatformFontConfig *saved = forma_platform_font_configs_copy(configs, count);
@@ -532,7 +531,10 @@ bool forma_platform_fonts_rebuild(FormaPlatformWindow *window, const FormaPlatfo
 	FormaPlatformFont *new_fonts = count ? calloc(count, sizeof(*new_fonts)) : NULL;
 	if (count && !new_fonts) { forma_platform_font_configs_free(saved, count); return false; }
 	float raster_scale = forma_platform_font_raster_scale(window->handle);
-	if (!forma_platform_fonts_build(window, configs, new_fonts, count, raster_scale)) {
+	/* Bake и штамп поколения идут по SAVED-копии: массивы ranges внутри
+	 * nk-конфигов доживают до конца жизни window, массив caller'а — только
+	 * до выхода из rebuild. */
+	if (!forma_platform_fonts_build(window, saved, new_fonts, count, raster_scale)) {
 		free(new_fonts);
 		forma_platform_font_configs_free(saved, count);
 		return false;
@@ -553,6 +555,12 @@ static bool forma_platform_fonts_rebuild_dpi(FormaPlatformWindow *window, float 
 	if (!forma_platform_make_context_current(window)) return false;
 	/* Keep the FormaPlatformFont array allocated: Core holds pointers into it. */
 	return forma_platform_fonts_build(window, window->font_configs, window->fonts, window->font_count, raster_scale);
+}
+
+bool forma_platform_font_atlas_size(const FormaPlatformWindow *window, int *width, int *height) {
+	if (!window || !width || !height) return false;
+	(void)window;
+	return nk_sdl3_font_atlas_size(width, height);
 }
 
 bool forma_platform_font_set(FormaPlatformWindow *window, const FormaPlatformFont *font) {
@@ -578,6 +586,10 @@ bool forma_platform_font_set(FormaPlatformWindow *window, const FormaPlatformFon
 	if (font->generation != window->fonts_generation) return false;
 	nk_style_set_font(window->nk, &font->font->handle);
 	return true;
+}
+
+const struct nk_font *forma_platform_font_nuklear(const FormaPlatformFont *font) {
+	return font && font->font ? font->font : NULL;
 }
 
 /*

@@ -266,6 +266,67 @@ FORMA_API bool forma_widget_set_font(FormaWidget *widget, FormaFont *font);
 FORMA_API FormaFont *forma_widget_get_font(const FormaWidget *widget);
 
 /*
+ * Задаёт локальное переопределение размера шрифта widget.
+ *
+ * size > 0 (конечное): widget использует size-вариант базового шрифта —
+ * forma_widget_get_font(widget), либо default font Window, если собственный
+ * font не задан. Вариант загружается из файла базового шрифта с его
+ * покрытием и перестраивает atlas Window один раз; вариант кэшируется
+ * Window'ом (ключ: базовый font + размер), разделяется всеми виджетами с
+ * тем же запросом и освобождается вместе с Window. Базовый FormaFont и
+ * шрифты других виджетов не изменяются; измерения и отрисовка согласованы
+ * (оба пути разрешают один и тот же эффективный шрифт).
+ *
+ * size == 0 — сброс: widget возвращается к собственному размеру своего
+ * шрифта (без перестроения атласа).
+ *
+ * forma_widget_set_font сбрасывает переопределение: новая база применяет
+ * собственный размер; для сочетания «шрифт + размер» задавайте set_font
+ * раньше set_font_size.
+ *
+ * Во время render: вариант, уже находящийся в кэше, применяется сразу;
+ * создание нового варианта откладывается в drain-фазу следующего кадра
+ * (возврат true), до применения widget использует метрики базового размера.
+ *
+ * false: NULL widget, destroy_pending Window, не-конечный или отрицательный
+ * size, отсутствие шрифтов в Window, отказ загрузки варианта вне render
+ * (OOM/недоступный файл/отказ bake) — предыдущее значение не меняется.
+ */
+FORMA_API bool forma_widget_set_font_size(FormaWidget *widget, float size);
+
+/*
+ * Возвращает заданное переопределение размера шрифта widget.
+ *
+ * 0 означает, что widget использует собственный размер шрифта
+ * (forma_widget_get_font либо default font Window). Для NULL — 0.
+ */
+FORMA_API float forma_widget_get_font_size(const FormaWidget *widget);
+
+/*
+ * Задаёт текст tooltip widget: при наведении курсора на widget и истечении
+ * задержки (FormaTooltipStyle, стиль уровня Window) рядом с курсором
+ * показывается плавающая неинтерактивная панель с этим текстом. Панель не
+ * участвует в layout, не создаёт hit-регионов, не перехватывает мышь,
+ * фокус и клавиатуру.
+ *
+ * text копируется и принадлежит widget; NULL удаляет tooltip. Пустая
+ * строка хранится, но не отображается. Смена текста активного tooltip
+ * обновляет показанную панель; NULL/пустая строка на активном владельце
+ * закрывает её. Память освобождается при уничтожении widget; уничтожение
+ * владельца закрывает активный tooltip.
+ *
+ * false: NULL widget, destroy_pending Window, OOM копии — прежнее значение
+ * не меняется.
+ */
+FORMA_API bool forma_widget_set_tooltip(FormaWidget *widget, const char *text);
+
+/*
+ * Возвращает текст tooltip widget (указатель на внутренний буфер, жив до
+ * следующего set/destroy). NULL означает, что tooltip не задан.
+ */
+FORMA_API const char *forma_widget_get_tooltip(const FormaWidget *widget);
+
+/*
  * Определяет, может ли custom-titlebar Window использовать область этого
  * widget как native draggable region.
  *
@@ -360,24 +421,6 @@ FORMA_API bool forma_widget_set_weight(FormaWidget *widget, float weight);
  * Возвращает вес child в Box. Для NULL возвращается 1.
  */
 FORMA_API float forma_widget_get_weight(const FormaWidget *widget);
-
-/*
- * Задаёт внешние отступы child в родительском Box в логических пикселях:
- * по обе стороны обеих осей.
- *
- * Margin уменьшает область, доступную child, входит в intrinsic-измерение
- * Box (как расстояние между sibling) и игнорируется FloatLayout — позиции
- * child там абсолютные. Значение должно быть конечным и >= 0. Свойство не
- * наследуется.
- *
- * По умолчанию 0.
- */
-FORMA_API bool forma_widget_set_margin(FormaWidget *widget, float margin);
-
-/*
- * Возвращает margin child. Для NULL возвращается 0.
- */
-FORMA_API float forma_widget_get_margin(const FormaWidget *widget);
 
 /*
  * Задаёт точку widget, которую позиционные anchor-режимы PX и PERCENT

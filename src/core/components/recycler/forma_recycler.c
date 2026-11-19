@@ -1543,6 +1543,39 @@ bool forma_recycler_refresh(FormaWidget *widget) {
 	return true;
 }
 
+/*
+ * Пересчёт геометрии recycler'ов окна после смены метрик шрифтов
+ * (forma_font_set_size/load): prefix и позиции перечитываются через
+ * height_fn — колбэк пользователя читает уже новые метрики. Rebind не
+ * выполняется: содержимое записей не менялось, меняется только геометрия.
+ * set_size из height_fn (перереентрабельно): begin_mutation отказывает и
+ * recycler пропускается — apply_descriptions взводит fonts_metrics_dirty
+ * повторно, пересчёт повторится в drain следующего кадра.
+ */
+void forma_recycler_font_metrics_changed(FormaWindow *window) {
+	if (!window || window->destroy_pending) return;
+	for (FormaWidget *widget = window->widgets_head; widget; widget = widget->owner_next) {
+		FormaRecycler *recycler = forma_recycler_from_widget(widget);
+		if (!recycler) continue;
+		FormaTree *tree = &window->tree;
+		forma_tree_mutation_scope_begin(tree);
+		if (!forma_recycler_begin_mutation(recycler)) {
+			forma_tree_mutation_scope_end(tree);
+			continue;
+		}
+		/* Uniform-режим (без height_fn): высоты арифметические, метрики
+		 * шрифтов на геометрию не влияют. */
+		if (recycler->height_fn) {
+			if (forma_recycler_prefix_rebuild(recycler)) {
+				forma_recycler_reposition_from(recycler, 0);
+				forma_recycler_sync_spacer(recycler);
+			}
+		}
+		forma_recycler_end_mutation(recycler);
+		forma_tree_mutation_scope_end(tree);
+	}
+}
+
 bool forma_recycler_scroll_to(FormaWidget *widget, uint64_t index) {
 	FORMA_THREAD_REJECT(false);
 	FormaRecycler *recycler = forma_recycler_from_widget(widget);

@@ -7,7 +7,7 @@
 void forma_widget_measure_cache_begin(void);
 void forma_widget_measure_cache_end(void);
 /* OPT-02: mutator-driven invalidation. Mutators that change measurement
- * inputs (immediate property writes: text, padding, layout size, margins,
+ * inputs (immediate property writes: text, padding, layout size,
  * constraints, font; recycler dataset/row lifetime) must call this right
  * after the change so measures after an in-pass callback read fresh state —
  * the old blanket invalidation in forma_widget_visit_enter did that per

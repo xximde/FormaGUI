@@ -8,6 +8,9 @@ NK_API bool nk_sdl3_font_stash_begin(struct nk_font_atlas **atlas);
 NK_API bool nk_sdl3_font_stash_end(void);
 NK_API void nk_sdl3_font_stash_abort(void);
 NK_API void nk_sdl3_font_stash_clear(void);
+/* Размер атласа текущего активного поколения (tex_width x tex_height);
+ * 0x0 - активный atlas отсутствует. */
+NK_API bool nk_sdl3_font_atlas_size(int *width, int *height);
 NK_API int nk_sdl3_handle_event(SDL_Event *evt);
 NK_API void nk_sdl3_render(enum nk_anti_aliasing AA, int max_vertex_buffer, int max_element_buffer);
 NK_API void nk_sdl3_shutdown(void);
@@ -71,6 +74,10 @@ struct nk_sdl3_font_slot {
     struct nk_draw_null_texture tex_null;
     GLuint texture;
     bool initialized;
+    /* Размер последнего bake; nk_font_atlas_end обнуляет atlas.tex_width,
+     * а accessor nk_sdl3_font_atlas_size читает размеры после него. */
+    int atlas_width;
+    int atlas_height;
 };
 
 /* Backend обслуживает один SDL window/context. */
@@ -597,6 +604,8 @@ NK_API bool nk_sdl3_font_stash_end(void) {
     }
 
     new_slot->texture = texture;
+    new_slot->atlas_width = width;
+    new_slot->atlas_height = height;
     nk_font_atlas_end(&new_slot->atlas, nk_handle_id((int)new_slot->texture), &new_slot->tex_null);
 
     int old_index = sdl.active_font_slot;
@@ -611,6 +620,16 @@ NK_API bool nk_sdl3_font_stash_end(void) {
      * renderer и Nuklear context на новое.
      */
     if (old_index >= 0 && old_index != new_index) nk_sdl3_font_slot_clear(&sdl.fonts[old_index]);
+    return true;
+}
+
+NK_API bool nk_sdl3_font_atlas_size(int *width, int *height) {
+    if (!width || !height) return false;
+    *width = 0;
+    *height = 0;
+    if (sdl.active_font_slot < 0) return true;
+    *width = sdl.fonts[sdl.active_font_slot].atlas_width;
+    *height = sdl.fonts[sdl.active_font_slot].atlas_height;
     return true;
 }
 

@@ -28,13 +28,15 @@ static double ms_since(clock_t start) {
 
 #define BENCH_MAX 1000
 
-static FormaBoxConfig bench_root_cfg;
+static FormaBoxConfig bench_root_cfg;         /* императивная сторона */
+static FormaUIBoxNode bench_root_desc;        /* декларативная сторона */
 static FormaLabelConfig bench_label_cfg;
+static FormaUILabelNode bench_label_desc;
 static FormaUINode bench_nodes[BENCH_MAX];
 static const FormaUINode *bench_items[BENCH_MAX];
-static FormaUIChildren bench_children;
 
 static FormaBoxConfig bench_deep_cfg;
+static FormaUIBoxNode bench_deep_descs[64];
 static FormaUINode bench_deep_nodes[64];
 static const FormaUINode *bench_deep_items[64][1];
 static FormaUIChildren bench_deep_children[64];
@@ -44,37 +46,46 @@ static void bench_descriptors_init(void) {
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f));
+	bench_root_desc = (FormaUIBoxNode){
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)};
 	bench_label_cfg = *forma_label_config(
 		.text = "row", .height = forma_size_fixed(20.0f));
+	bench_label_desc = (FormaUILabelNode){
+		.text = "row", .height = forma_size_fixed(20.0f)};
 	for (size_t i = 0; i < BENCH_MAX; i++) {
 		bench_nodes[i].kind = FORMA_UI_LABEL;
-		bench_nodes[i].label = &bench_label_cfg;
+		bench_nodes[i].label = &bench_label_desc;
 		bench_items[i] = &bench_nodes[i];
 	}
-	bench_children.items = bench_items;
-	bench_children.count = BENCH_MAX;
 
 	bench_deep_cfg = *forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f));
 	for (size_t i = 0; i < 64; i++) {
+		bench_deep_descs[i] = (FormaUIBoxNode){
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)};
 		bench_deep_nodes[i].kind = FORMA_UI_BOX;
-		bench_deep_nodes[i].box = &bench_deep_cfg;
+		bench_deep_nodes[i].box = &bench_deep_descs[i];
 		if (i < 63) {
 			bench_deep_items[i][0] = &bench_deep_nodes[i + 1];
 			bench_deep_children[i].items = bench_deep_items[i];
 			bench_deep_children[i].count = 1;
-			bench_deep_nodes[i].children = &bench_deep_children[i];
+			bench_deep_descs[i].children = &bench_deep_children[i];
 		}
 	}
 }
 
 /* Декларативная материализация N label под корнем Box; replaces root. */
 static FormaWidget *bench_build_declarative(FormaWindow *window, size_t n) {
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = &bench_root_cfg,
-		.children = &(const FormaUIChildren){.items = bench_items, .count = n}));
+	/* дети лежат в дескрипторе корня; count меняется между замерами */
+	bench_root_desc.children = &(const FormaUIChildren){.items = bench_items, .count = n};
+	const FormaUINode node = {.kind = FORMA_UI_BOX, .box = &bench_root_desc};
+	FormaUIResult result = forma_ui_build(window, &node);
 	return forma_ui_ok(result) ? result.root : NULL;
 }
 
@@ -188,14 +199,13 @@ int main(void) {
 		bench_report("depth=64", deep_decl_us, deep_impl_us);
 	}
 
-	/* Контрольная сборка: API жив после всех замен корня, .out корректен. */
-	FormaWidget *check = NULL;
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = &bench_root_cfg,
-		.children = &(const FormaUIChildren){.items = bench_items, .count = 10},
-		.out = &check));
-	if (!forma_ui_ok(result) || check == NULL || forma_window_get_root(window) != check) {
+	/* Контрольная сборка: API жив после всех замен корня. */
+	FormaWidget *check_root = bench_build_declarative(window, 10);
+	if (!check_root) {
 		fprintf(stderr, "bench: контрольная сборка\n");
+		failed = 1;
+	} else if (forma_window_get_root(window) != check_root) {
+		fprintf(stderr, "bench: контрольная сборка, root mismatch\n");
 		failed = 1;
 	}
 

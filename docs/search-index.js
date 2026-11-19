@@ -487,7 +487,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "forma_ui_build",
-    "text": "forma_ui_build FORMA_API ⓘ FormaUIResult forma_ui_build(FormaWindow *window, const FormaUINode *root); Что делает Собирает интерфейс окна из декларативных дескрипторов FormaUINode (макросы FUI_* ): материализует поддерево через обычные конструкторы виджетов и устанавливает его корнем через forma_window_set_root . Прежний корень окна заменяется в момент установки; повторный вызов rebuild'ит интерфейс. Что передать window — Окно, корень которого устанавливается. root — Дескриптор корневого узла: только BOX или FLOAT , иначе FORMA_UI_ERR_ROOT_KIND . Что вернёт FormaUIResult : при успехе root указывает на построенный виджет; при отказе — диагностика первого отказа ( kind / depth / child_index ), поддерево удалено целиком, заполненные .out очищены. Технические подробности Порядок материализации Узел: создание виджета, установка корня, свойства узла (pos/weight/margin), подписки .events , заполнение .out , затем дети рекурсивно. Компонент-функции вызываются в точке соответствующего узла и достраивают содержимое сами. Отказ и старое дерево При видимой неудаче старое дерево уже заменено — сохраняйте его самостоятельно, если потеря недопустима (например, стройте в отдельное окно и переносите императивно). Все заполненные по ходу .out очищаются в NULL. Во время кадра Вызов из callback отклоняется с FORMA_UI_ERR_ROOT_INSTALL : установка корня в середине dispatch запрещена, как и forma_window_set_root . Глубина Дерево глубже 64 узлов отклоняется ( FORMA_UI_ERR_DEPTH ) с откатом построенного. См. также: forma_ui_add , forma_ui_popup , руководство по декларативному UI .",
+    "text": "forma_ui_build FORMA_API ⓘ FormaUIResult forma_ui_build(FormaWindow *window, const FormaUINode *root); Что делает Собирает интерфейс окна из декларативных дескрипторов FormaUINode (макросы FUI_* ): материализует поддерево через обычные конструкторы виджетов и устанавливает его корнем через forma_window_set_root . Прежний корень окна заменяется в момент установки; повторный вызов rebuild'ит интерфейс. Что передать window — Окно, корень которого устанавливается. root — Дескриптор корневого узла: только BOX или FLOAT , иначе FORMA_UI_ERR_ROOT_KIND . Что вернёт FormaUIResult : при успехе root указывает на построенный виджет; при отказе — диагностика первого отказа ( kind / depth / child_index ), поддерево удалено целиком, заполненные .out очищены. Технические подробности Порядок материализации Узел: создание виджета, установка корня, свойства узла (pos/weight/font/font_size), подписки .events , заполнение .out , затем дети рекурсивно. Компонент-функции вызываются в точке соответствующего узла и достраивают содержимое сами. Отказ и старое дерево При видимой неудаче старое дерево уже заменено — сохраняйте его самостоятельно, если потеря недопустима (например, стройте в отдельное окно и переносите императивно). Все заполненные по ходу .out очищаются в NULL. Во время кадра Вызов из callback отклоняется с FORMA_UI_ERR_ROOT_INSTALL : установка корня в середине dispatch запрещена, как и forma_window_set_root . Глубина Дерево глубже 64 узлов отклоняется ( FORMA_UI_ERR_DEPTH ) с откатом построенного. См. также: forma_ui_add , forma_ui_popup , руководство по декларативному UI .",
     "kind": "API",
     "url": "api-declarative.html#forma_ui_build"
   },
@@ -547,15 +547,45 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "forma_font_destroy",
-    "text": "forma_font_destroy FORMA_API ⓘ bool forma_font_destroy(FormaFont *font); Что делает Удаляет загруженный шрифт. Если обновить набор шрифтов не удалось, функция оставляет шрифт действительным. Что передать font — Ранее загруженный шрифт; NULL недопустим. Что вернёт true , если шрифт удалён; false , если указатель неверен или атлас шрифтов не удалось перестроить. Технические подробности Ошибка Если перестройка атласа не удалась, возвращается false и Font остаётся действительным. Когда запрещён Во время кадра, при destroy_pending и для NULL — false . Побочный эффект Шрифт удаляется из реестра окна и перестраивается атлас. Если перестроение не удалось, список восстанавливается, шрифт остаётся действительным, а функция возвращает false . Ссылки При успехе указатель обнуляется и в окне, и во всех виджетах, которые на него ссылались; они переходят на шрифт окна.",
+    "text": "forma_font_destroy FORMA_API ⓘ bool forma_font_destroy(FormaFont *font); Что делает Удаляет загруженный шрифт и пересобирает атлас окна без него. Ссылки окна и виджетов на шрифт обнуляются. Что передать font — Ранее загруженный шрифт; NULL недопустим. Что вернёт true , если шрифт удалён; false , если указатель неверен. Технические подробности Отказ перестроения Не удерживает шрифт: он удаляется логически даже если пересобрать атлас не удалось (например, файл шрифта недоступен). Текущее поколение атласа остаётся без изменений до следующего успешного перестроения (например, forma_font_set_size ), поэтому окно не блокируется «неудаляемым» шрифтом. Когда запрещён Во время кадра, при destroy_pending и для NULL — false . Побочный эффект Шрифт удаляется из реестра окна и атлас перестраивается. Ссылки При успехе указатель обнуляется и в окне, и во всех виджетах, которые на него ссылались; они переходят на шрифт окна.",
     "kind": "API",
     "url": "api-media.html#forma_font_destroy"
   },
   {
     "title": "forma_font_load_many",
-    "text": "forma_font_load_many FORMA_API ⓘ bool forma_font_load_many(FormaWindow *window, const FormaFontDesc *descs, size_t count, FormaFont **out_fonts); Что делает Загружает пакет шрифтов за один проход: полный набор регистрируется, а атлас перестраивается один раз на весь пакет, а не на каждый шрифт отдельно. Что передать window — Окно, для которого создаются шрифты. descs — Массив из count описателей FormaFontDesc (путь, размер, набор глифов); семантика полей совпадает с forma_font_load_glyphs . count — Число описателей; 0 — успешный no-op. out_fonts — Массив из count указателей FormaFont * , куда записываются загруженные шрифты. Что вернёт true , если весь пакет загружен и out_fonts заполнен; false при невалидном описателе, отказе пересборки атласа или нехватке памяти. Технические подробности Транзакционность При ошибке ни один шрифт пакета не остаётся зарегистрированным; ранее загруженные шрифты Window сохраняют действительные handles, out_fonts не записывается. Стоимость Один rebuild атласа на весь пакет: загрузка двенадцати шрифтов по одному перестраивает атлас двенадцать раз, пакетом — один. Когда запрещён Во время кадра и при destroy_pending возвращает false : загрузку планируйте вне forma_window_render . Владение Шрифты принадлежат Window, пути копируются; освобождение — forma_font_destroy или очистка Window.",
+    "text": "forma_font_load_many FORMA_API ⓘ bool forma_font_load_many(FormaWindow *window, const FormaFontDesc *descs, size_t count, FormaFont **out_fonts); Что делает Загружает пакет шрифтов за один проход: полный набор регистрируется, а атлас перестраивается один раз на весь пакет, а не на каждый шрифт отдельно. Что передать window — Окно, для которого создаются шрифты. descs — Массив из count описателей FormaFontDesc : путь, размер и покрытие, выбираемое первым непустым полем — spans , затем ranges , затем glyphs ; семантика каждого совпадает с forma_font_load_glyphs , forma_font_load_ranges и forma_font_load_spans . count — Число описателей; 0 — успешный no-op. out_fonts — Массив из count указателей FormaFont * , куда записываются загруженные шрифты. Что вернёт true , если весь пакет загружен и out_fonts заполнен; false при невалидном описателе, отказе пересборки атласа или нехватке памяти. Технические подробности Транзакционность При ошибке ни один шрифт пакета не остаётся зарегистрированным; ранее загруженные шрифты Window сохраняют действительные handles, out_fonts не записывается. Покрытие Для каждого описателя выбирается первое непустое поле: spans (при span_count > 0 ), затем ranges (при != 0 ), затем glyphs . Невалидный описатель (в том числе NULL / 0 у выбранной формы диапазонов) отвергает весь пакет без перестроения атласа. Стоимость Один rebuild атласа на весь пакет: загрузка двенадцати шрифтов по одному перестраивает атлас двенадцать раз, пакетом — один. Когда запрещён Во время кадра и при destroy_pending возвращает false : загрузку планируйте вне forma_window_render . Владение Шрифты принадлежат Window, пути копируются; освобождение — forma_font_destroy или очистка Window.",
     "kind": "API",
     "url": "api-media.html#forma_font_load_many"
+  },
+  {
+    "title": "forma_font_load_ranges",
+    "text": "forma_font_load_ranges FORMA_API ⓘ FormaFont *forma_font_load_ranges(FormaWindow *window, const char *path, float size, unsigned ranges); Что делает Загружает шрифт, запекая в атлас только глифы выбранных предустановленных диапазонов Unicode — маску FormaFontRange (латиница, кириллица, греческий, CJK и другие; пресеты комбинируются побитовым OR). Что передать window — Окно, для которого создаётся объект. path — Путь к файлу шрифта. size — Высота шрифта в логических пикселях. ranges — Битовая маска пресетов FormaFontRange ; 0 и неизвестные биты недопустимы. Что вернёт Указатель на созданный объект или NULL , если создать его не удалось или маска невалидна. Технические подробности Валидация Маска 0 или с неизвестными битами возвращает NULL и не перестраивает атлас. Отсутствующие глифы Валидный диапазон, которого нет в файле шрифта (например, CJK для латинского шрифта), не ошибка: недостающие глифы не запекаются, текст из них рисуется fallback-глифом ? . Стоимость Пресеты заметно различаются: TEXT-набор даёт атлас порядка 64 КБ, MULTILINGUAL с CJK — единицы мегабайт и сотни миллисекунд bake. Выбирайте наименьшее покрытие, нужное приложению. Владение Font принадлежит Window; путь копируется. Остальные правила — как у forma_font_load . Когда запрещён Во время кадра и при destroy_pending возвращает NULL .",
+    "kind": "API",
+    "url": "api-media.html#forma_font_load_ranges"
+  },
+  {
+    "title": "forma_font_load_spans",
+    "text": "forma_font_load_spans FORMA_API ⓘ FormaFont *forma_font_load_spans(FormaWindow *window, const char *path, float size, const FormaFontRangeSpan *spans, size_t count); Что делает Загружает шрифт с пользовательским покрытием — набором диапазонов Unicode FormaFontRangeSpan вместо предустановленных пресетов. Что передать window — Окно, для которого создаётся объект. path — Путь к файлу шрифта. size — Высота шрифта в логических пикселях. spans — Массив span'ов; копируется, поэтому входной массив можно освободить сразу после загрузки. count — Число span'ов; 0 и NULL -массив недопустимы. Что вернёт Указатель на созданный объект или NULL , если создать его не удалось, массив невалиден или хотя бы один span вне допустимого диапазона. Технические подробности Нормализация Span'ы сортируются и сливаются: перекрывающиеся и соприкасающиеся ({0x20-0xFF} и {0x100-0x150}) превращаются в один непрерывный. Порядок входного массива не важен. Валидация Каждый span обязан удовлетворять 0x20 <= first <= last <= 0x10FFFF ; NULL / count == 0 возвращает NULL и не перестраивает атлас. Отсутствующие глифы Диапазоны, которых нет в файле шрифта, не ошибка — см. forma_font_load_ranges . Владение Font принадлежит Window; массив span'ов копируется внутрь. Остальные правила — как у forma_font_load . Когда запрещён Во время кадра и при destroy_pending возвращает NULL .",
+    "kind": "API",
+    "url": "api-media.html#forma_font_load_spans"
+  },
+  {
+    "title": "forma_font_set_size",
+    "text": "forma_font_set_size FORMA_API ⓘ bool forma_font_set_size(FormaFont *font, float size); Что делает Меняет размер шрифта без пересоздания: FormaFont * сохраняет идентичность, атлас перестраивается транзакционно, измерения виджетов пересчитываются начиная со следующего кадра. Что передать font — Ранее загруженный шрифт; NULL недопустим. size — Новая высота шрифта в логических пикселях; конечная и больше нуля. Что вернёт true , если размер применён (или отложен до следующего кадра) либо вызов — no-op; false при невалидных аргументах или отказе перестроения атласа (прежний размер сохраняется). Технические подробности Идентичность Указатель FormaFont * и все ссылки виджетов остаются действительными; пересоздавать шрифт и перепривязывать виджеты не нужно. Момент применения Вне render-прохода изменение применяется синхронно. Вызов из колбэка кадра (событие или настройка виджета во время forma_window_render ) откладывает перестроение атласа до начала следующего кадра и возвращает true ; до применения виджеты измеряются прежним размером. Инвалидация Кэш измерений виджетов и высоты строк RecyclerView пересчитываются со следующего кадра автоматически. Транзакционность При отказе bake (например, файл шрифта недоступен) прежнее поколение атласа остаётся действительным, размер откатывается, функция возвращает false . Стоимость Полный bake атласа всех шрифтов окна, как у загрузки. Атлас перестраивается только по явному вызову — никогда по кадру; повторный вызов с тем же размером — no-op с true .",
+    "kind": "API",
+    "url": "api-media.html#forma_font_set_size"
+  },
+  {
+    "title": "forma_font_set_ranges",
+    "text": "forma_font_set_ranges FORMA_API ⓘ bool forma_font_set_ranges(FormaFont *font, unsigned ranges); Что делает Меняет Unicode-покрытие уже загруженного шрифта по маске предустановленных диапазонов FormaFontRange с теми же гарантиями, что forma_font_set_size . Что передать font — Ранее загруженный шрифт; NULL недопустим. ranges — Битовая маска пресетов FormaFontRange ; 0 и неизвестные биты недопустимы. Что вернёт true , если покрытие применено (или отложено) либо вызов — no-op; false при невалидных аргументах или отказе перестроения атласа. Технические подробности Гарантии Идентичность указателя, отложенное применение внутри кадра, транзакционный rollback и no-op при неизменном покрытии — как у forma_font_set_size . Валидация Маска 0 или с неизвестными битами возвращает false и не меняет покрытие. Инвалидация Кэш измерений и RecyclerView-высоты пересчитываются со следующего кадра.",
+    "kind": "API",
+    "url": "api-media.html#forma_font_set_ranges"
+  },
+  {
+    "title": "forma_font_set_spans",
+    "text": "forma_font_set_spans FORMA_API ⓘ bool forma_font_set_spans(FormaFont *font, const FormaFontRangeSpan *spans, size_t count); Что делает Меняет Unicode-покрытие уже загруженного шрифта на пользовательский набор span'ов FormaFontRangeSpan с теми же гарантиями, что forma_font_set_size . Что передать font — Ранее загруженный шрифт; NULL недопустим. spans — Массив span'ов; копируется. NULL и count == 0 недопустимы. count — Число span'ов. Что вернёт true , если покрытие применено (или отложено) либо вызов — no-op; false при невалидных аргументах или отказе перестроения атласа. Технические подробности Гарантии Идентичность указателя, отложенное применение внутри кадра, транзакционный rollback и no-op при неизменном покрытии — как у forma_font_set_size . Валидация Span'ы нормализуются (сортировка, слияние соприкасающихся) и проверяются на 0x20 <= first <= last <= 0x10FFFF ; невалидный набор возвращает false и не меняет покрытие. Инвалидация Кэш измерений и RecyclerView-высоты пересчитываются со следующего кадра.",
+    "kind": "API",
+    "url": "api-media.html#forma_font_set_spans"
   },
   {
     "title": "forma_image_load",
@@ -604,6 +634,18 @@ window.FORMA_SEARCH_INDEX = [
     "text": "forma_image_clear_source FORMA_API ⓘ bool forma_image_clear_source(FormaWidget *widget); Что делает Удаляет изображение из виджета Image. Что передать widget — Ранее созданный виджет Image. Что вернёт true при успехе; false , если аргументы или состояние объекта не позволяют выполнить операцию. Технические подробности Деталь Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.",
     "kind": "API",
     "url": "api-media.html#forma_image_clear_source"
+  },
+  {
+    "title": "FormaFontRangeSpan struct",
+    "text": "FormaFontRangeSpan struct Диапазон Unicode-кодовых точек [first, last] , запекаемый в атлас шрифта. Используется в forma_font_load_spans , forma_font_set_spans и поле spans описателя FormaFontDesc . first Нижняя граница включительно; не ниже 0x20 (пробел). last Верхняя граница включительно; не выше 0x10FFFF ; last >= first . Кодовые точки за пределами покрытия шрифта не ошибка: недостающие глифы не запекаются, текст рисуется fallback-глифом ? .",
+    "kind": "Тип",
+    "url": "api-media.html#t-FormaFontRangeSpan"
+  },
+  {
+    "title": "FormaFontRange enum",
+    "text": "FormaFontRange enum Битовая маска предустановленных диапазонов Unicode (значения комбинируются побитовым OR): FORMA_FONT_RANGE_LATIN 0x20-0xFF: Basic Latin (печати) + Latin-1 Supplement. FORMA_FONT_RANGE_LATIN_EXTENDED 0x100-0x24F и 0x1E00-0x1EFF: расширения латиницы, вьетнамский и пр. FORMA_FONT_RANGE_GREEK 0x370-0x3FF (греческий и коптский) и 0x1F00-0x1FFF (политонический). FORMA_FONT_RANGE_CYRILLIC 0x400-0x52F: кириллица + Cyrillic Supplement. FORMA_FONT_RANGE_CYRILLIC_EXTENDED 0x2DE0-0x2DFF и 0xA640-0xA69F: расширения кириллицы. FORMA_FONT_RANGE_HEBREW 0x590-0x5FF. Направление письма (BiDi) не реализовано. FORMA_FONT_RANGE_ARABIC 0x600-0x6FF и 0x750-0x77F. Shaping (соединение букв) не реализован: текст рисуется изолированными формами. FORMA_FONT_RANGE_PUNCTUATION 0x2000-0x206F General Punctuation: тире, кавычки, многоточие. FORMA_FONT_RANGE_SYMBOLS Валюты, letterlike, стрелки, математика, геометрия, символы (0x20A0-0x26FF, с пропусками). FORMA_FONT_RANGE_CJK CJK-иероглифы, хангыль, кана, совместимость (0x3000-0xFFEF, с пропусками). Требует шрифт с покрытием (например, системные CJK-шрифты); атлас и bake заметно дороже. FORMA_FONT_RANGE_ICONS Диапазоны иконочных шрифтов: Seti-UI, Devicons, Codicons, Font Awesome, Octicons, Weather, Material Design. FORMA_FONT_RANGE_TEXT Комбинированный пресет: латиница + punctuation + кириллица (включён в FORMA_FONT_GLYPHS_TEXT ). FORMA_FONT_RANGE_ICONS_FULL TEXT + ICONS (эквивалент FORMA_FONT_GLYPHS_ICONS ). FORMA_FONT_RANGE_EUROPEAN TEXT + латиница расширенная + греческий + символы. FORMA_FONT_RANGE_MULTILINGUAL EUROPEAN + расширенная кириллица + иврит + арабский + CJK. Самый дорогой пресет — используйте по необходимости. Формы без маски: forma_font_load_spans — произвольные диапазоны, forma_font_load_glyphs — компактный выбор TEXT/ICONS.",
+    "kind": "Тип",
+    "url": "api-media.html#t-FormaFontRange"
   },
   {
     "title": "Шрифты и изображения",
@@ -1027,7 +1069,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "FormaSizeMode enum",
-    "text": "FormaSizeMode enum Используется в FormaSize . Значения (UNSET отсутствует): FORMA_SIZE_AUTO Размер по содержимому (intrinsic-размер): для Label и Button — ширина и высота текста с padding; для Box — сумма детей по главной оси и максимум по поперечной, плюс spacing и padding; для Float — максимум ширин и максимум высот детей плюс 2·padding (его координаты детей в измерении не участвуют). В Box по главной оси AUTO резервирует ровно измеряемую величину; по поперечной — виджет получает собственную ширину и центрируется, если для него не задана позиция. FORMA_SIZE_FILL Занять свободное место. Смысл зависит от оси и контейнера: в Box по главной оси FILL делит положительный остаток между всеми FILL-детьми пропорционально их весам (по умолчанию 1 — поровну), а если остатка нет, размер становится 0; по поперечной оси FILL забирает всю поперечную область. В Float FILL по любой оси равен всей доступной области контейнера и не уменьшается координатой ребёнка — позиция только сдвигает прямоугольник, при необходимости за clip. Корневой контейнер Window получает всю клиентскую область независимо от его width / height . FORMA_SIZE_FIXED Фиксированный размер в логических GUI-пикселях из поля value . Допущены конечные значения ≥ 0 ; отрицательное или бесконечное значение делает конфигурацию недопустимой. FORMA_SIZE_PERCENT Доля доступной области контейнера по этой оси: value · A , где A — доступный размер (у Box по главной оси — область до вычета содержимого, по поперечной — поперечная область минус margin'ы ребёнка, в Float — вся внутренняя область). Диапазон сверху не навязан: 1.5 — полторы области; отрицательная доля недопустима ( value ≥ 0 , как у FIXED — forma_validate_internal.h:18-28 ). При измерении виджет вносит 0 в intrinsic-размер родителя — как FILL. Ограничения min / max применяются после вычисления доли. Веса не действуют: это не FILL-ребёнок.",
+    "text": "FormaSizeMode enum Используется в FormaSize . Значения (UNSET отсутствует): FORMA_SIZE_AUTO Размер по содержимому (intrinsic-размер): для Label и Button — ширина и высота текста с padding; для Box — сумма детей по главной оси и максимум по поперечной, плюс spacing и padding; для Float — максимум ширин и максимум высот детей плюс 2·padding (его координаты детей в измерении не участвуют). В Box по главной оси AUTO резервирует ровно измеряемую величину; по поперечной — виджет получает собственную ширину и центрируется, если для него не задана позиция. FORMA_SIZE_FILL Занять свободное место. Смысл зависит от оси и контейнера: в Box по главной оси FILL делит положительный остаток между всеми FILL-детьми пропорционально их весам (по умолчанию 1 — поровну), а если остатка нет, размер становится 0; по поперечной оси FILL забирает всю поперечную область. В Float FILL по любой оси равен всей доступной области контейнера и не уменьшается координатой ребёнка — позиция только сдвигает прямоугольник, при необходимости за clip. Корневой контейнер Window получает всю клиентскую область независимо от его width / height . FORMA_SIZE_FIXED Фиксированный размер в логических GUI-пикселях из поля value . Допущены конечные значения ≥ 0 ; отрицательное или бесконечное значение делает конфигурацию недопустимой. FORMA_SIZE_PERCENT Доля доступной области контейнера по этой оси: value · A , где A — доступный размер (у Box по главной оси — область до вычета содержимого, по поперечной — поперечная область, в Float — вся внутренняя область). Диапазон сверху не навязан: 1.5 — полторы области; отрицательная доля недопустима ( value ≥ 0 , как у FIXED — forma_validate_internal.h:18-28 ). При измерении виджет вносит 0 в intrinsic-размер родителя — как FILL. Ограничения min / max применяются после вычисления доли. Веса не действуют: это не FILL-ребёнок.",
     "kind": "Тип",
     "url": "api-types.html#t-FormaSizeMode"
   },
@@ -1123,13 +1165,13 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "FormaUIKind enum",
-    "text": "FormaUIKind enum Вид узла декларативного описания ( FormaUINode.kind ). Каждому значению соответствует своя конфигурация в union и свой макрос FUI_* ; COMPONENT строит содержимое через компонент-функцию , а не через конфигурацию виджета. FORMA_UI_NONE Не указан. В FormaUIResult.kind означает «вне контекста ошибки» (например, отказ по NULL-аргументам). FORMA_UI_BOX Контейнер Box ( .box , макрос FUI_BOX ). Единственный допустимый корень forma_ui_build вместе с FLOAT. FORMA_UI_FLOAT Контейнер FloatLayout ( .fbox , макрос FUI_FLOAT ). FORMA_UI_LABEL Метка Label ( .label , макрос FUI_LABEL ). Детей не принимает: поддерево под ней — ошибка FORMA_UI_ERR_ADD . FORMA_UI_BUTTON Кнопка Button ( .button , макрос FUI_BUTTON ). FORMA_UI_INPUT Поле ввода Input ( .input , макрос FUI_INPUT ). FORMA_UI_CHECKBOX Флажок Checkbox ( .checkbox , макрос FUI_CHECKBOX ). FORMA_UI_SWITCH Переключатель Switch ( .switch_cfg , макрос FUI_SWITCH ). FORMA_UI_SLIDER Ползунок Slider ( .slider , макрос FUI_SLIDER ). FORMA_UI_SPINNER Счётчик Spinner ( .spinner , макрос FUI_SPINNER ). FORMA_UI_PROGRESS Индикатор прогресса Progress ( .progress , макрос FUI_PROGRESS ). FORMA_UI_IMAGE Изображение Image ( .image , макрос FUI_IMAGE ). FORMA_UI_SEPARATOR Разделитель Separator ( .separator , макрос FUI_SEPARATOR ). FORMA_UI_RECYCLER Список RecyclerView ( .recycler , макрос FUI_RECYCLER ). Шаблоны регистрируются обычным forma_recycler_add_template после построения — у полученного через .out виджета. FORMA_UI_COMPONENT Компонент-функция ( .component , макрос FUI_COMPONENT ): walker вызывает её в точке узла, и она достраивает содержимое под текущий parent сама. В FormaUIResult.root для такого узла возвращается NULL.",
+    "text": "FormaUIKind enum Вид узла декларативного описания ( FormaUINode.kind ). Каждому значению соответствует свой дескриптор FormaUI<Kind>Node в union и свой макрос FUI_* ; COMPONENT строит содержимое через компонент-функцию , а не через дескриптор виджета. FORMA_UI_NONE Не указан. В FormaUIResult.kind означает «вне контекста ошибки» (например, отказ по NULL-аргументам). FORMA_UI_BOX Контейнер Box ( .box , макрос FUI_BOX ). Единственный допустимый корень forma_ui_build вместе с FLOAT. FORMA_UI_FLOAT Контейнер FloatLayout ( .fbox , макрос FUI_FLOAT ). FORMA_UI_LABEL Метка Label ( .label , макрос FUI_LABEL ). Детей не принимает: поддерево под ней — ошибка FORMA_UI_ERR_ADD . FORMA_UI_BUTTON Кнопка Button ( .button , макрос FUI_BUTTON ). FORMA_UI_INPUT Поле ввода Input ( .input , макрос FUI_INPUT ). FORMA_UI_CHECKBOX Флажок Checkbox ( .checkbox , макрос FUI_CHECKBOX ). FORMA_UI_SWITCH Переключатель Switch ( .switch_cfg , макрос FUI_SWITCH ). FORMA_UI_SLIDER Ползунок Slider ( .slider , макрос FUI_SLIDER ). FORMA_UI_SPINNER Счётчик Spinner ( .spinner , макрос FUI_SPINNER ). FORMA_UI_PROGRESS Индикатор прогресса Progress ( .progress , макрос FUI_PROGRESS ). FORMA_UI_IMAGE Изображение Image ( .image , макрос FUI_IMAGE ). FORMA_UI_SEPARATOR Разделитель Separator ( .separator , макрос FUI_SEPARATOR ). FORMA_UI_RECYCLER Список RecyclerView ( .recycler , макрос FUI_RECYCLER ). Шаблоны регистрируются обычным forma_recycler_add_template после построения — у полученного через .out виджета. FORMA_UI_COMPONENT Компонент-функция ( .component , макрос FUI_COMPONENT ): walker вызывает её в точке узла, и она достраивает содержимое под текущий parent сама. В FormaUIResult.root для такого узла возвращается NULL.",
     "kind": "Тип",
     "url": "api-types.html#t-FormaUIKind"
   },
   {
     "title": "FormaUIError enum",
-    "text": "FormaUIError enum Код исхода материализации. Диагностика отказа — тройка kind / depth / child_index в FormaUIResult : вид узла, глубина от корня вызова (0 — сам корень вызова) и индекс узла в children родителя. Читаемое имя кода даёт forma_ui_error_name . FORMA_UI_OK Материализация завершилась успешно; root результата указывает на построенное поддерево (для component-узлов — NULL). FORMA_UI_ERR_NULL NULL window/parent/node либо конфигурация вызова; kind результата — FORMA_UI_NONE . FORMA_UI_ERR_KIND Неизвестное значение FormaUIKind (не результат ни одного макроса FUI_* ). FORMA_UI_ERR_CONFIG_MISSING Для kind не задана конфигурация: узел без поля .box / .label /… или компонент без build . FORMA_UI_ERR_PROPERTY Свойство узла отклонено setter'ом: weight ≤ 0 или не число, отрицательный или нечисловой margin , нечисловая pos_x / pos_y , font чужого Window. FORMA_UI_ERR_CREATE Конструктор виджета вернул NULL: OOM или невалидная конфигурация (например, недопустимое имя). Частично построенное поддерево откатывается вызывающей функцией. FORMA_UI_ERR_ADD forma_widget_add отклонил добавление: parent не принимает детей, виджет уже в дереве — либо вызов сделан во время dispatch событий (см. forma_ui_add ). FORMA_UI_ERR_EVENT Подписка .events отклонена (нехватка памяти). FORMA_UI_ERR_DEPTH Глубина дерева превысила установленный предел — 64 узла. FORMA_UI_ERR_ROOT_KIND forma_ui_build : корень не BOX и не FLOAT. FORMA_UI_ERR_ROOT_INSTALL forma_ui_build : forma_window_set_root отклонён — окно в кадре, уничтожается либо дерево отказало; старый корень при этом уже заменён. FORMA_UI_ERR_COMPONENT Компонент-функция вернула неудачу; её диагностика пробрасывается как есть. Откат остального дерева выполняет вызывающая функция. FORMA_UI_ERR_THREAD Вызов сделан из потока, не являющегося владельцем runtime (см. потоковую модель ). Материализация не начата: ни один узел не построен, root результата — NULL, kind — FORMA_UI_NONE.",
+    "text": "FormaUIError enum Код исхода материализации. Диагностика отказа — тройка kind / depth / child_index в FormaUIResult : вид узла, глубина от корня вызова (0 — сам корень вызова) и индекс узла в children родителя. Читаемое имя кода даёт forma_ui_error_name . FORMA_UI_OK Материализация завершилась успешно; root результата указывает на построенное поддерево (для component-узлов — NULL). FORMA_UI_ERR_NULL NULL window/parent/node либо конфигурация вызова; kind результата — FORMA_UI_NONE . FORMA_UI_ERR_KIND Неизвестное значение FormaUIKind (не результат ни одного макроса FUI_* ). FORMA_UI_ERR_CONFIG_MISSING Для kind не задана конфигурация: узел без поля .box / .label /… или компонент без build . FORMA_UI_ERR_PROPERTY Свойство узла отклонено setter'ом: weight ≤ 0 или не число, нечисловая pos_x / pos_y , font чужого Window. FORMA_UI_ERR_CREATE Конструктор виджета вернул NULL: OOM или невалидная конфигурация (например, недопустимое имя). Частично построенное поддерево откатывается вызывающей функцией. FORMA_UI_ERR_ADD forma_widget_add отклонил добавление: parent не принимает детей, виджет уже в дереве — либо вызов сделан во время dispatch событий (см. forma_ui_add ). FORMA_UI_ERR_EVENT Подписка .events отклонена (нехватка памяти). FORMA_UI_ERR_DEPTH Глубина дерева превысила установленный предел — 64 узла. FORMA_UI_ERR_ROOT_KIND forma_ui_build : корень не BOX и не FLOAT. FORMA_UI_ERR_ROOT_INSTALL forma_ui_build : forma_window_set_root отклонён — окно в кадре, уничтожается либо дерево отказало; старый корень при этом уже заменён. FORMA_UI_ERR_COMPONENT Компонент-функция вернула неудачу; её диагностика пробрасывается как есть. Откат остального дерева выполняет вызывающая функция. FORMA_UI_ERR_THREAD Вызов сделан из потока, не являющегося владельцем runtime (см. потоковую модель ). Материализация не начата: ни один узел не построен, root результата — NULL, kind — FORMA_UI_NONE.",
     "kind": "Тип",
     "url": "api-types.html#t-FormaUIError"
   },
@@ -1147,7 +1189,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "FormaBoxJustify enum",
-    "text": "FormaBoxJustify enum Распределение свободного места вдоль главной оси Box, когда содержимое меньше области. UNSET отсутствует — «не задано» выражено через FormaBoxJustifyValue.set ; поле justify есть в FormaBoxConfig . Значения: FORMA_BOX_JUSTIFY_START default. Дети идут подряд от начала главной оси; свободное место остаётся в конце. Повторяет историческое поведение Box. FORMA_BOX_JUSTIFY_CENTER Блок детей целиком сдвигается на половину свободного места. FORMA_BOX_JUSTIFY_END Блок детей прижимается к концу главной оси. FORMA_BOX_JUSTIFY_SPACE_BETWEEN Свободное место делится на равные промежутки между детьми; перед первым и после последнего промежутка нет. При одном ребёнке ведёт себя как START. FORMA_BOX_JUSTIFY_SPACE_EVENLY Свободное место делится на n + 1 равных промежутков — в том числе перед первым и после последнего ребёнка. Свободное место считается после вычета содержимого (размеров детей, их margin и spacing ) и существует только при положительном остатке: режимы FILL -детей по главной оси и переполнение (дефицит) не оставляют места, и justify не действует. Подсвеченный вариант не влияет на поперечную ось — там работают позиционные hint'ы. Пространство между детьми добавляется к spacing и учитывается в раскладке, но не меняет intrinsic-размер Box.",
+    "text": "FormaBoxJustify enum Распределение свободного места вдоль главной оси Box, когда содержимое меньше области. UNSET отсутствует — «не задано» выражено через FormaBoxJustifyValue.set ; поле justify есть в FormaBoxConfig . Значения: FORMA_BOX_JUSTIFY_START default. Дети идут подряд от начала главной оси; свободное место остаётся в конце. Повторяет историческое поведение Box. FORMA_BOX_JUSTIFY_CENTER Блок детей целиком сдвигается на половину свободного места. FORMA_BOX_JUSTIFY_END Блок детей прижимается к концу главной оси. FORMA_BOX_JUSTIFY_SPACE_BETWEEN Свободное место делится на равные промежутки между детьми; перед первым и после последнего промежутка нет. При одном ребёнке ведёт себя как START. FORMA_BOX_JUSTIFY_SPACE_EVENLY Свободное место делится на n + 1 равных промежутков — в том числе перед первым и после последнего ребёнка. Свободное место считается после вычета содержимого (размеров детей, их spacing ) и существует только при положительном остатке: режимы FILL -детей по главной оси и переполнение (дефицит) не оставляют места, и justify не действует. Подсвеченный вариант не влияет на поперечную ось — там работают позиционные hint'ы. Пространство между детьми добавляется к spacing и учитывается в раскладке, но не меняет intrinsic-размер Box.",
     "kind": "Тип",
     "url": "api-types.html#t-FormaBoxJustify"
   },
@@ -1248,6 +1290,12 @@ window.FORMA_SEARCH_INDEX = [
     "url": "api-types.html#t-FormaFlashOperation"
   },
   {
+    "title": "FormaTooltipStyle value type",
+    "text": "FormaTooltipStyle value type typedef struct { bool forma_reserved; FormaColor background; FormaColor text_color; FormaFont *font; FormaMetric font_size; FormaMetric padding; FormaMetric radius; FormaMetric max_width; FormaMetric delay_ms; } FormaTooltipStyle; Назначение Стиль tooltip уровня Window для forma_window_set_tooltip_style : один стиль на окно, per-widget переопределений нет. Tooltip задаётся виджету как текст — forma_widget_set_tooltip . Панель background — unset → forma_rgb(38, 38, 38) ; text_color — unset → forma_rgb(235, 235, 235) ; padding — unset → 6; radius — unset → 3; max_width — unset → 280, текст шире переносится на несколько строк. Шрифт и задержка font — NULL → default font окна; font_size — unset/0 → собственный размер font; delay_ms — unset → 500, задержка между наведением и показом панели. Удобен макрос forma_tooltip_config(...) . Полный контракт — forma_tooltip.h .",
+    "kind": "Тип",
+    "url": "api-types.html#t-FormaTooltipStyle"
+  },
+  {
     "title": "FormaFileDialogKind enum",
     "text": "FormaFileDialogKind enum Режим нативного диалога выбора ( FormaFileDialogConfig.kind ). Значения: FORMA_FILE_DIALOG_OPEN default. Выбор существующего файла или файлов. FORMA_FILE_DIALOG_SAVE Выбор имени для сохранения. FORMA_FILE_DIALOG_OPEN_FOLDER Выбор каталога; filters при этом игнорируются.",
     "kind": "Тип",
@@ -1315,7 +1363,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "FormaUINode value type",
-    "text": "FormaUINode value type struct FormaUINode { FormaUIKind kind; union { const FormaBoxConfig *box; const FormaFloatConfig *fbox; const FormaLabelConfig *label; const FormaButtonConfig *button; const FormaInputConfig *input; const FormaCheckboxConfig *checkbox; const FormaSwitchConfig *switch_cfg; const FormaSliderConfig *slider; const FormaSpinnerConfig *spinner; const FormaProgressConfig *progress; const FormaImageConfig *image; const FormaSeparatorConfig *separator; const FormaRecyclerConfig *recycler; const FormaUIComponent *component; }; const FormaUIChildren *children; const FormaUIEvents *events; FormaWidget **out; FormaPos pos_x; FormaPos pos_y; float weight; float margin; FormaFont *font; }; Что это Временный дескриптор одного узла; создаётся макросами FUI_* как указатель на составной литерал. Конфигурация выбирается по kind через union — несовпадение типа конфигурации и kind ловится компилятором. Порядок материализации Создание виджета, добавление под parent, pos_x / pos_y (unset — не менять), weight (0 — не менять; ≤ 0 отклоняется), margin (0 — не менять; отрицательный — отказ), font (NULL — не менять; font чужого Window — отказ), подписки .events , заполнение .out , затем дети. .font Шрифт узла: применяется forma_widget_set_font после создания виджета. NULL — не менять (виджет остаётся на шрифте Window). Наследования от контейнеров нет: font действует только на сам виджет узла, children назначают шрифт собственными .font . Для узла FORMA_UI_COMPONENT узловые свойства, включая font, не применяются — компонент строит содержимое своими дескрипторами. .out Выходной указатель: после успешной материализации узла *out получает виджет. При отказе сборки все заполненные .out описанного дерева очищаются в NULL. Указатель обязан оставаться валидным до завершения вызова build/add/popup. Время жизни Валиден до конца вызывающего выражения/блока; build/add/popup завершают чтение до возврата. Хранить указатели на дескрипторы дольше запрещено. Строки text / name в конфигурациях не копируются — по правилам соответствующих конфигураций.",
+    "text": "FormaUINode value type struct FormaUINode { FormaUIKind kind; union { const FormaUIBoxNode *box; const FormaUIFloatNode *fbox; const FormaUILabelNode *label; const FormaUIButtonNode *button; const FormaUIInputNode *input; const FormaUICheckboxNode *checkbox; const FormaUISwitchNode *switch_cfg; const FormaUISliderNode *slider; const FormaUISpinnerNode *spinner; const FormaUIProgressNode *progress; const FormaUIImageNode *image; const FormaUISeparatorNode *separator; const FormaUIRecyclerNode *recycler; const FormaUIComponentNode *component; }; }; Что это Временная обёртка одного узла; создаётся макросами FUI_* как указатель на составной литерал. Вид описания выбирается по kind через union — несовпадение типа дескриптора и kind ловится компилятором. Сами свойства лежат в дескрипторе вида FormaUI<Kind>Node : плоский список полей — зеркало соответствующей конфигурации ( FormaLabelConfig для FormaUILabelNode и т.д., те же имена, типы и порядок) плюс универсальные узловые поля children/events/out/pos_x/pos_y/weight/font/font_size . Нулевая инициализация неуказанных полей даёт дефолты нулевого config императивного API; явные нули сохраняются set-флагами. Порядок материализации узла Создание виджета (поля конфигурации), добавление под parent, pos_x / pos_y (unset — не менять), weight (0 — не менять; ≤ 0 отклоняется), font (NULL — не менять; font чужого Window — отказ), font_size (0 — не менять; иначе локальное переопределение размера), подписки .events , заполнение .out , затем дети. .font Шрифт узла: применяется forma_widget_set_font после создания виджета. NULL — не менять (виджет остаётся на шрифте Window). Наследования от контейнеров нет: font действует только на сам виджет узла, children назначают шрифт собственными .font . Применяется до .font_size : размер варианта считается от назначенного шрифта. .font_size Локальный размер текста узла: forma_widget_set_font_size . 0 — не менять; конечное > 0 — переопределение размера конкретного виджета без forma_font_set_size и перестроения атласа (кэшированный вариант того же шрифта; варианты освобождаются с окном). .out Выходной указатель: после успешной материализации узла *out получает виджет. При отказе сборки все заполненные .out описанного дерева очищаются в NULL. Указатель обязан оставаться валидным до завершения вызова build/add/popup. Время жизни Валиден до конца вызывающего блока; build/add/popup завершают чтение до возврата. Хранить указатели на дескрипторы дольше запрещено. Строки text / name копируются конструкторами виджетов по общим правилам императивного API.",
     "kind": "Тип",
     "url": "api-types.html#t-FormaUINode"
   },
@@ -1363,7 +1411,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "FORMA_SIZE_PERCENT",
-    "text": "Доля доступной области контейнера по этой оси: value · A , где A — доступный размер (у Box по главной оси — область до вычета содержимого, по поперечной — поперечная область минус margin'ы ребёнка, в Float — вся внутренняя область). Диапазон сверху не навязан: 1.5 — полторы области; отрицательная доля недопустима ( value ≥ 0 , как у F",
+    "text": "Доля доступной области контейнера по этой оси: value · A , где A — доступный размер (у Box по главной оси — область до вычета содержимого, по поперечной — поперечная область, в Float — вся внутренняя область). Диапазон сверху не навязан: 1.5 — полторы области; отрицательная доля недопустима ( value ≥ 0 , как у FIXED — for",
     "kind": "Значение enum",
     "url": "api-types.html#v-FORMA_SIZE_PERCENT"
   },
@@ -1831,13 +1879,13 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "FORMA_UI_ERR_CONFIG_MISSING",
-    "text": "Для kind не задана конфигурация: узел без поля .box / .label /… или компонент без build . FORMA_UI_ERR_PROPERTY Свойство узла отклонено setter'ом: weight ≤ 0 или не число, отрицательный или нечисловой margin , нечисловая pos_x /<cod",
+    "text": "Для kind не задана конфигурация: узел без поля .box / .label /… или компонент без build . FORMA_UI_ERR_PROPERTY Свойство узла отклонено setter'ом: weight ≤ 0 или не число, нечисловая pos_x / pos_y , font чужого Window.</",
     "kind": "Значение enum",
     "url": "api-types.html#v-FORMA_UI_ERR_CONFIG_MISSING"
   },
   {
     "title": "FORMA_UI_ERR_PROPERTY",
-    "text": "Свойство узла отклонено setter'ом: weight ≤ 0 или не число, отрицательный или нечисловой margin , нечисловая pos_x / pos_y , font чужого Window. FORMA_UI_ERR_CREATE Конструктор виджета вернул NULL: OOM или невалидная конфигурация (например, недо",
+    "text": "Свойство узла отклонено setter'ом: weight ≤ 0 или не число, нечисловая pos_x / pos_y , font чужого Window. FORMA_UI_ERR_CREATE Конструктор виджета вернул NULL: OOM или невалидная конфигурация (например, недопустимое имя). Частично построенное поддерево отка",
     "kind": "Значение enum",
     "url": "api-types.html#v-FORMA_UI_ERR_PROPERTY"
   },
@@ -1915,7 +1963,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "FORMA_BOX_JUSTIFY_SPACE_EVENLY",
-    "text": "Свободное место делится на n + 1 равных промежутков — в том числе перед первым и после последнего ребёнка. Свободное место считается после вычета содержимого (размеров детей, их margin и spacing ) и существует только при положительном остатке: режимы",
+    "text": "Свободное место делится на n + 1 равных промежутков — в том числе перед первым и после последнего ребёнка. Свободное место считается после вычета содержимого (размеров детей, их spacing ) и существует только при положительном остатке: режимы FILL -детей по главной оси и п",
     "kind": "Значение enum",
     "url": "api-types.html#v-FORMA_BOX_JUSTIFY_SPACE_EVENLY"
   },
@@ -2167,13 +2215,13 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "FORMA_FLASH_BRIEFLY",
-    "text": "Однократное мигание. FORMA_FLASH_UNTIL_FOCUSED Мигание до получения окном фокуса.",
+    "text": "Однократное мигание. FORMA_FLASH_UNTIL_FOCUSED Мигание до получения окном фокуса. <article class=\"type-entry\" id=\"t-FormaTooltipStyle\" data-search=\"FormaTooltipStyle стиль tooltip подсказка background text_color fo",
     "kind": "Значение enum",
     "url": "api-types.html#v-FORMA_FLASH_BRIEFLY"
   },
   {
     "title": "FORMA_FLASH_UNTIL_FOCUSED",
-    "text": "Мигание до получения окном фокуса. FormaFileDialogKind enum",
+    "text": "Мигание до получения окном фокуса. FormaTooltipStyle <span cl",
     "kind": "Значение enum",
     "url": "api-types.html#v-FORMA_FLASH_UNTIL_FOCUSED"
   },
@@ -2260,6 +2308,12 @@ window.FORMA_SEARCH_INDEX = [
     "text": "Макрос, а не функция: раскрывается в адрес составного литерала &(FormaTrayConfig){__VA_ARGS__} для forma_window_tray_create . Временная жизнь литерала ограничена полным выражением: пункты ( FormaTrayEntryConfig ) удобно передавать массивом-литералом внутри того же вызова; строки SDL копирует при создании.</d",
     "kind": "Константа",
     "url": "api-types.html#c-forma_tray_config"
+  },
+  {
+    "title": "forma_tooltip_config(...)",
+    "text": "Макрос, а не функция: раскрывается в адрес составного литерала &(FormaTooltipStyle){ .forma_reserved = false, __VA_ARGS__ } для forma_window_set_tooltip_style . Временная жизнь литерала ограничена полным выражением, поэтому макрос уместно передавать прямо в аргументы; поля значений копируются при вызове.",
+    "kind": "Константа",
+    "url": "api-types.html#c-forma_tooltip_config"
   },
   {
     "title": "Типы, перечисления и их значения",
@@ -2389,7 +2443,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "forma_size_percent",
-    "text": "forma_size_percent static inline ⓘ FormaSize forma_size_percent(float value); Что делает Задаёт размер виджета как долю доступной области контейнера по этой оси: value · A . Что передать value — Доля области: 0.5 — половина; 1.0 — вся область; доля больше 1 допустима, отрицательное значение отклоняется. Что вернёт Значение FormaSize в режиме FORMA_SIZE_PERCENT . Технические подробности Относительно чего В Box по главной оси доля считается от доступной длины оси до вычета содержимого, по поперечной — от поперечной области минус margin'ы ребёнка; в Float — от внутренней области контейнера. Нулевая или отрицательная доля даёт нулевой размер. В измерении Как и FILL, при измерении вносит 0 в intrinsic-размер родителя; веса не действуют. Реализация Это static inline функция из заголовка; отдельного символа в DLL нет.",
+    "text": "forma_size_percent static inline ⓘ FormaSize forma_size_percent(float value); Что делает Задаёт размер виджета как долю доступной области контейнера по этой оси: value · A . Что передать value — Доля области: 0.5 — половина; 1.0 — вся область; доля больше 1 допустима, отрицательное значение отклоняется. Что вернёт Значение FormaSize в режиме FORMA_SIZE_PERCENT . Технические подробности Относительно чего В Box по главной оси доля считается от доступной длины оси до вычета содержимого, по поперечной — от поперечной области; в Float — от внутренней области контейнера. Нулевая или отрицательная доля даёт нулевой размер. В измерении Как и FILL, при измерении вносит 0 в intrinsic-размер родителя; веса не действуют. Реализация Это static inline функция из заголовка; отдельного символа в DLL нет.",
     "kind": "API",
     "url": "api-values.html#forma_size_percent"
   },
@@ -2514,18 +2568,6 @@ window.FORMA_SEARCH_INDEX = [
     "url": "api-widget.html#forma_widget_get_weight"
   },
   {
-    "title": "forma_widget_set_margin",
-    "text": "forma_widget_set_margin FORMA_API ⓘ bool forma_widget_set_margin(FormaWidget *widget, float margin); Что делает Задаёт внешние отступы виджета в родительском Box в логических пикселях: одно число на все четыре стороны. Что передать widget — Виджет-ребёнок Box. margin — Конечное значение ≥ 0 . Что вернёт true при успехе; false для NULL виджета, окна с запрошенным удалением, отрицательного, NaN или бесконечного значения — прежнее сохраняется. Технические подробности Как действует Вдоль главной оси margin входит в занимаемое место (до и после ребёнка) и участвует в расчёте свободного места justify; поперёк — сжимает область, в которой разрешается позиция и размер ребёнка, поэтому FILL-ребёнок с margin занимает область минус 2·margin . Margin входит и в intrinsic-размер Box (как расстояние между sibling). Default и где не действует 0 — историческое поведение. FloatLayout margin игнорирует: позиции там абсолютные. Свойство не наследуется.",
-    "kind": "API",
-    "url": "api-widget.html#forma_widget_set_margin"
-  },
-  {
-    "title": "forma_widget_get_margin",
-    "text": "forma_widget_get_margin FORMA_API ⓘ float forma_widget_get_margin(const FormaWidget *widget); Что делает Возвращает margin виджета. Что передать widget — Виджет, чей margin читается. Что вернёт Сохранённый margin; для NULL — 0. Технические подробности Default 0 — пока margin не задан явно.",
-    "kind": "API",
-    "url": "api-widget.html#forma_widget_get_margin"
-  },
-  {
     "title": "forma_widget_set_pivot",
     "text": "forma_widget_set_pivot FORMA_API ⓘ bool forma_widget_set_pivot(FormaWidget *widget, float x, float y); Что делает Задаёт точку виджета, которую режимы позиционирования PX и PERCENT ставят в разрешённую координату. Обе оси независимы. Что передать widget — Виджет, чей пивот задаётся. x , y — Доли собственного размера виджета по каждой оси: (0,0) — левый верхний угол (default), (0.5,0.5) — центр; значения > 1 выносят точку за пределы виджета. Что вернёт true при успехе; false для NULL виджета, окна с запрошенным удалением, а также если хотя бы одна из координат NaN, бесконечна или отрицательна — прежний пивот сохраняется целиком. Технические подробности Где применяется В FloatLayout по обеим осям и в Box по поперечной оси. Режимы CENTER и END несут собственные фиксированные якоря и заданный пивот игнорируют; unset-позиция не позиционируется вовсе. Семантика Итоговое начало ребёнка: базовая координата режима минус pivot · S , где S — разрешённый размер по оси. Отсюда forma_pos_center(0.5f) при пивоте (0.5,*) даёт тот же результат, что и без пивота.",
     "kind": "API",
@@ -2602,6 +2644,30 @@ window.FORMA_SEARCH_INDEX = [
     "text": "forma_widget_get_font FORMA_API ⓘ FormaFont *forma_widget_get_font(const FormaWidget *widget); Что делает Возвращает шрифт, назначенный непосредственно виджету. NULL означает, что используется шрифт окна. Что передать widget — Виджет, чей собственный шрифт читается. Что вернёт Назначенный непосредственно виджету шрифт или NULL , если используется шрифт окна. Технические подробности Результат Только шрифт, назначенный самому виджету. NULL означает «используется шрифт окна», а не ошибку: фактическое средство отрисовки этой функцией не узнать — см. forma_window_get_font .",
     "kind": "API",
     "url": "api-widget.html#forma_widget_get_font"
+  },
+  {
+    "title": "forma_widget_set_font_size",
+    "text": "forma_widget_set_font_size FORMA_API ⓘ bool forma_widget_set_font_size(FormaWidget *widget, float size); Что делает Задаёт локальный размер текста одного виджета — переопределение поверх его шрифта ( .font виджета либо шрифт окна). Значение 0 снимает переопределение: виджет возвращается к собственному размеру шрифта. Что передать widget — Виджет с текстом (Label/Button/Input/Spinner и др.). size — Размер в пикселях: конечное значение > 0 устанавливает переопределение, 0 — сбрасывает. Что вернёт true при успехе; false , если виджет/окно не валидны, размер не конечный или отрицательный, шрифтов в окне нет либо загрузку варианта создать не удалось. Технические подробности Механика Виджет хранит только скаляр переопределения; фактический шрифт — вариант ( base, size ) из кэша окна: тот же файл и покрытие, зарегистрирован как обычный FormaFont и освобождается вместе с окном. Атлас перестраивается один раз на пару (шрифт, размер), сколько бы виджетов этот размер ни использовали — в отличие от forma_font_set_size , меняющей сам шрифт. Время вызова Вне render размер создаётся синхронно. Во время render кэшированный вариант применяется сразу, новый создаётся в drain-фазе следующего кадра (вызов вернёт true , до применения метрики прежнего размера). Связь с set_font forma_widget_set_font сбрасывает переопределение: размер был подобран под прежний базовый шрифт. Повторный set_font_size после смены шрифта задаёт размер от новой базы.",
+    "kind": "API",
+    "url": "api-widget.html#forma_widget_set_font_size"
+  },
+  {
+    "title": "forma_widget_get_font_size",
+    "text": "forma_widget_get_font_size FORMA_API ⓘ float forma_widget_get_font_size(const FormaWidget *widget); Что делает Возвращает локальное переопределение размера текста виджета, заданное forma_widget_set_font_size . 0 означает «используется собственный размер шрифта». Что передать widget — Виджет, чей размер читается; NULL даёт 0 . Что вернёт Переопределённый размер в пикселях либо 0 , если переопределения нет. Технические подробности Результат Скаляр переопределения, а не фактический размер средства отрисовки: фактический шрифт — вариант базового шрифта в кэше окна и напрямую не возвращается.",
+    "kind": "API",
+    "url": "api-widget.html#forma_widget_get_font_size"
+  },
+  {
+    "title": "forma_widget_set_tooltip",
+    "text": "forma_widget_set_tooltip FORMA_API ⓘ bool forma_widget_set_tooltip(FormaWidget *widget, const char *text); Что делает Задаёт текст tooltip виджета: при наведении курсора на виджет и истечении задержки рядом с курсором показывается плавающая неинтерактивная панель с этим текстом. Текст копируется и принадлежит виджету; NULL удаляет tooltip. Пустая строка хранится, но панель не показывает. Что передать widget — виджет, к которому относится подсказка. text — текст подсказки в UTF-8, читается только во время вызова; NULL удаляет tooltip. Что вернёт true , если текст сохранён или tooltip удалён; false — неверный указатель, виджет в отложенном удалении, отказ выделения памяти под копию. Технические подробности Механика показа Панель открывает общий tooltip-механизм Window: hover-кандидат определяется каждый кадр по hit-областям (видимые виджеты с непустым tooltip), показ откладывается на задержку стиля ( delay_ms , по умолчанию 500 мс) и пробуждает forma_window_wait_event — панель появляется и при неподвижной мыши. Закрытие — смена hover-кандидата, клик, начало drag, потеря фокуса окна, уничтожение виджета или окна. Полный контракт — forma_tooltip.h . Смена текста Изменение текста активного tooltip обновляет панель без переоткрытия; текст, превышающий max_width стиля, переносится на несколько строк. Владение Копия строки хранится в виджете и освобождается при forma_widget_destroy / forma_widget_delete и при разрушении окна. Возвращённый forma_widget_get_tooltip указатель живёт до следующего set или destroy виджета. Потоковая модель Вызов только на потоке-владельце runtime: из чужого потока отклоняется guard'ом, состояние не меняется.",
+    "kind": "API",
+    "url": "api-widget.html#forma_widget_set_tooltip"
+  },
+  {
+    "title": "forma_widget_get_tooltip",
+    "text": "forma_widget_get_tooltip FORMA_API ⓘ const char *forma_widget_get_tooltip(const FormaWidget *widget); Что делает Возвращает текст tooltip виджета, заданный forma_widget_set_tooltip (указатель на внутренний буфер). NULL означает, что tooltip не задан. Что передать widget — виджет, чей текст читается; NULL даёт NULL . Что вернёт Указатель на внутренний буфер виджета, живущий до следующего set/destroy; освобождать нельзя. Технические подробности Время жизни Буфер перезаписывается при каждом set; указатель недействителен после смены текста, удаления tooltip или разрушения виджета. Пустая строка возвращается как \"\" — хранится, но панелью не отображается.",
+    "kind": "API",
+    "url": "api-widget.html#forma_widget_get_tooltip"
   },
   {
     "title": "forma_widget_set_draggable",
@@ -2713,7 +2779,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "forma_window_wait_event",
-    "text": "forma_window_wait_event FORMA_API ⓘ bool forma_window_wait_event(FormaWindow *window, uint32_t timeout_ms); Что делает Блокирует поток до появления события окна либо до отметки forma_window_invalidate . Сообщает, нужен ли сейчас рендер. Что передать window — Ранее созданное окно. timeout_ms — Таймаут ожидания в миллисекундах: 0 проверяет состояние без ожидания; FORMA_WINDOW_WAIT_FOREVER ждёт неограниченно долго. Что вернёт true , если рендер сейчас нужен: есть событие в очереди либо форма помечена изменённой; false , если истёк timeout_ms без событий — приложение может пропустить forma_window_render и подождать снова. Технические подробности События не потребляются Ожидание не доставляет и не обрабатывает события — их обработает следующий forma_window_render . Независимость от рендера Возврат false не изменяет состояние Window: ожидание и рендер независимы. Дежурный цикл while (forma_window_is_open(window)) { if (forma_window_wait_event(window, 16)) forma_window_render(window); } . Задержка Пробуждение ограничено системным таймером (~10–15 мс); приложениям с самыми низкими требованиями к задержке ввода следует рендерить каждый кадр.",
+    "text": "forma_window_wait_event FORMA_API ⓘ bool forma_window_wait_event(FormaWindow *window, uint32_t timeout_ms); Что делает Блокирует поток до появления события окна либо до отметки forma_window_invalidate . Сообщает, нужен ли сейчас рендер. Что передать window — Ранее созданное окно. timeout_ms — Таймаут ожидания в миллисекундах: 0 проверяет состояние без ожидания; FORMA_WINDOW_WAIT_FOREVER ждёт неограниченно долго. Что вернёт true , если рендер сейчас нужен: есть событие в очереди либо форма помечена изменённой; false , если истёк timeout_ms без событий — приложение может пропустить forma_window_render и подождать снова. Технические подробности События не потребляются Ожидание не доставляет и не обрабатывает события — их обработает следующий forma_window_render . Независимость от рендера Возврат false не изменяет состояние Window: ожидание и рендер независимы. Дежурный цикл while (forma_window_is_open(window)) { if (forma_window_wait_event(window, 16)) forma_window_render(window); } . Задержка Пробуждение ограничено системным таймером (~10–15 мс); приложениям с самыми низкими требованиями к задержке ввода следует рендерить каждый кадр. Tooltip-дедлайн Ожидание показа tooltip (наведён виджет с tooltip, задержка не истекла) клампит таймаут: даже FORMA_WINDOW_WAIT_FOREVER вернётся к истечению задержки, чтобы кадр открыл панель при неподвижной мыши. Без ожидающего tooltip поведение цикла не меняется.",
     "kind": "API",
     "url": "api-window.html#forma_window_wait_event"
   },
@@ -2832,6 +2898,18 @@ window.FORMA_SEARCH_INDEX = [
     "url": "api-window.html#forma_window_post"
   },
   {
+    "title": "forma_window_set_tooltip_style",
+    "text": "forma_window_set_tooltip_style FORMA_API ⓘ bool forma_window_set_tooltip_style(FormaWindow *window, const FormaTooltipStyle *style); Что делает Задаёт стиль tooltip окна: фон, цвет текста, шрифт и его размер, padding, radius, максимальную ширину панели и задержку показа ( FormaTooltipStyle ). Строка копируется семантически; NULL style возвращает стиль по умолчанию. Что передать window — ранее созданное окно. style — конфигурация FormaTooltipStyle (удобен макрос forma_tooltip_config ); читается только во время вызова; NULL — сброс к дефолтам. Что вернёт true , если стиль применён; false — NULL window, окно в destroy_pending, font чужого окна. Технические подробности Применение к активной панели Изменение стиля применяется к уже показанному tooltip: цвета и radius панель читает каждый кадр; текстовые метрики (padding/font/font_size/max_width) пересчитывают размер и положение панели; delay_ms действует на последующие задержки (текущее ожидание показа не пере-planning'ается). Шрифт font — существующий handle этого же окна (см. forma_font_load ); шрифт чужого окна отклоняется. font_size unset/0 использует собственный размер шрифта. Дефолты Unset-поля: фон forma_rgb(38,38,38) , текст forma_rgb(235,235,235) , padding 6, radius 3, max_width 280 (текст шире переносится), delay_ms 500.",
+    "kind": "API",
+    "url": "api-window.html#forma_window_set_tooltip_style"
+  },
+  {
+    "title": "forma_window_get_tooltip_style",
+    "text": "forma_window_get_tooltip_style FORMA_API ⓘ bool forma_window_get_tooltip_style(const FormaWindow *window, FormaTooltipStyle *style); Что делает Копирует текущий стиль tooltip окна, включая unresolved поля: set-поля возвращаются как заданные, unset — как unset. Что передать window — ранее созданное окно. style — структура, в которую копируется стиль. Что вернёт true , если стиль скопирован; false — NULL window/style. Технические подробности Симметрия Результат можно передать в forma_window_set_tooltip_style без изменений (round-trip). Handle шрифта возвращается как есть, без проверки живости — проверку выполняет set.",
+    "kind": "API",
+    "url": "api-window.html#forma_window_get_tooltip_style"
+  },
+  {
     "title": "Окно",
     "text": "Окно",
     "kind": "Раздел",
@@ -2842,6 +2920,12 @@ window.FORMA_SEARCH_INDEX = [
     "text": "forma_window.h",
     "kind": "Раздел",
     "url": "api-window.html#header-forma_window"
+  },
+  {
+    "title": "forma_tooltip.h",
+    "text": "forma_tooltip.h",
+    "kind": "Раздел",
+    "url": "api-window.html#header-forma_tooltip"
   },
   {
     "title": "Справочник API",
@@ -4819,7 +4903,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "Box",
-    "text": "Box Располагает дочерние виджеты столбцом или строкой. Подходит для большинства форм и панелей. Поля FormaBoxConfig Точное объявление поля FormaBoxDirectionValue direction; FormaSize width; FormaSize height; FormaMetric min_width; FormaMetric max_width; FormaMetric min_height; FormaMetric max_height; FormaMetric padding; FormaMetric spacing; FormaColor background; FormaMetric radius; FormaBool scrollable; FormaEffects effects; const char *name; FormaBoxJustifyValue justify; События: Событий нет. Особенности: Только Box и Float принимают дочерние виджеты. Прокрутка включается полем scrollable . Поле justify распределяет свободное место вдоль главной оси ( FormaBoxJustify ); отступы и веса детей задаются отдельно через forma_widget_set_margin и forma_widget_set_weight . FormaWidget *column = forma_box_create(window, forma_box_config( .direction = forma_box_direction(FORMA_BOX_VERTICAL), .width = forma_size_fill(), .height = forma_size_fill(), .padding = forma_metric(16.0f), .spacing = forma_metric(8.0f) )); После успешного создания назначьте Box root Window или присоедините его к уже присоединённому контейнеру. Если создание вернуло NULL , не передавайте этот указатель другим функциям.",
+    "text": "Box Располагает дочерние виджеты столбцом или строкой. Подходит для большинства форм и панелей. Поля FormaBoxConfig Точное объявление поля FormaBoxDirectionValue direction; FormaSize width; FormaSize height; FormaMetric min_width; FormaMetric max_width; FormaMetric min_height; FormaMetric max_height; FormaMetric padding; FormaMetric spacing; FormaColor background; FormaMetric radius; FormaBool scrollable; FormaEffects effects; const char *name; FormaBoxJustifyValue justify; События: Событий нет. Особенности: Только Box и Float принимают дочерние виджеты. Прокрутка включается полем scrollable . Поле justify распределяет свободное место вдоль главной оси ( FormaBoxJustify ); веса детей задаются через forma_widget_set_weight ; индивидуальные внешние отступы — вложенными Box с padding. FormaWidget *column = forma_box_create(window, forma_box_config( .direction = forma_box_direction(FORMA_BOX_VERTICAL), .width = forma_size_fill(), .height = forma_size_fill(), .padding = forma_metric(16.0f), .spacing = forma_metric(8.0f) )); После успешного создания назначьте Box root Window или присоедините его к уже присоединённому контейнеру. Если создание вернуло NULL , не передавайте этот указатель другим функциям.",
     "kind": "Виджет",
     "url": "containers.html#widget-box"
   },
@@ -4938,8 +5022,14 @@ window.FORMA_SEARCH_INDEX = [
     "url": "declarative.html#syntax"
   },
   {
-    "title": "Свойства узла: .out, .events, pos, weight, margin, font",
-    "text": "Свойства узла: .out, .events, pos, weight, margin, font",
+    "title": "Миграция с вложенного синтаксиса",
+    "text": "Миграция с вложенного синтаксиса",
+    "kind": "Раздел",
+    "url": "declarative.html#migration"
+  },
+  {
+    "title": "Свойства узла: .out, .events, pos, weight, font, font_size, tooltip",
+    "text": "Свойства узла: .out, .events, pos, weight, font, font_size, tooltip",
     "kind": "Раздел",
     "url": "declarative.html#properties"
   },

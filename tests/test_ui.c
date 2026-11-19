@@ -15,7 +15,7 @@
  * Тесты декларативного слоя forma_ui_build / forma_ui_add / forma_ui_popup.
  *
  * Материализация: все 13 видов узлов, топология дерева (whitebox forma_tree),
- * геометрия pos/weight/margin после render, подписки .events через реальный
+ * геометрия pos/weight/вложенный Box после render, подписки .events через реальный
  * input pipeline (SDL_PushEvent), заполнение и очистка .out.
  *
  * Откат: неудача в глубине дерева оставляет окно без корня, без остатков
@@ -136,13 +136,12 @@ static int test_build_label(void) {
 	FormaWidget *root = NULL;
 	FormaWidget *label = NULL;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "Hello"), .out = &label))));
+			FUI_LABEL(.text = "Hello", .out = &label))));
 	CHECK(forma_ui_ok(result), 11, "forma_ui_build");
 	CHECK(result.root == root, 12, "result.root");
 	CHECK(root != NULL && label != NULL, 13, ".out заполнены");
@@ -184,15 +183,13 @@ static int test_button_click(void) {
 	g_click_count = 0;
 	FormaWidget *button = NULL;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_BUTTON(
-				.button = forma_button_config(
 					.text = "Click me", .height = forma_size_fixed(60.0f),
-					.on_click = forma_test_click_cb),
+					.on_click = forma_test_click_cb,
 				.events = &(const FormaUIEvents){
 					.on_down = forma_test_record_cb, .userdata = (void *)1},
 				.out = &button))));
@@ -241,19 +238,16 @@ static int test_button_click_positioning(void) {
 	g_pos_click_a = 0;
 	g_pos_click_b = 0;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_BUTTON(
-				.button = forma_button_config(
 					.text = "A", .height = forma_size_fixed(60.0f),
-					.on_click = forma_test_click_a_cb)),
+					.on_click = forma_test_click_a_cb),
 			FUI_BUTTON(
-				.button = forma_button_config(
 					.text = "B", .height = forma_size_fixed(60.0f),
-					.on_click = forma_test_click_b_cb)))));
+					.on_click = forma_test_click_b_cb))));
 	CHECK(forma_ui_ok(result), 41, "forma_ui_build");
 
 	forma_window_render(window);
@@ -305,7 +299,7 @@ static int test_button_click_positioning(void) {
 	return 0;
 }
 
-/* --- 3. Геометрия узлов: weight в Box, margin, pos во FloatLayout --------- */
+/* --- 3. Геометрия узлов: weight в Box, вложенный Box, pos во FloatLayout --- */
 
 static int test_layout_properties(void) {
 	FormaWindow *window = forma_test_window("ui layout");
@@ -314,16 +308,15 @@ static int test_layout_properties(void) {
 	FormaWidget *first = NULL;
 	FormaWidget *second = NULL;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fixed(100.0f),
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(
-					.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(100.0f)),
+			FUI_LABEL(
+					.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(100.0f),
 				.weight = 1.0f, .out = &first),
-			FUI_LABEL(.label = forma_label_config(
-					.text = "B", .width = forma_size_fill(), .height = forma_size_fixed(100.0f)),
+			FUI_LABEL(
+					.text = "B", .width = forma_size_fill(), .height = forma_size_fixed(100.0f),
 				.weight = 3.0f, .out = &second))));
 	CHECK(forma_ui_ok(result), 41, "build weight");
 
@@ -333,29 +326,31 @@ static int test_layout_properties(void) {
 	CHECK(forma_test_check_float(a.width, 200.0f, "weight 1 width") == 0, 43, "width 200");
 	CHECK(forma_test_check_float(b.width, 600.0f, "weight 3 width") == 0, 44, "width 600");
 
-	/* margin: отступ обеих сторон главной оси -> child сдвинут на 10 */
-	FormaWidget *margined = NULL;
+	/* Внешние отступы — вложенный Box с padding: обёртка во всю область
+	 * родителя, child сдвинут на 10, высота 40. */
+	FormaWidget *wrapped = NULL;
 	result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "M", .height = forma_size_fixed(40.0f)),
-				.margin = 10.0f, .out = &margined))));
-	CHECK(forma_ui_ok(result), 45, "build margin");
+			FUI_BOX(.padding = forma_metric(10.0f),
+				.children = FUI_CHILDREN(
+					FUI_LABEL(.text = "M", .height = forma_size_fixed(40.0f),
+						.out = &wrapped))))));
+	CHECK(forma_ui_ok(result), 45, "build padded wrapper");
 	forma_window_render(window);
 	FormaRect m;
-	CHECK(forma_widget_get_bounds(margined, &m), 46, "bounds margin");
-	CHECK(forma_test_check_float(m.y, 10.0f, "margin y") == 0, 47, "margin y 10");
-	CHECK(forma_test_check_float(m.height, 40.0f, "margin height") == 0, 48, "height 40");
+	CHECK(forma_widget_get_bounds(wrapped, &m), 46, "bounds wrapper");
+	CHECK(forma_test_check_float(m.y, 10.0f, "wrapper padding y") == 0, 47, "padding y 10");
+	CHECK(forma_test_check_float(m.height, 40.0f, "wrapper height") == 0, 48, "height 40");
 
 	/* pos во FloatLayout */
 	FormaWidget *placed = NULL;
 	result = forma_ui_build(window, FUI_FLOAT(
-		.fbox = forma_float_config(.width = forma_size_fill(), .height = forma_size_fill()),
+		.width = forma_size_fill(), .height = forma_size_fill(),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "P"),
+			FUI_LABEL(.text = "P",
 				.pos_x = forma_pos_px(40.0f), .pos_y = forma_pos_px(30.0f),
 				.out = &placed))));
 	CHECK(forma_ui_ok(result), 49, "build float");
@@ -385,26 +380,25 @@ static int test_all_widgets(void) {
 	FormaWidget *w_image = NULL, *w_separator = NULL;
 
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(4.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(4.0f),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "L"), .out = &w_label),
-			FUI_BUTTON(.button = forma_button_config(.text = "B"), .out = &w_button),
-			FUI_INPUT(.input = forma_input_config(.placeholder = "P"), .out = &w_input),
-			FUI_CHECKBOX(.checkbox = forma_checkbox_config(.checked = forma_bool(true)), .out = &w_checkbox),
-			FUI_SWITCH(.switch_cfg = forma_switch_config(.checked = forma_bool(false)), .out = &w_switch),
-			FUI_SLIDER(.slider = forma_slider_config(
-				.min = forma_float(0.0f), .max = forma_float(10.0f), .value = forma_float(5.0f)),
+			FUI_LABEL(.text = "L", .out = &w_label),
+			FUI_BUTTON(.text = "B", .out = &w_button),
+			FUI_INPUT(.placeholder = "P", .out = &w_input),
+			FUI_CHECKBOX(.checked = forma_bool(true), .out = &w_checkbox),
+			FUI_SWITCH(.checked = forma_bool(false), .out = &w_switch),
+			FUI_SLIDER(
+				.min = forma_float(0.0f), .max = forma_float(10.0f), .value = forma_float(5.0f),
 				.out = &w_slider),
-			FUI_SPINNER(.spinner = forma_spinner_config(.values = forma_spinner_values(spin_items, 3)),
+			FUI_SPINNER(.values = forma_spinner_values(spin_items, 3),
 				.out = &w_spinner),
-			FUI_PROGRESS(.progress = forma_progress_config(.value = forma_float(0.5f)), .out = &w_progress),
-			FUI_IMAGE(.image = forma_image_config(
-				.source = image, .width = forma_size_fixed(64.0f), .height = forma_size_fixed(64.0f)),
+			FUI_PROGRESS(.value = forma_float(0.5f), .out = &w_progress),
+			FUI_IMAGE(
+				.source = image, .width = forma_size_fixed(64.0f), .height = forma_size_fixed(64.0f),
 				.out = &w_image),
-			FUI_SEPARATOR(.separator = forma_separator_config(.height = forma_size_fixed(2.0f)), .out = &w_separator))));
+			FUI_SEPARATOR(.height = forma_size_fixed(2.0f), .out = &w_separator))));
 	CHECK(forma_ui_ok(result), 62, "forma_ui_build");
 	CHECK(w_label && w_button && w_input && w_checkbox && w_switch &&
 		w_slider && w_spinner && w_progress && w_image && w_separator, 63, ".out всех виджетов");
@@ -426,12 +420,11 @@ static int test_events_userdata(void) {
 
 	FormaWidget *label = NULL;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "Hover", .height = forma_size_fixed(40.0f)),
+			FUI_LABEL(.text = "Hover", .height = forma_size_fixed(40.0f),
 				.events = &(const FormaUIEvents){
 					.on_enter = forma_test_record_cb,
 					.on_wheel = forma_test_record_cb,
@@ -471,7 +464,7 @@ static int test_mixing_imperative(void) {
 
 	FormaWidget *added = NULL;
 	FormaUIResult result = forma_ui_add(root, FUI_LABEL(
-		.label = forma_label_config(.text = "Added", .height = forma_size_fixed(30.0f)),
+		.text = "Added", .height = forma_size_fixed(30.0f),
 		.out = &added));
 	CHECK(forma_ui_ok(result) && added != NULL, 83, "forma_ui_add");
 	CHECK(window->tree.count == 2, 84, "tree.count 2");
@@ -481,10 +474,9 @@ static int test_mixing_imperative(void) {
 	 * поддерево (label детей не принимает, добавляем под декларативный Box) */
 	FormaWidget *sub = NULL;
 	result = forma_ui_add(root, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.out = &sub));
 	CHECK(forma_ui_ok(result) && sub != NULL, 86, "декларативный box");
 	FormaWidget *btn = forma_button_create(window, forma_button_config(.text = "Imperative"));
@@ -505,13 +497,12 @@ typedef struct {
 static FormaUIResult forma_test_card_build(FormaWidget *parent, void *userdata) {
 	CardState *state = userdata;
 	FormaUIResult r = forma_ui_add(parent, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fixed(80.0f),
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "Card title")),
-			FUI_LABEL(.label = forma_label_config(.text = "Card body")))));
+			FUI_LABEL(.text = "Card title"),
+			FUI_LABEL(.text = "Card body"))));
 	if (!forma_ui_ok(r)) return r;
 	state->captured = r.root;
 	return forma_ui_success();
@@ -525,15 +516,14 @@ static int test_components(void) {
 	card_state.captured = NULL;
 
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "Header", .height = forma_size_fixed(30.0f))),
+			FUI_LABEL(.text = "Header", .height = forma_size_fixed(30.0f)),
 			FUI_COMPONENT(&(const FormaUIComponent){
 				.build = forma_test_card_build, .userdata = &card_state}),
-			FUI_LABEL(.label = forma_label_config(.text = "Footer", .height = forma_size_fixed(30.0f))))));
+			FUI_LABEL(.text = "Footer", .height = forma_size_fixed(30.0f)))));
 	CHECK(forma_ui_ok(result), 91, "forma_ui_build");
 	CHECK(card_state.captured != NULL, 92, "component собрал содержимое");
 	/* root + header + card box + 2 label + footer */
@@ -549,10 +539,10 @@ static int test_components(void) {
 static FormaUIResult forma_test_bad_card_build(FormaWidget *parent, void *userdata) {
 	CardState *state = userdata;
 	FormaUIResult first = forma_ui_add(parent, FUI_LABEL(
-		.label = forma_label_config(.text = "first"), .out = &state->captured));
+		.text = "first", .out = &state->captured));
 	if (!forma_ui_ok(first)) return first;
 	FormaUIResult second = forma_ui_add(parent, FUI_BUTTON(
-		.button = forma_button_config(.text = "x", .name = "Bad Name")));
+		.text = "x", .name = "Bad Name"));
 	if (!forma_ui_ok(second)) {
 		forma_widget_delete(state->captured);
 		state->captured = NULL;
@@ -570,10 +560,9 @@ static int test_component_failure(void) {
 
 	FormaWidget *root = NULL;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&(const FormaUIComponent){
@@ -605,10 +594,9 @@ static int test_component_deletes_parent(void) {
 	CHECK(window != NULL, 300, "create window");
 
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&(const FormaUIComponent){
 				.build = forma_test_parent_deleter_build}))));
@@ -639,10 +627,9 @@ static int test_component_recursion_bounded(void) {
 	CHECK(window != NULL, 310, "create window");
 
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&forma_test_self_recursive))));
 	CHECK(result.error == FORMA_UI_ERR_COMPONENT, 311, "рекурсия упёрлась в бюджет");
@@ -660,10 +647,9 @@ static FormaUIResult forma_test_nested_build(FormaWidget *parent, void *userdata
 	(void)parent;
 	FormaUIError *inner = userdata;
 	FormaUIResult result = forma_ui_build(parent->window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f))));
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
 	*inner = result.error;
 	return forma_ui_success();
 }
@@ -674,10 +660,9 @@ static int test_build_inside_build_rejected(void) {
 
 	FormaUIError inner = FORMA_UI_OK;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&(const FormaUIComponent){
 				.build = forma_test_nested_build, .userdata = &inner}))));
@@ -703,10 +688,9 @@ static int test_destroy_inside_build_deferred(void) {
 	CHECK(window != NULL, 330, "create window");
 
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&(const FormaUIComponent){
 				.build = forma_test_destroy_inside_build}))));
@@ -759,23 +743,21 @@ static int test_repeat_build(void) {
 
 	FormaWidget *first_root = NULL;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.out = &first_root));
 	CHECK(forma_ui_ok(result) && first_root != NULL, 111, "первый build");
 	CHECK(window->tree.count == 1, 112, "tree.count 1");
 
 	FormaWidget *second_root = NULL;
 	result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.out = &second_root,
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "second")))));
+			FUI_LABEL(.text = "second"))));
 	CHECK(forma_ui_ok(result), 113, "второй build");
 	CHECK(second_root != NULL && second_root != first_root, 114, "новый корень");
 	CHECK(forma_window_get_root(window) == second_root, 115, "get_root");
@@ -796,15 +778,14 @@ static int test_oom_build_rollback(void) {
 
 	forma_widget_subscription_alloc_hook = forma_test_fail_alloc;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "a"),
+			FUI_LABEL(.text = "a",
 				.events = &(const FormaUIEvents){.on_move = forma_test_record_cb}),
-			FUI_LABEL(.label = forma_label_config(.text = "b"),
+			FUI_LABEL(.text = "b",
 				.events = &(const FormaUIEvents){.on_move = forma_test_record_cb},
 				.out = &child1))));
 	forma_widget_subscription_alloc_hook = NULL;
@@ -818,12 +799,11 @@ static int test_oom_build_rollback(void) {
 
 	/* повтор после восстановления памяти */
 	result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "ok")))));
+			FUI_LABEL(.text = "ok"))));
 	CHECK(forma_ui_ok(result), 126, "повторный build");
 	CHECK(window->tree.count == 2, 127, "tree.count 2");
 
@@ -858,7 +838,7 @@ static int test_oom_add(void) {
 	forma_tree_alloc_hook = forma_test_fail_alloc;
 	FormaWidget *out = (FormaWidget *)&window->tree;
 	FormaUIResult result = forma_ui_add(root, FUI_LABEL(
-		.label = forma_label_config(.text = "oom"), .out = &out));
+		.text = "oom", .out = &out));
 	forma_tree_alloc_hook = NULL;
 
 	CHECK(result.error == FORMA_UI_ERR_ADD, 136, "ERR_ADD");
@@ -871,7 +851,7 @@ static int test_oom_add(void) {
 	CHECK(window->tree.count == 1, 140, "tree.count 1");
 
 	result = forma_ui_add(root, FUI_LABEL(
-		.label = forma_label_config(.text = "ok"), .out = &out));
+		.text = "ok", .out = &out));
 	CHECK(forma_ui_ok(result) && out != NULL, 141, "повторный add");
 	CHECK(window->tree.count == 2, 142, "tree.count 2");
 
@@ -887,14 +867,13 @@ static int test_rollback_bad_config(void) {
 
 	FormaWidget *root = NULL;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "ok")),
-			FUI_BUTTON(.button = forma_button_config(.text = "x", .name = "Bad Name")))));
+			FUI_LABEL(.text = "ok"),
+			FUI_BUTTON(.text = "x", .name = "Bad Name"))));
 	CHECK(result.error == FORMA_UI_ERR_CREATE, 151, "ERR_CREATE");
 	CHECK(result.kind == FORMA_UI_BUTTON && result.depth == 1 && result.child_index == 1,
 		152, "диагностика: второй child");
@@ -903,13 +882,12 @@ static int test_rollback_bad_config(void) {
 	CHECK(window->tree.count == 0, 155, "без остатков");
 
 	result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "ok")),
-			FUI_BUTTON(.button = forma_button_config(.text = "ok now")))));
+			FUI_LABEL(.text = "ok"),
+			FUI_BUTTON(.text = "ok now"))));
 	CHECK(forma_ui_ok(result), 156, "повторный build");
 	CHECK(window->tree.count == 3, 157, "tree.count 3");
 
@@ -926,18 +904,18 @@ static int test_invalid_arguments(void) {
 	CHECK(root != NULL, 161, "root");
 
 	/* build: NULL */
-	FormaUIResult result = forma_ui_build(NULL, FUI_BOX(.box = forma_box_config(.width = forma_size_fill())));
+	FormaUIResult result = forma_ui_build(NULL, FUI_BOX(.width = forma_size_fill()));
 	CHECK(result.error == FORMA_UI_ERR_NULL, 162, "NULL window");
 	result = forma_ui_build(window, NULL);
 	CHECK(result.error == FORMA_UI_ERR_NULL, 163, "NULL node");
 
 	/* build: корень не Box/Float */
-	result = forma_ui_build(window, FUI_LABEL(.label = forma_label_config(.text = "x")));
+	result = forma_ui_build(window, FUI_LABEL(.text = "x"));
 	CHECK(result.error == FORMA_UI_ERR_ROOT_KIND && result.kind == FORMA_UI_LABEL,
 		164, "ROOT_KIND");
 
 	/* add: NULL */
-	result = forma_ui_add(NULL, FUI_LABEL(.label = forma_label_config(.text = "x")));
+	result = forma_ui_add(NULL, FUI_LABEL(.text = "x"));
 	CHECK(result.error == FORMA_UI_ERR_NULL, 165, "NULL parent");
 	result = forma_ui_add(root, NULL);
 	CHECK(result.error == FORMA_UI_ERR_NULL, 166, "NULL node");
@@ -948,8 +926,10 @@ static int test_invalid_arguments(void) {
 	CHECK(result.error == FORMA_UI_ERR_KIND && result.kind == (FormaUIKind)99,
 		167, "ERR_KIND");
 
-	/* add: конфигурация не задана */
-	result = forma_ui_add(root, FUI_LABEL());
+	/* add: конфигурация не задана — макросы всегда дают описание, промах
+	 * CONFIG_MISSING достижим только ручным построением узла. */
+	static const FormaUINode missing_cfg = {.kind = FORMA_UI_LABEL};
+	result = forma_ui_add(root, &missing_cfg);
 	CHECK(result.error == FORMA_UI_ERR_CONFIG_MISSING && result.kind == FORMA_UI_LABEL,
 		168, "CONFIG_MISSING");
 
@@ -961,8 +941,7 @@ static int test_invalid_arguments(void) {
 
 	/* add: weight <= 0 отклонён setter'ом */
 	result = forma_ui_add(root, FUI_BOX(
-		.box = forma_box_config(
-			.width = forma_size_fixed(50.0f), .height = forma_size_fixed(50.0f)),
+			.width = forma_size_fixed(50.0f), .height = forma_size_fixed(50.0f),
 		.weight = -1.0f));
 	CHECK(result.error == FORMA_UI_ERR_PROPERTY && result.kind == FORMA_UI_BOX,
 		170, "ERR_PROPERTY weight");
@@ -971,7 +950,7 @@ static int test_invalid_arguments(void) {
 	volatile float zero = 0.0f;
 	float nan_value = (1.0f / (float)zero) - (1.0f / (float)zero);
 	result = forma_ui_add(root, FUI_LABEL(
-		.label = forma_label_config(.text = "x"),
+		.text = "x",
 		.pos_x = forma_pos_px(nan_value)));
 	CHECK(result.error == FORMA_UI_ERR_PROPERTY && result.kind == FORMA_UI_LABEL,
 		171, "ERR_PROPERTY NaN pos");
@@ -987,25 +966,25 @@ static int test_invalid_arguments(void) {
 /* --- 14. Глубина: граница FORMA_UI_MAX_DEPTH ------------------------------ */
 
 static FormaUINode g_deep_nodes[FORMA_UI_MAX_DEPTH + 1];
+static FormaUIBoxNode g_deep_cfgs[FORMA_UI_MAX_DEPTH + 1];
 static const FormaUINode *g_deep_items[FORMA_UI_MAX_DEPTH + 1][1];
 static FormaUIChildren g_deep_children[FORMA_UI_MAX_DEPTH + 1];
 
 static void forma_test_deep_init(void) {
-	static FormaBoxConfig cfg;
 	static bool ready;
 	if (ready) return;
 	ready = true;
-	cfg = *forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f));
 	for (size_t i = 0; i <= FORMA_UI_MAX_DEPTH; i++) {
+		g_deep_cfgs[i] = (FormaUIBoxNode){
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)};
 		g_deep_nodes[i].kind = FORMA_UI_BOX;
-		g_deep_nodes[i].box = &cfg;
+		g_deep_nodes[i].box = &g_deep_cfgs[i];
 		if (i < FORMA_UI_MAX_DEPTH) {
 			g_deep_items[i][0] = &g_deep_nodes[i + 1];
 			g_deep_children[i].items = g_deep_items[i];
 			g_deep_children[i].count = 1;
-			g_deep_nodes[i].children = &g_deep_children[i];
+			g_deep_cfgs[i].children = &g_deep_children[i];
 		}
 	}
 }
@@ -1016,13 +995,13 @@ static int test_deep_nesting(void) {
 	CHECK(window != NULL, 180, "create window");
 
 	/* ровно MAX_DEPTH узлов (глубины 0..63) — допустимо */
-	g_deep_nodes[FORMA_UI_MAX_DEPTH - 1].children = NULL;
+	g_deep_cfgs[FORMA_UI_MAX_DEPTH - 1].children = NULL;
 	FormaUIResult result = forma_ui_build(window, &g_deep_nodes[0]);
 	CHECK(forma_ui_ok(result), 181, "глубина 64 допустима");
 	CHECK(window->tree.count == FORMA_UI_MAX_DEPTH, 182, "tree.count 64");
 
 	/* 65 узлов (глубины 0..64) — ERR_DEPTH на глубине 64 */
-	g_deep_nodes[FORMA_UI_MAX_DEPTH - 1].children = &g_deep_children[FORMA_UI_MAX_DEPTH - 1];
+	g_deep_cfgs[FORMA_UI_MAX_DEPTH - 1].children = &g_deep_children[FORMA_UI_MAX_DEPTH - 1];
 	result = forma_ui_build(window, &g_deep_nodes[0]);
 	CHECK(result.error == FORMA_UI_ERR_DEPTH, 183, "ERR_DEPTH");
 	CHECK(result.depth == FORMA_UI_MAX_DEPTH && result.child_index == 0, 184, "глубина отказа 64");
@@ -1030,7 +1009,7 @@ static int test_deep_nesting(void) {
 	CHECK(window->tree.count == 0, 186, "без остатков");
 
 	/* окно пригодно для дальнейшей работы */
-	g_deep_nodes[FORMA_UI_MAX_DEPTH - 1].children = NULL;
+	g_deep_cfgs[FORMA_UI_MAX_DEPTH - 1].children = NULL;
 	result = forma_ui_build(window, &g_deep_nodes[0]);
 	CHECK(forma_ui_ok(result), 187, "повторный build");
 
@@ -1048,12 +1027,11 @@ static int test_popup(void) {
 	FormaUIResult err;
 	FormaPopup *popup = forma_ui_popup(window, forma_popup_config(.close_on_escape = true),
 		FUI_BOX(
-			.box = forma_box_config(
 				.width = forma_size_fixed(300.0f), .height = forma_size_fixed(200.0f),
 				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-				.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+				.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 			.children = FUI_CHILDREN(
-				FUI_LABEL(.label = forma_label_config(.text = "Popup"), .out = &label))),
+				FUI_LABEL(.text = "Popup", .out = &label))),
 		&err);
 	CHECK(popup != NULL && forma_ui_ok(err), 191, "forma_ui_popup");
 	CHECK(label != NULL, 192, ".out содержимого");
@@ -1064,7 +1042,7 @@ static int test_popup(void) {
 	/* неудача: невалидное имя кнопки -> ERR_CREATE, popup уничтожен, .out очищен */
 	FormaWidget *out = (FormaWidget *)&window->tree;
 	popup = forma_ui_popup(window, forma_popup_config(.close_on_outside_click = false),
-		FUI_BUTTON(.button = forma_button_config(.text = "x", .name = "Bad Name"), .out = &out),
+		FUI_BUTTON(.text = "x", .name = "Bad Name", .out = &out),
 		&err);
 	CHECK(popup == NULL, 195, "NULL при отказе");
 	CHECK(err.error == FORMA_UI_ERR_CREATE && err.kind == FORMA_UI_BUTTON, 196, "диагностика");
@@ -1074,7 +1052,7 @@ static int test_popup(void) {
 	/* NULL-аргументы */
 	popup = forma_ui_popup(window, forma_popup_config(.modal = false), NULL, &err);
 	CHECK(popup == NULL && err.error == FORMA_UI_ERR_NULL, 199, "NULL content");
-	popup = forma_ui_popup(window, NULL, FUI_LABEL(.label = forma_label_config(.text = "x")), &err);
+	popup = forma_ui_popup(window, NULL, FUI_LABEL(.text = "x"), &err);
 	CHECK(popup == NULL && err.error == FORMA_UI_ERR_NULL, 200, "NULL config");
 
 	forma_window_destroy(window);
@@ -1102,13 +1080,12 @@ static int test_recycler(void) {
 
 	FormaWidget *recycler = NULL;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.children = FUI_CHILDREN(
-			FUI_RECYCLER(.recycler = forma_recycler_config(
-				.width = forma_size_fill(), .height = forma_size_fixed(300.0f)),
+			FUI_RECYCLER(
+				.width = forma_size_fill(), .height = forma_size_fixed(300.0f),
 				.out = &recycler))));
 	CHECK(forma_ui_ok(result) && recycler != NULL, 211, "forma_ui_build recycler");
 	CHECK(window->tree.count == 2, 212, "tree.count 2");
@@ -1139,11 +1116,11 @@ static void forma_test_dispatch_click(FormaWidget *widget, void *userdata) {
 	(void)userdata;
 	FormaWindow *window = widget->window;
 	FormaWidget *root = forma_window_find_widget(window, "dispatch_root");
-	g_dispatch_add = forma_ui_add(root, FUI_LABEL(.label = forma_label_config(.text = "late")));
-	g_dispatch_build = forma_ui_build(window, FUI_BOX(.box = forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill())));
+	g_dispatch_add = forma_ui_add(root, FUI_LABEL(.text = "late"));
+	g_dispatch_build = forma_ui_build(window, FUI_BOX(
+		.width = forma_size_fill(), .height = forma_size_fill()));
 	g_dispatch_popup = forma_ui_popup(window, forma_popup_config(.modal = false),
-		FUI_LABEL(.label = forma_label_config(.text = "late")), NULL);
+		FUI_LABEL(.text = "late"), NULL);
 }
 
 static int test_dispatch_rejected(void) {
@@ -1152,16 +1129,15 @@ static int test_dispatch_rejected(void) {
 
 	FormaWidget *root = NULL;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.name = "dispatch_root",
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
-			FUI_BUTTON(.button = forma_button_config(
+			FUI_BUTTON(
 				.text = "dispatch", .height = forma_size_fixed(40.0f),
-				.on_click = forma_test_dispatch_click)))));
+				.on_click = forma_test_dispatch_click))));
 	CHECK(forma_ui_ok(result) && root != NULL, 231, "forma_ui_build");
 	CHECK(window->tree.count == 2, 232, "tree.count 2");
 
@@ -1187,7 +1163,7 @@ static int test_dispatch_rejected(void) {
 	CHECK(window->tree.count == 2, 238, "без остатков от отклонённых вызовов");
 
 	/* вне dispatch те же операции работают */
-	FormaUIResult after = forma_ui_add(root, FUI_LABEL(.label = forma_label_config(.text = "after")));
+	FormaUIResult after = forma_ui_add(root, FUI_LABEL(.text = "after"));
 	CHECK(forma_ui_ok(after) && window->tree.count == 3, 239, "add вне кадра");
 
 	forma_window_destroy(window);
@@ -1199,7 +1175,7 @@ static int test_dispatch_rejected(void) {
 static FormaUIResult forma_test_plain_label_build(FormaWidget *parent, void *userdata) {
 	(void)userdata;
 	return forma_ui_add(parent, FUI_LABEL(
-		.label = forma_label_config(.text = "inner", .name = "font_inner")));
+		.text = "inner", .name = "font_inner"));
 }
 
 static int test_font_property(void) {
@@ -1213,14 +1189,13 @@ static int test_font_property(void) {
 	FormaWidget *root = NULL;
 	FormaWidget *label = NULL;
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
 		.font = font,
 		.out = &root,
 		.children = FUI_CHILDREN(
-			FUI_LABEL(.label = forma_label_config(.text = "Sized"),
+			FUI_LABEL(.text = "Sized",
 				.font = font, .out = &label))));
 	CHECK(forma_ui_ok(result), 242, "build с .font");
 	CHECK(root != NULL && forma_widget_get_font(root) == font, 243, "font на Box");
@@ -1229,18 +1204,19 @@ static int test_font_property(void) {
 	/* Без .font: собственного шрифта нет, fallback остаётся на шрифт окна. */
 	FormaWidget *plain = NULL;
 	result = forma_ui_add(root, FUI_LABEL(
-		.label = forma_label_config(.text = "Plain"), .out = &plain));
+		.text = "Plain", .out = &plain));
 	CHECK(forma_ui_ok(result), 245, "build без .font");
 	CHECK(plain != NULL && forma_widget_get_font(plain) == NULL, 246, "fallback окна");
 
-	/* COMPONENT: узловые свойства узла не применяются; содержимое компонента
-	 * собирается своими дескрипторами, наследования .font нет. */
+	/* COMPONENT: узловых полей у компонент-узла нет структурно (в
+	 * FormaUIComponentNode нечего задавать), наследования .font нет:
+	 * содержимое компонента собирается своими дескрипторами. */
 	const FormaUINode component_node = {
 		.kind = FORMA_UI_COMPONENT,
-		.component = &(const FormaUIComponent){.build = forma_test_plain_label_build},
-		.font = font};
+		.component = &(const FormaUIComponentNode){
+			.component = &(const FormaUIComponent){.build = forma_test_plain_label_build}}};
 	result = forma_ui_add(root, &component_node);
-	CHECK(forma_ui_ok(result), 247, "component с .font игнорируется");
+	CHECK(forma_ui_ok(result), 247, "component без наследования font");
 	FormaWidget *inner = forma_window_find_widget(window, "font_inner");
 	CHECK(inner != NULL && forma_widget_get_font(inner) == NULL, 248, "нет наследования font");
 
@@ -1253,7 +1229,7 @@ static int test_font_property(void) {
 
 	FormaWidget *bad = NULL;
 	result = forma_ui_add(root, FUI_LABEL(
-		.label = forma_label_config(.text = "Bad"), .font = &forged, .out = &bad));
+		.text = "Bad", .font = &forged, .out = &bad));
 	CHECK(result.error == FORMA_UI_ERR_PROPERTY, 251, "ERR_PROPERTY");
 	CHECK(result.kind == FORMA_UI_LABEL && result.depth == 0 && result.child_index == 0,
 		252, "диагностика узла");
@@ -1269,11 +1245,166 @@ static int test_font_property(void) {
 
 	/* ERR_PROPERTY на forma_ui_build: прежний корень заменён, окно без корня. */
 	result = forma_ui_build(window, FUI_BOX(
-		.box = forma_box_config(.width = forma_size_fill(), .height = forma_size_fill()),
+		.width = forma_size_fill(), .height = forma_size_fill(),
 		.font = &forged, .out = &bad));
 	CHECK(result.error == FORMA_UI_ERR_PROPERTY, 258, "build: ERR_PROPERTY");
 	CHECK(bad == NULL && forma_window_get_root(window) == NULL, 259, "без корня, .out очищен");
 	CHECK(window->tree.count == 0, 260, "tree пуст");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 18a. Нулевая инициализация = нулевой config; явные нули сохраняются --- */
+
+static int test_defaults_and_explicit_zeros(void) {
+	FormaWindow *window = forma_test_window("ui zeros");
+	CHECK(window != NULL, 270, "create window");
+
+	/* Пустой дескриптор FUI_LABEL() = нулевой FormaLabelConfig: те же
+	 * значения по умолчанию, что у императивного нулевого config. */
+	FormaWidget *root = NULL;
+	FormaWidget *declarative_zero = NULL;
+	FormaUIResult result = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.out = &root,
+		.children = FUI_CHILDREN(
+			FUI_LABEL(.out = &declarative_zero))));
+	CHECK(forma_ui_ok(result) && declarative_zero != NULL, 271, "пустой дескриптор");
+
+	FormaWidget *imperative_zero = forma_label_create(window, forma_label_config());
+	CHECK(imperative_zero != NULL && forma_widget_add(root, imperative_zero), 272, "нулевой config");
+
+	forma_window_render(window);
+	FormaRect dz, iz;
+	CHECK(forma_widget_get_bounds(declarative_zero, &dz) && forma_widget_get_bounds(imperative_zero, &iz),
+		273, "bounds нулей");
+	CHECK(dz.width == iz.width && dz.height == iz.height, 274, "дефолты совпали с нулевым config");
+
+	/* Явные нули не заменяются дефолтами: forma_size_fixed(0) остаётся нулевой
+	 * высотой, а не авто-высотой; forma_metric(0) — нулевым отступом. */
+	FormaWidget *explicit_zero = NULL;
+	result = forma_ui_add(root, FUI_LABEL(
+		.text = "explicit", .height = forma_size_fixed(0.0f),
+		.padding_x = forma_metric(0.0f),
+		.out = &explicit_zero));
+	CHECK(forma_ui_ok(result) && explicit_zero != NULL, 275, "явные нули");
+	forma_window_render(window);
+	FormaRect ez;
+	CHECK(forma_widget_get_bounds(explicit_zero, &ez), 276, "bounds явного нуля");
+	CHECK(ez.height == 0.0f, 277, "explicit zero height сохранён");
+
+	/* Для контраста: фиксированная ненулевая высота проходит тем же путём. */
+	FormaWidget *fixed = NULL;
+	result = forma_ui_add(root, FUI_LABEL(
+		.text = "fixed", .height = forma_size_fixed(40.0f), .out = &fixed));
+	CHECK(forma_ui_ok(result) && fixed != NULL, 278, "фиксированная высота");
+	forma_window_render(window);
+	FormaRect fr;
+	CHECK(forma_widget_get_bounds(fixed, &fr), 279, "bounds fixed");
+	CHECK(fr.height == 40.0f, 280, "height 40");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 18b. Узловое поле .font_size и imperative forma_widget_set_font_size -- */
+
+static size_t forma_test_variant_count(const FormaWindow *window) {
+	size_t count = 0;
+	for (const FormaFontVariantEntry *entry = window->font_variants; entry; entry = entry->next)
+		count++;
+	return count;
+}
+
+static int test_font_size_property(void) {
+	FormaWindow *window = forma_test_window("ui font size");
+	CHECK(window != NULL, 290, "create window");
+	FormaFont *base = window->font;
+	CHECK(base != NULL, 291, "window base font");
+
+	/* Декларативно: .font_size — локальное переопределение конкретного узла;
+	 * сосед без .font_size наследует базовый шрифт окна. */
+	FormaWidget *root = NULL;
+	FormaWidget *big = NULL;
+	FormaWidget *small = NULL;
+	FormaUIResult result = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.out = &root,
+		.children = FUI_CHILDREN(
+			FUI_LABEL(.text = "Big", .font_size = 24.0f, .out = &big),
+			FUI_LABEL(.text = "Neighbor", .out = &small))));
+	CHECK(forma_ui_ok(result) && root != NULL, 292, "build с .font_size");
+	CHECK(big != NULL && forma_widget_get_font_size(big) == 24.0f, 293, "font_size применён");
+	CHECK(forma_widget_get_font_size(small) == 0.0f, 294, "сосед без переопределения");
+	CHECK(forma_widget_get_font(big) == NULL, 295, "собственного font нет");
+	/* Вариант создан синхронно (вне render) и закэширован по (base, size). */
+	CHECK(forma_test_variant_count(window) == 1, 296, "одна запись кэша");
+	CHECK(window->font_variants->base == base && window->font_variants->size == 24.0f,
+		297, "ключ кэша");
+	CHECK(window->font_variants->font != base, 298, "вариант != базовый шрифт");
+
+	forma_window_render(window);
+	CHECK(forma_window_is_open(window), 299, "render с вариантом");
+
+	/* Второй виджет того же (base, size) переиспользует кэш — без дублей
+	 * и без повторного bake атласа. */
+	FormaWidget *big2 = NULL;
+	result = forma_ui_add(root, FUI_LABEL(
+		.text = "Big2", .font_size = 24.0f, .out = &big2));
+	CHECK(forma_ui_ok(result) && big2 != NULL, 300, "второй узел с тем же size");
+	CHECK(forma_test_variant_count(window) == 1, 301, "кэш не разросся");
+
+	/* Декларативный отказ: font_size <= 0 (кроме 0) отклоняется setter'ом. */
+	result = forma_ui_add(root, FUI_LABEL(.text = "bad", .font_size = -1.0f));
+	CHECK(result.error == FORMA_UI_ERR_PROPERTY && result.kind == FORMA_UI_LABEL,
+		302, "ERR_PROPERTY font_size");
+	volatile float zero = 0.0f;
+	float nan_value = (1.0f / (float)zero) - (1.0f / (float)zero);
+	result = forma_ui_add(root, FUI_LABEL(.text = "bad", .font_size = nan_value));
+	CHECK(result.error == FORMA_UI_ERR_PROPERTY, 303, "ERR_PROPERTY NaN font_size");
+	/* 4 = box + big + small + big2; оба отказавших узла откатились. */
+	CHECK(window->tree.count == 4, 304, "отказы не оставили виджетов");
+
+	/* Императивный путь того же свойства: set_font_size -> get_font_size,
+	 * .font_size = 0 сбрасывает переопределение. */
+	CHECK(forma_widget_set_font_size(small, 32.0f), 305, "imperative set");
+	CHECK(forma_widget_get_font_size(small) == 32.0f, 306, "get 32");
+	CHECK(forma_test_variant_count(window) == 2, 307, "новый размер — новая запись");
+	CHECK(forma_widget_set_font_size(small, 0.0f), 308, "reset 0");
+	CHECK(forma_widget_get_font_size(small) == 0.0f, 309, "get 0 после reset");
+	CHECK(forma_widget_set_font_size(small, -5.0f) == false, 310, "отрицательный отклонён");
+	CHECK(forma_widget_set_font_size(NULL, 10.0f) == false, 311, "NULL отклонён");
+	CHECK(forma_widget_get_font_size(NULL) == 0.0f, 312, "get NULL");
+
+	/* forma_widget_set_font сбрасывает локальный размер: переопределение
+	 * было привязано к прежней базе. */
+	CHECK(forma_widget_set_font_size(big, 20.0f), 313, "set 20");
+	CHECK(forma_widget_set_font(big, base), 314, "set_font");
+	CHECK(forma_widget_get_font_size(big) == 0.0f, 315, "set_font сбросил font_size");
+	CHECK(forma_widget_get_font(big) == base, 316, "font установлен");
+
+	/* Порядок в декларативном узле: .font применяется до .font_size —
+	 * узел с обоими полями получает variant от своего font. */
+	FormaFont *other = forma_font_load(window, "fonts/sharetech.otf", 40.0f);
+	CHECK(other != NULL, 317, "load второй font");
+	FormaWidget *both = NULL;
+	result = forma_ui_add(root, FUI_LABEL(
+		.text = "Both", .font = other, .font_size = 12.0f, .out = &both));
+	CHECK(forma_ui_ok(result) && both != NULL, 318, "font + font_size");
+	CHECK(forma_widget_get_font(both) == other, 319, "font узла");
+	CHECK(forma_widget_get_font_size(both) == 12.0f, 320, "font_size узла");
+	/* 4 записи: (base,24), (base,32) — reset-0 сбрасывает только override,
+	 * запись остаётся до destroy шрифта, (base,20), (other,12). */
+	CHECK(forma_test_variant_count(window) == 4, 321, "вариант от другого base");
+
+	/* Чистка кэша при удалении шрифта: записи с участием base удаляются. */
+	CHECK(forma_font_destroy(other), 322, "destroy другого font");
+	CHECK(forma_test_variant_count(window) == 3, 323, "записи с base=other вычищены");
 
 	forma_window_destroy(window);
 	return 0;
@@ -1327,6 +1458,8 @@ int main(void) {
 		{"recycler", test_recycler},
 		{"dispatch_rejected", test_dispatch_rejected},
 		{"font_property", test_font_property},
+		{"defaults_and_explicit_zeros", test_defaults_and_explicit_zeros},
+		{"font_size_property", test_font_size_property},
 		{"error_name", test_error_name}
 	};
 

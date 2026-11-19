@@ -160,7 +160,7 @@
                             <dt id="v-FORMA_SIZE_AUTO"><code>FORMA_SIZE_AUTO</code></dt><dd>Размер по содержимому (intrinsic-размер): для Label и Button — ширина и высота текста с padding; для Box — сумма детей по главной оси и максимум по поперечной, плюс spacing и padding; для Float — максимум ширин и максимум высот детей плюс <code>2·padding</code> (его координаты детей в измерении не участвуют). В Box по главной оси AUTO резервирует ровно измеряемую величину; по поперечной — виджет получает собственную ширину и центрируется, если для него не задана позиция.</dd>
                             <dt id="v-FORMA_SIZE_FILL"><code>FORMA_SIZE_FILL</code></dt><dd>Занять свободное место. Смысл зависит от оси и контейнера: в Box по главной оси FILL делит <em>положительный</em> остаток между всеми FILL-детьми пропорционально их <a href="api-widget.html#forma_widget_set_weight">весам</a> (по умолчанию 1 — поровну), а если остатка нет, размер становится 0; по поперечной оси FILL забирает всю поперечную область. В Float FILL по любой оси равен всей доступной области контейнера и не уменьшается координатой ребёнка — позиция только сдвигает прямоугольник, при необходимости за clip. Корневой контейнер Window получает всю клиентскую область независимо от его <code>width</code>/<code>height</code>.</dd>
                             <dt id="v-FORMA_SIZE_FIXED"><code>FORMA_SIZE_FIXED</code></dt><dd>Фиксированный размер в логических GUI-пикселях из поля <code>value</code>. Допущены конечные значения <code>≥ 0</code>; отрицательное или бесконечное значение делает конфигурацию недопустимой.</dd>
-                            <dt id="v-FORMA_SIZE_PERCENT"><code>FORMA_SIZE_PERCENT</code></dt><dd>Доля доступной области контейнера по этой оси: <code>value · A</code>, где <code>A</code> — доступный размер (у Box по главной оси — область до вычета содержимого, по поперечной — поперечная область минус margin'ы ребёнка, в Float — вся внутренняя область). Диапазон сверху не навязан: <code>1.5</code> — полторы области; отрицательная доля недопустима (<code>value ≥ 0</code>, как у <code>FIXED</code> — <code>forma_validate_internal.h:18-28</code>). При измерении виджет вносит 0 в intrinsic-размер родителя — как FILL. Ограничения <code>min</code>/<code>max</code> применяются после вычисления доли. Веса не действуют: это не FILL-ребёнок.</dd>
+                            <dt id="v-FORMA_SIZE_PERCENT"><code>FORMA_SIZE_PERCENT</code></dt><dd>Доля доступной области контейнера по этой оси: <code>value · A</code>, где <code>A</code> — доступный размер (у Box по главной оси — область до вычета содержимого, по поперечной — поперечная область, в Float — вся внутренняя область). Диапазон сверху не навязан: <code>1.5</code> — полторы области; отрицательная доля недопустима (<code>value ≥ 0</code>, как у <code>FIXED</code> — <code>forma_validate_internal.h:18-28</code>). При измерении виджет вносит 0 в intrinsic-размер родителя — как FILL. Ограничения <code>min</code>/<code>max</code> применяются после вычисления доли. Веса не действуют: это не FILL-ребёнок.</dd>
                         </dl>
                     </article>
                     <article class="type-entry" id="t-FormaPosMode" data-search="FormaPosMode PX PERCENT CENTER END forma_pos_px forma_pos_percent forma_pos_center forma_pos_end">
@@ -319,7 +319,7 @@
                     </article>
                     <article class="type-entry" id="t-FormaUIKind" data-search="FormaUIKind FORMA_UI_BOX FORMA_UI_LABEL FORMA_UI_BUTTON FORMA_UI_COMPONENT FUI вид узла декларативный">
                         <h4><a href="#t-FormaUIKind">FormaUIKind</a> <span class="badge">enum</span></h4>
-                        <p>Вид узла декларативного описания (<a href="#t-FormaUINode">FormaUINode.kind</a>). Каждому значению соответствует своя конфигурация в union и свой макрос <code>FUI_*</code>; COMPONENT строит содержимое через <a href="#t-FormaUIComponent">компонент-функцию</a>, а не через конфигурацию виджета.</p>
+                        <p>Вид узла декларативного описания (<a href="#t-FormaUINode">FormaUINode.kind</a>). Каждому значению соответствует свой дескриптор <code>FormaUI&lt;Kind&gt;Node</code> в union и свой макрос <code>FUI_*</code>; COMPONENT строит содержимое через <a href="#t-FormaUIComponent">компонент-функцию</a>, а не через дескриптор виджета.</p>
                         <dl class="api-details">
                             <dt id="v-FORMA_UI_NONE"><code>FORMA_UI_NONE</code></dt><dd>Не указан. В <a href="#t-FormaUIResult">FormaUIResult.kind</a> означает «вне контекста ошибки» (например, отказ по NULL-аргументам).</dd>
                             <dt id="v-FORMA_UI_BOX"><code>FORMA_UI_BOX</code></dt><dd>Контейнер <a href="containers.html#widget-box">Box</a> (<code>.box</code>, макрос <code>FUI_BOX</code>). Единственный допустимый корень <a href="api-declarative.html#forma_ui_build">forma_ui_build</a> вместе с FLOAT.</dd>
@@ -346,7 +346,7 @@
                             <dt id="v-FORMA_UI_ERR_NULL"><code>FORMA_UI_ERR_NULL</code></dt><dd>NULL window/parent/node либо конфигурация вызова; <code>kind</code> результата — <a href="#v-FORMA_UI_NONE">FORMA_UI_NONE</a>.</dd>
                             <dt id="v-FORMA_UI_ERR_KIND"><code>FORMA_UI_ERR_KIND</code></dt><dd>Неизвестное значение <a href="#t-FormaUIKind">FormaUIKind</a> (не результат ни одного макроса <code>FUI_*</code>).</dd>
                             <dt id="v-FORMA_UI_ERR_CONFIG_MISSING"><code>FORMA_UI_ERR_CONFIG_MISSING</code></dt><dd>Для kind не задана конфигурация: узел без поля <code>.box</code>/<code>.label</code>/… или компонент без <code>build</code>.</dd>
-                            <dt id="v-FORMA_UI_ERR_PROPERTY"><code>FORMA_UI_ERR_PROPERTY</code></dt><dd>Свойство узла отклонено setter'ом: <code>weight ≤ 0</code> или не число, отрицательный или нечисловой <code>margin</code>, нечисловая <code>pos_x</code>/<code>pos_y</code>, <code>font</code> чужого Window.</dd>
+                            <dt id="v-FORMA_UI_ERR_PROPERTY"><code>FORMA_UI_ERR_PROPERTY</code></dt><dd>Свойство узла отклонено setter'ом: <code>weight ≤ 0</code> или не число, нечисловая <code>pos_x</code>/<code>pos_y</code>, <code>font</code> чужого Window.</dd>
                             <dt id="v-FORMA_UI_ERR_CREATE"><code>FORMA_UI_ERR_CREATE</code></dt><dd>Конструктор виджета вернул NULL: OOM или невалидная конфигурация (например, недопустимое имя). Частично построенное поддерево откатывается вызывающей функцией.</dd>
                             <dt id="v-FORMA_UI_ERR_ADD"><code>FORMA_UI_ERR_ADD</code></dt><dd><a href="api-widget.html#forma_widget_add">forma_widget_add</a> отклонил добавление: parent не принимает детей, виджет уже в дереве — либо вызов сделан во время dispatch событий (см. <a href="api-declarative.html#forma_ui_add">forma_ui_add</a>).</dd>
                             <dt id="v-FORMA_UI_ERR_EVENT"><code>FORMA_UI_ERR_EVENT</code></dt><dd>Подписка <code>.events</code> отклонена (нехватка памяти).</dd>
@@ -385,7 +385,7 @@
                             <dt id="v-FORMA_BOX_JUSTIFY_SPACE_BETWEEN"><code>FORMA_BOX_JUSTIFY_SPACE_BETWEEN</code></dt><dd>Свободное место делится на равные промежутки <em>между</em> детьми; перед первым и после последнего промежутка нет. При одном ребёнке ведёт себя как START.</dd>
                             <dt id="v-FORMA_BOX_JUSTIFY_SPACE_EVENLY"><code>FORMA_BOX_JUSTIFY_SPACE_EVENLY</code></dt><dd>Свободное место делится на <code>n + 1</code> равных промежутков — в том числе перед первым и после последнего ребёнка.</dd>
                         </dl>
-                        <p>Свободное место считается после вычета содержимого (размеров детей, их <a href="api-widget.html#forma_widget_set_margin">margin</a> и <code>spacing</code>) и существует только при положительном остатке: режимы <a href="#v-FORMA_SIZE_FILL">FILL</a>-детей по главной оси и переполнение (дефицит) не оставляют места, и justify не действует. Подсвеченный вариант не влияет на поперечную ось — там работают позиционные hint'ы. Пространство между детьми добавляется к <code>spacing</code> и учитывается в раскладке, но не меняет intrinsic-размер Box.</p>
+                        <p>Свободное место считается после вычета содержимого (размеров детей, их <code>spacing</code>) и существует только при положительном остатке: режимы <a href="#v-FORMA_SIZE_FILL">FILL</a>-детей по главной оси и переполнение (дефицит) не оставляют места, и justify не действует. Подсвеченный вариант не влияет на поперечную ось — там работают позиционные hint'ы. Пространство между детьми добавляется к <code>spacing</code> и учитывается в раскладке, но не меняет intrinsic-размер Box.</p>
                     </article>
                     <article class="type-entry" id="t-FormaBoxJustifyValue" data-search="FormaBoxJustifyValue forma_box_justify justify">
                         <h4><a href="#t-FormaBoxJustifyValue">FormaBoxJustifyValue</a> <span class="badge">value type</span></h4>
@@ -593,6 +593,27 @@
                             <dt id="v-FORMA_FLASH_UNTIL_FOCUSED"><code>FORMA_FLASH_UNTIL_FOCUSED</code></dt><dd>Мигание до получения окном фокуса.</dd>
                         </dl>
                     </article>
+                    <article class="type-entry" id="t-FormaTooltipStyle" data-search="FormaTooltipStyle стиль tooltip подсказка background text_color font font_size padding radius max_width delay_ms">
+                        <h4><a href="#t-FormaTooltipStyle">FormaTooltipStyle</a> <span class="badge">value type</span></h4>
+                        <pre><code>typedef struct {
+    bool forma_reserved;
+
+    FormaColor background;
+    FormaColor text_color;
+    FormaFont *font;
+    FormaMetric font_size;
+    FormaMetric padding;
+    FormaMetric radius;
+    FormaMetric max_width;
+    FormaMetric delay_ms;
+} FormaTooltipStyle;</code></pre>
+                        <dl class="api-details">
+                            <dt>Назначение</dt><dd>Стиль tooltip уровня Window для <a href="api-window.html#forma_window_set_tooltip_style">forma_window_set_tooltip_style</a>: один стиль на окно, per-widget переопределений нет. Tooltip задаётся виджету как текст — <a href="api-widget.html#forma_widget_set_tooltip">forma_widget_set_tooltip</a>.</dd>
+                            <dt>Панель</dt><dd><code>background</code> — unset → <code>forma_rgb(38, 38, 38)</code>; <code>text_color</code> — unset → <code>forma_rgb(235, 235, 235)</code>; <code>padding</code> — unset → 6; <code>radius</code> — unset → 3; <code>max_width</code> — unset → 280, текст шире переносится на несколько строк.</dd>
+                            <dt>Шрифт и задержка</dt><dd><code>font</code> — NULL → default font окна; <code>font_size</code> — unset/0 → собственный размер font; <code>delay_ms</code> — unset → 500, задержка между наведением и показом панели.</dd>
+                        </dl>
+                        <p class="see-also">Удобен макрос <a href="#c-forma_tooltip_config">forma_tooltip_config(...)</a>. Полный контракт — <a href="api-window.html#header-forma_tooltip">forma_tooltip.h</a>.</p>
+                    </article>
                     <article class="type-entry" id="t-FormaFileDialogKind" data-search="FormaFileDialogKind диалог open save open_folder выбор файла">
                         <h4><a href="#t-FormaFileDialogKind">FormaFileDialogKind</a> <span class="badge">enum</span></h4>
                         <p>Режим нативного диалога выбора (<a href="configurations.html#file-dialog-config">FormaFileDialogConfig.kind</a>). Значения:</p>
@@ -742,41 +763,34 @@
                             <dt>Порядок</dt><dd>Порядок <code>items</code> — порядок добавления детей: в Box он задаёт место в раскладке, в FloatLayout — порядок обхода.</dd>
                         </dl>
                     </article>
-                    <article class="type-entry" id="t-FormaUINode" data-search="FormaUINode узел дескриптор FUI_BOX FUI_LABEL out events pos_x pos_y weight margin font">
+                    <article class="type-entry" id="t-FormaUINode" data-search="FormaUINode узел дескриптор FUI_BOX FUI_LABEL out events pos_x pos_y weight font font_size children">
                         <h4><a href="#t-FormaUINode">FormaUINode</a> <span class="badge">value type</span></h4>
                         <pre><code>struct FormaUINode {
     FormaUIKind kind;
     union {
-        const FormaBoxConfig *box;
-        const FormaFloatConfig *fbox;
-        const FormaLabelConfig *label;
-        const FormaButtonConfig *button;
-        const FormaInputConfig *input;
-        const FormaCheckboxConfig *checkbox;
-        const FormaSwitchConfig *switch_cfg;
-        const FormaSliderConfig *slider;
-        const FormaSpinnerConfig *spinner;
-        const FormaProgressConfig *progress;
-        const FormaImageConfig *image;
-        const FormaSeparatorConfig *separator;
-        const FormaRecyclerConfig *recycler;
-        const FormaUIComponent *component;
+        const FormaUIBoxNode *box;
+        const FormaUIFloatNode *fbox;
+        const FormaUILabelNode *label;
+        const FormaUIButtonNode *button;
+        const FormaUIInputNode *input;
+        const FormaUICheckboxNode *checkbox;
+        const FormaUISwitchNode *switch_cfg;
+        const FormaUISliderNode *slider;
+        const FormaUISpinnerNode *spinner;
+        const FormaUIProgressNode *progress;
+        const FormaUIImageNode *image;
+        const FormaUISeparatorNode *separator;
+        const FormaUIRecyclerNode *recycler;
+        const FormaUIComponentNode *component;
     };
-    const FormaUIChildren *children;
-    const FormaUIEvents *events;
-    FormaWidget **out;
-    FormaPos pos_x;
-    FormaPos pos_y;
-    float weight;
-    float margin;
-    FormaFont *font;
 };</code></pre>
                         <dl class="api-details">
-                            <dt>Что это</dt><dd>Временный дескриптор одного узла; создаётся макросами <code>FUI_*</code> как указатель на составной литерал. Конфигурация выбирается по <code>kind</code> через union — несовпадение типа конфигурации и kind ловится компилятором.</dd>
-                            <dt>Порядок материализации</dt><dd>Создание виджета, добавление под parent, <code>pos_x</code>/<code>pos_y</code> (unset — не менять), <code>weight</code> (0 — не менять; ≤ 0 отклоняется), <code>margin</code> (0 — не менять; отрицательный — отказ), <code>font</code> (NULL — не менять; font чужого Window — отказ), подписки <code>.events</code>, заполнение <code>.out</code>, затем дети.</dd>
-                            <dt>.font</dt><dd>Шрифт узла: применяется <a href="api-widget.html#forma_widget_set_font">forma_widget_set_font</a> после создания виджета. NULL — не менять (виджет остаётся на шрифте Window). Наследования от контейнеров нет: font действует только на сам виджет узла, children назначают шрифт собственными <code>.font</code>. Для узла FORMA_UI_COMPONENT узловые свойства, включая font, не применяются — компонент строит содержимое своими дескрипторами.</dd>
+                            <dt>Что это</dt><dd>Временная обёртка одного узла; создаётся макросами <code>FUI_*</code> как указатель на составной литерал. Вид описания выбирается по <code>kind</code> через union — несовпадение типа дескриптора и kind ловится компилятором. Сами свойства лежат в дескрипторе вида <code>FormaUI&lt;Kind&gt;Node</code>: плоский список полей — зеркало соответствующей конфигурации (<code>FormaLabelConfig</code> для <code>FormaUILabelNode</code> и т.д., те же имена, типы и порядок) плюс универсальные узловые поля <code>children/events/out/pos_x/pos_y/weight/font/font_size</code>. Нулевая инициализация неуказанных полей даёт дефолты нулевого config императивного API; явные нули сохраняются set-флагами.</dd>
+                            <dt>Порядок материализации узла</dt><dd>Создание виджета (поля конфигурации), добавление под parent, <code>pos_x</code>/<code>pos_y</code> (unset — не менять), <code>weight</code> (0 — не менять; ≤ 0 отклоняется), <code>font</code> (NULL — не менять; font чужого Window — отказ), <code>font_size</code> (0 — не менять; иначе локальное переопределение размера), подписки <code>.events</code>, заполнение <code>.out</code>, затем дети.</dd>
+                            <dt>.font</dt><dd>Шрифт узла: применяется <a href="api-widget.html#forma_widget_set_font">forma_widget_set_font</a> после создания виджета. NULL — не менять (виджет остаётся на шрифте Window). Наследования от контейнеров нет: font действует только на сам виджет узла, children назначают шрифт собственными <code>.font</code>. Применяется до <code>.font_size</code>: размер варианта считается от назначенного шрифта.</dd>
+                            <dt>.font_size</dt><dd>Локальный размер текста узла: <a href="api-widget.html#forma_widget_set_font_size">forma_widget_set_font_size</a>. 0 — не менять; конечное &gt; 0 — переопределение размера конкретного виджета без <a href="api-media.html#forma_font_set_size">forma_font_set_size</a> и перестроения атласа (кэшированный вариант того же шрифта; варианты освобождаются с окном).</dd>
                             <dt>.out</dt><dd>Выходной указатель: после успешной материализации узла <code>*out</code> получает виджет. При отказе сборки все заполненные <code>.out</code> описанного дерева очищаются в NULL. Указатель обязан оставаться валидным до завершения вызова build/add/popup.</dd>
-                            <dt>Время жизни</dt><dd>Валиден до конца вызывающего выражения/блока; build/add/popup завершают чтение до возврата. Хранить указатели на дескрипторы дольше запрещено. Строки <code>text</code>/<code>name</code> в конфигурациях не копируются — по правилам соответствующих конфигураций.</dd>
+                            <dt>Время жизни</dt><dd>Валиден до конца вызывающего блока; build/add/popup завершают чтение до возврата. Хранить указатели на дескрипторы дольше запрещено. Строки <code>text</code>/<code>name</code> копируются конструкторами виджетов по общим правилам императивного API.</dd>
                         </dl>
                     </article>
                     <h3 id="types-macros">Макросы конфигураций</h3>
@@ -789,7 +803,7 @@
                         <li>Конфигурации виджетов копируются: виджет не хранит указатель на <code>FormaXConfig</code>.</li>
                         <li>У RecyclerView та же форма: <code>forma_recycler_config(...)</code> — адрес литерала <code>FormaRecyclerConfig</code>.</li>
                     </ul>
-                    <p>Макросы декларативного слоя <code>FUI_BOX</code>, <code>FUI_FLOAT</code>, <code>FUI_LABEL</code>, <code>FUI_BUTTON</code>, <code>FUI_INPUT</code>, <code>FUI_CHECKBOX</code>, <code>FUI_SWITCH</code>, <code>FUI_SLIDER</code>, <code>FUI_SPINNER</code>, <code>FUI_PROGRESS</code>, <code>FUI_IMAGE</code>, <code>FUI_SEPARATOR</code>, <code>FUI_RECYCLER</code>, <code>FUI_COMPONENT</code> и <code>FUI_CHILDREN</code> устроены иначе: они раскрываются в адрес литерала <a href="#t-FormaUINode">FormaUINode</a> и инжектируют только <code>kind</code> — конфигурация виджета задаётся отдельным полем (<code>.box = forma_box_config(...)</code> и т.д.), поэтому узловые свойства (<code>.out</code>, <code>.events</code>, <code>.weight</code>…) записываются в том же списке инициализаторов. Подробности — <a href="declarative.html">в руководстве по декларативному UI</a>.</p>
+                    <p>Макросы декларативного слоя <code>FUI_BOX</code>, <code>FUI_FLOAT</code>, <code>FUI_LABEL</code>, <code>FUI_BUTTON</code>, <code>FUI_INPUT</code>, <code>FUI_CHECKBOX</code>, <code>FUI_SWITCH</code>, <code>FUI_SLIDER</code>, <code>FUI_SPINNER</code>, <code>FUI_PROGRESS</code>, <code>FUI_IMAGE</code>, <code>FUI_SEPARATOR</code>, <code>FUI_RECYCLER</code>, <code>FUI_COMPONENT</code> и <code>FUI_CHILDREN</code> устроены иначе: они раскрываются в адрес литерала <a href="#t-FormaUINode">FormaUINode</a> и инжектируют только <code>kind</code> и адрес дескриптора вида — остальное единый плоский designated-список: поля соответствующей <code>forma_*_config</code> плюс узловые свойства (<code>.out</code>, <code>.events</code>, <code>.weight</code>…). Подробности и таблица миграции — <a href="declarative.html">в руководстве по декларативному UI</a>.</p>
                     <h3 id="types-callbacks">Обработчики событий</h3>
                     <p>Все семь типов-обработчиков вызываются изнутри <a href="api-window.html#forma_window_render">forma_window_render</a>, в середине кадра. Назначаются они при <code>create</code> через поля конфигурации, а после создания меняются только отдельными <code>*_set_on_*</code>:</p>
                     <table><thead><tr><th>Тип</th><th>Кто вызывает</th><th>Когда</th><th>Что в аргументах</th></tr></thead><tbody>
@@ -850,6 +864,7 @@
                         <dt id="c-FORMA_EVENT_DRAG_THRESHOLD"><code>FORMA_EVENT_DRAG_THRESHOLD</code></dt><dd><code>4.0f</code> — евклидово расстояние в logical space от точки MOUSE_DOWN, по превышении которого потенциальный drag становится <a href="#v-FORMA_EVENT_DRAG_START">DRAG_START</a> (строгое превышение: расстояние, равное порогу, drag не начинает). Порог задан в тех же координатах, что и события, поэтому не зависит от ui_scale и физического размера окна; обычное нажатие с микродвижениями мыши drag не порождает.</dd>
                         <dt id="c-forma_file_dialog_config"><code>forma_file_dialog_config(...)</code></dt><dd>Макрос, а не функция: раскрывается в адрес составного литерала <code>&amp;(FormaFileDialogConfig){__VA_ARGS__}</code> для <a href="api-system.html#forma_window_show_file_dialog">forma_window_show_file_dialog</a> (в C++ — <code>static_cast</code>-вариант с тем же смыслом). Временная жизнь литерала ограничена полным выражением, поэтому макрос уместно передавать прямо в аргументы; конфигурация копируется при вызове.</dd>
                         <dt id="c-forma_tray_config"><code>forma_tray_config(...)</code></dt><dd>Макрос, а не функция: раскрывается в адрес составного литерала <code>&amp;(FormaTrayConfig){__VA_ARGS__}</code> для <a href="api-system.html#forma_window_tray_create">forma_window_tray_create</a>. Временная жизнь литерала ограничена полным выражением: пункты (<code>FormaTrayEntryConfig</code>) удобно передавать массивом-литералом внутри того же вызова; строки SDL копирует при создании.</dd>
+                        <dt id="c-forma_tooltip_config"><code>forma_tooltip_config(...)</code></dt><dd>Макрос, а не функция: раскрывается в адрес составного литерала <code>&amp;(FormaTooltipStyle){ .forma_reserved = false, __VA_ARGS__ }</code> для <a href="api-window.html#forma_window_set_tooltip_style">forma_window_set_tooltip_style</a>. Временная жизнь литерала ограничена полным выражением, поэтому макрос уместно передавать прямо в аргументы; поля значений копируются при вызове.</dd>
                     </dl>
                 <article class="declaration-group" id="decl-forma_api" data-search="forma_api.h types structures enum macros"><h3><code>forma_api.h</code></h3>
 <pre><code>#define FORMA_COUNT_OF(array) (sizeof(array) / sizeof((array)[0]))</code></pre>

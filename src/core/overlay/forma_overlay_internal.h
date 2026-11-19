@@ -56,6 +56,10 @@ typedef struct FormaOverlay {
 	bool resolved_valid;
 	bool open;
 	bool pending_remove;
+	/* Tooltip-режим (forma_tooltip): панель прозрачна для ввода — подложка
+	 * (id==0 BLOCKED-регион) не добавляется, traversal контента не
+	 * регистрирует hit-регионы. Обычные overlay (popup) не выставляют. */
+	bool non_interactive;
 } FormaOverlay;
 
 /* Отложенное освобождение userdata render-фазы: компонент уничтожен из
@@ -108,6 +112,11 @@ bool forma_overlay_set_anchor(FormaOverlayManager *manager, FormaOverlayId id, F
 bool forma_overlay_set_area(FormaOverlayManager *manager, FormaOverlayId id, FormaObjectId area_id);
 bool forma_overlay_set_style_callbacks(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayStyleFn before_begin, FormaOverlayStyleFn after_end);
 bool forma_overlay_set_flags(FormaOverlayManager *manager, FormaOverlayId id, unsigned flags);
+/* Tooltip-режим панели: без подложки и без hit-регионов контента. */
+bool forma_overlay_set_non_interactive(FormaOverlayManager *manager, FormaOverlayId id, bool value);
+/* Переносит overlay в хвост списка рендера: рисуется последним (topmost).
+ * Порядок order_seq (гейтинг) не меняется. */
+bool forma_overlay_promote(FormaOverlayManager *manager, FormaOverlayId id);
 bool forma_overlay_get_resolved_bounds(const FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds *bounds);
 bool forma_overlay_pointer_blocked(const FormaWindow *window, float x, float y);
 /* Открыт ли overlay с данным owner_id (content-хост popup). */
@@ -125,6 +134,13 @@ bool forma_overlay_is_topmost_open(const FormaOverlayManager *manager, FormaOver
  */
 bool forma_overlay_input_blocked_for(const FormaWindow *window, FormaObjectId widget_id, float x, float y);
 void forma_overlay_capture_anchor(FormaOverlayManager *manager, FormaObjectId widget_id, FormaOverlayBounds bounds, bool visible);
+/*
+ * Универсальный fit панели в прямоугольник области (flip у края, кламп
+ * внутрь, ужим размера): preferred.x/y — предпочтительный origin. Общий
+ * механизм place_in_area (не-anchor путь) и tooltip (позиция у курсора
+ * против границ окна).
+ */
+FormaOverlayBounds forma_overlay_place_in_rect(FormaOverlayBounds preferred, float width, float height, FormaOverlayBounds area);
 /* Backfill границ anchor вне traversal: помечает anchor_seen, чтобы
  * render того же кадра не закрыл панель по !anchor_seen. */
 bool forma_overlay_apply_anchor_bounds(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds bounds);
@@ -132,6 +148,13 @@ bool forma_overlay_apply_anchor_bounds(FormaOverlayManager *manager, FormaOverla
 bool forma_overlay_apply_area_bounds(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds bounds);
 void forma_overlay_on_widget_destroy(FormaOverlayManager *manager, FormaObjectId widget_id);
 void forma_overlay_render(FormaWindow *window, struct nk_context *nk);
+/*
+ * Общий render-хелпер content-поддерева overlay (popup, tooltip): layout
+ * space канвас + forma_widget_visit_subtree по id. Popup дополнительно
+ * управляет modal-щитом и фокусом; неинтерактивный tooltip окружает вызов
+ * подавлением регистрации hit-регионов (window->suppress_hit_regions).
+ */
+void forma_overlay_render_content(FormaWindow *window, struct nk_context *nk, FormaObjectId content_id);
 void forma_overlay_defer_free(FormaOverlayManager *manager, void *object, void (*destructor)(void *));
 /* OOM-инъекция тестами: подмена realloc роста очереди deferred-free
  * (D12 - отказ расширения не должен терять объект; см. spill-буфер).

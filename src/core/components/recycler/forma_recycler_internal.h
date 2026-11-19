@@ -86,4 +86,13 @@ typedef struct {
 	bool destroy_requested;
 } FormaRecycler;
 
+/*
+ * Пересчёт геометрии recycler'ов окна после смены метрик шрифтов
+ * (forma_font_set_size/load → fonts_metrics_dirty): prefix/positions
+ * перечитываются через height_fn, rebind не выполняется. Вызывается из
+ * drain-фазы forma_window_render; set_size из height_fn отклоняется
+ * begin_mutation и переносится на следующий кадр.
+ */
+void forma_recycler_font_metrics_changed(FormaWindow *window);
+
 #endif

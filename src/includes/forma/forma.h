@@ -27,6 +27,7 @@
 #include "forma_spinner.h"
 #include "forma_recycler.h"
 #include "forma_popup.h"
+#include "forma_tooltip.h"
 #include "forma_ui.h"
 
 #endif

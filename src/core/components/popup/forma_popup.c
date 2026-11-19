@@ -126,11 +126,7 @@ void forma_popup_render(FormaWindow *window, struct nk_context *nk, void *userda
 		window->focus.order_count = 0;
 	}
 
-	struct nk_rect region = nk_window_get_content_region(nk);
-	nk_layout_space_begin(nk, NK_STATIC, region.h, 1);
-	nk_layout_space_push(nk, nk_rect(0.0f, 0.0f, region.w, region.h));
-	forma_widget_visit_subtree(&window->tree, content, nk);
-	nk_layout_space_end(nk);
+	forma_overlay_render_content(window, nk, popup->content_id);
 }
 
 /* Unlink из реестра окна; идемпотентен: popup вне реестра — no-op. Нужен

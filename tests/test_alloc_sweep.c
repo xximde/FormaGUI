@@ -443,20 +443,20 @@ static int sweep_recover_recycler(FormaWindow *window) {
 /* ---------- сценарий C: forma_ui_build под отказом ---------- */
 
 static const FormaUINode *sweep_ui_root(void) {
-	static FormaLabelConfig label_cfg;
-	static FormaBoxConfig box_cfg;
+	static FormaUILabelNode label_cfg;
+	static FormaUIBoxNode box_cfg;
 	static FormaUINode labels[UI_LABELS];
 	static const FormaUINode *label_items[UI_LABELS];
 	static FormaUIChildren label_children;
 	static FormaUINode root;
 	static bool init;
 	if (!init) {
-		label_cfg = *forma_label_config(
-			.text = "ui row", .height = forma_size_fixed(20.0f));
-		box_cfg = *forma_box_config(
+		label_cfg = (FormaUILabelNode){
+			.text = "ui row", .height = forma_size_fixed(20.0f)};
+		box_cfg = (FormaUIBoxNode){
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f));
+			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)};
 		for (size_t i = 0; i < UI_LABELS; i++) {
 			labels[i].kind = FORMA_UI_LABEL;
 			labels[i].label = &label_cfg;
@@ -466,7 +466,7 @@ static const FormaUINode *sweep_ui_root(void) {
 		label_children.count = UI_LABELS;
 		root.kind = FORMA_UI_BOX;
 		root.box = &box_cfg;
-		root.children = &label_children;
+		box_cfg.children = &label_children;
 		init = true;
 	}
 	return &root;

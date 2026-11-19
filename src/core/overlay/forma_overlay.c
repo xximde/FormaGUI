@@ -355,6 +355,31 @@ bool forma_overlay_set_flags(FormaOverlayManager *manager, FormaOverlayId id, un
 	return true;
 }
 
+bool forma_overlay_set_non_interactive(FormaOverlayManager *manager, FormaOverlayId id, bool value) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay) return false;
+	overlay->non_interactive = value;
+	return true;
+}
+
+/* Перенос в хвост списка рендера (head->next — порядок отрисовки). Соседи
+ * перелинковываются локально; tail всегда хвост. open_head и order_seq
+ * (гейтинг, topmost-Escape) не затрагиваются: порядок создания не равен
+ * порядку отрисовки, tooltip обязан быть topmost при любом возрасте. */
+bool forma_overlay_promote(FormaOverlayManager *manager, FormaOverlayId id) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay || manager->tail == overlay) return true;
+	FormaOverlay *previous = NULL;
+	for (FormaOverlay *node = manager->head; node != overlay; node = node->next) previous = node;
+	if (previous) previous->next = overlay->next;
+	else manager->head = overlay->next;
+	if (manager->tail) manager->tail->next = overlay;
+	else manager->head = overlay;
+	manager->tail = overlay;
+	overlay->next = NULL;
+	return true;
+}
+
 bool forma_overlay_get_resolved_bounds(const FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds *bounds) {
 	FormaOverlay *overlay = forma_overlay_find(manager, id);
 	if (!overlay || !overlay->open || !overlay->resolved_valid || !bounds) return false;
@@ -452,38 +477,68 @@ void forma_overlay_on_widget_destroy(FormaOverlayManager *manager, FormaObjectId
 	forma_overlay_collect(manager);
 }
 
+/* Универсальный fit: preferred origin флипается у края области (справа не
+ * влезает — слева от preferred, снизу — выше), клампится внутрь; размер
+ * ужимается до области. Общий механизм place_in_area (не-anchor путь) и
+ * tooltip (панель у курсора против границ окна). */
+FormaOverlayBounds forma_overlay_place_in_rect(FormaOverlayBounds preferred, float width, float height, FormaOverlayBounds area) {
+	if (width > area.width) width = area.width;
+	if (height > area.height) height = area.height;
+	float x = preferred.x;
+	float y = preferred.y;
+	if (x + width > area.x + area.width) x = preferred.x - width;
+	if (y + height > area.y + area.height) y = preferred.y - height;
+	if (x < area.x) x = area.x;
+	if (x > area.x + area.width - width) x = area.x + area.width - width;
+	if (y < area.y) y = area.y;
+	if (y > area.y + area.height - height) y = area.y + area.height - height;
+	return (FormaOverlayBounds){x, y, width, height};
+}
+
 /* Умное позиционирование панели в области area. Предпочтительный origin —
  * anchor-смещения (anchored) либо абсолютные bounds (context menu у точки
- * клика). У края области панель флипается (справа не влезает — слева от
- * точки/anchor, снизу — выше), затем клампится внутрь области; размер
- * ужимается до области (переполнение контента обслуживает scroll Box). */
+ * клика). Anchor-путь флипает относительно anchor-прямоугольника; не-anchor
+ * — универсальный fit preferred в область. Переполнение контента
+ * обслуживает scroll Box. */
 static FormaOverlayBounds forma_overlay_place_in_area(const FormaOverlay *overlay) {
 	const FormaOverlayBounds *area = &overlay->area_bounds;
 	const FormaOverlayBounds *b = &overlay->bounds;
 	float width = b->width;
 	float height = b->height;
-	if (width > area->width) width = area->width;
-	if (height > area->height) height = area->height;
-	float x;
-	float y;
 	if (overlay->anchor_id) {
-		x = overlay->anchor_bounds.x + b->x;
-		y = overlay->anchor_bounds.y + b->y;
+		width = width > area->width ? area->width : width;
+		height = height > area->height ? area->height : height;
+		float x = overlay->anchor_bounds.x + b->x;
+		float y = overlay->anchor_bounds.y + b->y;
 		if (x + width > area->x + area->width)
 			x = overlay->anchor_bounds.x + overlay->anchor_bounds.width - b->x - width;
 		if (y + height > area->y + area->height)
 			y = overlay->anchor_bounds.y + overlay->anchor_bounds.height - b->y - height;
-	} else {
-		x = b->x;
-		y = b->y;
-		if (x + width > area->x + area->width) x = b->x - width;
-		if (y + height > area->y + area->height) y = b->y - height;
+		if (x < area->x) x = area->x;
+		if (x > area->x + area->width - width) x = area->x + area->width - width;
+		if (y < area->y) y = area->y;
+		if (y > area->y + area->height - height) y = area->y + area->height - height;
+		return (FormaOverlayBounds){x, y, width, height};
 	}
-	if (x < area->x) x = area->x;
-	if (x > area->x + area->width - width) x = area->x + area->width - width;
-	if (y < area->y) y = area->y;
-	if (y > area->y + area->height - height) y = area->y + area->height - height;
-	return (FormaOverlayBounds){x, y, width, height};
+	return forma_overlay_place_in_rect(*b, width, height, *area);
+}
+
+/* Общий render-хелпер content-поддерева overlay (popup, tooltip): resolve
+ * виджета по id из owning FormaTree, layout space канвас на весь
+ * content-регион панели, traversal поддерева. Панель обязана иметь
+ * zero padding/border окна (style-колбэки), иначе content-регион
+ * разъезжается с hit-регионами и resolved bounds. */
+void forma_overlay_render_content(FormaWindow *window, struct nk_context *nk, FormaObjectId content_id) {
+	if (!window || !nk || !content_id) return;
+	FormaNodeIndex node = forma_tree_find(&window->tree, content_id);
+	if (node == FORMA_NODE_INVALID) return;
+	FormaWidget *content = forma_tree_widget(&window->tree, node);
+	if (!content) return;
+	struct nk_rect region = nk_window_get_content_region(nk);
+	nk_layout_space_begin(nk, NK_STATIC, region.h, 1);
+	nk_layout_space_push(nk, nk_rect(0.0f, 0.0f, region.w, region.h));
+	forma_widget_visit_subtree(&window->tree, content, nk);
+	nk_layout_space_end(nk);
 }
 
 void forma_overlay_render(FormaWindow *window, struct nk_context *nk) {
@@ -514,8 +569,11 @@ void forma_overlay_render(FormaWindow *window, struct nk_context *nk) {
 					/* Регион-подложка панели добавляется ДО render: регионы
 					 * контента (регистрируются traversal внутри render) ложатся
 					 * поверх и выигрывают hit-test; подложка перекрывает основное
-					 * дерево на площади панели, где контента нет. */
-					(void)forma_window_add_hit_region(window, bounds.x, bounds.y, bounds.width, bounds.height, false, 0);
+					 * дерево на площади панели, где контента нет. Неинтерактивным
+					 * панелям (tooltip) подложка не нужна: панель прозрачна для
+					 * ввода целиком. */
+					if (!overlay->non_interactive)
+						(void)forma_window_add_hit_region(window, bounds.x, bounds.y, bounds.width, bounds.height, false, 0);
 					if (overlay->before_begin) overlay->before_begin(window, nk, overlay->userdata);
 					if (nk_begin(nk, name, nk_rect(bounds.x, bounds.y, bounds.width, bounds.height), overlay->flags)) {
 						if (!overlay->pending_remove && overlay->open && !window->destroy_pending) overlay->render(window, nk, overlay->userdata);

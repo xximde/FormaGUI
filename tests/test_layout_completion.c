@@ -24,7 +24,7 @@ static bool region_close(const FormaPlatformHitRegion *r, float x, float y, floa
 
 /*
  * 0.9.2 justify: распределение положительного остатка главной оси между
- * margin-box'ами детей. Контент — три кнопки по 100, доступно 600, остаток 300.
+ * детьми. Контент — три кнопки по 100, доступно 600, остаток 300.
  * START (default) — прежнее поведение.
  */
 static int test_box_justify(void) {
@@ -153,74 +153,9 @@ static int test_box_weights(void) {
 }
 
 /*
- * 0.9.2 margin: внешние отступы child в Box. Главная ось — курсор начинает
- * margin box, rect смещён на верхний margin; поперечная — область сужается
- * на 2·margin, default-center сохраняет геометрический центр.
- */
-static int test_box_margin(void) {
-	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI box margin", .width = 800, .height = 600));
-	if (!window) return 10;
-
-	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
-	FormaWidget *a = forma_button_create(window, forma_button_config(
-		.text = "A", .width = forma_size_fixed(60.0f), .height = forma_size_fixed(60.0f)));
-	FormaWidget *b = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fixed(60.0f), .height = forma_size_fixed(60.0f)));
-	if (!root || !a || !b || !forma_window_set_root(window, root) ||
-		!forma_widget_add(root, a) || !forma_widget_add(root, b) ||
-		!forma_widget_set_margin(a, 10.0f) || !forma_widget_set_margin(b, 10.0f)) {
-		forma_window_destroy(window);
-		return 11;
-	}
-
-	int ok = 1;
-	forma_window_render(window);
-	if (window->hit_region_count != 3) ok = 0;
-	else {
-		/* y: 0+10, затем 10+60+10+10; x: центр (800-60)/2 = 370 — центр
-		 * суженной области (10..790) плюс margin даёт тот же центр. */
-		if (!region_is(&window->hit_regions[1], 370.0f, 10.0f, 60.0f, 60.0f)) ok = 0;
-		if (!region_is(&window->hit_regions[2], 370.0f, 90.0f, 60.0f, 60.0f)) ok = 0;
-	}
-	forma_window_destroy(window);
-
-	/* Горизонтальный Box: margin по главной оси — отступ слева, поперечная
-	 * ось (height) сужается. */
-	window = forma_window_create(forma_window_config(
-		.title = "FormaGUI box margin horizontal", .width = 800, .height = 600));
-	if (!window) return 12;
-	FormaWidget *hroot = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
-	FormaWidget *h = forma_button_create(window, forma_button_config(
-		.text = "H", .width = forma_size_fixed(50.0f), .height = forma_size_fixed(50.0f)));
-	if (!hroot || !h || !forma_window_set_root(window, hroot) || !forma_widget_add(hroot, h) ||
-		!forma_widget_set_margin(h, 15.0f)) {
-		forma_window_destroy(window);
-		return 13;
-	}
-	forma_window_render(window);
-	/* x: 0+15 (главная ось); y: центр (600-50)/2 = 275. */
-	if (window->hit_region_count != 2) ok = 0;
-	else if (!region_is(&window->hit_regions[1], 15.0f, 275.0f, 50.0f, 50.0f)) ok = 0;
-
-	/* Валидация API: margin конечный >= 0. */
-	if (forma_widget_set_margin(h, -0.5f) || forma_widget_set_margin(h, INFINITY) ||
-		forma_widget_set_margin(NULL, 1.0f)) ok = 0;
-	if (forma_widget_get_margin(h) != 15.0f || forma_widget_get_margin(NULL) != 0.0f) ok = 0;
-
-	forma_window_destroy(window);
-	return ok ? 0 : 15;
-}
-
-/*
  * 0.9.2 PERCENT-размеры: доля доступной области родителя по оси. В Box
- * главная ось — доля content-box (не fill-член), поперечная — доля области,
- * суженной margin. В FloatLayout — доля available области.
+ * главная ось — доля content-box (не fill-член), поперечная — доля content-box.
+ * В FloatLayout — доля available области.
  */
 static int test_percent_sizes(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
@@ -581,7 +516,7 @@ static int test_reorder_z_order(void) {
 }
 
 /*
- * 0.9.2 края: нехватка пространства с margin (overflow) и нулевой PERCENT
+ * 0.9.2 края: нехватка пространства (overflow) и нулевой PERCENT
  * (нулевые размеры не регистрируют hit-регион — см. forma_widget.c).
  */
 static int test_layout_edges(void) {
@@ -595,21 +530,20 @@ static int test_layout_edges(void) {
 		.scrollable = forma_bool(true)));
 	FormaWidget *big = forma_button_create(window, forma_button_config(
 		.text = "BIG", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(700.0f)));
-	if (!root || !big || !forma_window_set_root(window, root) ||
-		!forma_widget_add(root, big) || !forma_widget_set_margin(big, 50.0f)) {
+	if (!root || !big || !forma_window_set_root(window, root) || !forma_widget_add(root, big)) {
 		forma_window_destroy(window);
 		return 11;
 	}
 
 	int ok = 1;
-	/* 700 + 2·50 = 800 > 600: переполнение; rect с верхним margin, нижняя
-	 * часть клипится viewport'ом прокручиваемого Box (0..600). */
+	/* 700 > 600: переполнение; нижняя часть клипится viewport'ом
+	 * прокручиваемого Box (0..600). */
 	forma_window_render(window);
 	if (window->hit_region_count != 2) ok = 0;
 	else {
 		const FormaPlatformHitRegion *r = &window->hit_regions[1];
-		if (!region_is(r, 350.0f, 50.0f, 100.0f, 550.0f)) {
-			fprintf(stderr, "overflow margin: (%.2f,%.2f,%.2f,%.2f) expected (350,50,100,550)\n",
+		if (!region_is(r, 350.0f, 0.0f, 100.0f, 600.0f)) {
+			fprintf(stderr, "overflow: (%.2f,%.2f,%.2f,%.2f) expected (350,0,100,600)\n",
 				r->x, r->y, r->width, r->height);
 			ok = 0;
 		}
@@ -696,8 +630,8 @@ static int test_layout_resize(void) {
 
 /*
  * Шаг 4: взаимодействия новых механизмов. PERCENT/END участвуют в виртуальном
- * содержимом scrollable FloatLayout; margin входит в justify-остаток;
- * weighted FILL при дефиците даёт MIN_FLOOR (веса не применяются).
+ * содержимом scrollable FloatLayout; justify CENTER центрирует контент по
+ * остатку; weighted FILL при дефиците даёт MIN_FLOOR (веса не применяются).
  */
 static int test_layout_interactions(void) {
 	int ok = 1;
@@ -770,8 +704,8 @@ static int test_layout_interactions(void) {
 	}
 	forma_window_destroy(window);
 
-	/* margin входит в justify-остаток: CENTER, два child h=100 margin=20:
-	 * content 280, leftover 320, shift 160 -> y: 180 и 320. */
+	/* justify CENTER по остатку: два child h=100, spacing 0:
+	 * content 200, leftover 400, shift 200 -> y: 200 и 300. */
 	window = forma_window_create(forma_window_config(
 		.title = "FormaGUI interactions 3", .width = 800, .height = 600));
 	if (!window) return 14;
@@ -784,8 +718,7 @@ static int test_layout_interactions(void) {
 	FormaWidget *m2 = forma_button_create(window, forma_button_config(
 		.text = "M2", .width = forma_size_fill(), .height = forma_size_fixed(100.0f)));
 	if (!box || !m1 || !m2 || !forma_window_set_root(window, box) ||
-		!forma_widget_add(box, m1) || !forma_widget_add(box, m2) ||
-		!forma_widget_set_margin(m1, 20.0f) || !forma_widget_set_margin(m2, 20.0f)) {
+		!forma_widget_add(box, m1) || !forma_widget_add(box, m2)) {
 		forma_window_destroy(window);
 		return 15;
 	}
@@ -794,14 +727,14 @@ static int test_layout_interactions(void) {
 		fprintf(stderr, "sub3: count=%zu\n", window->hit_region_count);
 		ok = 0;
 	} else {
-		/* FILL по поперечной оси занимает inset (800 - 2·20 = 760) с x=20. */
-		if (!region_is(&window->hit_regions[1], 20.0f, 180.0f, 760.0f, 100.0f)) {
+		/* FILL по поперечной оси занимает content-box 800 с x=0. */
+		if (!region_is(&window->hit_regions[1], 0.0f, 200.0f, 800.0f, 100.0f)) {
 			fprintf(stderr, "sub3: r1 (%.2f,%.2f,%.2f,%.2f)\n",
 				window->hit_regions[1].x, window->hit_regions[1].y,
 				window->hit_regions[1].width, window->hit_regions[1].height);
 			ok = 0;
 		}
-		if (!region_is(&window->hit_regions[2], 20.0f, 320.0f, 760.0f, 100.0f)) {
+		if (!region_is(&window->hit_regions[2], 0.0f, 300.0f, 800.0f, 100.0f)) {
 			fprintf(stderr, "sub3: r2 (%.2f,%.2f,%.2f,%.2f)\n",
 				window->hit_regions[2].x, window->hit_regions[2].y,
 				window->hit_regions[2].width, window->hit_regions[2].height);
@@ -858,9 +791,6 @@ int main(void) {
 	status = test_box_weights();
 	if (status) return status;
 	printf("box weights: OK\n");
-	status = test_box_margin();
-	if (status) return status;
-	printf("box margin: OK\n");
 	status = test_percent_sizes();
 	if (status) return status;
 	printf("percent sizes: OK\n");

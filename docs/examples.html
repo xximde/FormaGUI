@@ -456,10 +456,10 @@ bool add_media(FormaWindow *window, FormaWidget *parent) {
     /* font и source принадлежат окну: освобождать их отдельно не нужно. */
     return true;
 }</code></pre>
-            <p>Размер шрифта задаётся в логических пикселях и растеризуется с учётом масштаба дисплея. Загрузка шрифтов (<code>forma_font.c:76</code>) и уничтожение шрифтов и изображений (<code>forma_font.c:133</code>, <code>forma_image.c:150</code>) во время кадра запрещены; <code>forma_image_load</code> такую проверку не выполняет (<a href="known-issues.html#image-load-phase-guard">известная проблема</a>). Неудачный <code>forma_font_destroy</code> оставляет объект действующим. Подробности — в <a href="resources-lifecycle.html#font-image-lifetime">времени жизни шрифтов и изображений</a>.</p>
+            <p>Размер шрифта задаётся в логических пикселях и растеризуется с учётом масштаба дисплея. Загрузка шрифтов (<code>forma_font.c:321</code>) и уничтожение шрифтов и изображений (<code>forma_font.c:413</code>, <code>forma_image.c:150</code>) во время кадра запрещены; <code>forma_image_load</code> такую проверку не выполняет (<a href="known-issues.html#image-load-phase-guard">известная проблема</a>). Изменение размера и покрытия шрифта внутри кадра разрешено и применяется отложенно; <code>forma_font_destroy</code> удаляет шрифт даже при неудачной перестройке атласа — действующий атлас остаётся прежним. Подробности — в <a href="resources-lifecycle.html#font-image-lifetime">времени жизни шрифтов и изображений</a>.</p>
 
             <h2 id="declarative-example">Декларативная сборка интерфейса</h2>
-            <p>Вся статическая иерархия собирается одним вызовом <code>forma_ui_build</code>: макросы <code>FUI_*</code> описывают узлы, конфигурация виджета — поле с именем вида узла, узловые свойства (<code>.out</code>, <code>.font</code>, <code>.weight</code>…) — в том же списке. Выходной указатель <code>.out</code> — главный доступ к построенным виджетам; при отказе сборки он очищается, и диагностика остаётся в <code>FormaUIResult</code>. Компоненты, <code>.events</code> и полный список свойств — в <a href="declarative.html">руководстве по декларативному UI</a>.</p>
+            <p>Вся статическая иерархия собирается одним вызовом <code>forma_ui_build</code>: макросы <code>FUI_*</code> описывают узлы плоским списком полей — те же имена, что у соответствующего <code>forma_*_config</code>; узловые свойства (<code>.out</code>, <code>.font_size</code>, <code>.weight</code>…) — в том же списке. Выходной указатель <code>.out</code> — главный доступ к построенным виджетам; при отказе сборки он очищается, и диагностика остаётся в <code>FormaUIResult</code>. Компоненты, <code>.events</code> и полный список свойств — в <a href="declarative.html">руководстве по декларативному UI</a>.</p>
             <pre><code>#include &lt;forma/forma.h&gt;
 
 int main(void) {
@@ -469,20 +469,19 @@ int main(void) {
 
     FormaWidget *title = NULL;
     FormaUIResult result = forma_ui_build(window, FUI_BOX(
-        .box = forma_box_config(
-            .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-            .padding = forma_metric(20.0f),
-            .spacing = forma_metric(12.0f),
-            .width = forma_size_fill(),
-            .height = forma_size_fill()),
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .padding = forma_metric(20.0f),
+        .spacing = forma_metric(12.0f),
+        .width = forma_size_fill(),
+        .height = forma_size_fill(),
         .children = FUI_CHILDREN(
             FUI_LABEL(
-                .label = forma_label_config(.text = "Настройки"),
+                .text = "Настройки", .font_size = 24.0f,
                 .out = &amp;title),
-            FUI_INPUT(.input = forma_input_config(
-                .text = "", .placeholder = "Ваше имя")),
-            FUI_CHECKBOX(.checkbox = forma_checkbox_config(
-                .width = forma_size_fill())))));
+            FUI_INPUT(
+                .text = "", .placeholder = "Ваше имя"),
+            FUI_CHECKBOX(
+                .width = forma_size_fill()))));
 
     if (!forma_ui_ok(result)) return 1;  /* result.error: код первого отказа */
     if (title) forma_label_set(title, forma_label_config(.text = "Настройки профиля"));

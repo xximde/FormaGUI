@@ -10,7 +10,7 @@
  * решением уравнения Σ clamp(level·w, min, max) = remaining; дополнительно
  * unconstrained-сценарий прогоняется в двух вариантах — чистом (точный путь)
  * и с фиктивным min, заставляющим бисекцию — размеры обязаны совпасть.
- * Root FILL×FILL, padding/spacing/margin = 0: remaining = ширина/высота root.
+ * Root FILL×FILL, padding/spacing = 0: remaining = ширина/высота root.
  */
 
 static FormaWindow *solver_window(const char *title) {

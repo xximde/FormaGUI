@@ -79,6 +79,8 @@ set(FORMA_TESTS_WHITEBOX
     test_event_semantics
     test_focus
     test_font_batch
+    test_font_ranges
+    test_font_resize
     test_gaussian_radius
     test_hit_region_oom
     test_hit_testing
@@ -126,6 +128,7 @@ set(FORMA_TESTS_WHITEBOX
     test_tree_tail
     test_text_buffer_churn
     test_text_ellipsize
+    test_tooltip
     test_ui
     test_widget_bounds
     test_widget_names
@@ -149,6 +152,18 @@ foreach(t IN LISTS FORMA_TESTS_WHITEBOX)
     add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     set_tests_properties(${t} PROPERTIES TIMEOUT 300)
 endforeach()
+
+# Tooltip ownership: жизненный цикл панели/observers/content-поддерева при
+# destroy владельца и окна — тот же протокол wrap-аллокатора, что у
+# test_popup_cleanup (живой счётчик аллокаций процесса).
+# Wrap-интерпозиция malloc несовместима с ASan-интерцептором (рекурсия в
+# pre-main → stack overflow), в санитайзерных конфигурациях отключается:
+# там детекцию утечек ведёт сам ASan.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC AND NOT CMAKE_C_FLAGS MATCHES "-fsanitize")
+    target_link_options(test_tooltip PRIVATE
+        "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
+        "-Wl,--wrap=realloc" "-Wl,--wrap=free")
+endif()
 
 # --- P1 §6: внешний доказательный воспроизводитель SDL3+GL ------------------
 # Бинарник линкует ТОЛЬКО SDL3 — ни одного TU FormaGUI. Жизненный цикл
@@ -297,6 +312,14 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
         "-Wl,--wrap=realloc" "-Wl,--wrap=free")
 endif()
 forma_copy_runtime_dlls(bench_forma)
+
+# --- FONT-04: замер стоимости покрытия Unicode-диапазонов. Ручной запуск
+# из корня репозитория, в CTest не регистрируется: времена зависят от машины.
+add_executable(bench_font_ranges bench_font_ranges.c)
+target_link_libraries(bench_font_ranges PRIVATE forma_test_instrumented)
+forma_target_flags(bench_font_ranges)
+forma_link_sanitizers(bench_font_ranges)
+forma_copy_runtime_dlls(bench_font_ranges)
 
 # --- Автономные Nuklear-тесты: только заголовок форка, без API FormaGUI ---
 

@@ -8,6 +8,8 @@
 
 #include "core/resources/forma_font_internal.h"
 #include "core/widgets/image/forma_image_internal.h"
+#include "core/components/recycler/forma_recycler_internal.h"
+#include "core/components/tooltip/forma_tooltip_internal.h"
 #include "core/forma_internal.h"
 #include "core/scroll/forma_scroll_internal.h"
 #include "core/widgets/forma_nuklear_internal.h"
@@ -72,6 +74,9 @@ static void forma_window_cleanup(FormaWindow *window) {
 	 * overlays.rendering false, deferred-путь не задействуется, структура
 	 * popup освобождается сразу. */
 	while (window->popups_head) (void)forma_popup_destroy(window->popups_head);
+	/* Tooltip до forma_overlay_destroy: overlay компонента ссылается на его
+	 * структуру; Box/Label доуничтожаются общим sweep'ом виджетов ниже. */
+	forma_tooltip_window_cleanup(window);
 	forma_overlay_destroy(&window->overlays);
 	forma_tree_destroy(&window->tree);
 	forma_screen_manager_destroy_all(window);
@@ -129,6 +134,10 @@ void forma_window_destroy(FormaWindow *window) {
 
 bool forma_window_is_open(const FormaWindow *window) { FORMA_THREAD_REJECT(false); return window && window->open; }
 bool forma_window_is_rendering(const FormaWindow *window) { return window && window->render_depth != 0; }
+
+void forma_window_fonts_metrics_changed(FormaWindow *window) {
+	if (window) window->fonts_metrics_dirty = true;
+}
 
 void *(*forma_window_hit_region_alloc_hook)(void *ptr, size_t size) = NULL;
 void *(*forma_window_task_alloc_hook)(size_t size) = NULL;
@@ -246,6 +255,13 @@ void forma_window_render(FormaWindow *window) {
 		 * фактическое освобождение выполняет повторный forma_window_destroy. */
 		return;
 	}
+	/* Отложенное применение set_size/set_spans (форма_font_apply_task) и
+	 * синхронные перестроения между кадрами помечают метрики: компоненты
+	 * с кэшированной метрикой пересчитываются до открытия кадра. */
+	if (window->fonts_metrics_dirty) {
+		window->fonts_metrics_dirty = false;
+		forma_recycler_font_metrics_changed(window);
+	}
 	window->render_depth++;
 	window->needs_render = false;
 	forma_widget_measure_cache_begin();
@@ -276,6 +292,10 @@ void forma_window_render(FormaWindow *window) {
 		if (forma_platform_window_should_close(window->platform)) window->open = false;
 		goto finish;
 	}
+	/* Кадровый tick tooltip: после dispatch (hover/observers свежи), до
+	 * traversal и forma_overlay_render — панель показывается в этом же
+	 * кадре. */
+	forma_tooltip_tick(window, nk);
 	struct nk_style_item root_background = nk_style_item_color(forma_nuklear_color(window->root_color));
 	bool background_pushed = nk_style_push_style_item(nk, &nk->style.window.fixed_background, root_background);
 	bool padding_pushed = nk_style_push_vec2(nk, &nk->style.window.padding, nk_vec2(0.0f, 0.0f));
@@ -407,7 +427,28 @@ bool forma_window_wait_event(FormaWindow *window, uint32_t timeout_ms) {
 	if (!window || !window->platform || !window->open || window->destroy_pending) return false;
 	if (window->needs_render) return true;
 	if (forma_window_tasks_pending(window)) return true;
-	return forma_platform_wait_event(window->platform, timeout_ms);
+	/* Deadline tooltip: pending показ клампит блокирующее ожидание — панель
+	 * появляется при неподвижной мыши без busy-wait, постоянных кадров и
+	 * таймерных потоков. WAIT_FOREVER (UINT32_MAX) клампится так же.
+	 * Отсутствие pending tooltip не меняет поведение цикла. */
+	uint64_t wake = forma_tooltip_next_wake_ms(window);
+	if (wake) {
+		uint64_t now = forma_platform_now_ms();
+		if (wake <= now) {
+			window->needs_render = true;
+			return true;
+		}
+		uint64_t remaining = wake - now;
+		if (remaining < (uint64_t)timeout_ms) timeout_ms = (uint32_t)remaining;
+	}
+	if (forma_platform_wait_event(window->platform, timeout_ms)) return true;
+	/* Ожидание истекло без событий: deadline мог выйти внутри ожидания. */
+	wake = forma_tooltip_next_wake_ms(window);
+	if (wake && wake <= forma_platform_now_ms()) {
+		window->needs_render = true;
+		return true;
+	}
+	return false;
 }
 
 FormaWidget *forma_window_get_root(const FormaWindow *window) {

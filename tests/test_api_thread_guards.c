@@ -86,18 +86,26 @@ static int worker_reject_active(void) {
 
 	CHECKW(forma_screen_manager_create(g_window) == NULL, 27, "screen_manager_create wrong thread");
 
-	FormaUIResult built = forma_ui_build(g_window, FUI_BOX(.box = forma_box_config(
+	FormaUIResult built = forma_ui_build(g_window, FUI_BOX(
 		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)
-	)));
+	));
 	CHECKW(built.error == FORMA_UI_ERR_THREAD, 28, "ui_build wrong thread error code");
-	FormaUIResult added = forma_ui_add(g_root, FUI_LABEL(.label = forma_label_config(.text = "x")));
+	FormaUIResult added = forma_ui_add(g_root, FUI_LABEL(.text = "x"));
 	CHECKW(added.error == FORMA_UI_ERR_THREAD, 29, "ui_add wrong thread error code");
 	FormaUIResult popup_err = {0};
-	CHECKW(forma_ui_popup(g_window, NULL, FUI_LABEL(.label = forma_label_config(.text = "x")), &popup_err) == NULL,
+	CHECKW(forma_ui_popup(g_window, NULL, FUI_LABEL(.text = "x"), &popup_err) == NULL,
 		30, "ui_popup wrong thread");
 	/* Чужой поток не разыменовывает пользовательские указатели: out_error
 	 * остаётся нетронутым (Astra finding 6). */
 	CHECKW(popup_err.error == FORMA_UI_OK, 31, "ui_popup wrong thread wrote out_error");
+
+	CHECKW(strcmp(forma_ui_error_name(FORMA_UI_ERR_THREAD), "FORMA_UI_ERR_THREAD") == 0, 35, "error_name wrong thread");
+
+	CHECKW(forma_widget_set_tooltip(g_label, "hijacked") == false, 36, "set_tooltip wrong thread");
+	CHECKW(forma_widget_get_tooltip(g_label) == NULL, 37, "get_tooltip wrong thread");
+	CHECKW(forma_window_set_tooltip_style(g_window, NULL) == false, 38, "set_tooltip_style wrong thread");
+	FormaTooltipStyle guard_style;
+	CHECKW(forma_window_get_tooltip_style(g_window, &guard_style) == false, 39, "get_tooltip_style wrong thread");
 
 	/* Явно межпоточный вход: разрешён, таск исполнится на owner-render. */
 	CHECKW(forma_window_post(g_window, post_task, &g_post_ran) == true, 32, "post rejected on worker thread");
@@ -150,16 +158,17 @@ static int scene(void) {
 	CHECK(g_label != NULL, 5, "label create");
 	CHECK(forma_widget_add(g_root, g_label), 6, "attach label");
 	CHECK(forma_widget_set_name(g_label, "guarded_label"), 7, "set name");
+	CHECK(forma_widget_set_tooltip(g_label, "original hint"), 8, "set tooltip");
 
 	g_label_sub = forma_widget_on(g_label, FORMA_EVENT_MOUSE_MOVE, noop_event_cb, NULL);
-	CHECK(g_label_sub != 0, 8, "subscribe");
+	CHECK(g_label_sub != 0, 9, "subscribe");
 
 	g_popup = forma_popup_create(g_window, NULL);
-	CHECK(g_popup != NULL, 9, "popup create");
+	CHECK(g_popup != NULL, 10, "popup create");
 
 	g_font = forma_font_load(g_window, "fonts/sharetech.otf", 18.0f);
-	CHECK(g_font != NULL, 10, "font load on owner thread");
-	CHECK(forma_window_set_font(g_window, g_font), 11, "window_set_font on owner");
+	CHECK(g_font != NULL, 11, "font load on owner thread");
+	CHECK(forma_window_set_font(g_window, g_font), 12, "window_set_font on owner");
 
 	return 0;
 }
@@ -192,12 +201,17 @@ int main(void) {
 	CHECK(forma_font_destroy(g_font), 11, "font_destroy on owner");
 	CHECK(forma_popup_destroy(g_popup), 12, "popup_destroy on owner");
 
+	/* Состояние tooltip не тронуто wrong-thread вызовами — проверять до
+	 * destroy окна: после него runtime IDLE и геттер возвращает NULL. */
+	const char *hint = forma_widget_get_tooltip(g_label);
+	CHECK(hint != NULL && strcmp(hint, "original hint") == 0, 13, "tooltip changed");
+
 	forma_window_destroy(g_window);
-	CHECK(forma_window_is_open(g_window) == false, 13, "window still open");
+	CHECK(forma_window_is_open(g_window) == false, 14, "window still open");
 
 	/* Runtime idle: guard срабатывает до разыменования g_window. */
 	SDL_Thread *idle_probe = SDL_CreateThread(worker_reject_idle, "guard-idle", NULL);
-	CHECK(idle_probe != NULL, 14, "idle probe create");
+	CHECK(idle_probe != NULL, 15, "idle probe create");
 	SDL_WaitThread(idle_probe, &worker_fail);
 	if (worker_fail) return worker_fail;
 
