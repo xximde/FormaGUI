@@ -2,7 +2,7 @@
             <h2 id="internals-title">Сборка и тестирование изнутри</h2>
             <p>Эта страница собирает механику, которая не нужна для использования FormaGUI, но полезна при отладке, профилировании и работе над самой библиотекой. Номера строк вида <code>forma_*.c:NNN</code> относятся к текущему состоянию исходников и проверяются при сборке документации.</p>
             <h3 id="internals-build-list">Список исходников</h3>
-            <p>Все 42 translate units библиотеки перечислены явно в <code>FORMA_LIBRARY_SOURCES</code> корневого <code>CMakeLists.txt</code>, без glob-поиска: новый <code>.c</code>-файл не попадает в сборку, пока не добавлен в список. Демонстрационный <code>demos/basic/main.c</code> собирается отдельной целью.</p>
+            <p>Все 43 translate units библиотеки перечислены явно в <code>FORMA_LIBRARY_SOURCES</code> корневого <code>CMakeLists.txt</code>, без glob-поиска: новый <code>.c</code>-файл не попадает в сборку, пока не добавлен в список. Демонстрационный <code>demos/basic/main.c</code> собирается отдельной целью.</p>
             <h3 id="internals-tests">Слои тестов</h3>
             <p><code>ctest --preset &lt;preset&gt;</code> прогоняет пять слоёв:</p>
             <ul>
