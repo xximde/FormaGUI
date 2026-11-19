@@ -154,7 +154,7 @@ void forma_overlay_render(FormaWindow *window, struct nk_context *nk);
  * управляет modal-щитом и фокусом; неинтерактивный tooltip окружает вызов
  * подавлением регистрации hit-регионов (window->suppress_hit_regions).
  */
-void forma_overlay_render_content(FormaWindow *window, struct nk_context *nk, FormaObjectId content_id);
+void forma_overlay_render_content(FormaWindow *window, struct nk_context *nk, FormaObjectId content_id, float inset_x, float inset_y);
 void forma_overlay_defer_free(FormaOverlayManager *manager, void *object, void (*destructor)(void *));
 /* OOM-инъекция тестами: подмена realloc роста очереди deferred-free
  * (D12 - отказ расширения не должен терять объект; см. spill-буфер).

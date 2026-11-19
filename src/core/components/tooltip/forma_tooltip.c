@@ -140,7 +140,11 @@ static void forma_tooltip_hide(FormaTooltip *tooltip) {
 
 static void forma_tooltip_style_before_begin(FormaWindow *window, struct nk_context *nk, void *userdata) {
 	(void)userdata;
-	(void)nk_style_push_vec2(nk, &nk->style.window.padding, nk_vec2(forma_tooltip_padding(window), forma_tooltip_padding(window)));
+	/* Контракт forma_overlay_render_content: нулевые padding/border окна,
+	 * иначе content-регион разъезжается с resolved bounds (at_y уезжает на
+	 * начальный row.height = panel_padding.y из nk_panel_begin). Отступ
+	 * стиля применяется инсетом content-слота в forma_tooltip_render. */
+	(void)nk_style_push_vec2(nk, &nk->style.window.padding, nk_vec2(0.0f, 0.0f));
 	(void)nk_style_push_float(nk, &nk->style.window.border, 0.0f);
 	(void)nk_style_push_style_item(nk, &nk->style.window.fixed_background,
 		nk_style_item_color(forma_nuklear_color(forma_tooltip_background(window))));
@@ -162,7 +166,8 @@ static void forma_tooltip_render(FormaWindow *window, struct nk_context *nk, voi
 	/* Scoped подавление hit-регионов: только traversal контента этой панели.
 	 * Подложка неинтерактивного overlay также не добавляется (overlay layer). */
 	window->suppress_hit_regions = true;
-	forma_overlay_render_content(window, nk, tooltip->content_id);
+	float padding = forma_tooltip_padding(window);
+	forma_overlay_render_content(window, nk, tooltip->content_id, padding, padding);
 	window->suppress_hit_regions = false;
 }
 

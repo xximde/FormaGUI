@@ -1,3 +1,4 @@
+#include <float.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -115,6 +116,9 @@ static void forma_label_destroy(FormaWidget *widget) {
 	free(label);
 }
 
+/* Разбивка строк (L1), определена ниже; нужна measure до её определения. */
+static int forma_label_next_line(const struct nk_user_font *font, const char *text, int len, int start, float text_width, int *out_next, float *out_width);
+
 static FormaWidgetSize forma_label_measure(FormaWidget *widget, void *context) {
 	FormaLabel *label = (FormaLabel *)widget;
 	struct nk_context *nk = context;
@@ -122,6 +126,28 @@ static FormaWidgetSize forma_label_measure(FormaWidget *widget, void *context) {
 
 	const struct nk_user_font *font = nk->style.font;
 	int length = (int)strlen(label->text);
+	/* WRAP: '\n' — жёсткие разрывы, intrinsic = max ширина строк × суммарная
+	 * высота (та же разбивка L1, что в measure_constrained и draw). Без
+	 * этого '\n'-текст измеряется однострочным — tooltip/Box AUTO получают
+	 * неверную высоту панели/слота. */
+	if (label->overflow == FORMA_TEXT_OVERFLOW_WRAP) {
+		float max_line_width = 0.0f;
+		int lines = 0;
+		int done = 0;
+		while (done < length) {
+			float line_width;
+			int next;
+			if (forma_label_next_line(font, label->text, length, done, FLT_MAX, &next, &line_width) < 0) break;
+			done = next;
+			lines++;
+			if (line_width > max_line_width) max_line_width = line_width;
+		}
+		if (lines < 1) lines = 1;
+		return (FormaWidgetSize){
+			.width = max_line_width + label->padding_x * 2.0f,
+			.height = (float)lines * font->height + label->padding_y * 2.0f
+		};
+	}
 	float width = font->width(font->userdata, font->height, label->text, length);
 	return (FormaWidgetSize){.width = width + label->padding_x * 2.0f, .height = font->height + label->padding_y * 2.0f};
 }

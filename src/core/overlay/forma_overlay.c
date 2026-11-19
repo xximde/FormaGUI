@@ -527,8 +527,10 @@ static FormaOverlayBounds forma_overlay_place_in_area(const FormaOverlay *overla
  * виджета по id из owning FormaTree, layout space канвас на весь
  * content-регион панели, traversal поддерева. Панель обязана иметь
  * zero padding/border окна (style-колбэки), иначе content-регион
- * разъезжается с hit-регионами и resolved bounds. */
-void forma_overlay_render_content(FormaWindow *window, struct nk_context *nk, FormaObjectId content_id) {
+ * разъезжается с hit-регионами и resolved bounds. Инсеты сужают
+ * content-слот относительно панели (визуальный отступ tooltip) и не
+ * влияют на фон/границы самой панели. */
+void forma_overlay_render_content(FormaWindow *window, struct nk_context *nk, FormaObjectId content_id, float inset_x, float inset_y) {
 	if (!window || !nk || !content_id) return;
 	FormaNodeIndex node = forma_tree_find(&window->tree, content_id);
 	if (node == FORMA_NODE_INVALID) return;
@@ -536,7 +538,8 @@ void forma_overlay_render_content(FormaWindow *window, struct nk_context *nk, Fo
 	if (!content) return;
 	struct nk_rect region = nk_window_get_content_region(nk);
 	nk_layout_space_begin(nk, NK_STATIC, region.h, 1);
-	nk_layout_space_push(nk, nk_rect(0.0f, 0.0f, region.w, region.h));
+	nk_layout_space_push(nk, nk_rect(inset_x, inset_y,
+		region.w - 2.0f * inset_x, region.h - 2.0f * inset_y));
 	forma_widget_visit_subtree(&window->tree, content, nk);
 	nk_layout_space_end(nk);
 }

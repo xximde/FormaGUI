@@ -104,61 +104,63 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUINodeCommon;
 
 static FormaUINodeCommon forma_ui_node_common(const FormaUINode *node) {
 	switch (node->kind) {
 		case FORMA_UI_BOX: {
 			const FormaUIBoxNode *n = node->box;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_FLOAT: {
 			const FormaUIFloatNode *n = node->fbox;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_LABEL: {
 			const FormaUILabelNode *n = node->label;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_BUTTON: {
 			const FormaUIButtonNode *n = node->button;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_INPUT: {
 			const FormaUIInputNode *n = node->input;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_CHECKBOX: {
 			const FormaUICheckboxNode *n = node->checkbox;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_SWITCH: {
 			const FormaUISwitchNode *n = node->switch_cfg;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_SLIDER: {
 			const FormaUISliderNode *n = node->slider;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_SPINNER: {
 			const FormaUISpinnerNode *n = node->spinner;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_PROGRESS: {
 			const FormaUIProgressNode *n = node->progress;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_IMAGE: {
 			const FormaUIImageNode *n = node->image;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_SEPARATOR: {
 			const FormaUISeparatorNode *n = node->separator;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		case FORMA_UI_RECYCLER: {
 			const FormaUIRecyclerNode *n = node->recycler;
-			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip} : (FormaUINodeCommon){0};
+			return n ? (FormaUINodeCommon){.children = n->children, .events = n->events, .out = n->out, .pos_x = n->pos_x, .pos_y = n->pos_y, .weight = n->weight, .font = n->font, .font_size = n->font_size, .tooltip = n->tooltip, .draggable = n->draggable, .meta_titlebar_self = n->meta_titlebar_self} : (FormaUINodeCommon){0};
 		}
 		default: return (FormaUINodeCommon){0};
 	}
@@ -574,6 +576,26 @@ static bool forma_ui_register_events(FormaWidget *widget, const FormaUIEvents *e
 	return true;
 }
 
+/* Декларативных назначений titlebar в одном описании — максимум одно.
+ * Второй .meta_titlebar_self=true диагностируется до создания виджетов:
+ * окно не затрагивается, «молчаливого последнего победителя» нет.
+ * Назначения в разных вызовах перекрываются по императивной replace-
+ * семантике forma_window_set_custom_titlebar. */
+static FormaUIResult forma_ui_validate_titlebar(const FormaUINode *node, uint32_t depth, uint32_t child_index, bool *claimed) {
+	if (!node || !forma_ui_kind_valid(node->kind)) return forma_ui_pass();
+	FormaUINodeCommon common = forma_ui_node_common(node);
+	if (common.meta_titlebar_self) {
+		if (*claimed) return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_META);
+		*claimed = true;
+	}
+	if (!common.children) return forma_ui_pass();
+	for (size_t i = 0; i < common.children->count; i++) {
+		FormaUIResult result = forma_ui_validate_titlebar(common.children->items[i], depth + 1, (uint32_t)i, claimed);
+		if (!forma_ui_ok(result)) return result;
+	}
+	return forma_ui_pass();
+}
+
 /* Свойства узла поверх уже созданного виджета, затем .out и дети. */
 static FormaUIResult forma_ui_apply_node(FormaWindow *window, const FormaUINode *node, FormaWidget *widget, uint32_t depth, uint32_t child_index) {
 	FormaUINodeCommon common = forma_ui_node_common(node);
@@ -592,6 +614,17 @@ static FormaUIResult forma_ui_apply_node(FormaWindow *window, const FormaUINode 
 	 * декларативного описания это означало бы скрытое свойство); непустая
 	 * строка и пустая строка применяются как в императивном API. */
 	if (common.tooltip && !forma_widget_set_tooltip(widget, common.tooltip))
+		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
+	/* .draggable: false — не менять (set_draggable(false) сбросил бы
+	 * императивно выставленный флаг); true делегируется напрямую. */
+	if (common.draggable && !forma_widget_set_draggable(widget, true))
+		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
+	/* .meta_titlebar_self: false — не менять; true — виджет уже в дереве
+	 * (add/корень root install'ятся до apply), требования императивного
+	 * API — attached+visible — действуют полностью; отказ window после
+	 * назначения откатом безопасен: уничтожение виджета-titlebar само
+	 * возвращает native decorations. */
+	if (common.meta_titlebar_self && !forma_window_set_custom_titlebar(window, widget))
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
 	if (common.events && !forma_ui_register_events(widget, common.events))
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_EVENT);
@@ -659,6 +692,13 @@ FormaUIResult forma_ui_build(FormaWindow *window, const FormaUINode *root) {
 		return forma_ui_fail(root->kind, 0, 0, FORMA_UI_ERR_ROOT_INSTALL);
 	if (!forma_ui_config_present(root)) return forma_ui_fail(root->kind, 0, 0, FORMA_UI_ERR_CONFIG_MISSING);
 
+	bool titlebar_claimed = false;
+	FormaUIResult precheck = forma_ui_validate_titlebar(root, 0, 0, &titlebar_claimed);
+	if (!forma_ui_ok(precheck)) {
+		forma_ui_clear_out(root, 0);
+		return precheck;
+	}
+
 	FormaWidget *root_widget = forma_ui_create(window, root);
 	if (!root_widget) return forma_ui_fail(root->kind, 0, 0, FORMA_UI_ERR_CREATE);
 	if (!forma_window_set_root(window, root_widget)) {
@@ -700,6 +740,12 @@ FormaUIResult forma_ui_add(FormaWidget *parent, const FormaUINode *node) {
 		return forma_ui_fail(node->kind, 0, 0, FORMA_UI_ERR_ADD);
 	/* S07: вложенная сборка продолжает общий бюджет рекурсии сессии. */
 	uint32_t base = window->ui_build_depth;
+	bool titlebar_claimed = false;
+	FormaUIResult precheck = forma_ui_validate_titlebar(node, base, 0, &titlebar_claimed);
+	if (!forma_ui_ok(precheck)) {
+		forma_ui_clear_out(node, 0);
+		return precheck;
+	}
 	forma_tree_mutation_scope_begin(&window->tree);
 	FormaUIResult result = forma_ui_child(window, node, parent, base, 0);
 	bool parent_lost = !forma_ui_parent_valid(window, parent);
@@ -732,6 +778,14 @@ FormaPopup *forma_ui_popup(FormaWindow *window, const FormaPopupConfig *config,
 	 * popup->component->popup ограничена FORMA_UI_MAX_DEPTH. */
 	if (window->ui_build_depth >= FORMA_UI_MAX_DEPTH) {
 		if (out_error) *out_error = forma_ui_fail(content->kind, 0, 0, FORMA_UI_ERR_DEPTH);
+		return NULL;
+	}
+
+	bool titlebar_claimed = false;
+	FormaUIResult precheck = forma_ui_validate_titlebar(content, 0, 0, &titlebar_claimed);
+	if (!forma_ui_ok(precheck)) {
+		forma_ui_clear_out(content, 0);
+		if (out_error) *out_error = precheck;
 		return NULL;
 	}
 
@@ -781,6 +835,7 @@ const char *forma_ui_error_name(FormaUIError error) {
 		case FORMA_UI_ERR_ROOT_INSTALL: return "FORMA_UI_ERR_ROOT_INSTALL";
 		case FORMA_UI_ERR_COMPONENT: return "FORMA_UI_ERR_COMPONENT";
 		case FORMA_UI_ERR_THREAD: return "FORMA_UI_ERR_THREAD";
+		case FORMA_UI_ERR_META: return "FORMA_UI_ERR_META";
 	}
 	return "FORMA_UI_ERR_UNKNOWN";
 }

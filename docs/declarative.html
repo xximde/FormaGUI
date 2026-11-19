@@ -162,7 +162,7 @@ static void demo_build(FormaWindow *window) {
             </table>
             <p>Узловые свойства (<code>.out</code>, <code>.events</code>, <code>.weight</code>, …) остаются в том же списке без изменений — как и были, кроме <code>.margin</code>: оно удалено вместе с императивным <code>forma_widget_set_margin</code>, индивидуальные внешние отступы выражаются вложенными Box, <code>padding</code> и <code>spacing</code>. Ручное построение узлов (статические дескрипторы) переносится заменой <code>FormaBoxConfig</code> на <code>FormaUIBoxNode</code> и переносом <code>.children</code> из <code>FormaUINode</code> в дескриптор вида.</p>
 
-            <h3 id="properties">Свойства узла: .out, .events, pos, weight, font, font_size, tooltip</h3>
+            <h3 id="properties">Свойства узла: .out, .events, pos, weight, font, font_size, tooltip, draggable, meta_titlebar_self</h3>
             <p>Помимо полей конфигурации, у узла есть универсальные свойства виджета, которых в конфигурациях нет. Каждое из них — прямой вызов соответствующего setter'а после создания виджета, до детей; собственной интерпретации у декларативного слоя нет.</p>
             <dl class="api-details">
                 <dt>.out</dt><dd>Выходной указатель: после успешной материализации узла <code>*out</code> получает <code>FormaWidget*</code>. Это главный способ получить доступ к построенному дереву — наравне с <code>.name</code> + <a href="api-window.html#forma_window_find_widget">forma_window_find_widget</a>. При отказе сборки все заполненные <code>.out</code> дерева очищаются в NULL, поэтому после неудачного <code>forma_ui_build</code> висячих указателей не остаётся.</dd>
@@ -172,6 +172,8 @@ static void demo_build(FormaWindow *window) {
                 <dt>.font</dt><dd><code>FormaFont*</code> узла: применяется <a href="api-widget.html#forma_widget_set_font">forma_widget_set_font</a> после создания виджета (NULL — не менять, шрифт чужого Window отклоняется с <code>FORMA_UI_ERR_PROPERTY</code>). Наследования от контейнеров нет: font действует только на сам виджет узла — назначьте <code>.font</code> каждому текстовому child явно. Загрузка шрифтов остаётся императивной (<a href="api-media.html#forma_font_load">forma_font_load</a>, <a href="api-media.html#forma_font_load_many">forma_font_load_many</a>).</dd>
                 <dt>.font_size</dt><dd>Локальный размер текста <em>только этого виджета</em> (0 — не менять; конечное &gt; 0 — переопределение): <a href="api-widget.html#forma_widget_set_font_size">forma_widget_set_font_size</a>. Базой служит <code>.font</code> узла либо default font окна; шрифт размера создаётся как кэшированный вариант того же файла и покрытия — без <code>forma_font_set_size</code> и без перестроения атласа на кадр, все варианты освобождаются вместе с окном. Соседний узел без <code>.font_size</code> остаётся на базовом размере окна. Для узла FORMA_UI_COMPONENT узловые свойства не применяются — компонент строит содержимое своими дескрипторами.</dd>
                 <dt>.tooltip</dt><dd>Текст подсказки узла: непустая строка копируется виджетом через <a href="api-widget.html#forma_widget_set_tooltip">forma_widget_set_tooltip</a> (NULL — не задавать; пустая хранится, но панелью не отображается). Отображение, задержка и позиционирование — общая механика tooltip уровня Window (<a href="api-window.html#header-forma_tooltip">forma_tooltip.h</a>); собственной логики показа у декларативного слоя нет. Поле есть у всех узлов виджетов; для узла FORMA_UI_COMPONENT узловые свойства не применяются.</dd>
+                <dt>.draggable</dt><dd>Служебное метаполе (false — не менять; поле есть у всех узлов виджетов): <code>true</code> делегируется <a href="api-widget.html#forma_widget_set_draggable">forma_widget_set_draggable</a> — область виджета используется custom-titlebar окном как native draggable region для перетаскивания окна. Маршрутизация ввода не меняется: hover, клики, фокус и tooltip у draggable виджета работают как у обычного; свойство не наследуется children и не зависит от вида виджета. Типичное применение — заголовочный текст внутри кастомного titlebar (пример ниже).</dd>
+                <dt>.meta_titlebar_self</dt><dd>Служебное метаполе (false — не менять): <code>true</code> делегируется <a href="api-window.html#forma_window_set_custom_titlebar">forma_window_set_custom_titlebar</a> — виджет узла становится кастомным titlebar своего Window, native decorations отключаются, область titlebar сама становится draggable region. Требования императивного API действуют полностью: узел должен быть attached и видим (скрытый узел или скрытый предок — <a href="api-types.html#v-FORMA_UI_ERR_PROPERTY">FORMA_UI_ERR_PROPERTY</a>). Инвариант «одна декларативная titlebar на описание»: два и более узла с <code>.meta_titlebar_self = true</code> в одном дереве — <a href="api-types.html#v-FORMA_UI_ERR_META">FORMA_UI_ERR_META</a> ещё до создания виджетов, окно не затронуто, <code>.out</code> очищены. Назначение в другом вызове (повторная сборка, forma_ui_add, содержимое компонент) перекрывает прежнее — как повторный императивный вызов; уничтожение виджета-titlebar, включая откат неудачной сборки, автоматически возвращает native decorations. Оба метаполя комбинируются: titlebar-узел и draggable-текст внутри него — без единого императивного вызова после сборки (пример ниже).</dd>
             </dl>
             <pre><code>/* Узловые свойства в одном дереве: .out, .font_size, .weight;
  * внешний отступ — вложенный Box с padding. */
@@ -202,6 +204,38 @@ static void build_preferences(FormaWindow *ui_window) {
     (void)result;
     /* title — построенный Label (позицию ребёнка Float задаёт .pos_x/.pos_y). */
 }</code></pre>
+
+            <p>Метаполя <code>.meta_titlebar_self</code> и <code>.draggable</code> собирают кастомный titlebar целиком декларативно — после <code>forma_ui_build</code> не требуется ни <a href="api-window.html#forma_window_set_custom_titlebar">forma_window_set_custom_titlebar</a>, ни <a href="api-widget.html#forma_widget_set_draggable">forma_widget_set_draggable</a>, ни <code>.out</code>:</p>
+            <pre><code>/* Кастомный titlebar без .out и без императивных вызовов после сборки:
+ * полоса-Box становится titlebar окна, текст в ней — drag-регион,
+ * кнопка закрытия остаётся обычной interactive кнопкой. */
+static FormaUIResult build_titlebar_window(FormaWindow *window) {
+    return forma_ui_build(window, FUI_BOX(
+            .width = forma_size_fill(), .height = forma_size_fill(),
+            .padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+        .children = FUI_CHILDREN(
+            FUI_BOX(
+                .meta_titlebar_self = true,     /* узел становится titlebar Window */
+                .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+                .width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+                .padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+            .children = FUI_CHILDREN(
+                FUI_LABEL(
+                    .text = "ShadowsocksWrapper",
+                    .draggable = true,          /* текст перетаскивает окно */
+                    .width = forma_size_fill()),
+                FUI_BUTTON(
+                    .text = "X",
+                    .width = forma_size_fixed(46.0f),
+                    .height = forma_size_fixed(20.0f)))),
+            FUI_BOX(                            /* тело окна — обычный layout */
+                .width = forma_size_fill(), .height = forma_size_fill(),
+                .padding = forma_metric(8.0f)))));
+    /* Успех: titlebar назначен, native decorations отключены.
+     * Отказ в любом узле откатывает поддерево целиком, включая titlebar:
+     * native decorations возвращаются автоматически. */
+}</code></pre>
+            <p>Ограничения метаполя <code>.meta_titlebar_self</code> на корне описания: корневой Box занимает всю клиентскую область окна независимо от <code>.height</code> (регион titlebar = всё окно, дети перекрывают его своими hit-регионами). Полосу фиксированной высоты строит child fill/fill-корня с метаполем — как в примере выше.</p>
 
             <h3 id="components">Компоненты</h3>
             <p>Переиспользуемый фрагмент интерфейса оформляется компонентом. Компонент-<strong>функция</strong> вызывается walker'ом в точке узла <code>FUI_COMPONENT(&amp;component)</code> и достраивает содержимое под текущий parent сама, обычно через <a href="api-declarative.html#forma_ui_add">forma_ui_add</a>:</p>

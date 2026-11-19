@@ -129,7 +129,9 @@ set(FORMA_TESTS_WHITEBOX
     test_text_buffer_churn
     test_text_ellipsize
     test_tooltip
+    test_tooltip_geometry
     test_ui
+    test_ui_meta
     test_widget_bounds
     test_widget_names
     test_widget_names_oom

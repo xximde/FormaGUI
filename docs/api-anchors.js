@@ -890,6 +890,7 @@ window.FORMA_MOVED_ANCHORS = {
  "v-FORMA_UI_ERR_DEPTH": "api-types.html",
  "v-FORMA_UI_ERR_EVENT": "api-types.html",
  "v-FORMA_UI_ERR_KIND": "api-types.html",
+ "v-FORMA_UI_ERR_META": "api-types.html",
  "v-FORMA_UI_ERR_NULL": "api-types.html",
  "v-FORMA_UI_ERR_PROPERTY": "api-types.html",
  "v-FORMA_UI_ERR_ROOT_INSTALL": "api-types.html",

@@ -126,7 +126,7 @@ void forma_popup_render(FormaWindow *window, struct nk_context *nk, void *userda
 		window->focus.order_count = 0;
 	}
 
-	forma_overlay_render_content(window, nk, popup->content_id);
+	forma_overlay_render_content(window, nk, popup->content_id, 0.0f, 0.0f);
 }
 
 /* Unlink из реестра окна; идемпотентен: popup вне реестра — no-op. Нужен

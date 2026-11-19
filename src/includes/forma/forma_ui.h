@@ -98,7 +98,7 @@ typedef enum {
 	FORMA_UI_ERR_NULL,            /* NULL window/parent/node/конфигурация вызова */
 	FORMA_UI_ERR_KIND,            /* неизвестное значение FormaUIKind */
 	FORMA_UI_ERR_CONFIG_MISSING,  /* для kind не задано описание узла (ручное построение) */
-	FORMA_UI_ERR_PROPERTY,        /* узловые свойства отклонены setter'ами (pos/weight/font/font_size/tooltip) */
+	FORMA_UI_ERR_PROPERTY,        /* узловые свойства отклонены setter'ами (pos/weight/font/font_size/tooltip/draggable/meta_titlebar_self) */
 	FORMA_UI_ERR_CREATE,          /* конструктор виджета вернул NULL (OOM/невалидный config) */
 	FORMA_UI_ERR_ADD,             /* forma_widget_add отклонил (parent без accepts_children и т.п.) */
 	FORMA_UI_ERR_EVENT,           /* forma_widget_on отклонил подписку (OOM) */
@@ -106,7 +106,8 @@ typedef enum {
 	FORMA_UI_ERR_ROOT_KIND,       /* forma_ui_build: корень не Box/FloatLayout */
 	FORMA_UI_ERR_ROOT_INSTALL,    /* forma_ui_build: окно занято либо set_root отклонён */
 	FORMA_UI_ERR_COMPONENT,       /* компонент-функция вернула неудачу */
-	FORMA_UI_ERR_THREAD           /* вызов из потока, не являющегося владельцем runtime */
+	FORMA_UI_ERR_THREAD,          /* вызов из потока, не являющегося владельцем runtime */
+	FORMA_UI_ERR_META             /* более одного meta_titlebar_self=true в одном декларативном описании */
 } FormaUIError;
 
 typedef struct {
@@ -192,6 +193,23 @@ typedef struct FormaUIChildren FormaUIChildren;
  *     Отображение, задержка и позиционирование — общая механика tooltip
  *     уровня Window (forma_widget.h/forma_tooltip.h), собственной логики
  *     у декларативного слоя нет;
+ *   - draggable (false — не менять; true делегируется
+ *     forma_widget_set_draggable): область виджета используется
+ *     custom-titlebar окном как native draggable region для перетаскивания
+ *     окна. Сам виджет остаётся обычным interactive виджетом — hover,
+ *     click, focus и tooltip работают без изменений; свойство не
+ *     наследуется children и не зависит от вида виджета;
+ *   - meta_titlebar_self (false — не менять; true делегируется
+ *     forma_window_set_custom_titlebar): виджет узла становится custom
+ *     titlebar своего Window. Требования императивного API действуют
+ *     полностью: виджет должен быть attached и видим — скрытый узел
+ *     (в том числе из-за скрытого предка) даёт FORMA_UI_ERR_PROPERTY.
+ *     Два и более узла с meta_titlebar_self=true в одном описании
+ *     отклоняются как FORMA_UI_ERR_META до создания каких-либо виджетов;
+ *     назначение в разных вызовах (build/add/popup, содержимое компонент)
+ *     перекрывает прежний titlebar — как повторный императивный вызов.
+ *     Уничтожение виджета-titlebar, включая откат неудачной сборки,
+ *     автоматически возвращает native decorations;
  *   - events (NULL — без подписок): FormaUIEvents уровня виджета;
  *   - out — выходной указатель: после успешной материализации
  *     соответствующего узла *out получает виджет. При отказе сборки все
@@ -200,8 +218,8 @@ typedef struct FormaUIChildren FormaUIChildren;
  *   - children — набор дочерних описаний; без детей поле не задаётся.
  *
  * Порядок материализации узла: создание виджета (поля конфигурации),
- * добавление под parent, pos/weight, font, font_size, tooltip, подписки
- * .events, заполнение .out, затем дети.
+ * добавление под parent, pos/weight, font, font_size, tooltip, draggable,
+ * meta_titlebar_self, подписки .events, заполнение .out, затем дети.
  *
  * Для узла FORMA_UI_COMPONENT узловые свойства, включая font/font_size и
  * tooltip, не применяются (компонент строит содержимое своими дескрипторами).
@@ -234,6 +252,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUIBoxNode;
 
 typedef struct {
@@ -260,6 +280,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUIFloatNode;
 
 typedef struct {
@@ -291,6 +313,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUILabelNode;
 
 typedef struct {
@@ -330,6 +354,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUIButtonNode;
 
 typedef struct {
@@ -376,6 +402,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUIInputNode;
 
 typedef struct {
@@ -409,6 +437,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUICheckboxNode;
 
 typedef struct {
@@ -441,6 +471,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUISwitchNode;
 
 typedef struct {
@@ -485,6 +517,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUISliderNode;
 
 typedef struct {
@@ -545,6 +579,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUISpinnerNode;
 
 typedef struct {
@@ -573,6 +609,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUIProgressNode;
 
 typedef struct {
@@ -600,6 +638,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUIImageNode;
 
 typedef struct {
@@ -627,6 +667,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUISeparatorNode;
 
 typedef struct {
@@ -657,6 +699,8 @@ typedef struct {
 	FormaFont *font;
 	float font_size;
 	const char *tooltip;
+	bool draggable;
+	bool meta_titlebar_self;
 } FormaUIRecyclerNode;
 
 typedef struct {
