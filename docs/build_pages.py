@@ -2,14 +2,21 @@
 """Сборка HTML-страниц документации FormaGUI.
 
 Каждая страница = фрагмент docs/pages/<file> (содержимое <main>) + общий каркас
-(шапка, сайдбар с навигацией, оглавление, скрипты). Каркас един для всех страниц:
-структура DOM совместима с ui.js/search.js (см. контракты ниже).
+(топбар, сайдбар с раскрывающимися группами, оглавление, скрипты). Каркас един
+для всех страниц: это контракт SPA-клиента app.js — при клиентской навигации
+меняется только внутренность #page-content, сайдбар и топбар не пересоздаются,
+поэтому прокрутка меню и раскрытые группы сохраняются между переходами.
 
 Контракты, обязательные для каркаса:
-- body[data-page="<file>"]                    — подсветка активной ссылки (ui.js)
-- aside#sidebar, button#menu-button, #theme-button
-- aside.page-toc > #toc-links                 — оглавление строит ui.js по section > h2[id]
-- скрипты: search-index.js, ui.js, search.js
+- body[data-page="<file>"]                    — подсветка активной ссылки (app.js)
+- header.topbar > #search-trigger, #theme-button, #nav-toggle, #menu-button
+- aside#sidebar > .nav-group > button.nav-group-toggle + ul.nav-list > a
+  (все 41 ссылка обязаны физически присутствовать в разметке: их сверяет
+  validate_docs.check_nav, а раскрытие групп — чисто клиентское поведение)
+- #page-content (tabindex="-1")               — единственная область SPA-свопа
+- aside.page-toc > #toc-links                 — оглавление строит app.js по h2/h3[id]
+- div#search-modal                            — модальный поиск (Ctrl+K)
+- скрипты: search-index.js, api-anchors.js, app.js (highlight.js грузится лениво)
 """
 
 from __future__ import annotations
@@ -24,7 +31,7 @@ PAGES_DIR = ROOT / "pages"
 
 # Версия статических ассетов: меняется при правках styles.css/ui.js/search.js,
 # чтобы браузер не подмешивал закэшированные старые файлы к новой разметке.
-ASSET_VERSION = "20261116"
+ASSET_VERSION = "20261119"
 
 # Режим сборки: standalone (по умолчанию) — самодостаточный docs/ со ссылкой на
 # синхронизируемую копию shared/ рядом; site — публикация в дерево
@@ -108,12 +115,22 @@ def find_page(filename: str) -> tuple[str, str] | None:
 
 
 def render_nav(current: str) -> str:
-    parts = ['<nav aria-label="Основная навигация">']
-    for group, pages in NAV:
-        parts.append(f'            <div class="nav-heading">{group}</div>')
+    """Сайдбар: раскрывающиеся группы. Группы по умолчанию раскрыты — без JS
+    навигация полностью доступна; app.js сворачивает группы без активной
+    страницы и помнит выбор в sessionStorage."""
+    parts = ['<nav class="sidebar-nav" aria-label="Основная навигация">']
+    for gi, (group, pages) in enumerate(NAV):
+        parts.append('            <div class="nav-group">')
+        parts.append(
+            f'                <button class="nav-group-toggle" id="nav-g{gi}" type="button" '
+            f'aria-expanded="true" aria-controls="nav-list-{gi}">{group}</button>'
+        )
+        parts.append(f'                <ul class="nav-list" id="nav-list-{gi}">')
         for file, label, _desc in pages:
             active = ' class="active" aria-current="page"' if file == current else ""
-            parts.append(f'                <a href="{file}"{active}>{label}</a>')
+            parts.append(f'                    <li><a href="{file}"{active}>{label}</a></li>')
+        parts.append("                </ul>")
+        parts.append("            </div>")
     parts.append("            </nav>")
     return "\n".join(parts)
 
@@ -157,10 +174,6 @@ def render_page(filename: str) -> str:
         if SITE_MODE
         else '<span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>'
     )
-    site_header = (
-        f'<header class="site-header">{site_brand}'
-        '<span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span></header>'
-    )
     return f"""<!doctype html>
 <html lang="ru">
 <head>
@@ -172,29 +185,49 @@ def render_page(filename: str) -> str:
     <link rel="stylesheet" href="{asset_prefix}shared/css/site.css?v={ASSET_VERSION}">
 </head>
 <body data-page="{filename}">
-    <div class="layout">
+    <a class="skip-link" href="#page-content">Перейти к содержимому</a>
+    <header class="topbar">
+        {site_brand}
+        <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
+            <span class="search-trigger-label">Поиск по документации</span>
+            <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </button>
+        <span class="topbar-actions">
+            <button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button>
+            <button class="icon-button" id="nav-toggle" type="button" aria-pressed="false" title="Скрыть боковое меню">Свернуть</button>
+            <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+        </span>
+    </header>
+    <div class="shell">
         <aside class="sidebar" id="sidebar">
             <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
-            <label for="search-input" class="small-note">Глобальный поиск</label>
-            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
-            <div class="search-status" id="search-status" aria-live="polite"></div>
-            <div id="search-results" class="search-results"></div>
-            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
 {nav}
         </aside>
-        <main>{site_header}<div class="content">
+        <main id="main">
+            <div class="content" id="page-content" tabindex="-1">
 {content}
 {pager}
+            </div>
             <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
-        </div></main>
+        </main>
         <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
     </div>
-    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+    <div class="search-modal" id="search-modal" hidden>
+        <div class="search-backdrop" data-search-close></div>
+        <div class="search-panel" role="dialog" aria-modal="true" aria-label="Глобальный поиск">
+            <div class="search-bar">
+                <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…" autocomplete="off" spellcheck="false">
+                <button class="icon-button" type="button" data-search-close aria-label="Закрыть поиск">Esc</button>
+            </div>
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div class="search-results" id="search-results"></div>
+        </div>
+    </div>
     <script src="{asset_prefix}shared/js/theme.js?v={ASSET_VERSION}"></script>
     <script src="search-index.js?v={ASSET_VERSION}"></script>
     <script src="api-anchors.js?v={ASSET_VERSION}"></script>
-    <script src="ui.js?v={ASSET_VERSION}"></script>
-    <script src="search.js?v={ASSET_VERSION}"></script>
+    <script src="app.js?v={ASSET_VERSION}"></script>
 </body>
 </html>
 """

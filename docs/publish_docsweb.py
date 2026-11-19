@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Публикационная сборка документации FormaGUI в репозиторий DOCS-Web.
 
-Поток: синхронизация дизайн-системы (DOCS-Web/shared -> FormaGUI/docs/shared)
--> автономная сборка docs/ -> валидатор -> сайт-вариант (--site) во временный
-каталог -> управляемая публикация в <DOCS-Web>/forma/ -> проверка целостности.
+Поток: синхронизация дизайн-системы (FormaGUI/docs/shared -> DOCS-Web/shared;
+FormaGUI — единственный источник правды, ручные правки DOCS-Web/shared
+перезаписываются) -> автономная сборка docs/ -> валидатор -> сайт-вариант
+(--site) во временный каталог -> управляемая публикация в <DOCS-Web>/forma/
+-> проверка целостности.
 
 Использование:
     python publish_docsweb.py --to H:/code/Projects/DOCS-Web
@@ -32,7 +34,7 @@ from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent
 MANIFEST_NAME = ".forma-managed.json"
-RUNTIME_ASSETS = ("search-index.js", "ui.js", "search.js", "highlight.js")
+RUNTIME_ASSETS = ("search-index.js", "app.js", "highlight.js")
 
 
 def fail(message: str):
@@ -67,8 +69,14 @@ def resolve_target(explicit: str | None) -> Path:
 
 
 def sync_shared(target: Path) -> int:
-    source_root = target / "shared"
-    local_root = DOCS / "shared"
+    """Направление FormaGUI -> DOCS-Web: docs/shared — источник дизайн-системы.
+
+    Единая реализация интерфейса живёт в FormaGUI (см. docs/build_pages.py и
+    shared/js/theme.js): генератор каркаса и клиент поставляются вместе с CSS.
+    DOCS-Web/shared — публикуемая копия для портала; правки там живут до
+    следующей публикации."""
+    source_root = DOCS / "shared"
+    local_root = target / "shared"
     source_files = sorted(
         path.relative_to(source_root).as_posix()
         for path in source_root.rglob("*") if path.is_file()

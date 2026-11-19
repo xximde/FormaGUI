@@ -158,8 +158,11 @@ endforeach()
 # test_popup_cleanup (живой счётчик аллокаций процесса).
 # Wrap-интерпозиция malloc несовместима с ASan-интерцептором (рекурсия в
 # pre-main → stack overflow), в санитайзерных конфигурациях отключается:
-# там детекцию утечек ведёт сам ASan.
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC AND NOT CMAKE_C_FLAGS MATCHES "-fsanitize")
+# там детекцию утечек ведёт сам ASan. Санитайзеры включаются двумя путями —
+# опции FORMA_SANITIZE_* (presets, CI) или напрямую через CMAKE_C_FLAGS
+# (ручные конфигурации) — гард обязан закрывать оба.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC
+        AND NOT FORMA_SANITIZE_FLAGS AND NOT CMAKE_C_FLAGS MATCHES "-fsanitize")
     target_link_options(test_tooltip PRIVATE
         "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
         "-Wl,--wrap=realloc" "-Wl,--wrap=free")

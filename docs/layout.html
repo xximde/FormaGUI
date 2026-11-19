@@ -6,66 +6,92 @@
     <meta name="description" content="Модель компоновки: размеры, оси, justify, позиции, прокрутка">
     <title>Компоновка и размеры — FormaGUI</title>
     <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
-    <link rel="stylesheet" href="shared/css/site.css?v=20261116">
+    <link rel="stylesheet" href="shared/css/site.css?v=20261119">
 </head>
 <body data-page="layout.html">
-    <div class="layout">
+    <a class="skip-link" href="#page-content">Перейти к содержимому</a>
+    <header class="topbar">
+        <span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>
+        <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
+            <span class="search-trigger-label">Поиск по документации</span>
+            <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </button>
+        <span class="topbar-actions">
+            <button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button>
+            <button class="icon-button" id="nav-toggle" type="button" aria-pressed="false" title="Скрыть боковое меню">Свернуть</button>
+            <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+        </span>
+    </header>
+    <div class="shell">
         <aside class="sidebar" id="sidebar">
             <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
-            <label for="search-input" class="small-note">Глобальный поиск</label>
-            <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…">
-            <div class="search-status" id="search-status" aria-live="polite"></div>
-            <div id="search-results" class="search-results"></div>
-            <div class="toolbar"><button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button></div>
-<nav aria-label="Основная навигация">
-            <div class="nav-heading">Руководство</div>
-                <a href="index.html">Обзор</a>
-                <a href="getting-started.html">Начало работы</a>
-                <a href="window.html">Окно</a>
-                <a href="layout.html" class="active" aria-current="page">Компоновка и размеры</a>
-                <a href="containers.html">Вложенные контейнеры</a>
-                <a href="widgets.html">Виджеты</a>
-                <a href="declarative.html">Декларативный UI</a>
-                <a href="events.html">События и ввод</a>
-                <a href="styling.html">Стилизация и графика</a>
-                <a href="screens-overlays.html">Экраны и overlay</a>
-                <a href="desktop.html">Интеграция с ОС</a>
-                <a href="resources-lifecycle.html">Владение и жизненный цикл</a>
-                <a href="examples.html">Примеры</a>
-            <div class="nav-heading">Виджеты</div>
-                <a href="widget-label.html">Label</a>
-                <a href="widget-button.html">Button</a>
-                <a href="widget-checkbox.html">Checkbox</a>
-                <a href="widget-switch.html">Switch</a>
-                <a href="widget-slider.html">Slider</a>
-                <a href="widget-spinner.html">Spinner</a>
-                <a href="widget-input.html">Input</a>
-                <a href="widget-progress.html">Progress</a>
-                <a href="widget-separator.html">Separator</a>
-                <a href="widget-image.html">Image</a>
-                <a href="widget-recycler.html">RecyclerView</a>
-            <div class="nav-heading">Устройство</div>
-                <a href="architecture.html">Архитектура</a>
-                <a href="internals.html">Сборка и внутренности</a>
-                <a href="known-issues.html">Известные проблемы</a>
-            <div class="nav-heading">Справочник</div>
-                <a href="configurations.html">Конфигурации</a>
-                <a href="api.html">API: обзор</a>
-                <a href="api-types.html">API: типы</a>
-                <a href="api-values.html">API: значения</a>
-                <a href="api-window.html">API: окно</a>
-                <a href="api-widget.html">API: виджеты</a>
-                <a href="api-containers.html">API: контейнеры</a>
-                <a href="api-controls-basic.html">API: базовые контролы</a>
-                <a href="api-controls-input.html">API: ввод и значения</a>
-                <a href="api-media.html">API: шрифты и изображения</a>
-                <a href="api-screens.html">API: экраны и Popup</a>
-                <a href="api-declarative.html">API: декларативный UI</a>
-                <a href="api-recycler.html">API: RecyclerView</a>
-                <a href="api-system.html">API: система и ОС</a>
+<nav class="sidebar-nav" aria-label="Основная навигация">
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g0" type="button" aria-expanded="true" aria-controls="nav-list-0">Руководство</button>
+                <ul class="nav-list" id="nav-list-0">
+                    <li><a href="index.html">Обзор</a></li>
+                    <li><a href="getting-started.html">Начало работы</a></li>
+                    <li><a href="window.html">Окно</a></li>
+                    <li><a href="layout.html" class="active" aria-current="page">Компоновка и размеры</a></li>
+                    <li><a href="containers.html">Вложенные контейнеры</a></li>
+                    <li><a href="widgets.html">Виджеты</a></li>
+                    <li><a href="declarative.html">Декларативный UI</a></li>
+                    <li><a href="events.html">События и ввод</a></li>
+                    <li><a href="styling.html">Стилизация и графика</a></li>
+                    <li><a href="screens-overlays.html">Экраны и overlay</a></li>
+                    <li><a href="desktop.html">Интеграция с ОС</a></li>
+                    <li><a href="resources-lifecycle.html">Владение и жизненный цикл</a></li>
+                    <li><a href="examples.html">Примеры</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g1" type="button" aria-expanded="true" aria-controls="nav-list-1">Виджеты</button>
+                <ul class="nav-list" id="nav-list-1">
+                    <li><a href="widget-label.html">Label</a></li>
+                    <li><a href="widget-button.html">Button</a></li>
+                    <li><a href="widget-checkbox.html">Checkbox</a></li>
+                    <li><a href="widget-switch.html">Switch</a></li>
+                    <li><a href="widget-slider.html">Slider</a></li>
+                    <li><a href="widget-spinner.html">Spinner</a></li>
+                    <li><a href="widget-input.html">Input</a></li>
+                    <li><a href="widget-progress.html">Progress</a></li>
+                    <li><a href="widget-separator.html">Separator</a></li>
+                    <li><a href="widget-image.html">Image</a></li>
+                    <li><a href="widget-recycler.html">RecyclerView</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g2" type="button" aria-expanded="true" aria-controls="nav-list-2">Устройство</button>
+                <ul class="nav-list" id="nav-list-2">
+                    <li><a href="architecture.html">Архитектура</a></li>
+                    <li><a href="internals.html">Сборка и внутренности</a></li>
+                    <li><a href="known-issues.html">Известные проблемы</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g3" type="button" aria-expanded="true" aria-controls="nav-list-3">Справочник</button>
+                <ul class="nav-list" id="nav-list-3">
+                    <li><a href="configurations.html">Конфигурации</a></li>
+                    <li><a href="api.html">API: обзор</a></li>
+                    <li><a href="api-types.html">API: типы</a></li>
+                    <li><a href="api-values.html">API: значения</a></li>
+                    <li><a href="api-window.html">API: окно</a></li>
+                    <li><a href="api-widget.html">API: виджеты</a></li>
+                    <li><a href="api-containers.html">API: контейнеры</a></li>
+                    <li><a href="api-controls-basic.html">API: базовые контролы</a></li>
+                    <li><a href="api-controls-input.html">API: ввод и значения</a></li>
+                    <li><a href="api-media.html">API: шрифты и изображения</a></li>
+                    <li><a href="api-screens.html">API: экраны и Popup</a></li>
+                    <li><a href="api-declarative.html">API: декларативный UI</a></li>
+                    <li><a href="api-recycler.html">API: RecyclerView</a></li>
+                    <li><a href="api-system.html">API: система и ОС</a></li>
+                </ul>
+            </div>
             </nav>
         </aside>
-        <main><header class="site-header"><span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span><span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span></header><div class="content">
+        <main id="main">
+            <div class="content" id="page-content" tabindex="-1">
 <section id="layout" data-search="layout size FormaSize FormaMetric FIXED AUTO FILL intrinsic measure padding spacing clip clipping DPI requested allocated visible rectangle">
             <h2 id="layout-title">Компоновка и размеры</h2>
             <p class="lead">Размер виджета в FormaGUI — это намерение, которое читает родитель, а не свойство самого виджета. Виджет никогда не устанавливает себе пиксели: он сообщает desired-размер, контейнер вычисляет прямоугольник, Nuklear превращает его в slot, а виджет рисует то, что реально попало в область отсечения.</p>
@@ -556,15 +582,25 @@ bool attach_badge(FormaWidget *float_root, FormaWindow *window)
         </section>
 
             <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="window.html">&larr; Окно</a><a class="pager-link next" href="containers.html">Вложенные контейнеры &rarr;</a></nav>
+            </div>
             <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
-        </div></main>
+        </main>
         <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
     </div>
-    <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
-    <script src="shared/js/theme.js?v=20261116"></script>
-    <script src="search-index.js?v=20261116"></script>
-    <script src="api-anchors.js?v=20261116"></script>
-    <script src="ui.js?v=20261116"></script>
-    <script src="search.js?v=20261116"></script>
+    <div class="search-modal" id="search-modal" hidden>
+        <div class="search-backdrop" data-search-close></div>
+        <div class="search-panel" role="dialog" aria-modal="true" aria-label="Глобальный поиск">
+            <div class="search-bar">
+                <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…" autocomplete="off" spellcheck="false">
+                <button class="icon-button" type="button" data-search-close aria-label="Закрыть поиск">Esc</button>
+            </div>
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div class="search-results" id="search-results"></div>
+        </div>
+    </div>
+    <script src="shared/js/theme.js?v=20261119"></script>
+    <script src="search-index.js?v=20261119"></script>
+    <script src="api-anchors.js?v=20261119"></script>
+    <script src="app.js?v=20261119"></script>
 </body>
 </html>

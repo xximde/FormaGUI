@@ -1,6 +1,6 @@
 /* Единая тема документаций XXIMDE.
- * Источник правды для темы: DOCS-Web/shared/js/theme.js.
- * В FormaGUI попадает сгенерированной копией через docs/shared/ (sync в publish_docsweb.py).
+ * Источник правды: FormaGUI/docs/shared/js/theme.js — DOCS-Web/shared получает
+ * копию синхронизацией в publish_docsweb.py (направление FormaGUI -> DOCS-Web).
  * Ключ хранилища один для всего сайта — тема, выбранная на портале,
  * сохраняется при переходе в любую документацию и обратно.
  */

@@ -91,9 +91,18 @@
         return /[{}]/.test(text) || /^#\s*(include|define)\b/m.test(text);
     }
 
-    document.querySelectorAll("pre > code").forEach(function process(codeElement) {
-        if (looksLikeC(codeElement.textContent)) {
-            highlight(codeElement);
-        }
-    });
+    /* Публичный хук для SPA-клиента app.js: после клиентской навигации
+     * подсвечивается свежий контент; текстовые узлы не меняются, повторный
+     * проход по уже подсвеченному коду идемпотентен. */
+    function highlightAll(root) {
+        (root || document).querySelectorAll("pre > code").forEach(function process(codeElement) {
+            if (!codeElement.dataset.hl && looksLikeC(codeElement.textContent)) {
+                highlight(codeElement);
+                codeElement.dataset.hl = "1";
+            }
+        });
+    }
+
+    window.FORMA_HIGHLIGHT = { highlightAll: highlightAll };
+    highlightAll(document);
 }());
