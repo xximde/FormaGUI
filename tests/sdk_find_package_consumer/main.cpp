@@ -33,7 +33,7 @@ bool check_config_macros() {
 	if (!forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(64.0f),
-		.spacing = forma_metric(8.0f))) return false;
+		.spacing = forma_spacing(8.0f))) return false;
 
 	if (![] {
 		const FormaInputConfig ic = *forma_input_config(
