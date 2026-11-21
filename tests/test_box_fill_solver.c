@@ -30,7 +30,7 @@ static FormaWidget *solver_root(FormaWindow *window, FormaBoxDirection direction
 	return forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(direction),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
 
@@ -124,7 +124,7 @@ static int test_single_fill_boundaries(void) {
 	FormaWidget *root2 = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)));
 	if (!floored || !root2 || !forma_window_set_root(window, root2) || !forma_widget_add(root2, floored)) {
 		forma_window_destroy(window);

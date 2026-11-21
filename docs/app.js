@@ -187,7 +187,7 @@
         if (!highlightPromise) {
             highlightPromise = new Promise(function load(resolve, reject) {
                 const script = document.createElement("script");
-                script.src = "highlight.js";
+                script.src = "../highlight.js?v=" + document.body.dataset.assetHighlight;
                 script.onload = resolve;
                 script.onerror = reject;
                 document.head.append(script);
@@ -504,6 +504,15 @@
         const nextContent = fetchedDoc.querySelector("#page-content");
         const nextPage = fetchedDoc.body ? fetchedDoc.body.dataset.page : null;
         if (!nextContent || !nextPage) {
+            window.location.assign(parsed.href);
+            return;
+        }
+        /* Смена версии через back/forward: у версий разные сайдбары,
+         * селекторы версий и поисковые индексы — SPA-своп оставил бы чужой
+         * шелл вокруг контента другой версии. Полная загрузка, как в
+         * переключателе версий. */
+        const nextVersion = fetchedDoc.body.dataset.version;
+        if (nextVersion && nextVersion !== document.body.dataset.version) {
             window.location.assign(parsed.href);
             return;
         }
@@ -882,6 +891,44 @@
         searchInput.setAttribute("aria-expanded", "false");
     }
 
+    /* ── Переключатель версий документации ───────────────────────────── */
+
+    function initVersionSwitcher() {
+        const select = document.querySelector("#version-select");
+        if (!select) {
+            return;
+        }
+        const data = window.FORMA_VERSIONS_DATA;
+        if (!data || !Array.isArray(data.versions) || !data.pages || !data.anchors) {
+            return;
+        }
+        const current = document.body.dataset.version;
+        select.addEventListener("change", function switchVersion() {
+            const target = data.versions.find(function match(version) {
+                return version.id === select.value;
+            });
+            if (!target || target.id === current) {
+                return;
+            }
+            /* У версий разные сайдбары и поисковые индексы — навигация
+             * полной загрузкой страницы, а не SPA-свопом. */
+            const base = "../" + target.dir + "/";
+            const page = document.body.dataset.page;
+            const pages = data.pages[target.id] || [];
+            if (pages.indexOf(page) === -1) {
+                window.location.assign(base);
+                return;
+            }
+            const anchor = window.location.hash;
+            const anchors = (data.anchors[target.id] || {})[page] || [];
+            if (anchor.length > 1 && anchors.indexOf(anchor.slice(1)) !== -1) {
+                window.location.assign(base + page + anchor);
+            } else {
+                window.location.assign(base + page);
+            }
+        });
+    }
+
     /* ── Инициализация ───────────────────────────────────────────────── */
 
     applyInitialRedirects();
@@ -889,6 +936,7 @@
     initCollapse();
     initDrawer();
     initSearch();
+    initVersionSwitcher();
     initPage();
     history.replaceState({ formaScroll: { x: window.scrollX, y: window.scrollY } }, "");
 }());

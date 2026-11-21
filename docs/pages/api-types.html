@@ -52,6 +52,27 @@
                             <dt>«Не задано»</dt><dd>Если поле не задано, виджет оставляет своё встроенное значение по умолчанию — оно не всегда ноль: Box, Float и Label — 0; Button — border 1, padding 2×2, radius 0; Input — border 1, padding 10×4, cursor_width 4, radius 0; Separator — thickness 1, dash_length 6, gap_length 4; Checkbox — indicator_size 18, mark_inset 4, radius 0; Switch — radius 11, thumb_padding 3; Slider и Progress — track_height 4, radius 4, у Slider дополнительно thumb 16×16, thumb_radius 8, thumb_border_width 0; Spinner — border_width 1, padding 12×7, radius 7, indicator_size 12, indicator_spacing 8, popup_border_width 1, popup_padding 4, popup_offset 4, popup_radius 7, item_height 28, item_padding_x 10, item_spacing 1, item_radius 5. Значения полей по умолчанию перечислены на странице <a href="configurations.html">конфигураций</a>.</dd>
                         </dl>
                     </article>
+                    <article class="type-entry" id="t-FormaPadding" data-search="FormaPadding forma_padding forma_padding_is_set forma_padding_xy forma_padding_trbl отступы padding">
+                        <h4><a href="#t-FormaPadding">FormaPadding</a> <span class="badge">value type</span></h4>
+                        <pre><code>typedef struct { float top, right, bottom, left; bool set; } FormaPadding;</code></pre>
+                        <dl class="api-details">
+                            <dt>Зачем</dt><dd>Четырёхсторонние отступы контейнеров: поле <code>padding</code> в <a href="configurations.html#box-config">FormaBoxConfig</a> и <a href="configurations.html#float-config">FormaFloatConfig</a>. Каждая сторона — логические GUI-пиксели.</dd>
+                            <dt>Как задать</dt><dd><a href="api-values.html#forma_padding">forma_padding(v)</a> — все четыре стороны; <a href="api-values.html#forma_padding_xy">forma_padding_xy(x, y)</a> — горизонтали (left и right = x) и вертикали (top и bottom = y); <a href="api-values.html#forma_padding_trbl">forma_padding_trbl(t, r, b, l)</a> — четыре стороны в порядке top, right, bottom, left; проверка — <a href="api-values.html#forma_padding_is_set">forma_padding_is_set</a>.</dd>
+                            <dt>Ограничения</dt><dd>Все стороны — конечные числа <code>≥ 0</code>; NaN и бесконечность недопустимы. Горизонтальная вставка = left + right, вертикальная = top + bottom; реальные позиции детей учитывают именно left и top, а не половину суммарного отступа.</dd>
+                            <dt>«Не задано»</dt><dd><code>(FormaPadding){0}</code> — поле не задано: при <code>set()</code> текущий отступ сохраняется, при <code>create()</code> действует default 0. Любая фабрика выставляет <code>set = true</code> на всю структуру, а не на отдельные стороны.</dd>
+                        </dl>
+                        <p class="see-also">Геометрия отступов в контейнерах: <a href="containers.html#container-configs-title">Конфигурации Box и Float</a>.</p>
+                    </article>
+                    <article class="type-entry" id="t-FormaSpacing" data-search="FormaSpacing forma_spacing forma_spacing_is_set forma_spacing_xy интервал spacing зазор">
+                        <h4><a href="#t-FormaSpacing">FormaSpacing</a> <span class="badge">value type</span></h4>
+                        <pre><code>typedef struct { float x, y; bool set; } FormaSpacing;</code></pre>
+                        <dl class="api-details">
+                            <dt>Зачем</dt><dd>Зазор между соседними видимыми детьми Box по главной оси: <code>x</code> — горизонтальный Box, <code>y</code> — вертикальный Box. Поле <code>spacing</code> в <a href="configurations.html#box-config">FormaBoxConfig</a>. Это не margin: пространство расходуется только между детьми.</dd>
+                            <dt>Как задать</dt><dd><a href="api-values.html#forma_spacing">forma_spacing(v)</a> — оба компонента сразу; <a href="api-values.html#forma_spacing_xy">forma_spacing_xy(x, y)</a> — раздельно; проверка — <a href="api-values.html#forma_spacing_is_set">forma_spacing_is_set</a>.</dd>
+                            <dt>Ограничения</dt><dd>Оба компонента — конечные числа <code>≥ 0</code>; NaN и бесконечность недопустимы. Активен только компонент главной оси: вертикальный Box читает <code>y</code>, горизонтальный — <code>x</code>; второй компонент на раскладку не влияет и в intrinsic-размер родителя не входит.</dd>
+                            <dt>«Не задано»</dt><dd><code>(FormaSpacing){0}</code> — поле не задано: при <code>set()</code> текущий интервал сохраняется, при <code>create()</code> действует default 0.</dd>
+                        </dl>
+                    </article>
                     <article class="type-entry" id="t-FormaColor" data-search="FormaColor forma_rgb forma_rgba forma_color_is_set">
                         <h4><a href="#t-FormaColor">FormaColor</a> <span class="badge">value type</span></h4>
                         <pre><code>typedef struct { uint8_t r, g, b, a; bool set; } FormaColor;</code></pre>
@@ -733,7 +754,7 @@
                     <pre><code>#define forma_box_config(...) (&amp;(FormaBoxConfig){__VA_ARGS__})</code></pre>
                     <ul>
                         <li>Это не функции: своих символов в DLL у них нет, а <code>FORMA_API</code> в декларациях не появляется.</li>
-                        <li>Временная жизнь литерала ограничена полным выражением, поэтому макрос уместно передавать прямо в аргументы: <code>forma_box_create(window, forma_box_config(.padding = forma_metric(8.0f)))</code>.</li>
+                        <li>Временная жизнь литерала ограничена полным выражением, поэтому макрос уместно передавать прямо в аргументы: <code>forma_box_create(window, forma_box_config(.padding = forma_padding(8.0f)))</code>.</li>
                         <li>Сохранять полученный указатель в переменную и использовать позже нельзя — объект мог выйти за пределы области видимости. Для отложенных обновлений заведите структуру: <code>FormaBoxConfig update = {0};</code> и передавайте <code>&amp;update</code>.</li>
                         <li>Конфигурации виджетов копируются: виджет не хранит указатель на <code>FormaXConfig</code>.</li>
                         <li>У RecyclerView та же форма: <code>forma_recycler_config(...)</code> — адрес литерала <code>FormaRecyclerConfig</code>.</li>

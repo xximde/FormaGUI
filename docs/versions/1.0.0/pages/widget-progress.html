@@ -1,0 +1,79 @@
+<section id="progress" data-search="progress индикатор прогресс значение диапазон fill">
+<h2 id="progress-title">Progress</h2>
+<p>Назначение: неинтерактивный индикатор — показывает, какая часть числового диапазона пройдена. Ввода не принимает; значение меняется только через API. Обработчиков и содержательных подписок нет, детей не принимает, в Tab-обходе не участвует.</p>
+</section>
+<section id="progress-create" data-search="forma_progress_create создание progress min max value width">
+<h2 id="progress-create-title">Создание</h2>
+<p><a href="api-controls-basic.html#forma_progress_create">forma_progress_create(window, config)</a>: <code>config</code> допустим <code>NULL</code>; виджет создаётся неприсоединённым и принадлежит окну. Диапазон требует конечных значений с <code>max &gt; min</code>; <code>value</code> вне диапазона при записи ограничивается им, а не отбрасывается. По умолчанию min/max/value — 0/1/0, <code>track_height</code> и <code>radius</code> — 4; без заданных цветов дорожка RGB(48,48,48), заполнение RGB(80,100,220). Intrinsic width равен 0 — ширину задавайте явно (<a href="api-types.html#t-FormaSize">FILL</a> или FIXED).</p>
+<pre><code>FormaWidget *load = forma_progress_create(window, forma_progress_config(
+    .min = forma_float(0.0f),
+    .max = forma_float(1.0f),
+    .value = forma_float(0.35f),
+    .width = forma_size_fill()));
+if (load) forma_widget_add(parent, load);</code></pre>
+<p>Правила прикрепления — <a href="widgets.html#attach-rules">прикрепление и позиционирование</a>.</p>
+</section>
+<section id="progress-config" data-search="FormaProgressConfig поля progress конфигурация fill_color track_height radius">
+<h2 id="progress-config-title">Конфигурация: FormaProgressConfig</h2>
+<p>Значения по умолчанию — <a href="configurations.html#progress-config">configurations.html#progress-config</a>.</p>
+<article class="widget-guide" id="widget-progress" data-search="Progress"><h3>Progress</h3><p>Показывает, какая часть числового диапазона уже пройдена.</p><h4>Поля <code>FormaProgressConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaFloat min;</code></td></tr><tr><td><code>FormaFloat max;</code></td></tr><tr><td><code>FormaFloat value;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor fill_color;</code></td></tr><tr><td><code>FormaMetric track_height;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> Событий нет.</p><p><strong>Особенности:</strong> Виджет не принимает ввод; значение меняется через <code>forma_progress_set</code>. Диапазон требует <code>max &gt; min</code>, а <code>value</code> при записи прижимается к границам диапазона. Intrinsic width равен <code>0</code>, поэтому ширину необходимо задавать явно — см. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p><pre><code>FormaWidget *progress = forma_progress_create(window, forma_progress_config(
+    .min = forma_float(0.0f),
+    .max = forma_float(1.0f),
+    .value = forma_float(0.35f),
+    .width = forma_size_fill()
+));</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="widgets.html#attach-rules">прикрепление и ограничения</a>.</p></article>
+<p>Неочевидные поля:</p>
+<ul>
+<li><code>min</code>/<code>max</code>/<code>value</code> — <a href="api-types.html#t-FormaFloat">FormaFloat</a>: конечные числа; нарушение <code>max &gt; min</code> отклоняет весь вызов, а <code>value</code> прижимается к границам диапазона.</li>
+<li><code>track_height</code> — толщина дорожки, <code>radius</code> — её скругление; обе метрики конечные <code>≥ 0</code>.</li>
+<li><code>fill_color</code> — цвет заполненной части, <code>background</code> — цвет дорожки целиком.</li>
+<li><code>name</code> — имя вида <code>^[a-z0-9_]+$</code>, уникальное в пределах окна.</li>
+</ul>
+</section>
+<section id="progress-update" data-search="forma_progress_set forma_progress_get частичное обновление value snapshot">
+<h2 id="progress-update-title">Обновление и чтение</h2>
+<p><a href="api-controls-basic.html#forma_progress_set">forma_progress_set(widget, config)</a> — частичное обновление: применяются только заданные поля; <code>config == NULL</code> недопустим. Состояние проверяется целиком до применения, при ошибке ничего не меняется. Типовой сценарий — обновление <code>value</code> по мере работы (из потока-владельца окна, <a href="window.html#thread-model">потоковая модель</a>).</p>
+<p><a href="api-controls-basic.html#forma_progress_get">forma_progress_get(widget, config)</a> записывает полный snapshot с выставленными wrapper-полями.</p>
+<pre><code>FormaWidget *load = forma_progress_create(window, forma_progress_config(
+    .min = forma_float(0.0f),
+    .max = forma_float(100.0f),
+    .width = forma_size_fill()));
+
+/* Частичное обновление: меняется только value. */
+FormaProgressConfig update = {0};
+update.value = forma_float(42.0f);
+if (load) forma_progress_set(load, &amp;update);
+
+FormaProgressConfig snapshot;
+if (load &amp;&amp; forma_progress_get(load, &amp;snapshot)) {
+    value = forma_float_is_set(snapshot.value) ? snapshot.value.value : 0.0f;
+}</code></pre>
+</section>
+<section id="progress-events" data-search="progress события отсутствуют не интерактивен подписка">
+<h2 id="progress-events-title">События</h2>
+<p>Событий нет: виджет не принимает ввод, callback-полей в конфигурации нет, и содержательных подписок тоже — индикатор не является элементом ввода. Общие mouse-подписки <a href="api-widget.html#forma_widget_on">forma_widget_on</a> формально возможны (Progress остаётся целью доставки), но практической нагрузки не несут. Модель доставки — <a href="events.html">События и ввод</a>.</p>
+</section>
+<section id="progress-styling" data-search="progress стилизация background fill_color track_height radius эффекты нет">
+<h2 id="progress-styling-title">Стилизация</h2>
+<pre><code>FormaProgressConfig skin = {0};
+skin.background = forma_rgb(44, 46, 54);
+skin.fill_color = forma_rgb(70, 130, 240);
+skin.track_height = forma_metric(6.0f);
+skin.radius = forma_metric(3.0f);
+forma_progress_set(panel, &amp;skin);</code></pre>
+<ul>
+<li>Оформление — два цвета (<code>background</code> дорожки и <code>fill_color</code> заполнения) плюс <code>track_height</code> и <code>radius</code> (<a href="api-types.html#t-FormaMetric">FormaMetric</a>, ≥ 0). Документированный путь — поля конфигурации.</li>
+<li>Эффекты не поддерживаются: поля <code>effects</code> в <code>FormaProgressConfig</code> нет, носители Gaussian Backdrop — только Box, Float, Label и Button (<a href="styling.html#styling-effects-title">подробнее</a>).</li>
+<li>Текста и шрифта нет: Progress не рисует текст, поэтому <a href="api-widget.html#forma_widget_set_font">forma_widget_set_font</a> на него ничего не меняет.</li>
+</ul>
+</section>
+<section id="progress-limits" data-search="progress ограничения clear_background set отказывает intrinsic нулевая ширина">
+<h2 id="progress-limits-title">Ограничения и особенности</h2>
+<ul>
+<li>Intrinsic width равен 0: ось <code>AUTO</code> делает индикатор невидимой полосой — <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a> и рецепт <a href="examples.html#intrinsic-trap">Нулевая собственная ширина</a>.</li>
+<li>После <a href="api-widget.html#forma_widget_clear_background">forma_widget_clear_background</a> вызов <a href="api-controls-basic.html#forma_progress_set">forma_progress_set</a> может отказать даже при конфигурации без фона — <a href="known-issues.html#set-after-cleared-background">известные проблемы</a>.</li>
+<li>Ввод не обрабатывается: мышь и клавиатура на Progress не действуют; для выбора значения пользователем используйте <a href="api-controls-input.html#forma_slider_create">forma_slider_create</a>.</li>
+<li>Все операции — из потока-владельца окна: <a href="window.html#thread-model">потоковая модель</a>.</li>
+</ul>
+<p>См. также: <a href="api-controls-basic.html#header-forma_progress">точные контракты forma_progress.h</a>, <a href="configurations.html#progress-config">значения по умолчанию FormaProgressConfig</a>, <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>, рецепт в <a href="examples.html#interactive-widgets">Примерах</a>.</p>
+</section>

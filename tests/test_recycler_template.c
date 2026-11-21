@@ -102,7 +102,7 @@ static bool scene_init(Scene *s, const char *title, FormaRecyclerTemplateFn temp
 	g_scene = *s;
 	s->root = forma_box_create(s->window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!s->root || !forma_window_set_root(s->window, s->root)) return false;
 	s->recycler = forma_recycler_create(s->window, &(FormaRecyclerConfig){
@@ -175,7 +175,7 @@ static FormaWidget *composite_create(unsigned template_id, void *userdata) {
 	(void)userdata;
 	return forma_box_create(g_scene.window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(0.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(4.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(4.0f)
 	));
 }
 

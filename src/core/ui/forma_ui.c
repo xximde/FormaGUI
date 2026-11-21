@@ -207,7 +207,12 @@ static bool forma_ui_config_present(const FormaUINode *node) {
 		case FORMA_UI_IMAGE: return node->image != NULL;
 		case FORMA_UI_SEPARATOR: return node->separator != NULL;
 		case FORMA_UI_RECYCLER: return node->recycler != NULL;
-		case FORMA_UI_COMPONENT: return node->component != NULL && node->component->component->build != NULL;
+		/* SONUS B6: FUI_COMPONENT(NULL) — проверяем и внешний descriptor,
+		 * и сам component: разыменование NULL-компонента контролированно
+		 * даёт CONFIG_MISSING, а не краш. */
+		case FORMA_UI_COMPONENT: return node->component != NULL &&
+			node->component->component != NULL &&
+			node->component->component->build != NULL;
 		default: return false;
 	}
 }
@@ -608,6 +613,11 @@ static bool forma_ui_register_events(FormaWidget *widget, const FormaUIEvents *e
  * Назначения в разных вызовах перекрываются по императивной replace-
  * семантике forma_window_set_custom_titlebar. */
 static FormaUIResult forma_ui_validate_titlebar(const FormaUINode *node, uint32_t depth, uint32_t child_index, bool *claimed) {
+	/* SONUS B7: лимит глубины ДО рекурсии — циклические descriptors
+	 * (constructible через статические address-константы) уводили обход в
+	 * бесконечную рекурсию до любой проверки. Формально same cap, что и в
+	 * forma_ui_child. */
+	if (depth >= FORMA_UI_MAX_DEPTH) return forma_ui_fail(node ? node->kind : FORMA_UI_BOX, depth, child_index, FORMA_UI_ERR_DEPTH);
 	if (!node || !forma_ui_kind_valid(node->kind)) return forma_ui_pass();
 	FormaUINodeCommon common = forma_ui_node_common(node);
 	if (common.meta_titlebar_self) {
@@ -746,6 +756,11 @@ static FormaUIResult forma_ui_build_impl(FormaWindow *window, const FormaUINode 
 	FormaUIResult precheck = forma_ui_validate_titlebar(root, 0, 0, &titlebar_claimed);
 	if (!forma_ui_ok(precheck)) {
 		forma_ui_clear_out(root, 0);
+		/* Паритет семантики отката (проверяет test_ui deep_nesting): провал
+		 * build оставляет окно без корня, включая провал preflight до
+		 * создания виджетов. forma_ui_add в отличие от build корень не
+		 * трогает. */
+		(void)forma_window_set_root(window, NULL);
 		return precheck;
 	}
 

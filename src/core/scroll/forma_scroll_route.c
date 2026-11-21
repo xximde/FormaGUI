@@ -162,42 +162,59 @@ static void forma_scroll_route_overlay_scrollbar(FormaWindow *window, struct nk_
 		} else {
 			forma_scrollbar_drag(state, nk, px, py);
 		}
-	} else if (left->pressed && routing->scrollbar_scope &&
+	} else if (left->pressed &&
 		!window->event_core.prevent_press[FORMA_EVENT_MOUSE_BUTTON_LEFT - 1]) {
 		/* Свежий клик обрабатывается в точке нажатия (clicked_pos), а не
 		 * текущей позиции курсора: MOVE внутри батча после DOWN не уводит
 		 * клик с полосы. R02: default_prevented MOUSE_DOWN гасит и свежий
 		 * scrollbar-press здесь — тот же предикат, что в press_intercept.
 		 * Активный захват продолжается и отпускается независимо (release
-		 * обработке предотвращение не мешает). Блокировка R01: панель
-		 * владельца полосы popup-контента клик не отменяет, чужая панель -
-		 * отменяет. */
-		bool blocked = forma_overlay_pointer_blocked(window, left->clicked_pos.x, left->clicked_pos.y) &&
-			!(routing->scrollbar_scope_overlay &&
-			  !forma_overlay_input_blocked_for(window, routing->scrollbar_scope,
-				left->clicked_pos.x, left->clicked_pos.y));
-		if (!blocked) {
-			float cx = left->clicked_pos.x;
-			float cy = left->clicked_pos.y;
-			FormaNodeIndex node = forma_tree_find(tree, routing->scrollbar_scope);
-			if (node != FORMA_NODE_INVALID && forma_tree_is_visible(tree, node)) {
-				FormaWidget *widget = forma_tree_widget(tree, node);
-				FormaScrollState *state = widget && widget->klass->scroll_state
-					? widget->klass->scroll_state(widget) : NULL;
-				if (state) {
-					FormaObjectId scope = forma_object_id(&widget->object);
-					if (forma_scrollbar_hit(state, FORMA_SCROLL_Y, cx, cy)) {
-						if (forma_scrollbar_press(state, nk, FORMA_SCROLL_Y, cx, cy)) {
-							window->scrollbar_drag_scope = scope;
-							window->scrollbar_drag_overlay = routing->scrollbar_scope_overlay;
-						}
-					} else if (forma_scrollbar_hit(state, FORMA_SCROLL_X, cx, cy)) {
-						if (forma_scrollbar_press(state, nk, FORMA_SCROLL_X, cx, cy)) {
-							window->scrollbar_drag_scope = scope;
-							window->scrollbar_drag_overlay = routing->scrollbar_scope_overlay;
-						}
-					}
+		 * обработке предотвращение не мешает).
+		 *
+		 * SONUS B4: scope текущего кадра выбирается по позиции курсора во
+		 * время traversal; если MOVE после DOWN в том же батче увёл курсор
+		 * с полосы, traversal не регистрирует scrollbar_scope и захват
+		 * терялся, хотя press_intercept уже подавил виджеты по hover scope.
+		 * Кандидаты: scope текущего кадра (topmost — прежнее поведение),
+		 * затем персистентный hover scope — геометрия, по которой
+		 * press_intercept принял решение. Каждый кандидат несёт свою
+		 * overlay-метку и проходит owner-aware блокировку в точке нажатия;
+		 * первая полоса, содержащая точку нажатия, потребляет клик. */
+		float cx = left->clicked_pos.x;
+		float cy = left->clicked_pos.y;
+		const struct {
+			FormaObjectId scope;
+			bool overlay;
+		} candidates[2] = {
+			{routing->scrollbar_scope, routing->scrollbar_scope_overlay},
+			{routing->scrollbar_scope != window->scrollbar_hover_scope
+				? window->scrollbar_hover_scope : 0, window->scrollbar_hover_overlay}
+		};
+		for (size_t i = 0; i < 2 && !window->scrollbar_drag_scope; i++) {
+			if (!candidates[i].scope) continue;
+			bool blocked = forma_overlay_pointer_blocked(window, cx, cy) &&
+				!(candidates[i].overlay &&
+				  !forma_overlay_input_blocked_for(window, candidates[i].scope, cx, cy));
+			if (blocked) continue;
+			FormaNodeIndex node = forma_tree_find(tree, candidates[i].scope);
+			if (node == FORMA_NODE_INVALID || !forma_tree_is_visible(tree, node)) continue;
+			FormaWidget *widget = forma_tree_widget(tree, node);
+			FormaScrollState *state = widget && widget->klass->scroll_state
+				? widget->klass->scroll_state(widget) : NULL;
+			if (!state) continue;
+			if (forma_scrollbar_hit(state, FORMA_SCROLL_Y, cx, cy)) {
+				if (forma_scrollbar_press(state, nk, FORMA_SCROLL_Y, cx, cy)) {
+					window->scrollbar_drag_scope = forma_object_id(&widget->object);
+					window->scrollbar_drag_overlay = candidates[i].overlay;
 				}
+				break;
+			}
+			if (forma_scrollbar_hit(state, FORMA_SCROLL_X, cx, cy)) {
+				if (forma_scrollbar_press(state, nk, FORMA_SCROLL_X, cx, cy)) {
+					window->scrollbar_drag_scope = forma_object_id(&widget->object);
+					window->scrollbar_drag_overlay = candidates[i].overlay;
+				}
+				break;
 			}
 		}
 	}

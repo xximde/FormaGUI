@@ -96,11 +96,11 @@ static bool scene_init(Scene *s, const char *title) {
 
 	s->root = forma_box_create(s->window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	s->screen = forma_box_create(s->window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(SCREEN_PAD), .spacing = forma_metric(SCREEN_SPACING)
+		.padding = forma_padding(SCREEN_PAD), .spacing = forma_spacing(SCREEN_SPACING)
 	));
 	if (!s->root || !s->screen || !forma_window_set_root(s->window, s->root) ||
 		!forma_widget_add(s->root, s->screen)) return false;

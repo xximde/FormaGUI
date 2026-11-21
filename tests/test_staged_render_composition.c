@@ -397,7 +397,7 @@ static FormaWidget *f2_composite_create(unsigned template_id, void *userdata) {
 	(void)userdata;
 	FormaWidget *root = forma_box_create(g_f2_recycler_window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(2.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(2.0f)));
 	if (!root) return NULL;
 	g_f2_created_root = root;
 	FormaWidget *child = forma_box_create(g_f2_recycler_window, forma_box_config(

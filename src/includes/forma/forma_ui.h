@@ -234,8 +234,8 @@ typedef struct {
 	FormaMetric max_width;
 	FormaMetric min_height;
 	FormaMetric max_height;
-	FormaMetric padding;
-	FormaMetric spacing;
+	FormaPadding padding;
+	FormaSpacing spacing;
 	FormaColor background;
 	FormaMetric radius;
 	FormaBool scrollable;
@@ -264,7 +264,7 @@ typedef struct {
 	FormaMetric max_width;
 	FormaMetric min_height;
 	FormaMetric max_height;
-	FormaMetric padding;
+	FormaPadding padding;
 	FormaColor background;
 	FormaMetric radius;
 	FormaBool scrollable;
@@ -811,7 +811,7 @@ FORMA_API const char *forma_ui_error_name(FormaUIError error);
  *   forma_ui_build(window, FUI_BOX(
  *       .width = forma_size_fill(), .height = forma_size_fill(),
  *       .direction = forma_box_direction(FORMA_BOX_VERTICAL),
- *       .spacing = forma_metric(12.0f),
+ *       .spacing = forma_spacing(12.0f),
  *       .children = FUI_CHILDREN(
  *           FUI_LABEL(.text = "Hello", .font = title_font),
  *           FUI_BUTTON(.text = "Ok", .on_click = on_click,

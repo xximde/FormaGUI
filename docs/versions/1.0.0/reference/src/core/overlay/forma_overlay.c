@@ -1,0 +1,606 @@
+#include <inttypes.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "nuklear_config.h"
+#include <nuklear/nuklear.h>
+#include "core/overlay/forma_overlay_internal.h"
+#include "core/tree/forma_tree_internal.h"
+#include "core/window/forma_window_internal.h"
+
+void *(*forma_overlay_alloc_hook)(void *ptr, size_t size) = NULL;
+
+static FormaOverlay *forma_overlay_find(const FormaOverlayManager *manager, FormaOverlayId id) {
+	if (!manager || !id) return NULL;
+	uintptr_t value = 0;
+	/* P10: поиск по индексу id -> overlay; между пометкой pending_remove и
+	 * collect запись ещё в карте — контракт find пропускает такие. */
+	if (!forma_idmap_get(&manager->overlay_map, id, &value)) return NULL;
+	FormaOverlay *overlay = (FormaOverlay *)value;
+	if (!overlay || overlay->pending_remove) return NULL;
+	return overlay;
+}
+
+static bool forma_overlay_bounds_valid(FormaOverlayBounds bounds) {
+	return isfinite(bounds.x) && isfinite(bounds.y) && isfinite(bounds.width) && isfinite(bounds.height) && bounds.width > 0.0f && bounds.height > 0.0f;
+}
+
+static void forma_overlay_open_flag(FormaOverlayManager *manager, FormaOverlay *overlay, bool open);
+static void forma_overlay_interest_unlink(FormaOverlayManager *manager, FormaOverlay *overlay, bool is_area);
+
+static void forma_overlay_collect(FormaOverlayManager *manager) {
+	if (!manager || manager->rendering) return;
+	FormaOverlay *previous = NULL;
+	FormaOverlay *overlay = manager->head;
+	while (overlay) {
+		FormaOverlay *next = overlay->next;
+		if (overlay->pending_remove) {
+			if (previous) previous->next = next;
+			else manager->head = next;
+			if (manager->tail == overlay) manager->tail = previous;
+			/* P10: снять индексные записи до free, иначе capture/gating
+			 * получили бы висячие указатели. */
+			forma_overlay_interest_unlink(manager, overlay, false);
+			forma_overlay_interest_unlink(manager, overlay, true);
+			forma_idmap_remove(&manager->overlay_map, overlay->id);
+			forma_overlay_open_flag(manager, overlay, false);
+			free(overlay);
+		} else previous = overlay;
+		overlay = next;
+	}
+}
+
+static bool forma_overlay_widget_valid(const FormaTree *tree, FormaObjectId id) {
+	if (!id) return true;
+	FormaNodeIndex node = forma_tree_find(tree, id);
+	return node != FORMA_NODE_INVALID && forma_tree_is_visible(tree, node) && !forma_tree_is_pending_delete(tree, node);
+}
+
+/* P10: узлы интересов переиспользуются через freelist. */
+static FormaOverlayInterest *forma_overlay_interest_alloc(FormaOverlayManager *manager) {
+	FormaOverlayInterest *node = manager->interest_pool;
+	if (node) {
+		manager->interest_pool = node->next;
+	} else {
+		node = malloc(sizeof(*node));
+		if (!node) return NULL;
+	}
+	node->next = NULL;
+	return node;
+}
+
+static void forma_overlay_interest_release(FormaOverlayManager *manager, FormaOverlayInterest *node) {
+	node->overlay = NULL;
+	node->is_area = false;
+	node->next = manager->interest_pool;
+	manager->interest_pool = node;
+}
+
+static uintptr_t forma_overlay_interest_head(const FormaOverlayManager *manager, FormaObjectId widget_id) {
+	uintptr_t value = 0;
+	if (!widget_id || !forma_idmap_get(&manager->interest_map, widget_id, &value)) return 0;
+	return value;
+}
+
+/* Снимает цепочку ссылок ключа целиком: деградация (оверлеи теряют capture
+ * и auto-close) вместо висячего указателя при отказе put-замены головы. */
+static void forma_overlay_interest_drop_key(FormaOverlayManager *manager, FormaObjectId widget_id) {
+	uintptr_t head_raw = 0;
+	if (!forma_idmap_get(&manager->interest_map, widget_id, &head_raw)) return;
+	FormaOverlayInterest *node = (FormaOverlayInterest *)head_raw;
+	while (node) {
+		FormaOverlayInterest *next = node->next;
+		forma_overlay_interest_release(manager, node);
+		node = next;
+	}
+	forma_idmap_remove(&manager->interest_map, widget_id);
+}
+
+/* Снимает ссылку overlay заданной роли. Отказов нет: отсутствие ссылки
+ * (после OOM-деградации link) трактуется как снятая; отказ put-замены
+ * головы снимает цепочку ключа целиком. */
+static void forma_overlay_interest_unlink(FormaOverlayManager *manager, FormaOverlay *overlay, bool is_area) {
+	FormaObjectId widget_id = is_area ? overlay->area_id : overlay->anchor_id;
+	if (!widget_id) return;
+	uintptr_t head_raw = forma_overlay_interest_head(manager, widget_id);
+	FormaOverlayInterest *node = (FormaOverlayInterest *)head_raw;
+	FormaOverlayInterest *previous = NULL;
+	while (node && !(node->overlay == overlay && node->is_area == is_area)) {
+		previous = node;
+		node = node->next;
+	}
+	if (!node) return;
+	if (previous) {
+		previous->next = node->next;
+		forma_overlay_interest_release(manager, node);
+	} else if (node->next) {
+		uintptr_t new_head = (uintptr_t)node->next;
+		forma_overlay_interest_release(manager, node);
+		if (!forma_idmap_put(&manager->interest_map, widget_id, new_head))
+			forma_overlay_interest_drop_key(manager, widget_id);
+	} else {
+		forma_overlay_interest_release(manager, node);
+		forma_idmap_remove(&manager->interest_map, widget_id);
+	}
+}
+
+/* Добавляет ссылку (widget_id -> overlay, роль). false — OOM: индекс не
+ * изменён, вызывающий откатывает set_anchor/set_area целиком. */
+static bool forma_overlay_interest_link(FormaOverlayManager *manager, FormaOverlay *overlay, FormaObjectId widget_id, bool is_area) {
+	if (!widget_id) return true;
+	FormaOverlayInterest *node = forma_overlay_interest_alloc(manager);
+	if (!node) return false;
+	node->overlay = overlay;
+	node->is_area = is_area;
+	uintptr_t head = forma_overlay_interest_head(manager, widget_id);
+	node->next = (FormaOverlayInterest *)head;
+	if (!forma_idmap_put(&manager->interest_map, widget_id, (uintptr_t)node)) {
+		forma_overlay_interest_release(manager, node);
+		return false;
+	}
+	return true;
+}
+
+/* P10: все мутации флага open идут через этот хелпер, чтобы компактный
+ * список открытых не расходился с флагами (render/disable-пути тоже). */
+static void forma_overlay_open_flag(FormaOverlayManager *manager, FormaOverlay *overlay, bool open) {
+	if (overlay->open == open) return;
+	if (open) {
+		/* Вставка по order_seq: список открытых повторяет порядок создания
+		 * основного списка — topmost в гейтинге совпадает со старой
+		 * семантикой прохода head->next. */
+		FormaOverlay **link = &manager->open_head;
+		while (*link && (*link)->order_seq < overlay->order_seq) link = &(*link)->open_next;
+		overlay->open_next = *link;
+		*link = overlay;
+		manager->open_count++;
+	} else {
+		FormaOverlay **link = &manager->open_head;
+		while (*link && *link != overlay) link = &(*link)->open_next;
+		if (*link) {
+			*link = overlay->open_next;
+			manager->open_count--;
+		}
+	}
+	overlay->open = open;
+	if (!open) overlay->resolved_valid = false;
+}
+
+void forma_overlay_init(FormaOverlayManager *manager) {
+	if (!manager) return;
+	*manager = (FormaOverlayManager){0};
+	forma_idmap_init(&manager->overlay_map);
+	forma_idmap_init(&manager->interest_map);
+}
+
+static void forma_overlay_flush_deferred(FormaOverlayManager *manager);
+
+void forma_overlay_destroy(FormaOverlayManager *manager) {
+	if (!manager) return;
+	forma_overlay_flush_deferred(manager);
+	FormaOverlay *overlay = manager->head;
+	while (overlay) {
+		FormaOverlay *next = overlay->next;
+		forma_overlay_interest_unlink(manager, overlay, false);
+		forma_overlay_interest_unlink(manager, overlay, true);
+		free(overlay);
+		overlay = next;
+	}
+	while (manager->interest_pool) {
+		FormaOverlayInterest *node = manager->interest_pool;
+		manager->interest_pool = node->next;
+		free(node);
+	}
+	forma_idmap_destroy(&manager->overlay_map);
+	forma_idmap_destroy(&manager->interest_map);
+	*manager = (FormaOverlayManager){0};
+}
+
+void forma_overlay_defer_free(FormaOverlayManager *manager, void *object, void (*destructor)(void *)) {
+	if (!manager || !object || !destructor) return;
+	if (manager->deferred_count == manager->deferred_capacity) {
+		size_t capacity = manager->deferred_capacity ? manager->deferred_capacity * 2 : 4;
+		void *(*alloc_fn)(void *, size_t) = forma_overlay_alloc_hook ? forma_overlay_alloc_hook : realloc;
+		FormaOverlayDeferredFree *grown = alloc_fn(manager->deferred, capacity * sizeof(*grown));
+		if (!grown) {
+			/* OOM в defer: освободить немедленно нельзя — render-фаза ещё
+			 * дерзит userdata. Владение переносится в spill-буфер (без
+			 * аллокации) и доживает до ближайшего flush; потеря объекта —
+			 * только при переполнении spill в одной render-фазе. */
+			if (manager->deferred_spill_count < FORMA_OVERLAY_DEFERRED_SPILL_MAX)
+				manager->deferred_spill[manager->deferred_spill_count++] = (FormaOverlayDeferredFree){.object = object, .destructor = destructor};
+			return;
+		}
+		manager->deferred = grown;
+		manager->deferred_capacity = capacity;
+	}
+	manager->deferred[manager->deferred_count++] = (FormaOverlayDeferredFree){.object = object, .destructor = destructor};
+}
+
+static void forma_overlay_flush_deferred(FormaOverlayManager *manager) {
+	/* Основная очередь и spill обрабатываются одним циклом: деструктор может
+	 * поставить в очередь новые записи — цикл обрабатывает и их. */
+	for (;;) {
+		FormaOverlayDeferredFree entry;
+		if (manager->deferred_count > 0)
+			entry = manager->deferred[--manager->deferred_count];
+		else if (manager->deferred_spill_count > 0)
+			entry = manager->deferred_spill[--manager->deferred_spill_count];
+		else
+			break;
+		entry.destructor(entry.object);
+	}
+	free(manager->deferred);
+	manager->deferred = NULL;
+	manager->deferred_capacity = 0;
+	manager->deferred_spill_count = 0;
+}
+
+FormaOverlayId forma_overlay_add(FormaOverlayManager *manager, FormaObjectId owner_id, FormaOverlayBounds bounds, FormaOverlayRenderFn render, void *userdata) {
+	if (!manager || !render || !forma_overlay_bounds_valid(bounds) || manager->next_id == UINT64_MAX) return 0;
+	FormaOverlay *overlay = calloc(1, sizeof(*overlay));
+	if (!overlay) return 0;
+	overlay->id = ++manager->next_id;
+	overlay->owner_id = owner_id;
+	overlay->bounds = bounds;
+	overlay->render = render;
+	overlay->userdata = userdata;
+	overlay->flags = NK_WINDOW_BORDER;
+	overlay->order_seq = ++manager->order_counter;
+	if (!forma_idmap_put(&manager->overlay_map, overlay->id, (uintptr_t)overlay)) {
+		manager->next_id--;
+		manager->order_counter--;
+		free(overlay);
+		return 0;
+	}
+	if (manager->tail) manager->tail->next = overlay;
+	else manager->head = overlay;
+	manager->tail = overlay;
+	return overlay->id;
+}
+
+bool forma_overlay_exists(const FormaOverlayManager *manager, FormaOverlayId id) {
+	return manager && id && forma_overlay_find(manager, id) != NULL;
+}
+
+bool forma_overlay_remove(FormaOverlayManager *manager, FormaOverlayId id) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay) return false;
+	forma_overlay_open_flag(manager, overlay, false);
+	overlay->pending_remove = true;
+	forma_overlay_collect(manager);
+	return true;
+}
+
+bool forma_overlay_set_open(FormaOverlayManager *manager, FormaOverlayId id, bool open) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay) return false;
+	forma_overlay_open_flag(manager, overlay, open);
+	return true;
+}
+
+bool forma_overlay_is_open(const FormaOverlayManager *manager, FormaOverlayId id) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	return overlay && overlay->open;
+}
+
+bool forma_overlay_set_bounds(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds bounds) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay || !forma_overlay_bounds_valid(bounds)) return false;
+	overlay->bounds = bounds;
+	return true;
+}
+
+bool forma_overlay_set_anchor(FormaOverlayManager *manager, FormaOverlayId id, FormaObjectId anchor_id) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay) return false;
+	if (overlay->anchor_id == anchor_id) return true;
+	/* anchor_seen/anchor_bounds не сбрасываются: при установке anchor из
+	 * on_click во время traversal захват этого виджета уже прошёл (capture
+	 * идёт раньше dispatch колбэка), и сброс закрывал панель в том же
+	 * кадре — forma_overlay_render видел !anchor_seen. Пока anchor тот же,
+	 * снятые границы остаются достоверными; смена идёт через apply. */
+	/* P10: новая ссылка индекса ставится до снятия старой — отказ OOM
+	 * оставляет set целиком неизменным. */
+	if (!forma_overlay_interest_link(manager, overlay, anchor_id, false)) return false;
+	forma_overlay_interest_unlink(manager, overlay, false);
+	overlay->anchor_id = anchor_id;
+	overlay->resolved_valid = false;
+	return true;
+}
+
+bool forma_overlay_set_area(FormaOverlayManager *manager, FormaOverlayId id, FormaObjectId area_id) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay) return false;
+	if (overlay->area_id == area_id) return true;
+	if (!forma_overlay_interest_link(manager, overlay, area_id, true)) return false;
+	forma_overlay_interest_unlink(manager, overlay, true);
+	overlay->area_id = area_id;
+	overlay->resolved_valid = false;
+	return true;
+}
+
+/* Backfill границ anchor вне traversal (on_click, open между кадрами):
+ * помечает anchor_seen, чтобы render этого кадра не закрыл панель. */
+bool forma_overlay_apply_anchor_bounds(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds bounds) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay) return false;
+	overlay->anchor_bounds = bounds;
+	overlay->anchor_seen = true;
+	return true;
+}
+
+/* Backfill границ области позиционирования (симметрично anchor). */
+bool forma_overlay_apply_area_bounds(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds bounds) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay) return false;
+	overlay->area_bounds = bounds;
+	overlay->area_seen = true;
+	return true;
+}
+
+bool forma_overlay_set_style_callbacks(FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayStyleFn before_begin, FormaOverlayStyleFn after_end) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay || (!!before_begin != !!after_end)) return false;
+	overlay->before_begin = before_begin;
+	overlay->after_end = after_end;
+	return true;
+}
+
+bool forma_overlay_set_flags(FormaOverlayManager *manager, FormaOverlayId id, unsigned flags) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay) return false;
+	overlay->flags = flags;
+	return true;
+}
+
+bool forma_overlay_set_non_interactive(FormaOverlayManager *manager, FormaOverlayId id, bool value) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay) return false;
+	overlay->non_interactive = value;
+	return true;
+}
+
+/* Перенос в хвост списка рендера (head->next — порядок отрисовки). Соседи
+ * перелинковываются локально; tail всегда хвост. open_head и order_seq
+ * (гейтинг, topmost-Escape) не затрагиваются: порядок создания не равен
+ * порядку отрисовки, tooltip обязан быть topmost при любом возрасте. */
+bool forma_overlay_promote(FormaOverlayManager *manager, FormaOverlayId id) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay || manager->tail == overlay) return true;
+	FormaOverlay *previous = NULL;
+	for (FormaOverlay *node = manager->head; node != overlay; node = node->next) previous = node;
+	if (previous) previous->next = overlay->next;
+	else manager->head = overlay->next;
+	if (manager->tail) manager->tail->next = overlay;
+	else manager->head = overlay;
+	manager->tail = overlay;
+	overlay->next = NULL;
+	return true;
+}
+
+bool forma_overlay_get_resolved_bounds(const FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds *bounds) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay || !overlay->open || !overlay->resolved_valid || !bounds) return false;
+	*bounds = overlay->resolved_bounds;
+	return true;
+}
+
+bool forma_overlay_pointer_blocked(const FormaWindow *window, float x, float y) {
+	if (!window || !isfinite(x) || !isfinite(y)) return false;
+	/* P10: компактный список открытых — гейтинг не проходит по закрытым. */
+	for (const FormaOverlay *overlay = window->overlays.open_head; overlay; overlay = overlay->open_next) {
+		if (overlay->pending_remove || !overlay->resolved_valid) continue;
+		if (!forma_overlay_widget_valid(&window->tree, overlay->owner_id) || !forma_overlay_widget_valid(&window->tree, overlay->anchor_id)) continue;
+		FormaOverlayBounds b = overlay->resolved_bounds;
+		if (x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height) return true;
+	}
+	return false;
+}
+
+bool forma_overlay_owner_open(const FormaOverlayManager *manager, FormaObjectId owner_id) {
+	if (!manager || !owner_id) return false;
+	for (const FormaOverlay *overlay = manager->head; overlay; overlay = overlay->next)
+		if (overlay->owner_id == owner_id && overlay->open && !overlay->pending_remove) return true;
+	return false;
+}
+
+uint64_t forma_overlay_order_seq(const FormaOverlayManager *manager, FormaOverlayId id) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	return overlay && overlay->open && !overlay->pending_remove ? overlay->order_seq : 0;
+}
+
+bool forma_overlay_is_topmost_open(const FormaOverlayManager *manager, FormaOverlayId id) {
+	FormaOverlay *overlay = forma_overlay_find(manager, id);
+	if (!overlay || !overlay->open || overlay->pending_remove) return false;
+	for (const FormaOverlay *it = manager->open_head; it; it = it->open_next)
+		if (it->open && !it->pending_remove && it->order_seq > overlay->order_seq) return false;
+	return true;
+}
+
+/* Принадлежит ли виджет поддереву с корнем root_id (подъём по parent до
+ * корня леса). */
+static bool forma_overlay_in_owner_subtree(const FormaTree *tree, FormaObjectId root_id, FormaObjectId widget_id) {
+	if (!root_id || !widget_id) return false;
+	FormaNodeIndex node = forma_tree_find(tree, widget_id);
+	while (node != FORMA_NODE_INVALID) {
+		FormaWidget *widget = forma_tree_widget(tree, node);
+		if (widget && forma_object_id(&widget->object) == root_id) return true;
+		node = tree->nodes[node].parent;
+	}
+	return false;
+}
+
+bool forma_overlay_input_blocked_for(const FormaWindow *window, FormaObjectId widget_id, float x, float y) {
+	if (!window || !isfinite(x) || !isfinite(y)) return false;
+	const FormaOverlay *topmost = NULL;
+	/* P10: порядок списка открытых повторяет порядок создания — topmost
+	 * совпадает со старой семантикой последнего совпадения в head->next. */
+	for (const FormaOverlay *overlay = window->overlays.open_head; overlay; overlay = overlay->open_next) {
+		if (overlay->pending_remove || !overlay->resolved_valid) continue;
+		if (!forma_overlay_widget_valid(&window->tree, overlay->owner_id) || !forma_overlay_widget_valid(&window->tree, overlay->anchor_id)) continue;
+		FormaOverlayBounds b = overlay->resolved_bounds;
+		if (x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height) topmost = overlay;
+	}
+	if (!topmost) return false;
+	return !forma_overlay_in_owner_subtree(&window->tree, topmost->owner_id, widget_id);
+}
+
+void forma_overlay_capture_anchor(FormaOverlayManager *manager, FormaObjectId widget_id, FormaOverlayBounds bounds, bool visible) {
+	if (!manager || !widget_id) return;
+	/* P10: индекс интересов — capture не проходит по всем оверлеям на
+	 * каждый виджет кадра. */
+	uintptr_t head_raw = 0;
+	if (!forma_idmap_get(&manager->interest_map, widget_id, &head_raw)) return;
+	for (FormaOverlayInterest *node = (FormaOverlayInterest *)head_raw; node; node = node->next) {
+		FormaOverlay *overlay = node->overlay;
+		if (!overlay || overlay->pending_remove) continue;
+		if (node->is_area) {
+			overlay->area_seen = visible;
+			if (visible) overlay->area_bounds = bounds;
+		} else {
+			overlay->anchor_seen = visible;
+			if (visible) overlay->anchor_bounds = bounds;
+		}
+	}
+}
+
+void forma_overlay_on_widget_destroy(FormaOverlayManager *manager, FormaObjectId widget_id) {
+	if (!manager || !widget_id) return;
+	for (FormaOverlay *overlay = manager->head; overlay; overlay = overlay->next) {
+		if (overlay->owner_id != widget_id && overlay->anchor_id != widget_id) continue;
+		forma_overlay_open_flag(manager, overlay, false);
+		overlay->resolved_valid = false;
+		overlay->pending_remove = true;
+	}
+	forma_overlay_collect(manager);
+}
+
+/* Универсальный fit: preferred origin флипается у края области (справа не
+ * влезает — слева от preferred, снизу — выше), клампится внутрь; размер
+ * ужимается до области. Общий механизм place_in_area (не-anchor путь) и
+ * tooltip (панель у курсора против границ окна). */
+FormaOverlayBounds forma_overlay_place_in_rect(FormaOverlayBounds preferred, float width, float height, FormaOverlayBounds area) {
+	if (width > area.width) width = area.width;
+	if (height > area.height) height = area.height;
+	float x = preferred.x;
+	float y = preferred.y;
+	if (x + width > area.x + area.width) x = preferred.x - width;
+	if (y + height > area.y + area.height) y = preferred.y - height;
+	if (x < area.x) x = area.x;
+	if (x > area.x + area.width - width) x = area.x + area.width - width;
+	if (y < area.y) y = area.y;
+	if (y > area.y + area.height - height) y = area.y + area.height - height;
+	return (FormaOverlayBounds){x, y, width, height};
+}
+
+/* Умное позиционирование панели в области area. Предпочтительный origin —
+ * anchor-смещения (anchored) либо абсолютные bounds (context menu у точки
+ * клика). Anchor-путь флипает относительно anchor-прямоугольника; не-anchor
+ * — универсальный fit preferred в область. Переполнение контента
+ * обслуживает scroll Box. */
+static FormaOverlayBounds forma_overlay_place_in_area(const FormaOverlay *overlay) {
+	const FormaOverlayBounds *area = &overlay->area_bounds;
+	const FormaOverlayBounds *b = &overlay->bounds;
+	float width = b->width;
+	float height = b->height;
+	if (overlay->anchor_id) {
+		width = width > area->width ? area->width : width;
+		height = height > area->height ? area->height : height;
+		float x = overlay->anchor_bounds.x + b->x;
+		float y = overlay->anchor_bounds.y + b->y;
+		if (x + width > area->x + area->width)
+			x = overlay->anchor_bounds.x + overlay->anchor_bounds.width - b->x - width;
+		if (y + height > area->y + area->height)
+			y = overlay->anchor_bounds.y + overlay->anchor_bounds.height - b->y - height;
+		if (x < area->x) x = area->x;
+		if (x > area->x + area->width - width) x = area->x + area->width - width;
+		if (y < area->y) y = area->y;
+		if (y > area->y + area->height - height) y = area->y + area->height - height;
+		return (FormaOverlayBounds){x, y, width, height};
+	}
+	return forma_overlay_place_in_rect(*b, width, height, *area);
+}
+
+/* Общий render-хелпер content-поддерева overlay (popup, tooltip): resolve
+ * виджета по id из owning FormaTree, layout space канвас на весь
+ * content-регион панели, traversal поддерева. Панель обязана иметь
+ * zero padding/border окна (style-колбэки), иначе content-регион
+ * разъезжается с hit-регионами и resolved bounds. Инсеты сужают
+ * content-слот относительно панели (визуальный отступ tooltip) и не
+ * влияют на фон/границы самой панели. */
+void forma_overlay_render_content(FormaWindow *window, struct nk_context *nk, FormaObjectId content_id, float inset_x, float inset_y) {
+	if (!window || !nk || !content_id) return;
+	FormaNodeIndex node = forma_tree_find(&window->tree, content_id);
+	if (node == FORMA_NODE_INVALID) return;
+	FormaWidget *content = forma_tree_widget(&window->tree, node);
+	if (!content) return;
+	struct nk_rect region = nk_window_get_content_region(nk);
+	nk_layout_space_begin(nk, NK_STATIC, region.h, 1);
+	nk_layout_space_push(nk, nk_rect(inset_x, inset_y,
+		region.w - 2.0f * inset_x, region.h - 2.0f * inset_y));
+	forma_widget_visit_subtree(&window->tree, content, nk);
+	nk_layout_space_end(nk);
+}
+
+void forma_overlay_render(FormaWindow *window, struct nk_context *nk) {
+	if (!window || !nk || window->destroy_pending) return;
+	FormaOverlayManager *manager = &window->overlays;
+	if (manager->rendering) return;
+	manager->rendering = true;
+	for (FormaOverlay *overlay = manager->head; overlay && !window->destroy_pending;) {
+		FormaOverlay *next = overlay->next;
+		if (overlay->open && !overlay->pending_remove) {
+			bool owner_valid = forma_overlay_widget_valid(&window->tree, overlay->owner_id);
+			bool anchor_valid = forma_overlay_widget_valid(&window->tree, overlay->anchor_id);
+			bool area_valid = forma_overlay_widget_valid(&window->tree, overlay->area_id);
+			if (!owner_valid || !anchor_valid || !area_valid ||
+				(overlay->anchor_id && !overlay->anchor_seen) ||
+				(overlay->area_id && !overlay->area_seen)) {
+				forma_overlay_open_flag(manager, overlay, false);
+			} else if (forma_overlay_bounds_valid(overlay->bounds)) {
+				FormaOverlayBounds bounds;
+				if (overlay->area_id) bounds = forma_overlay_place_in_area(overlay);
+				else {
+					bounds = overlay->bounds;
+					if (overlay->anchor_id) { bounds.x += overlay->anchor_bounds.x; bounds.y += overlay->anchor_bounds.y; }
+				}
+				if (forma_overlay_bounds_valid(bounds)) {
+					char name[64];
+					snprintf(name, sizeof(name), "FormaOverlay:%" PRIu64, overlay->id);
+					/* Регион-подложка панели добавляется ДО render: регионы
+					 * контента (регистрируются traversal внутри render) ложатся
+					 * поверх и выигрывают hit-test; подложка перекрывает основное
+					 * дерево на площади панели, где контента нет. Неинтерактивным
+					 * панелям (tooltip) подложка не нужна: панель прозрачна для
+					 * ввода целиком. */
+					if (!overlay->non_interactive)
+						(void)forma_window_add_hit_region(window, bounds.x, bounds.y, bounds.width, bounds.height, false, 0);
+					if (overlay->before_begin) overlay->before_begin(window, nk, overlay->userdata);
+					if (nk_begin(nk, name, nk_rect(bounds.x, bounds.y, bounds.width, bounds.height), overlay->flags)) {
+						if (!overlay->pending_remove && overlay->open && !window->destroy_pending) overlay->render(window, nk, overlay->userdata);
+					}
+					nk_end(nk);
+					if (overlay->after_end) overlay->after_end(window, nk, overlay->userdata);
+					if (!overlay->pending_remove && overlay->open && !window->destroy_pending) {
+						overlay->resolved_bounds = bounds;
+						overlay->resolved_valid = true;
+					} else overlay->resolved_valid = false;
+				} else {
+					forma_overlay_open_flag(manager, overlay, false);
+				}
+			} else {
+				forma_overlay_open_flag(manager, overlay, false);
+			}
+		} else overlay->resolved_valid = false;
+		overlay = next;
+	}
+	for (FormaOverlay *overlay = manager->head; overlay; overlay = overlay->next) {
+		overlay->anchor_seen = false;
+		overlay->area_seen = false;
+	}
+	manager->rendering = false;
+	forma_overlay_collect(manager);
+	forma_overlay_flush_deferred(manager);
+}

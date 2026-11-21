@@ -1,0 +1,98 @@
+<section id="switch" data-search="switch переключатель тумблер thumb дорожка checked">
+<h2 id="switch-title">Switch</h2>
+<p>Назначение: логический переключатель — дорожка с подвижным ползунком. Встроенной подписи нет: рядом размещается отдельный Label. Виджет принимает фокус и переключается мышью и клавиатурой (Enter/Space в фокусе); о смене состояния сообщает <code>FormaSwitchChangeFn</code>. Детей не принимает.</p>
+</section>
+<section id="switch-create" data-search="forma_switch_create создание switch checked width height thumb_padding">
+<h2 id="switch-create-title">Создание</h2>
+<p><a href="api-controls-basic.html#forma_switch_create">forma_switch_create(window, config)</a>: <code>config</code> допустим <code>NULL</code>; виджет создаётся неприсоединённым и принадлежит окну. Если размеры не заданы, Switch занимает 42×22 логических пикселя; по умолчанию <code>radius</code> равен 11, <code>thumb_padding</code> — 3. Отрицательные <code>radius</code> или <code>thumb_padding</code> дают <code>NULL</code>.</p>
+<pre><code>FormaWidget *dark_mode = forma_switch_create(window, forma_switch_config(
+    .checked = forma_bool(true),
+    .width = forma_size_fixed(48.0f),
+    .height = forma_size_fixed(24.0f),
+    .thumb_padding = forma_metric(2.0f)));
+if (dark_mode) forma_widget_add(parent, dark_mode);</code></pre>
+<p>Правила прикрепления — <a href="widgets.html#attach-rules">прикрепление и позиционирование</a>.</p>
+</section>
+<section id="switch-config" data-search="FormaSwitchConfig поля switch конфигурация thumb_color thumb_padding radius">
+<h2 id="switch-config-title">Конфигурация: FormaSwitchConfig</h2>
+<p>Значения по умолчанию — <a href="configurations.html#switch-config">configurations.html#switch-config</a>.</p>
+<article class="widget-guide" id="widget-switch" data-search="Switch"><h3>Switch</h3><p>Показывает логический переключатель с дорожкой и подвижным индикатором.</p><h4>Поля <code>FormaSwitchConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>FormaBool checked;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor hover_background;</code></td></tr><tr><td><code>FormaColor active_background;</code></td></tr><tr><td><code>FormaColor checked_background;</code></td></tr><tr><td><code>FormaColor thumb_color;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaMetric thumb_padding;</code></td></tr><tr><td><code>FormaBool disabled;</code></td></tr><tr><td><code>FormaSwitchChangeFn on_change;</code></td></tr><tr><td><code>void *userdata;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> <code>FormaSwitchChangeFn</code> получает новое состояние.</p><p><strong>Особенности:</strong> Поле <code>disabled</code> запрещает изменение мышью, но не мешает менять состояние через API. Intrinsic-размер — постоянные 42 × 22, поэтому <code>AUTO</code> не зависит от каких-либо полей конфигурации: см. <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</p><pre><code>static void on_theme_changed(FormaWidget *widget, bool checked, void *userdata) {
+    (void)widget; (void)checked; (void)userdata;
+}
+
+void add_theme_switch(FormaWindow *window, FormaWidget *parent) {
+    FormaWidget *toggle = forma_switch_create(window, forma_switch_config(
+        .checked = forma_bool(true),
+        .width = forma_size_fixed(48.0f),
+        .height = forma_size_fixed(24.0f),
+        .thumb_padding = forma_metric(2.0f)
+    ));
+    if (!toggle) return;
+    forma_switch_set_on_change(toggle, on_theme_changed, NULL);
+    forma_widget_add(parent, toggle);
+}</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="widgets.html#attach-rules">прикрепление и ограничения</a>.</p></article>
+<p>Неочевидные поля:</p>
+<ul>
+<li>Отрицательные <code>radius</code> или <code>thumb_padding</code> отклоняют весь вызов: <code>create()</code> вернёт <code>NULL</code>, <code>set()</code> вернёт <code>false</code> и ничего не применит.</li>
+<li>Соотношение отступа и высоты не проверяется: при <code>2·thumb_padding ≥</code> фактической высоте ползунок не рисуется — дорожка останется пустой.</li>
+<li><code>checked_background</code> — цвет дорожки во включённом состоянии, <code>thumb_color</code> — ползунок; <code>hover_background</code>/<code>active_background</code> — состояния наведения и нажатия.</li>
+<li>Callback-поля <code>on_change</code>/<code>userdata</code> применяются только при <code>create()</code>; позже — <a href="api-controls-basic.html#forma_switch_set_on_change">forma_switch_set_on_change</a>.</li>
+<li><code>name</code> — имя вида <code>^[a-z0-9_]+$</code>, уникальное в пределах окна.</li>
+</ul>
+</section>
+<section id="switch-update" data-search="forma_switch_set forma_switch_get set_on_change частичное обновление checked">
+<h2 id="switch-update-title">Обновление и чтение</h2>
+<p><a href="api-controls-basic.html#forma_switch_set">forma_switch_set(widget, config)</a> — частичное обновление: применяются только заданные поля; <code>config == NULL</code> недопустим. Состояние проверяется целиком до применения, при ошибке ничего не меняется. Обработчик <code>set()</code> не меняет.</p>
+<p><a href="api-controls-basic.html#forma_switch_get">forma_switch_get(widget, config)</a> записывает полный snapshot с выставленными wrapper-полями. <a href="api-controls-basic.html#forma_switch_set_on_change">forma_switch_set_on_change</a> заменяет или отключает (<code>NULL</code>) обработчик; указатели не копируются и должны оставаться действительными до замены или удаления виджета.</p>
+<pre><code>/* Программное включение и перенастройка ползунка. */
+FormaSwitchConfig update = {0};
+update.checked = forma_bool(true);
+update.thumb_padding = forma_metric(4.0f);
+if (!forma_switch_set(toggle, &amp;update)) { /* отклонено целиком, состояние прежнее */ }
+
+FormaSwitchConfig snapshot;
+if (forma_switch_get(toggle, &amp;snapshot)) {
+    checked = forma_bool_is_set(snapshot.checked) ? snapshot.checked.value : false;
+}</code></pre>
+</section>
+<section id="switch-events" data-search="switch события on_change FormaSwitchChangeFn подписка keyboard enter space">
+<h2 id="switch-events-title">События</h2>
+<p>Встроенный обработчик — <code>on_change</code> (<a href="api-types.html#types-callbacks">FormaSwitchChangeFn</a>: виджет, новое <code>bool checked</code>, <code>userdata</code>). Мышью и клавиатурной активацией (Enter/Space в фокусе) состояние меняет сам виджет; <code>disabled</code> блокирует оба пути, но не мешает менять <code>checked</code> через API. Подписка на <code>MOUSE_UP</code> с <code>default_prevented</code> отменяет release-путь — смену состояния (<a href="events.html#event-prevention">отмена встроенных действий</a>).</p>
+<pre><code>static void on_mode_changed(FormaWidget *widget, bool checked, void *userdata) {
+    (void)widget;
+    FormaWidget *status = userdata;
+    forma_label_set(status, forma_label_config(.text = checked ? "Тёмная тема" : "Светлая тема"));
+}
+
+static void wire_mode_switch(void) {
+    forma_switch_set_on_change(toggle, on_mode_changed, label);
+}</code></pre>
+<p>Сигнатуры <code>FormaSwitchChangeFn</code> и <code>FormaEventCallbackFn</code> несовместимы: обработчик смены состояния нельзя использовать как подписчик событий.</p>
+</section>
+<section id="switch-styling" data-search="switch стилизация checked_background thumb_color radius padding effects">
+<h2 id="switch-styling-title">Стилизация</h2>
+<pre><code>FormaSwitchConfig skin = {0};
+skin.background = forma_rgb(52, 56, 66);
+skin.hover_background = forma_rgb(62, 68, 80);
+skin.checked_background = forma_rgb(46, 104, 190);
+skin.thumb_color = forma_rgb(240, 244, 252);
+skin.radius = forma_metric(11.0f);
+skin.thumb_padding = forma_metric(3.0f);
+forma_switch_set(toggle, &amp;skin);</code></pre>
+<ul>
+<li><code>radius</code> и <code>thumb_padding</code> — поля конфигурации (<a href="api-types.html#t-FormaMetric">FormaMetric</a>, ≥ 0); документированный путь для Switch — именно они.</li>
+<li><code>disabled</code> приглушает цвета дорожки и ползунка.</li>
+<li>Эффекты не поддерживаются: поля <code>effects</code> в <code>FormaSwitchConfig</code> нет, носители Gaussian Backdrop — только Box, Float, Label и Button (<a href="styling.html#styling-effects-title">подробнее</a>).</li>
+</ul>
+</section>
+<section id="switch-limits" data-search="switch ограничения intrinsic 42 22 thumb_padding clear_background известные проблемы">
+<h2 id="switch-limits-title">Ограничения и особенности</h2>
+<ul>
+<li>Intrinsic-размер — постоянные 42×22 логических пикселя: <code>AUTO</code> не зависит ни от каких полей конфигурации — <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>.</li>
+<li>Отрицательные <code>radius</code>/<code>thumb_padding</code> отклоняют весь вызов; при <code>2·thumb_padding ≥</code> высоте ползунок не рисуется.</li>
+<li>После <a href="api-widget.html#forma_widget_clear_background">forma_widget_clear_background</a> вызов <a href="api-controls-basic.html#forma_switch_set">forma_switch_set</a> может отказать даже при конфигурации без фона — <a href="known-issues.html#set-after-cleared-background">известные проблемы</a>.</li>
+<li><code>disabled</code> не мешает изменению состояния через API, но исключает виджет из ввода и Tab-обхода.</li>
+<li>Все операции — из потока-владельца окна: <a href="window.html#thread-model">потоковая модель</a>.</li>
+</ul>
+<p>См. также: <a href="api-controls-basic.html#header-forma_switch">точные контракты forma_switch.h</a>, <a href="configurations.html#switch-config">значения по умолчанию FormaSwitchConfig</a>, <a href="events.html">События и ввод</a>, <a href="layout.html#intrinsic-sizes">intrinsic-размеры</a>, рецепт в <a href="examples.html#interactive-widgets">Примерах</a>.</p>
+</section>

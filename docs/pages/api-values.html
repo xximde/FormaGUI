@@ -1,4 +1,4 @@
-<section id="api-values" data-search="forma_bool forma_float forma_metric forma_color forma_rgb forma_rgba forma_size forma_pos конструкторы optional значения">
+<section id="api-values" data-search="forma_bool forma_float forma_metric forma_padding forma_spacing forma_color forma_rgb forma_rgba forma_size forma_pos конструкторы optional значения">
                     <h2 id="api-values-title">Значения и конструкторы</h2>
                     <p>Конструкторы и проверки optional-значений: <code>FormaBool</code>, <code>FormaFloat</code>, <code>FormaMetric</code>, <code>FormaColor</code>, <code>FormaSize</code> и <code>FormaPos</code>. Эти функции не трогают GUI-состояние, поэтому разрешены из любого потока.</p>
 <h3 id="header-forma_types"><code>forma_types.h</code></h3>
@@ -37,6 +37,48 @@
 <pre><code>FormaMetric forma_metric(float value);</code></pre>
 <dl class="api-details"><dt>Что делает</dt><dd>Подготавливает размер, отступ или радиус. Ноль считается явно заданным значением.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Размер, отступ или радиус в логических пикселях.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaMetric</code> с переданным размером и признаком его явного задания.</dd></dl>
 <div class="api-tech-popup" id="tech-forma_metric" role="dialog" aria-label="Технические подробности forma_metric" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_padding_is_set" data-search="forma_padding_is_set forma_types.h">
+<h4><a href="#forma_padding_is_set">forma_padding_is_set</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_padding_is_set" aria-expanded="false" aria-controls="tech-forma_padding_is_set">ⓘ</button></h4>
+<pre><code>bool forma_padding_is_set(FormaPadding padding);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Проверяет, задан ли отступ контейнера явно (unset означает «не менять» в <code>*_set</code> и нулевой отступ в <code>create</code>).</dd><dt>Что передать</dt><dd><ul><li><code>padding</code> — Проверяемое значение <code>FormaPadding</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если значение было задано явно; иначе <code>false</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_padding_is_set" role="dialog" aria-label="Технические подробности forma_padding_is_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Функция читает только поле <code>set</code> и не проверяет сами значения сторон.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_padding" data-search="forma_padding forma_types.h">
+<h4><a href="#forma_padding">forma_padding</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_padding" aria-expanded="false" aria-controls="tech-forma_padding">ⓘ</button></h4>
+<pre><code>FormaPadding forma_padding(float value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Подготавливает четырёхсторонний отступ контейнера: <code>value</code> присваивается всем четырём сторонам (top, right, bottom, left). Ноль считается явно заданным значением.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Отступ каждой стороны в логических пикселях (неотрицательный, конечный).</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaPadding</code> со всеми сторонами <code>value</code> и признаком явного задания.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_padding" role="dialog" aria-label="Технические подробности forma_padding" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет. Валидация сторон выполняется потребителем (<code>forma_box_create</code>, <code>forma_float_create</code> и другие).</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_padding_xy" data-search="forma_padding_xy forma_types.h">
+<h4><a href="#forma_padding_xy">forma_padding_xy</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_padding_xy" aria-expanded="false" aria-controls="tech-forma_padding_xy">ⓘ</button></h4>
+<pre><code>FormaPadding forma_padding_xy(float x, float y);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Подготавливает отступ по физическим осям: <code>x</code> присваивается левой и правой сторонам, <code>y</code> — верхней и нижней.</dd><dt>Что передать</dt><dd><ul><li><code>x</code> — Отступ слева и справа в логических пикселях.</li><li><code>y</code> — Отступ сверху и снизу в логических пикселях.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaPadding</code>: top = bottom = <code>y</code>, right = left = <code>x</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_padding_xy" role="dialog" aria-label="Технические подробности forma_padding_xy" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_padding_trbl" data-search="forma_padding_trbl forma_types.h">
+<h4><a href="#forma_padding_trbl">forma_padding_trbl</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_padding_trbl" aria-expanded="false" aria-controls="tech-forma_padding_trbl">ⓘ</button></h4>
+<pre><code>FormaPadding forma_padding_trbl(float top, float right, float bottom, float left);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Подготавливает асимметричный отступ контейнера. Порядок аргументов — TRBL: top, right, bottom, left.</dd><dt>Что передать</dt><dd><ul><li><code>top</code> — Отступ сверху в логических пикселях.</li><li><code>right</code> — Отступ справа в логических пикселях.</li><li><code>bottom</code> — Отступ снизу в логических пикселях.</li><li><code>left</code> — Отступ слева в логических пикселях.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaPadding</code> с заданными сторонами и признаком явного задания.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_padding_trbl" role="dialog" aria-label="Технические подробности forma_padding_trbl" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Геометрия</dt><dd>Каждая сторона вычитается из content area контейнера независимо; позиции детей учитывают именно left и top, а не половину суммарного отступа.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spacing_is_set" data-search="forma_spacing_is_set forma_types.h">
+<h4><a href="#forma_spacing_is_set">forma_spacing_is_set</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spacing_is_set" aria-expanded="false" aria-controls="tech-forma_spacing_is_set">ⓘ</button></h4>
+<pre><code>bool forma_spacing_is_set(FormaSpacing spacing);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Проверяет, задан ли интервал между детьми явно (unset означает «не менять» в <code>*_set</code> и нулевой интервал в <code>create</code>).</dd><dt>Что передать</dt><dd><ul><li><code>spacing</code> — Проверяемое значение <code>FormaSpacing</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если значение было задано явно; иначе <code>false</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spacing_is_set" role="dialog" aria-label="Технические подробности forma_spacing_is_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Функция читает только поле <code>set</code> и не проверяет сами значения осей.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spacing" data-search="forma_spacing forma_types.h">
+<h4><a href="#forma_spacing">forma_spacing</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spacing" aria-expanded="false" aria-controls="tech-forma_spacing">ⓘ</button></h4>
+<pre><code>FormaSpacing forma_spacing(float value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Подготавливает интервал между детьми: <code>value</code> присваивается обеим осям. Ноль считается явно заданным значением.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Интервал между детьми в логических пикселях (неотрицательный, конечный).</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaSpacing</code> с x = y = <code>value</code> и признаком явного задания.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spacing" role="dialog" aria-label="Технические подробности forma_spacing" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет. Box применяет только главную ось: horizontal — <code>x</code>, vertical — <code>y</code>.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spacing_xy" data-search="forma_spacing_xy forma_types.h">
+<h4><a href="#forma_spacing_xy">forma_spacing_xy</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spacing_xy" aria-expanded="false" aria-controls="tech-forma_spacing_xy">ⓘ</button></h4>
+<pre><code>FormaSpacing forma_spacing_xy(float x, float y);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Подготавливает интервал между детьми по осям: <code>x</code> — интервал Horizontal Box, <code>y</code> — интервал Vertical Box. Поперечная ось spacing не применяется.</dd><dt>Что передать</dt><dd><ul><li><code>x</code> — Интервал по горизонтали в логических пикселях.</li><li><code>y</code> — Интервал по вертикали в логических пикселях.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaSpacing</code> с заданными осями и признаком явного задания.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spacing_xy" role="dialog" aria-label="Технические подробности forma_spacing_xy" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет. Интервал действует только между детьми; четырёхсторонний spacing и margin в API нет.</dd></dl></div>
 </article>
                     <article class="api-entry" id="forma_color_is_set" data-search="forma_color_is_set forma_types.h">
 <h4><a href="#forma_color_is_set">forma_color_is_set</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_color_is_set" aria-expanded="false" aria-controls="tech-forma_color_is_set">ⓘ</button></h4>
@@ -129,6 +171,18 @@
 	float value;
 	bool set;
 } FormaMetric;</code></pre>
+<pre><code>typedef struct {
+	float top;
+	float right;
+	float bottom;
+	float left;
+	bool set;
+} FormaPadding;</code></pre>
+<pre><code>typedef struct {
+	float x;
+	float y;
+	bool set;
+} FormaSpacing;</code></pre>
 <pre><code>typedef struct {
 	uint8_t r;
 	uint8_t g;

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Актуальные ограничения и их причины">
+    <title>Известные проблемы — FormaGUI Development</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="../shared/css/site.css?v=248cff46">
+</head>
+<body data-page="known-issues.html" data-version="dev" data-asset-highlight="50f134be">
+    <a class="skip-link" href="#page-content">Перейти к содержимому</a>
+    <header class="topbar">
+        <span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>
+        <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        <select class="version-select" id="version-select" aria-label="Версия документации"><option value="dev" selected>Development</option><option value="1.0.0">v1.0.0</option></select>
+        <span class="version-badge" data-stable="false">Development — unstable API</span>
+        <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
+            <span class="search-trigger-label">Поиск по документации</span>
+            <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </button>
+        <span class="topbar-actions">
+            <button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button>
+            <button class="icon-button" id="nav-toggle" type="button" aria-pressed="false" title="Скрыть боковое меню">Свернуть</button>
+            <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+        </span>
+    </header>
+    <div class="shell">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+<nav class="sidebar-nav" aria-label="Основная навигация">
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g0" type="button" aria-expanded="true" aria-controls="nav-list-0">Руководство</button>
+                <ul class="nav-list" id="nav-list-0">
+                    <li><a href="index.html">Обзор</a></li>
+                    <li><a href="getting-started.html">Начало работы</a></li>
+                    <li><a href="window.html">Окно</a></li>
+                    <li><a href="layout.html">Компоновка и размеры</a></li>
+                    <li><a href="containers.html">Вложенные контейнеры</a></li>
+                    <li><a href="widgets.html">Виджеты</a></li>
+                    <li><a href="declarative.html">Декларативный UI</a></li>
+                    <li><a href="events.html">События и ввод</a></li>
+                    <li><a href="styling.html">Стилизация и графика</a></li>
+                    <li><a href="screens-overlays.html">Экраны и overlay</a></li>
+                    <li><a href="desktop.html">Интеграция с ОС</a></li>
+                    <li><a href="resources-lifecycle.html">Владение и жизненный цикл</a></li>
+                    <li><a href="examples.html">Примеры</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g1" type="button" aria-expanded="true" aria-controls="nav-list-1">Виджеты</button>
+                <ul class="nav-list" id="nav-list-1">
+                    <li><a href="widget-label.html">Label</a></li>
+                    <li><a href="widget-button.html">Button</a></li>
+                    <li><a href="widget-checkbox.html">Checkbox</a></li>
+                    <li><a href="widget-switch.html">Switch</a></li>
+                    <li><a href="widget-slider.html">Slider</a></li>
+                    <li><a href="widget-spinner.html">Spinner</a></li>
+                    <li><a href="widget-input.html">Input</a></li>
+                    <li><a href="widget-progress.html">Progress</a></li>
+                    <li><a href="widget-separator.html">Separator</a></li>
+                    <li><a href="widget-image.html">Image</a></li>
+                    <li><a href="widget-recycler.html">RecyclerView</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g2" type="button" aria-expanded="true" aria-controls="nav-list-2">Устройство</button>
+                <ul class="nav-list" id="nav-list-2">
+                    <li><a href="architecture.html">Архитектура</a></li>
+                    <li><a href="internals.html">Сборка и внутренности</a></li>
+                    <li><a href="known-issues.html" class="active" aria-current="page">Известные проблемы</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g3" type="button" aria-expanded="true" aria-controls="nav-list-3">Справочник</button>
+                <ul class="nav-list" id="nav-list-3">
+                    <li><a href="configurations.html">Конфигурации</a></li>
+                    <li><a href="api.html">API: обзор</a></li>
+                    <li><a href="api-types.html">API: типы</a></li>
+                    <li><a href="api-values.html">API: значения</a></li>
+                    <li><a href="api-window.html">API: окно</a></li>
+                    <li><a href="api-widget.html">API: виджеты</a></li>
+                    <li><a href="api-containers.html">API: контейнеры</a></li>
+                    <li><a href="api-controls-basic.html">API: базовые контролы</a></li>
+                    <li><a href="api-controls-input.html">API: ввод и значения</a></li>
+                    <li><a href="api-media.html">API: шрифты и изображения</a></li>
+                    <li><a href="api-screens.html">API: экраны и Popup</a></li>
+                    <li><a href="api-declarative.html">API: декларативный UI</a></li>
+                    <li><a href="api-recycler.html">API: RecyclerView</a></li>
+                    <li><a href="api-system.html">API: система и ОС</a></li>
+                    <li><a href="api-diagnostics.html">API: диагностика</a></li>
+                </ul>
+            </div>
+            </nav>
+        </aside>
+        <main id="main">
+            <div class="content" id="page-content" tabindex="-1">
+<section id="known-issues"><h1>Известные проблемы</h1><div class="callout warning"><strong>Этот раздел описывает наблюдения, но не исправляет исходный код.</strong> Формулировки ниже описывают фактическое поведение реализации, а не желаемое.</div>
+<h2 id="single-window">Один глобальный Window</h2><p>Допуск закрывает CAS состояния runtime: <code>forma_runtime_start</code> атомарным compare-exchange переводит состояние <code>IDLE→BOOTSTRAP</code> и возвращает <code>false</code>, если runtime уже активен или стартует конкурентно (<code>src/core/forma.c:61-65</code>). Публичный заголовок не формулирует это ограничение отдельно; фактическая реализация допускает только одно одновременно живое окно. Следствие для вызывающего кода: второй <code>forma_window_create</code> не получает platform-бэкенд и возвращает <code>NULL</code>; из конкурентных созданий побеждает ровно один вызов, остальные получают <code>NULL</code> без ожидания (<code>src/core/window/forma_window.c:107-113</code>, детали — <a href="window.html#thread-model">«Потоковая модель»</a>).</p>
+<h2 id="dead-enum-values">Значение перечисления, объявленное, но не поддерживаемое</h2>
+<p>Одно значение <a href="api-types.html#t-FormaTextOverflow"><code>FormaTextOverflow</code></a> существует в заголовке, но не работает ни в одном виджете:</p>
+<ul>
+    <li><code>FORMA_TEXT_OVERFLOW_VISIBLE</code> — выход текста за границы области не реализован.</li>
+</ul>
+<p><code>FORMA_TEXT_OVERFLOW_WRAP</code> с 0.9.3 поддерживается Label: валидатор Label принимает его (<code>src/core/widgets/label/forma_label.c:91</code>), рисование — построчный перенос по словам через <code>nk_text_clamp</code> + <code>nk_draw_text</code> (<code>src/core/widgets/label/forma_label.c:177</code>, <code>:282</code>, ветка WRAP — <code>:333</code>). Button по-прежнему принимает только <code>UNSET</code>, <code>CLIP</code> и <code>ELLIPSIS</code> (<code>src/core/widgets/button/forma_button.c:85</code>): <code>forma_button_create</code> с <code>WRAP</code> или <code>VISIBLE</code> вернёт <code>NULL</code>, <code>forma_button_set</code> — <code>false</code>. Для Label недопустимо только <code>VISIBLE</code>. Символы объявлены в <code>src/includes/forma/forma_types.h:89-96</code>.</p>
+<p>Практический вывод: <code>VISIBLE</code> не должен описываться как доступный режим. Перенос у Label работает по словам с разделителем-пробелом: строки, не влезающие по ширине, переносятся, а строки за нижней границей области не рисуются — высота Label обязана вмещать желаемое число строк. <code>\n</code> в режиме WRAP — жёсткий перенос: измерение и отрисовка делят текст на сегменты по <code>\n</code> (единый сплит <code>forma_label_next_line</code>), внутри сегмента действует перенос по словам (разделитель — пробел). Многострочный ввод — <code>multiline</code> в <a href="configurations.html#input-config"><code>FormaInputConfig</code></a>: Enter вставляет <code>\n</code>, избыток строк скроллится встроенным scrollbar'ом.</p>
+<h2 id="input-filter-semantics">Фактическая семантика <code>FormaInputFilter</code></h2>
+<p>Фильтр<Input> — это проброс стандартных фильтров Nuklear (<code>src/core/widgets/input/forma_input.c:48-53</code>), и его строгость ниже, чем можно ожидать по названиям. Проверка выполняется только над вновь вводимым знаком; фильтр вызывается из пути ввода текста (<code>src/includes/nuklear/nuklear.h:27487</code>), поэтому содержимое буфера целиком не валидируется:</p>
+<ul>
+    <li><code>FORMA_INPUT_FILTER_TEXT</code> — <code>nk_filter_default</code>: пропускает всё (перевод строки и код 127 отсекаются ранее, так как поле однострочное).</li>
+    <li><code>FORMA_INPUT_FILTER_ASCII</code> — <code>nk_filter_ascii</code>: отвергает символы с кодом <em>больше</em> 128. Сам 128 проходит — это не «только печатный ASCII».</li>
+    <li><code>FORMA_INPUT_FILTER_INTEGER</code> — <code>nk_filter_decimal</code>: цифры и дефис. Количество и позиция минуса не проверяются, поэтому «<code>--1-2</code>» — допустимый ввод.</li>
+    <li><code>FORMA_INPUT_FILTER_DECIMAL</code> — <code>nk_filter_float</code>: цифры, точка и дефис. Разделитель не локализован (запятая отвергается), количество точек и его позиция не контролируются: «<code>1.2.3</code>» пройдёт.</li>
+    <li><code>FORMA_INPUT_FILTER_HEXADECIMAL</code> — <code>nk_filter_hex</code>: <code>0-9</code>, <code>a-f</code>, <code>A-F</code>; префикс <code>0x</code> не разрешён, регистр букв смешивать можно.</li>
+</ul>
+<p>Следствия, которые нужно учитывать приложению: значение поля нужно разбирать и проверять самостоятельно (<code>strtol</code>/<code>strtod</code> с проверкой остатка строки); смена фильтра через <a href="api-controls-input.html#forma_input_set">forma_input_set</a> не перефильтровывает уже набранный текст — старый символ, запрещённый новым фильтром, останется в буфере, пока пользователь удалит его вручную; <code>max_length</code> ограничивает длину, но не содержимое. Подробное описание значений — в карточке <a href="api-types.html#t-FormaInputFilter"><code>FormaInputFilter</code></a>.</p>
+<h2 id="callbacks-not-round-tripped">Колбэки не проходят через <code>set</code> и не возвращаются из <code>get</code></h2>
+<p>Поля <code>on_click</code>/<code>on_change</code>/<code>on_submit</code>/<code>on_select</code> и <code>userdata</code> есть в конфигурациях шести виджетов (Button, Checkbox, Input, Slider, Spinner, Switch), но обрабатываются они только при создании:</p>
+<ul>
+    <li><code>forma_*_create</code> читает их из конфигурации (<code>forma_button.c:294-295</code>, <code>forma_checkbox.c:324-325</code>, <code>forma_switch.c:240</code>, <code>forma_input.c:383-385</code>, <code>forma_slider.c:503-504</code>, <code>forma_spinner.c:863</code>);</li>
+    <li><code>forma_*_set</code> не обращается к этим полям вовсе: строки обработчика остаются теми, что уже стоят в виджете, а функция возвращает <code>true</code>. Молчаливый отказ — то есть код вида «получил конфигурацию, поменял колбэк через <code>set</code>» не работает.</li>
+</ul>
+<p><code>forma_*_get</code> тоже не сообщает зарегистрированный обработчик: Button и Slider записывают в конфигурацию явный <code>NULL</code> (<code>forma_button.c:423</code>, <code>forma_slider.c:569</code>), а остальные виджеты заполняют структуру составным литералом, где полей колбэков нет, — они обнуляются (<code>forma_checkbox.c:360</code>, <code>forma_switch.c:270</code>, <code>forma_input.c:532</code>, <code>forma_spinner.c:947</code>). Поэтому связка <code>get</code> → <code>create</code> («клонировать виджет с новыми значениями») теряет обработчик, даже если <code>get</code> выглядит полным.</p>
+<p>Как с этим работать: назначать и менять обработчик только через <code>forma_button_set_on_click</code> (<code>forma_button.c:469</code>), <code>forma_checkbox_set_on_change</code> (<code>forma_checkbox.c:388</code>), <code>forma_switch_set_on_change</code> (<code>forma_switch.c:295</code>), <code>forma_input_set_on_change</code>/<code>forma_input_set_on_submit</code> (<code>forma_input.c:563</code>, <code>forma_input.c:572</code>), <code>forma_slider_set_on_change</code> (<code>forma_slider.c:575</code>) и <code>forma_spinner_set_on_select</code> (<code>forma_spinner.c:1064</code>); после <code>get</code> → <code>create</code> вызывать такой сеттер явно.</p>
+<h2 id="set-after-cleared-background">После <code>forma_widget_clear_background</code> вызов <code>set</code> отказывает</h2>
+<p><code>forma_widget_set_background</code> принимает только установленный цвет и возвращает <code>false</code> для <code>FormaColor</code> с <code>set == false</code> (<code>src/core/widgets/forma_widget.c:833-839</code>), а <code>forma_widget_clear_background</code> как раз записывает такой обнулённый цвет (<code>forma_widget.c:841-847</code>). Пять виджетов применяют всю конфигурацию через общий коммит, который вызывает <code>forma_widget_set_background</code> значением из текущего состояния, если вызывающий код не прислал новый цвет:</p>
+<ul>
+    <li>Checkbox — <code>forma_checkbox_commit</code>, <code>src/core/widgets/checkbox/forma_checkbox.c:126</code> (проверка на <code>:136</code>);</li>
+    <li>Switch — <code>forma_switch_commit</code>, <code>src/core/widgets/switch/forma_switch.c:108</code> (проверка на <code>:116</code>);</li>
+    <li>Slider — <code>forma_slider_commit</code>, <code>src/core/widgets/slider/forma_slider.c:235</code> (проверка на <code>:245</code>);</li>
+    <li>Progress — <code>forma_progress_commit</code>, <code>src/core/widgets/progress/forma_progress.c:110</code> (проверка на <code>:120</code>);</li>
+    <li>Spinner — <code>forma_spinner_set</code>, <code>src/core/widgets/spinner/forma_spinner.c:888</code> (проверка на <code>:912</code>).</li>
+</ul>
+<p>Итог: у виджета с прозрачным фоном <code>forma_checkbox_set</code>, <code>forma_switch_set</code>, <code>forma_slider_set</code>, <code>forma_progress_set</code> и <code>forma_spinner_set</code> вернут <code>false</code>, даже когда конфигурация не упоминает фон и меняется, например, только подпись или диапазон. Состояние при этом не портится — коммит откатывает layout обратно, — но ни одно поле не применится. Box и Float не затронуты: они присваивают фон напрямую, минуя эту проверку.</p>
+<p>Как с этим работать: вместо очистки фона задавать фон явным цветом (при необходимости — <code>forma_rgba</code> с нулевой альфой, у которого <code>set == true</code>), либо после <code>clear_background</code> передавать в <code>set</code> цвет в той же конфигурации.</p>
+<h2 id="image-load-phase-guard">У загрузки изображения нет проверки фазы кадра</h2>
+<p><code>forma_image_load</code> (<code>src/core/widgets/image/forma_image.c:124</code>) не проверяет <code>render_depth</code>, тогда как <code>forma_image_destroy</code> (<code>forma_image.c:151-155</code>) и <code>forma_font_load</code> (<code>src/core/resources/forma_font.c:321</code>) такие проверки выполняют. Загрузка из обработчика поэтому не отклоняется, а выполняется: диск и декодирование попадают в середину кадра, и следующий кадр может пропуститься по времени. Это расхождение в контрактах функций, а не гарантия; предсказуемый вариант — загружать ресурсы до <code>forma_window_render</code>.</p>
+<h2 id="concurrency-verification">Конкурентность верифицирована без TSan</h2>
+<p>Потоковая модель (runtime закрепляет одного owner-thread, UI-only входы отклоняются из чужих потоков до первого доступа к объектам, единственный явно межпоточный вход — <a href="api-window.html#forma_window_post"><code>forma_window_post</code></a>) покрыта юнит- и стресс-тестами: закрепление и сброс владельца, конкурентный bootstrap из 8 потоков (ровно один победитель), отказ допуска при активном runtime, отклонение wrong-thread вызовов публичного API через DLL-экспорт. Детектор гонок TSan в используемом Windows-тулчейне (MinGW gcc/clang) недоступен, а ASan/UBSan гонки данных не отслеживают, поэтому вывод о свободе от гонок допуска lifecycle опирается на C17-атомики, анализ кода и конкурентные тесты, а не на инструментальную проверку. Linux CI добавляет кроссплатформенный санитайзерный прогон, но тоже без TSan.</p>
+<h2 id="linux-validation">Linux-цель: валидация в CI, локальный прогон на Windows</h2>
+<p>Формально Linux поддерживается (пресеты CMake, сборка SDL3 под Linux), но основной релизный прогон тестов, санитайзеров и бенчмарков выполнен на Windows. Linux-линейка проверяется в Woodpecker CI: <code>.woodpecker/build.yml</code> собирает gcc Debug и Release, а также Clang ASan+UBSan (<code>linux-clang-sanitize</code>) и гоняет <code>ctest</code> под headless GL — <code>xvfb-run</code> с <code>LIBGL_ALWAYS_SOFTWARE=1</code>; для синтетического ввода установлен XTest. TSan среди санитайзеров нет ни на одной платформе (см. <a href="#concurrency-verification">выше</a>). До подтверждённого зелёного прогона полной линейки Linux-сборку следует считать валидированной слабее Windows-цели.</p>
+<h2 id="cpp-extra-noise">C++-потребление: шум <code>-Wmissing-field-initializers</code></h2>
+<p>Макросы конфигураций (<code>forma_button_config</code>, <code>forma_box_config</code>, <code>forma_effects</code>, FUI-макросы) заполняют только часть полей агрегата, поэтому компиляция C++-потребителя с GCC <code>-Wextra</code> выдаёт <code>-Wmissing-field-initializers</code> на каждом использовании. Поведение корректно — неуказанные поля получают value-init, что проверено C++20-потребителями SDK-матрицы (<code>tests/sdk_find_package_consumer</code>), — это предупреждение GCC, а не дефект. Прочие ограничения C++-потребления: designated initializers должны следовать порядку объявления полей (требование C++20), compound literals запрещены — для FUI-компонентов используется <code>static const</code> объект.</p>
+<h2 id="python-abi">Python ABI: версия библиотеки есть, описания раскладки структур нет</h2><p><code>forma_version()</code> и <code>forma_version_string()</code> возвращают версию библиотеки — их можно использовать как runtime-проверку, что загружена ожидаемая сборка. Однако публичного экспортируемого описания раскладки структур (размеры, смещения, выравнивание) и готовых bindings нет: <code>ctypes</code>-зеркала структур необходимо сверять вручную для конкретного compiler/architecture (<a href="resources-lifecycle.html#python-ffi">Python FFI</a>).</p>
+<h2 id="widget-name-oom">Индекс имён: компакция tombstone'ов требует нового блока</h2>
+<p>Смена имени (<a href="api-widget.html#forma_widget_set_name"><code>forma_widget_set_name</code></a> и поле <code>name</code> в <code>Forma*Config</code>) разбита на две фазы: проверочная готовит копию строки и резервирует место в индексе имён Window, применяющая не аллоцирует вовсе. Отказ возможен только в проверочной фазе и является полным no-op — прежнее имя, его запись в индексе и остальные поля конфигурации остаются нетронутыми.</p>
+<p>Замечание для вызывающего кода: удаление помечает slot лишь tombstone'ом и не сжимает таблицу, а компакция выполняется при следующем резерве и требует новый блок памяти. Поэтому после массового удаления именованных виджетов первая попытка задать имя может отклониться, даже когда живых записей мало; повтор после освобождения памяти проходит. Записи индекса удаляются до освобождения буферов строк, сам индекс освобождается целиком при <code>forma_window_destroy</code>.</p>
+<h2 id="error-diagnostics">Диагностика ошибок</h2><p>Многие функции возвращают только <code>false</code>/<code>NULL</code>, но с 1.0.1 причина отказа доступна программно: диагностический журнал с per-thread последней ошибкой описан на странице <a href="api-diagnostics.html">API: диагностика</a>. <code>forma_diag_error_last</code> возвращает причину (<code>FormaDiagReason</code>), объект-контекст и числовую деталь (для структурных операций — <code>FormaDiagCause</code>), а <code>forma_diag_op_report</code> собирает читаемый отчёт по всей операции. Ограничение прежнего характера остаётся: человекочитаемых текстов причин в записях нет — имена причин печатает отчёт на стороне чтения.</p>
+</section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="internals.html">&larr; Сборка и внутренности</a><a class="pager-link next" href="configurations.html">Конфигурации &rarr;</a></nav>
+            </div>
+            <footer>Документация FormaGUI Development · локальная версия без сетевых зависимостей.</footer>
+        </main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <div class="search-modal" id="search-modal" hidden>
+        <div class="search-backdrop" data-search-close></div>
+        <div class="search-panel" role="dialog" aria-modal="true" aria-label="Глобальный поиск">
+            <div class="search-bar">
+                <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…" autocomplete="off" spellcheck="false">
+                <button class="icon-button" type="button" data-search-close aria-label="Закрыть поиск">Esc</button>
+            </div>
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div class="search-results" id="search-results"></div>
+        </div>
+    </div>
+    <script src="../shared/js/theme.js?v=32d1132b"></script>
+    <script src="../versions-data.js?v=ab2fc140"></script>
+    <script src="search-index.js?v=f6a1850f"></script>
+    <script src="api-anchors.js?v=7caa1c7e"></script>
+    <script src="../app.js?v=3c07bd85"></script>
+</body>
+</html>

@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Собирает офлайн-индекс поиска из актуального статического HTML."""
+"""Собирает офлайн-индекс поиска из актуального статического HTML каждой версии.
+
+Версии и каталоги артефактов берутся из docs/versions.json: индекс версии
+строится только из её собственных страниц, поэтому поиск Development не
+возвращает API релиза и наоборот.
+"""
 
 from __future__ import annotations
 
@@ -25,12 +30,18 @@ def add_entry(entries, seen, title, text, kind, url):
     entries.append({"title": title, "text": text, "kind": kind, "url": url})
 
 
-def build_index() -> list[dict[str, str]]:
+def build_index_from_pages(pages: dict[str, str]) -> list[dict[str, str]]:
+    """Индекс из готовых HTML-страниц: {имя страницы: содержимое}.
+
+    Используется и standalone-сборкой (страницы читаются с диска), и
+    build_pages.py, который дайджестирует индекс в памяти до записи
+    (кэш-инвалидация по содержимому).
+    """
     entries: list[dict[str, str]] = []
     seen: set[str] = set()
 
-    for page in sorted(DOCS.glob("*.html")):
-        source = page.read_text(encoding="utf-8")
+    for name in sorted(pages):
+        source = pages[name]
 
         for match in re.finditer(
             r'<article class="api-entry" id="([^"]+)".*?</article>', source, re.S
@@ -42,7 +53,7 @@ def build_index() -> list[dict[str, str]]:
                 function_name,
                 plain_text(match.group(0)),
                 "API",
-                f"{page.name}#{function_name}",
+                f"{name}#{function_name}",
             )
 
         for match in re.finditer(
@@ -57,7 +68,7 @@ def build_index() -> list[dict[str, str]]:
                 title,
                 plain_text(article),
                 "Виджет",
-                f"{page.name}#{match.group(1)}",
+                f"{name}#{match.group(1)}",
             )
 
         for match in re.finditer(
@@ -72,7 +83,7 @@ def build_index() -> list[dict[str, str]]:
                 title,
                 plain_text(match.group(0)),
                 "Тип",
-                f"{page.name}#{anchor}",
+                f"{name}#{anchor}",
             )
 
         # Якоря отдельных значений перечислений, констант и полей конфигураций.
@@ -91,7 +102,7 @@ def build_index() -> list[dict[str, str]]:
                 else "Поле конфигурации"
             )
             context = plain_text(source[match.end() : match.end() + 400])
-            add_entry(entries, seen, title, context, kind, f"{page.name}#{anchor}")
+            add_entry(entries, seen, title, context, kind, f"{name}#{anchor}")
 
         for match in re.finditer(r"<h([23])\b([^>]*)>(.*?)</h\1>", source, re.S):
             id_match = re.search(r'\bid="([^"]+)"', match.group(2))
@@ -104,19 +115,35 @@ def build_index() -> list[dict[str, str]]:
                 title,
                 title,
                 "Раздел",
-                f"{page.name}#{id_match.group(1)}",
+                f"{name}#{id_match.group(1)}",
             )
 
     return entries
 
 
-def main() -> None:
-    entries = build_index()
-    output = "window.FORMA_SEARCH_INDEX = " + json.dumps(
+def build_index(version_dir: Path) -> list[dict[str, str]]:
+    return build_index_from_pages(
+        {page.name: page.read_text(encoding="utf-8")
+         for page in sorted(version_dir.glob("*.html"))}
+    )
+
+
+def search_index_js(entries: list[dict[str, str]]) -> str:
+    return "window.FORMA_SEARCH_INDEX = " + json.dumps(
         entries, ensure_ascii=False, indent=2
     ) + ";\n"
-    (DOCS / "search-index.js").write_text(output, encoding="utf-8", newline="\n")
-    print(f"Записано элементов поиска: {len(entries)}")
+
+
+def main() -> None:
+    manifest = json.loads((DOCS / "versions.json").read_text(encoding="utf-8"))
+    for version in manifest["versions"]:
+        version_dir = DOCS / version["dir"]
+        if not version_dir.is_dir():
+            raise SystemExit(f"build_search_index: нет каталога артефактов {version_dir}")
+        entries = build_index(version_dir)
+        (version_dir / "search-index.js").write_text(
+            search_index_js(entries), encoding="utf-8", newline="\n")
+        print(f"{version['id']}: записано элементов поиска: {len(entries)}")
 
 
 if __name__ == "__main__":

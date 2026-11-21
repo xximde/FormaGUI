@@ -78,7 +78,7 @@ static FormaWindow *test_window(void) {
 static FormaWidget *make_forest_box(void) {
 	FormaWidget *box = forma_box_create(g_win, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box) return NULL;
 	if (forma_tree_attach(tree(), box, FORMA_NODE_INVALID) == FORMA_NODE_INVALID) return NULL;
 	return box;
@@ -87,7 +87,7 @@ static FormaWidget *make_forest_box(void) {
 static FormaWidget *make_box(FormaWidget *parent) {
 	FormaWidget *box = forma_box_create(g_win, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box) return NULL;
 	if (parent && !forma_widget_add(parent, box)) return NULL;
 	return box;

@@ -13,15 +13,15 @@ int main(void) {
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
         .width = forma_size_fill(),
         .height = forma_size_fill(),
-        .padding = forma_metric(20.0f)
+        .padding = forma_padding(20.0f)
     ));
 
     FormaWidget *scroll = forma_box_create(window, forma_box_config(
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
         .width = forma_size_fill(),
         .height = forma_size_fixed(350.0f),
-        .padding = forma_metric(20.0f),
-        .spacing = forma_metric(10.0f),
+        .padding = forma_padding(20.0f),
+        .spacing = forma_spacing(10.0f),
         .scrollable = forma_bool(true),
         .background = forma_rgb(40, 45, 60)
     ));

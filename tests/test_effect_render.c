@@ -23,12 +23,12 @@ static int test_effect_validation_and_render(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *panel = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(120.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(24.0f)))
 	));
 	if (!root || !panel || !forma_window_set_root(window, root) ||
@@ -124,12 +124,12 @@ static int test_extreme_geometry_render(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *huge = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fixed(1.0e30f), .height = forma_size_fixed(1.0e30f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(24.0f)))
 	));
 	if (!root || !huge || !forma_window_set_root(window, root) || !forma_widget_add(root, huge)) {

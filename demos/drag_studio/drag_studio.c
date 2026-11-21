@@ -423,7 +423,7 @@ static FormaWidget *make_object_widget(Obj *obj) {
 		widget = forma_box_create(g_window, forma_box_config(
 			.direction = forma_box_direction(obj->dir),
 			.width = obj->width, .height = obj->height,
-			.padding = forma_metric(obj->padding), .spacing = forma_metric(obj->spacing),
+			.padding = forma_padding(obj->padding), .spacing = forma_spacing(obj->spacing),
 			.scrollable = forma_bool(obj->scrollable),
 			.background = kind_color(obj->kind, 255)));
 		break;
@@ -1122,7 +1122,7 @@ static void insp_pad_submit(FormaWidget *widget, void *userdata) {
 	float v = input_float(g_in_pad, o->padding);
 	if (v < 0.0f) v = 0.0f;
 	o->padding = v;
-	forma_box_set(o->widget, forma_box_config(.padding = forma_metric(v)));
+	forma_box_set(o->widget, forma_box_config(.padding = forma_padding(v)));
 	update_inspector_live();
 	set_lbl(g_lbl_drag, "inspector: box padding = %.0f", v);
 }
@@ -1135,7 +1135,7 @@ static void insp_spc_submit(FormaWidget *widget, void *userdata) {
 	float v = input_float(g_in_spc, o->spacing);
 	if (v < 0.0f) v = 0.0f;
 	o->spacing = v;
-	forma_box_set(o->widget, forma_box_config(.spacing = forma_metric(v)));
+	forma_box_set(o->widget, forma_box_config(.spacing = forma_spacing(v)));
 	update_inspector_live();
 	set_lbl(g_lbl_drag, "inspector: box spacing = %.0f", v);
 }
@@ -1391,7 +1391,7 @@ static FormaWidget *insp_row(const char *caption, float row_h) {
 	FormaWidget *row = forma_box_create(g_window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(row_h),
-		.spacing = forma_metric(4.0f)));
+		.spacing = forma_spacing(4.0f)));
 	forma_widget_add(g_insp, row);
 	FormaWidget *cap = forma_label_create(g_window, forma_label_config(
 		.text = caption, .width = forma_size_fixed(40.0f), .height = forma_size_fill(),
@@ -1437,7 +1437,7 @@ static FormaWidget *insp_section(void) {
 	FormaWidget *section = forma_box_create(g_window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_auto(),
-		.spacing = forma_metric(6.0f)));
+		.spacing = forma_spacing(6.0f)));
 	forma_widget_add(g_insp, section);
 	forma_widget_detach(section);
 	hook_cursor(section);
@@ -1456,7 +1456,7 @@ static void build_ui(FormaWindow *window) {
 	FormaWidget *palette = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fixed(PALETTE_W), .height = forma_size_fill(),
-		.padding = forma_metric(10.0f), .spacing = forma_metric(6.0f),
+		.padding = forma_padding(10.0f), .spacing = forma_spacing(6.0f),
 		.background = C_PANEL, .scrollable = forma_bool(true), .name = "palette"));
 	forma_widget_add(root, palette);
 	hook_cursor(palette);
@@ -1517,7 +1517,7 @@ static void build_ui(FormaWindow *window) {
 	g_insp = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fixed(INSP_W), .height = forma_size_fill(),
-		.padding = forma_metric(10.0f), .spacing = forma_metric(6.0f),
+		.padding = forma_padding(10.0f), .spacing = forma_spacing(6.0f),
 		.background = C_PANEL, .name = "inspector"));
 	forma_widget_add(work_row, g_insp);
 	hook_cursor(g_insp);
@@ -1544,7 +1544,7 @@ static void build_ui(FormaWindow *window) {
 	FormaWidget *row_dir = forma_box_create(g_window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(22.0f),
-		.spacing = forma_metric(4.0f)));
+		.spacing = forma_spacing(4.0f)));
 	forma_widget_add(g_sec_box, row_dir);
 	hook_cursor(row_dir);
 	{
@@ -1570,7 +1570,7 @@ static void build_ui(FormaWindow *window) {
 		FormaWidget *row = forma_box_create(g_window, forma_box_config(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 			.width = forma_size_fill(), .height = forma_size_fixed(22.0f),
-			.spacing = forma_metric(4.0f)));
+			.spacing = forma_spacing(4.0f)));
 		forma_widget_add(g_sec_box, row);
 		hook_cursor(row);
 		FormaWidget *cap = forma_label_create(g_window, forma_label_config(
@@ -1584,7 +1584,7 @@ static void build_ui(FormaWindow *window) {
 		FormaWidget *row = forma_box_create(g_window, forma_box_config(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 			.width = forma_size_fill(), .height = forma_size_fixed(22.0f),
-			.spacing = forma_metric(4.0f)));
+			.spacing = forma_spacing(4.0f)));
 		forma_widget_add(g_sec_box, row);
 		hook_cursor(row);
 		FormaWidget *cap = forma_label_create(g_window, forma_label_config(
@@ -1598,7 +1598,7 @@ static void build_ui(FormaWindow *window) {
 		FormaWidget *row = forma_box_create(g_window, forma_box_config(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 			.width = forma_size_fill(), .height = forma_size_fixed(22.0f),
-			.spacing = forma_metric(4.0f)));
+			.spacing = forma_spacing(4.0f)));
 		forma_widget_add(g_sec_box, row);
 		hook_cursor(row);
 		FormaWidget *cap = forma_label_create(g_window, forma_label_config(
@@ -1619,7 +1619,7 @@ static void build_ui(FormaWindow *window) {
 		FormaWidget *row = forma_box_create(g_window, forma_box_config(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 			.width = forma_size_fill(), .height = forma_size_fixed(22.0f),
-			.spacing = forma_metric(4.0f)));
+			.spacing = forma_spacing(4.0f)));
 		forma_widget_add(g_sec_child, row);
 		hook_cursor(row);
 		FormaWidget *cap = forma_label_create(g_window, forma_label_config(
@@ -1640,7 +1640,7 @@ static void build_ui(FormaWindow *window) {
 		FormaWidget *row = forma_box_create(g_window, forma_box_config(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 			.width = forma_size_fill(), .height = forma_size_fixed(22.0f),
-			.spacing = forma_metric(4.0f)));
+			.spacing = forma_spacing(4.0f)));
 		forma_widget_add(g_sec_child, row);
 		hook_cursor(row);
 		FormaWidget *cap = forma_label_create(g_window, forma_label_config(
@@ -1657,7 +1657,7 @@ static void build_ui(FormaWindow *window) {
 		FormaWidget *row = forma_box_create(g_window, forma_box_config(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 			.width = forma_size_fill(), .height = forma_size_fixed(22.0f),
-			.spacing = forma_metric(4.0f)));
+			.spacing = forma_spacing(4.0f)));
 		forma_widget_add(g_sec_xy, row);
 		hook_cursor(row);
 		FormaWidget *cap = forma_label_create(g_window, forma_label_config(
@@ -1674,7 +1674,7 @@ static void build_ui(FormaWindow *window) {
 		FormaWidget *row = forma_box_create(g_window, forma_box_config(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 			.width = forma_size_fill(), .height = forma_size_fixed(22.0f),
-			.spacing = forma_metric(4.0f)));
+			.spacing = forma_spacing(4.0f)));
 		forma_widget_add(g_sec_wh, row);
 		hook_cursor(row);
 		FormaWidget *cap = forma_label_create(g_window, forma_label_config(
@@ -1696,7 +1696,7 @@ static void build_ui(FormaWindow *window) {
 	FormaWidget *btn_row = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
-		.spacing = forma_metric(6.0f)));
+		.spacing = forma_spacing(6.0f)));
 	forma_widget_add(g_insp, btn_row);
 	hook_cursor(btn_row);
 	FormaWidget *btn_del = forma_button_create(window, forma_button_config(
@@ -1723,7 +1723,7 @@ static void build_ui(FormaWindow *window) {
 	FormaWidget *status = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(STATUS_H),
-		.padding = forma_metric(5.0f), .spacing = forma_metric(10.0f),
+		.padding = forma_padding(5.0f), .spacing = forma_spacing(10.0f),
 		.background = C_STATUS, .name = "status"));
 	forma_widget_add(main_column, status);
 	hook_cursor(status);

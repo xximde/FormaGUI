@@ -126,7 +126,7 @@ static int test_single_widget(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *first = forma_button_create(window, forma_button_config(
 		.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
@@ -200,7 +200,7 @@ static int test_overlap_late_sibling(void) {
 
 	FormaWidget *root = forma_float_create(window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f)
+		.padding = forma_padding(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -211,7 +211,7 @@ static int test_overlap_late_sibling(void) {
 	for (int i = 0; i < 2; i++) {
 		floats[i] = forma_float_create(window, forma_float_config(
 			.width = forma_size_fixed(200.0f), .height = forma_size_fixed(200.0f),
-			.padding = forma_metric(0.0f)
+			.padding = forma_padding(0.0f)
 		));
 		if (!floats[i] || !forma_widget_add(root, floats[i]) ||
 			!forma_widget_set_position(floats[i], forma_pos_px(i ? 100.0f : 0.0f), forma_pos_px(i ? 100.0f : 0.0f))) {
@@ -272,7 +272,7 @@ static int test_disabled_target(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
 		.text = "D", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H),
@@ -322,7 +322,7 @@ static int test_detached_skipped(void) {
 
 	FormaWidget *root = forma_float_create(window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f)
+		.padding = forma_padding(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -333,7 +333,7 @@ static int test_detached_skipped(void) {
 	for (int i = 0; i < 2; i++) {
 		floats[i] = forma_float_create(window, forma_float_config(
 			.width = forma_size_fixed(200.0f), .height = forma_size_fixed(200.0f),
-			.padding = forma_metric(0.0f)
+			.padding = forma_padding(0.0f)
 		));
 		if (!floats[i] || !forma_widget_add(root, floats[i]) ||
 			!forma_widget_set_position(floats[i], forma_pos_px(i ? 100.0f : 0.0f), forma_pos_px(i ? 100.0f : 0.0f))) {
@@ -409,7 +409,7 @@ static int test_destroyed_skipped(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *killer = forma_button_create(window, forma_button_config(
 		.text = "K", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
@@ -462,12 +462,12 @@ static int test_overlay_block(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	if (!root || !scroller || !forma_window_set_root(window, root) ||
@@ -533,12 +533,12 @@ static int test_scroll_offset_target(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	if (!root || !scroller || !forma_window_set_root(window, root) ||
@@ -612,15 +612,15 @@ static int test_screen_manager_target(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *screen_a = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *screen_b = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !screen_a || !screen_b || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, screen_a) || !forma_widget_add(root, screen_b)) {
@@ -690,11 +690,11 @@ static int test_widget_valid_contract(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *panel = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(120.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *inner = forma_button_create(window, forma_button_config(
 		.text = "I", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
@@ -743,15 +743,15 @@ static int test_titlebar_draggable_region(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *titlebar = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(40.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *body = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
 		.text = "X", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
@@ -825,7 +825,7 @@ static int test_regression_button_click(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
 		.text = "C", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
@@ -874,7 +874,7 @@ static int test_regression_slider_drag(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *slider = forma_slider_create(window, forma_slider_config(
 		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(30.0f)
@@ -951,7 +951,7 @@ static int test_regression_input_edit(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
 		.text = "", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
@@ -1010,7 +1010,7 @@ static int test_tree_mutation_in_frame(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *killer = forma_button_create(window, forma_button_config(
 		.text = "K", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)

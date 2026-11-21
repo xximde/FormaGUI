@@ -131,7 +131,7 @@ FormaWidget *fs_overview_build(FormaWidget *host)
 	s.root = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(16.0f), .spacing = forma_metric(14.0f)));
+		.padding = forma_padding(16.0f), .spacing = forma_spacing(14.0f)));
 	if (!s.root || !forma_widget_add(host, s.root)) return NULL;
 
 	/* заголовок + quick actions */
@@ -140,7 +140,7 @@ FormaWidget *fs_overview_build(FormaWidget *host)
 	FormaWidget *head_col = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_auto(), .height = forma_size_auto(),
-		.spacing = forma_metric(1.0f)));
+		.spacing = forma_spacing(1.0f)));
 	forma_widget_add(head, head_col);
 	s.head_sub = fs_caption(head_col, "live snapshot of the synthetic estate");
 	fs_spacer(head);
@@ -153,7 +153,7 @@ FormaWidget *fs_overview_build(FormaWidget *host)
 	s.hero = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_auto(),
-		.spacing = forma_metric(0.0f),
+		.spacing = forma_spacing(0.0f),
 		.background = fs_theme()->card, .radius = forma_metric(fs_corner() + 4.0f),
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(18.0f)))));
 	if (!s.hero || !forma_widget_add(s.root, s.hero)) return NULL;
@@ -167,7 +167,7 @@ FormaWidget *fs_overview_build(FormaWidget *host)
 	FormaWidget *hero_body = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_auto(),
-		.padding = forma_metric(16.0f), .spacing = forma_metric(6.0f)));
+		.padding = forma_padding(16.0f), .spacing = forma_spacing(6.0f)));
 	forma_widget_add(s.hero, hero_body);
 
 	s.hero_title = forma_label_create(g_app.win, forma_label_config(
@@ -316,7 +316,7 @@ void fs_overview_apply_theme(void)
 	const FsTheme *t = fs_theme();
 	float r = fs_corner();
 
-	forma_box_set(s.root, forma_box_config(.padding = forma_metric(16.0f)));
+	forma_box_set(s.root, forma_box_config(.padding = forma_padding(16.0f)));
 	forma_box_set(s.hero, forma_box_config(
 		.background = t->card, .radius = forma_metric(r + 4.0f),
 		.effects = fs_effects_enabled()

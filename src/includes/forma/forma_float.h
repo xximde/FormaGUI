@@ -22,7 +22,14 @@ typedef struct {
 	FormaMetric min_height;
 	FormaMetric max_height;
 
-	FormaMetric padding;
+	/*
+	 * Отступы контейнера по сторонам (px). Фабрики: forma_padding — все
+	 * стороны, forma_padding_xy — left/right = x, top/bottom = y,
+	 * forma_padding_trbl(top, right, bottom, left). Unset — не менять (set) /
+	 * нулевые (create). Позиции детей отсчитываются от content area после
+	 * left/top.
+	 */
+	FormaPadding padding;
 
 	FormaColor background;
 	FormaMetric radius;

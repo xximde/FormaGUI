@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="FormaGUI — retained-mode GUI на C17, Nuklear и SDL3">
+    <title>FormaGUI — документация (v1.0.0)</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="../shared/css/site.css?v=248cff46">
+</head>
+<body data-page="index.html" data-version="1.0.0" data-asset-highlight="50f134be">
+    <a class="skip-link" href="#page-content">Перейти к содержимому</a>
+    <header class="topbar">
+        <span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>
+        <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        <select class="version-select" id="version-select" aria-label="Версия документации"><option value="dev">Development</option><option value="1.0.0" selected>v1.0.0</option></select>
+        <span class="version-badge" data-stable="true">FormaGUI v1.0.0 — Stable</span>
+        <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
+            <span class="search-trigger-label">Поиск по документации</span>
+            <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </button>
+        <span class="topbar-actions">
+            <button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button>
+            <button class="icon-button" id="nav-toggle" type="button" aria-pressed="false" title="Скрыть боковое меню">Свернуть</button>
+            <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+        </span>
+    </header>
+    <div class="shell">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+<nav class="sidebar-nav" aria-label="Основная навигация">
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g0" type="button" aria-expanded="true" aria-controls="nav-list-0">Руководство</button>
+                <ul class="nav-list" id="nav-list-0">
+                    <li><a href="index.html" class="active" aria-current="page">Обзор</a></li>
+                    <li><a href="getting-started.html">Начало работы</a></li>
+                    <li><a href="window.html">Окно</a></li>
+                    <li><a href="layout.html">Компоновка и размеры</a></li>
+                    <li><a href="containers.html">Вложенные контейнеры</a></li>
+                    <li><a href="widgets.html">Виджеты</a></li>
+                    <li><a href="declarative.html">Декларативный UI</a></li>
+                    <li><a href="events.html">События и ввод</a></li>
+                    <li><a href="styling.html">Стилизация и графика</a></li>
+                    <li><a href="screens-overlays.html">Экраны и overlay</a></li>
+                    <li><a href="desktop.html">Интеграция с ОС</a></li>
+                    <li><a href="resources-lifecycle.html">Владение и жизненный цикл</a></li>
+                    <li><a href="examples.html">Примеры</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g1" type="button" aria-expanded="true" aria-controls="nav-list-1">Виджеты</button>
+                <ul class="nav-list" id="nav-list-1">
+                    <li><a href="widget-label.html">Label</a></li>
+                    <li><a href="widget-button.html">Button</a></li>
+                    <li><a href="widget-checkbox.html">Checkbox</a></li>
+                    <li><a href="widget-switch.html">Switch</a></li>
+                    <li><a href="widget-slider.html">Slider</a></li>
+                    <li><a href="widget-spinner.html">Spinner</a></li>
+                    <li><a href="widget-input.html">Input</a></li>
+                    <li><a href="widget-progress.html">Progress</a></li>
+                    <li><a href="widget-separator.html">Separator</a></li>
+                    <li><a href="widget-image.html">Image</a></li>
+                    <li><a href="widget-recycler.html">RecyclerView</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g2" type="button" aria-expanded="true" aria-controls="nav-list-2">Устройство</button>
+                <ul class="nav-list" id="nav-list-2">
+                    <li><a href="architecture.html">Архитектура</a></li>
+                    <li><a href="internals.html">Сборка и внутренности</a></li>
+                    <li><a href="known-issues.html">Известные проблемы</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g3" type="button" aria-expanded="true" aria-controls="nav-list-3">Справочник</button>
+                <ul class="nav-list" id="nav-list-3">
+                    <li><a href="configurations.html">Конфигурации</a></li>
+                    <li><a href="api.html">API: обзор</a></li>
+                    <li><a href="api-types.html">API: типы</a></li>
+                    <li><a href="api-values.html">API: значения</a></li>
+                    <li><a href="api-window.html">API: окно</a></li>
+                    <li><a href="api-widget.html">API: виджеты</a></li>
+                    <li><a href="api-containers.html">API: контейнеры</a></li>
+                    <li><a href="api-controls-basic.html">API: базовые контролы</a></li>
+                    <li><a href="api-controls-input.html">API: ввод и значения</a></li>
+                    <li><a href="api-media.html">API: шрифты и изображения</a></li>
+                    <li><a href="api-screens.html">API: экраны и Popup</a></li>
+                    <li><a href="api-declarative.html">API: декларативный UI</a></li>
+                    <li><a href="api-recycler.html">API: RecyclerView</a></li>
+                    <li><a href="api-system.html">API: система и ОС</a></li>
+                </ul>
+            </div>
+            </nav>
+        </aside>
+        <main id="main">
+            <div class="content" id="page-content" tabindex="-1">
+<section id="overview" data-search="обзор FormaGUI SDL3 OpenGL Nuklear C17">
+                    <div class="hero">
+                    <span class="eyebrow">C17 · SDL3 · OpenGL · Nuklear</span>
+                    <h1>Документация FormaGUI</h1>
+                    <p class="lead">FormaGUI — небольшой immediate-mode GUI-фреймворк на C с retained-деревом виджетов, layout-контейнерами, экранами, overlay и ресурсами, привязанными к окну.</p>
+                    <div class="badges">
+                        <span class="badge">225 публичных функций</span>
+                        <span class="badge">12 виджетов, RecyclerView и Popup</span>
+                        <span class="badge">Windows / Linux</span>
+                    </div>
+                    <div class="hero-actions">
+                        <a class="hero-button primary" href="getting-started.html">Начало работы</a>
+                        <a class="hero-button" href="api.html">Справочник API</a>
+                    </div>
+                </div>
+                    <div class="grid">
+                        <article class="card"><h3>Для чего</h3><p>Нативные desktop-интерфейсы с собственным rendering loop: инструменты, панели, небольшие приложения и прототипы.</p></article>
+                        <article class="card"><h3>Как устроено</h3><p>SDL3 создаёт окно и события, OpenGL рисует, Nuklear даёт backend-примитивы, а FormaGUI управляет объектами, layout и lifecycle.</p></article>
+                        <article class="card"><h3>Что реализовано</h3><p>Box, Float и десять контролов; RecyclerView и Popup; Event Core — 18 типов событий, включая drag и drop; keyboard-фокус; стилизация — цвета, radius, шрифты, изображения, Gaussian-эффекты; интеграция с ОС — диалоги файлов, tray, буфер обмена, заголовок и значок окна; экраны, overlay и custom titlebar.</p></article>
+                        <article class="card"><h3>Границы</h3><p>Один активный runtime/window одновременно; публичного error object нет. GUI-вызовы выполняются на owner-потоке окна: wrong-thread обращения отклоняются — проверка активна и в Release; межпоточная передача — только через <code>forma_window_post()</code>. Собственных worker-потоков у фреймворка нет; thread affinity не защищает от dangling pointers.</p></article>
+                    </div>
+                    <h3>Минимальный интерфейс</h3>
+                    <pre><code>#include &lt;forma/forma.h&gt;
+
+static void on_click(FormaWidget *button, void *userdata) {
+    (void)button;
+    FormaWidget *label = userdata;
+    forma_label_set(label, forma_label_config(.text = "Нажато"));
+}
+
+int main(void) {
+    FormaWindow *window = forma_window_create(forma_window_config(
+        .title = "FormaGUI",
+        .width = 720,
+        .height = 480,
+        .resizable = true
+    ));
+    if (!window) return 1;
+
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .padding = forma_metric(20.0f),
+        .spacing = forma_metric(10.0f),
+        .width = forma_size_fill(),
+        .height = forma_size_fill()
+    ));
+    FormaWidget *label = forma_label_create(window, forma_label_config(.text = "Готово"));
+    FormaWidget *button = forma_button_create(window, forma_button_config(.text = "Нажать"));
+    if (!root || !label || !button ||
+        !forma_window_set_root(window, root) ||
+        !forma_widget_add(root, label) || !forma_widget_add(root, button)) {
+        forma_window_destroy(window);
+        return 1;
+    }
+    forma_button_set_on_click(button, on_click, label);
+    while (forma_window_is_open(window)) forma_window_render(window);
+    forma_window_destroy(window);
+    return 0;
+}</code></pre>
+                </section>
+<section id="inventory" data-search="inventory статистика LOC файлы модули тесты vendor">
+                    <h2 id="inventory-title">API Inventory</h2>
+                    <div class="statistics"><div class="statistic"><strong>44</strong>C-файлов проекта</div><div class="statistic"><strong>19 011</strong>строк C</div><div class="statistic"><strong>4 403</strong>строк public headers</div><div class="statistic"><strong>225</strong>публичные функции</div><div class="statistic"><strong>30</strong>public headers</div><div class="statistic"><strong>12</strong>виджетов</div><div class="statistic"><strong>124</strong>тестов</div><div class="statistic"><strong>194 + 31</strong>exported + inline</div></div>
+                    <h3>Методика</h3><p>Подсчёт — <code>wc -l</code> по <code>src/core/**.c</code>, <code>src/rendering/*.c</code>, <code>src/shaders/*.c</code>, <code>src/platform/*.c</code>, <code>demos/basic/main.c</code> и <code>src/includes/forma/*.h</code>. 43 translate units библиотеки заданы явно в корневом <code>CMakeLists.txt</code>, к ним добавлено демо <code>demos/basic/main.c</code>. Строки считаются физически, включая пустые и комментарии. Публичные функции — объявления, начинающиеся с <code>FORMA_API</code> (221), плюс <code>static inline</code>-хелперы в тех же заголовках (31). Tests — <code>tests/*.c</code>. Vendored-код (<code>vendor/SDL</code> и заголовки Nuklear, GLAD, stb в <code>src/includes</code>) исключён; тонкие единицы трансляции в <code>src/platform</code>, которые инстанцируют эти заголовки, посчитаны как часть Platform.</p>
+                    <table><thead><tr><th>Модуль</th><th>Файлы / строки</th><th>Назначение</th></tr></thead><tbody><tr><td>Widgets, layout-контейнеры и шрифты</td><td>16 / 8 256</td><td>Box, Float, десять контролов, текст, шрифты</td></tr><tr><td>Components: RecyclerView и Popup</td><td>3 / 2 596</td><td>Виртуализированный список, единый механизм popup/модальности</td></tr><tr><td>Declarative UI</td><td>1 / 841</td><td>Декларативный слой: walker <code>forma_ui_build</code>/<code>forma_ui_add</code>/<code>forma_ui_popup</code></td></tr><tr><td>Tree, Window, Object, Runtime, Screen, Overlay</td><td>9 / 2 771</td><td>Lifecycle, topology, кадр, глобальный runtime, экраны, overlay, диалоги, tray</td></tr><tr><td>Core: события, фокус, скролл и индексы</td><td>7 / 2 292</td><td>Dispatcher <code>FormaEvent</code>, менеджер keyboard-фокуса, маршрутизация скролла, индекс <code>ObjectId</code> и индекс имён</td></tr><tr><td>Effect bridge и шейдеры</td><td>2 / 485</td><td>Nuklear-мост эффектов, Gaussian GLSL</td></tr><tr><td>System: окружение и буфер обмена</td><td>1 / 87</td><td>Пользовательские каталоги, открытие ссылок, буфер обмена (текст и MIME)</td></tr><tr><td>Platform</td><td>4 / 1 636</td><td>SDL3, Nuklear adapter, GLAD, stb_image</td></tr><tr><td>Demo</td><td>1 / 47</td><td><code>demos/basic/main.c</code></td></tr></tbody></table>
+                    <p>Отдельные зависимости: SDL3 в <code>vendor/SDL</code>; Nuklear, GLAD и stb в <code>src/includes</code>. Их строки не включены в показатели собственного C-кода.</p>
+                </section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link next" href="getting-started.html">Начало работы &rarr;</a></nav>
+            </div>
+            <footer>Документация FormaGUI v1.0.0 · локальная версия без сетевых зависимостей.</footer>
+        </main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <div class="search-modal" id="search-modal" hidden>
+        <div class="search-backdrop" data-search-close></div>
+        <div class="search-panel" role="dialog" aria-modal="true" aria-label="Глобальный поиск">
+            <div class="search-bar">
+                <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…" autocomplete="off" spellcheck="false">
+                <button class="icon-button" type="button" data-search-close aria-label="Закрыть поиск">Esc</button>
+            </div>
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div class="search-results" id="search-results"></div>
+        </div>
+    </div>
+    <script src="../shared/js/theme.js?v=32d1132b"></script>
+    <script src="../versions-data.js?v=ab2fc140"></script>
+    <script src="search-index.js?v=26520232"></script>
+    <script src="api-anchors.js?v=feef1112"></script>
+    <script src="../app.js?v=3c07bd85"></script>
+</body>
+</html>

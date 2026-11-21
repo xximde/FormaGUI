@@ -34,7 +34,7 @@ static int test_box_justify(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER)));
 	FormaWidget *a = forma_button_create(window, forma_button_config(
 		.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(100.0f)));
@@ -106,7 +106,7 @@ static int test_box_weights(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *a = forma_button_create(window, forma_button_config(
 		.text = "A", .width = forma_size_fill(), .height = forma_size_fill()));
 	FormaWidget *b = forma_button_create(window, forma_button_config(
@@ -164,7 +164,7 @@ static int test_percent_sizes(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *half = forma_button_create(window, forma_button_config(
 		.text = "HALF", .width = forma_size_fixed(100.0f), .height = forma_size_percent(0.5f)));
 	FormaWidget *capped = forma_button_create(window, forma_button_config(
@@ -209,7 +209,7 @@ static int test_percent_sizes(void) {
 	FormaWidget *hroot = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *quarter = forma_button_create(window, forma_button_config(
 		.text = "Q", .width = forma_size_percent(0.25f), .height = forma_size_fixed(50.0f)));
 	if (!hroot || !quarter || !forma_window_set_root(window, hroot) || !forma_widget_add(hroot, quarter)) {
@@ -233,7 +233,7 @@ static int test_percent_sizes(void) {
 	if (!window) return 14;
 	FormaWidget *froot = forma_float_create(window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f)));
 	FormaWidget *fchild = forma_button_create(window, forma_button_config(
 		.text = "F", .width = forma_size_percent(0.5f), .height = forma_size_percent(0.25f)));
 	if (!froot || !fchild || !forma_window_set_root(window, froot) || !forma_widget_add(froot, fchild)) {
@@ -266,7 +266,7 @@ static int test_end_and_pivot(void) {
 
 	FormaWidget *root = forma_float_create(window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f)));
 	FormaWidget *a = forma_button_create(window, forma_button_config(
 		.text = "A", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(50.0f)));
 	FormaWidget *b = forma_button_create(window, forma_button_config(
@@ -319,7 +319,7 @@ static int test_end_and_pivot(void) {
 	if (!window) return 12;
 	FormaWidget *box = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *p1 = forma_button_create(window, forma_button_config(
 		.text = "P1", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(50.0f)));
 	FormaWidget *p2 = forma_button_create(window, forma_button_config(
@@ -370,7 +370,7 @@ static int test_reorder_z_order(void) {
 
 	FormaWidget *root = forma_float_create(window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f)));
 	FormaWidget *a = forma_button_create(window, forma_button_config(
 		.text = "A", .width = forma_size_fixed(200.0f), .height = forma_size_fixed(200.0f)));
 	FormaWidget *b = forma_button_create(window, forma_button_config(
@@ -487,7 +487,7 @@ static int test_reorder_z_order(void) {
 	if (!window) return 12;
 	FormaWidget *box = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *r1 = forma_button_create(window, forma_button_config(
 		.text = "R1", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f)));
 	FormaWidget *r2 = forma_button_create(window, forma_button_config(
@@ -526,7 +526,7 @@ static int test_layout_edges(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)));
 	FormaWidget *big = forma_button_create(window, forma_button_config(
 		.text = "BIG", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(700.0f)));
@@ -574,7 +574,7 @@ static int test_layout_resize(void) {
 
 	FormaWidget *root = forma_float_create(window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f)));
 	FormaWidget *end_child = forma_button_create(window, forma_button_config(
 		.text = "E", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(50.0f)));
 	FormaWidget *percent_child = forma_button_create(window, forma_button_config(
@@ -642,7 +642,7 @@ static int test_layout_interactions(void) {
 	if (!window) return 10;
 	FormaWidget *root = forma_float_create(window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .scrollable = forma_bool(true)));
+		.padding = forma_padding(0.0f), .scrollable = forma_bool(true)));
 	FormaWidget *wide = forma_button_create(window, forma_button_config(
 		.text = "W", .width = forma_size_percent(1.5f), .height = forma_size_fixed(100.0f)));
 	if (!root || !wide || !forma_window_set_root(window, root) || !forma_widget_add(root, wide)) {
@@ -676,7 +676,7 @@ static int test_layout_interactions(void) {
 	if (!window) return 12;
 	root = forma_float_create(window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .scrollable = forma_bool(true)));
+		.padding = forma_padding(0.0f), .scrollable = forma_bool(true)));
 	FormaWidget *below = forma_button_create(window, forma_button_config(
 		.text = "B", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(50.0f)));
 	if (!root || !below || !forma_window_set_root(window, root) || !forma_widget_add(root, below) ||
@@ -711,7 +711,7 @@ static int test_layout_interactions(void) {
 	if (!window) return 14;
 	FormaWidget *box = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER)));
 	FormaWidget *m1 = forma_button_create(window, forma_button_config(
 		.text = "M1", .width = forma_size_fill(), .height = forma_size_fixed(100.0f)));
@@ -749,7 +749,7 @@ static int test_layout_interactions(void) {
 	if (!window) return 16;
 	box = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *d1 = forma_button_create(window, forma_button_config(
 		.text = "D1", .width = forma_size_fill(), .height = forma_size_fill()));
 	FormaWidget *d2 = forma_button_create(window, forma_button_config(

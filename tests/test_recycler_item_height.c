@@ -190,7 +190,7 @@ int main(void) {
 
 		FormaWidget *root = forma_box_create(window, forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 		));
 		CHECK(root && forma_window_set_root(window, root));
 
@@ -556,7 +556,7 @@ int main(void) {
 		CHECK(font2 && forma_window_set_font(window2, font2));
 		FormaWidget *root_u = forma_box_create(window2, forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 		));
 		CHECK(root_u && forma_window_set_root(window2, root_u));
 		g_window = window2;
@@ -606,7 +606,7 @@ int main(void) {
 		CHECK(font3 && forma_window_set_font(window3, font3));
 		FormaWidget *root_oom = forma_box_create(window3, forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 		));
 		CHECK(root_oom && forma_window_set_root(window3, root_oom));
 		g_window = window3;

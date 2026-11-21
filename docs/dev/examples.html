@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Практические рецепты: размеры, события, ресурсы, компоненты">
+    <title>Примеры — FormaGUI Development</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="../shared/css/site.css?v=248cff46">
+</head>
+<body data-page="examples.html" data-version="dev" data-asset-highlight="50f134be">
+    <a class="skip-link" href="#page-content">Перейти к содержимому</a>
+    <header class="topbar">
+        <span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>
+        <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        <select class="version-select" id="version-select" aria-label="Версия документации"><option value="dev" selected>Development</option><option value="1.0.0">v1.0.0</option></select>
+        <span class="version-badge" data-stable="false">Development — unstable API</span>
+        <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
+            <span class="search-trigger-label">Поиск по документации</span>
+            <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </button>
+        <span class="topbar-actions">
+            <button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button>
+            <button class="icon-button" id="nav-toggle" type="button" aria-pressed="false" title="Скрыть боковое меню">Свернуть</button>
+            <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+        </span>
+    </header>
+    <div class="shell">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+<nav class="sidebar-nav" aria-label="Основная навигация">
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g0" type="button" aria-expanded="true" aria-controls="nav-list-0">Руководство</button>
+                <ul class="nav-list" id="nav-list-0">
+                    <li><a href="index.html">Обзор</a></li>
+                    <li><a href="getting-started.html">Начало работы</a></li>
+                    <li><a href="window.html">Окно</a></li>
+                    <li><a href="layout.html">Компоновка и размеры</a></li>
+                    <li><a href="containers.html">Вложенные контейнеры</a></li>
+                    <li><a href="widgets.html">Виджеты</a></li>
+                    <li><a href="declarative.html">Декларативный UI</a></li>
+                    <li><a href="events.html">События и ввод</a></li>
+                    <li><a href="styling.html">Стилизация и графика</a></li>
+                    <li><a href="screens-overlays.html">Экраны и overlay</a></li>
+                    <li><a href="desktop.html">Интеграция с ОС</a></li>
+                    <li><a href="resources-lifecycle.html">Владение и жизненный цикл</a></li>
+                    <li><a href="examples.html" class="active" aria-current="page">Примеры</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g1" type="button" aria-expanded="true" aria-controls="nav-list-1">Виджеты</button>
+                <ul class="nav-list" id="nav-list-1">
+                    <li><a href="widget-label.html">Label</a></li>
+                    <li><a href="widget-button.html">Button</a></li>
+                    <li><a href="widget-checkbox.html">Checkbox</a></li>
+                    <li><a href="widget-switch.html">Switch</a></li>
+                    <li><a href="widget-slider.html">Slider</a></li>
+                    <li><a href="widget-spinner.html">Spinner</a></li>
+                    <li><a href="widget-input.html">Input</a></li>
+                    <li><a href="widget-progress.html">Progress</a></li>
+                    <li><a href="widget-separator.html">Separator</a></li>
+                    <li><a href="widget-image.html">Image</a></li>
+                    <li><a href="widget-recycler.html">RecyclerView</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g2" type="button" aria-expanded="true" aria-controls="nav-list-2">Устройство</button>
+                <ul class="nav-list" id="nav-list-2">
+                    <li><a href="architecture.html">Архитектура</a></li>
+                    <li><a href="internals.html">Сборка и внутренности</a></li>
+                    <li><a href="known-issues.html">Известные проблемы</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g3" type="button" aria-expanded="true" aria-controls="nav-list-3">Справочник</button>
+                <ul class="nav-list" id="nav-list-3">
+                    <li><a href="configurations.html">Конфигурации</a></li>
+                    <li><a href="api.html">API: обзор</a></li>
+                    <li><a href="api-types.html">API: типы</a></li>
+                    <li><a href="api-values.html">API: значения</a></li>
+                    <li><a href="api-window.html">API: окно</a></li>
+                    <li><a href="api-widget.html">API: виджеты</a></li>
+                    <li><a href="api-containers.html">API: контейнеры</a></li>
+                    <li><a href="api-controls-basic.html">API: базовые контролы</a></li>
+                    <li><a href="api-controls-input.html">API: ввод и значения</a></li>
+                    <li><a href="api-media.html">API: шрифты и изображения</a></li>
+                    <li><a href="api-screens.html">API: экраны и Popup</a></li>
+                    <li><a href="api-declarative.html">API: декларативный UI</a></li>
+                    <li><a href="api-recycler.html">API: RecyclerView</a></li>
+                    <li><a href="api-system.html">API: система и ОС</a></li>
+                    <li><a href="api-diagnostics.html">API: диагностика</a></li>
+                </ul>
+            </div>
+            </nav>
+        </aside>
+        <main id="main">
+            <div class="content" id="page-content" tabindex="-1">
+<section id="examples" data-search="примеры код Box Float Label Button Slider Progress Checkbox Switch Spinner ScreenManager scrollable шрифт изображение DPI жизненный цикл">
+            <h1>Практические примеры</h1>
+            <p class="lead">Сценарии используют только публичные идентификаторы из <code>&lt;forma/forma.h&gt;</code>. Каждый блок сверен с заголовками API и проходит синтаксическую проверку GCC в валидаторе документации.</p>
+            <p>Окно, корневой контейнер, два child-виджета, главный цикл и уничтожение окна показаны в одном законченном примере на <a href="index.html#overview">обзорной странице</a>. Правила прикрепления и позиционирования в Float — в <a href="widgets.html#attach-rules">прикреплении виджетов</a>. Здесь собраны остальные типовые задачи.</p>
+
+            <h2 id="size-modes">FIXED, AUTO и FILL в одном контейнере</h2>
+            <p>Пример показывает, как один и тот же режим работает по-разному на главной и поперечной осях. Box вертикальный, значит главная ось — высота.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+FormaWidget *make_form(FormaWindow *window) {
+    FormaWidget *column = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_auto(), .height = forma_size_auto(),
+        .padding = forma_padding(12.0f), .spacing = forma_spacing(6.0f)
+    ));
+    if (!column) return NULL;
+
+    /* Дети можно добавлять и до подключения: forma_widget_add разрешает
+       строить поддерево под staged-верхом (forma_widget.c:372-384).
+       Здесь корень подключается сразу, чтобы дальше работать с готовым деревом. */
+    if (!forma_window_set_root(window, column)) { forma_widget_destroy(column); return NULL; }
+
+    /* Заголовок: обе оси AUTO — размер равен ширине текста и высоте строки. */
+    FormaWidget *title = forma_label_create(window, forma_label_config(.text = "Параметры"));
+
+    /* FIXED по главной оси: ровно 24 логических пикселя высоты.
+       FILL по поперечной: занять всю внутреннюю ширину Box. */
+    FormaWidget *line = forma_separator_create(window, forma_separator_config(
+        .orientation = FORMA_SEPARATOR_HORIZONTAL,
+        .width = forma_size_fill(), .height = forma_size_fixed(24.0f)
+    ));
+
+    /* У кнопок FILL стоит по поперечной (для вертикального Box) оси — ширине,
+       поэтому обе растягиваются на всю внутреннюю ширину, а высоту получают
+       свою собственную. Чтобы делить остаток высоты поровну, нужно
+       .height = forma_size_fill() у обеих кнопок и конечная высота у Box:
+       остаток считается после FIXED-детей, AUTO-детей и spacing
+       (forma_box.c:364-394). */
+    FormaWidget *ok = forma_button_create(window, forma_button_config(
+        .text = "ОК", .width = forma_size_fill()
+    ));
+    FormaWidget *cancel = forma_button_create(window, forma_button_config(
+        .text = "Отмена", .width = forma_size_fill()
+    ));
+
+    /* width у этого Label не задан: при создании он разрешается в AUTO,
+       то есть в ширину текста. */
+    FormaWidget *hint = forma_label_create(window, forma_label_config(
+        .text = "Значение по умолчанию", .height = forma_size_auto()
+    ));
+
+    if (!title || !line || !ok || !cancel || !hint) return NULL;
+    if (!forma_widget_add(column, title) || !forma_widget_add(column, line) ||
+        !forma_widget_add(column, ok) || !forma_widget_add(column, cancel) ||
+        !forma_widget_add(column, hint)) return NULL;
+    return column;
+}</code></pre>
+            <p>Столбец AUTO измерится по формуле: высота детей плюс <code>spacing × (n − 1)</code> плюс <code>2 × padding</code>; по ширине — максимальный intrinsic-размер детей плюс те же отступы. FILL-дети при измерении дают нуль, поэтому AUTO-контейнер с FILL-ребёнком никогда не «растягивается» содержимым. У Separator выбранная высота не меняет толщину линии: <code>thickness</code> рисует саму линию по центру выделенной полосы, а 24 пикселя дают лишь полосу отведения. Подробные правила и ссылки на исходный код: <a href="layout.html#axis-semantics">главная и поперечная оси</a>, <a href="layout.html#box-measure">измерение Box</a>.</p>
+
+            <h2 id="intrinsic-trap">Нулевая собственная ширина: Slider, Progress, Separator</h2>
+            <p>У этих виджетов intrinsic-размер по длинной оси равен <code>0</code>. Если width оставить незаданной или поставить <code>AUTO</code>, виджет станет невидимой полосой нулевой ширины: ни создание, ни прикрепление при этом не откажут — API не знает, что нулевая ширина бессмысленна.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+FormaWidget *make_bars(FormaWindow *window) {
+    FormaWidget *column = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(), .spacing = forma_spacing(8.0f)
+    ));
+    FormaWidget *slider = forma_slider_create(window, forma_slider_config(
+        .min = forma_float(0.0f), .max = forma_float(100.0f),
+        .value = forma_float(40.0f), .step = forma_float(1.0f),
+        .width = forma_size_fill()          /* не AUTO и не пусто */
+    ));
+    FormaWidget *progress = forma_progress_create(window, forma_progress_config(
+        .min = forma_float(0.0f), .max = forma_float(1.0f),
+        .value = forma_float(0.6f),
+        .width = forma_size_fixed(240.0f)   /* или FILL */
+    ));
+    if (!column || !slider || !progress) return NULL;
+    if (!forma_window_set_root(window, column)) { forma_widget_destroy(column); return NULL; }
+    if (!forma_widget_add(column, slider) || !forma_widget_add(column, progress)) return NULL;
+    return column;
+}</code></pre>
+            <p>Полная таблица intrinsic-размеров всех двенадцати виджетов — в <a href="layout.html#intrinsic-sizes">соответствующем разделе компоновки</a>.</p>
+
+            <h2 id="label-alignment">Выравнивание и переполнение текста</h2>
+            <p>Горизонтальное выравнивание и вертикальное задаются отдельно и действуют внутри прямоугольника, который виджету выдал родитель. Если текст длиннее этого прямоугольника, его можно обрезать или сократить многоточием.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+FormaWidget *make_labels(FormaWindow *window) {
+    FormaWidget *centered = forma_label_create(window, forma_label_config(
+        .text = "Заголовок по центру",
+        .width = forma_size_fill(), .height = forma_size_fixed(48.0f),
+        .alignment = FORMA_TEXT_ALIGN_CENTER,
+        .vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE,
+        .overflow = FORMA_TEXT_OVERFLOW_ELLIPSIS
+    ));
+    FormaWidget *corner = forma_label_create(window, forma_label_config(
+        .text = "Внизу справа",
+        .width = forma_size_fixed(160.0f), .height = forma_size_fixed(40.0f),
+        .alignment = FORMA_TEXT_ALIGN_RIGHT,
+        .vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_BOTTOM,
+        .overflow = FORMA_TEXT_OVERFLOW_CLIP
+    ));
+    /* Значения по умолчанию разрешаются так: горизонталь UNSET -> LEFT,
+       вертикаль UNSET -> MIDDLE (не TOP), overflow UNSET -> CLIP. */
+    FormaWidget *plain = forma_label_create(window, forma_label_config(.text = "Обычный текст"));
+    if (!centered || !corner || !plain) return NULL;
+    FormaWidget *column = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(), .spacing = forma_spacing(4.0f)
+    ));
+    if (!column) return NULL;
+    if (!forma_window_set_root(window, column)) { forma_widget_destroy(column); return NULL; }
+    if (!forma_widget_add(column, centered) || !forma_widget_add(column, corner) ||
+        !forma_widget_add(column, plain)) return NULL;
+    return column;
+}</code></pre>
+            <div class="callout warning"><strong><code>FORMA_TEXT_OVERFLOW_VISIBLE</code> объявлен, но отвергается валидаторами конфигураций:</strong> <code>forma_label_create</code> и <code>forma_label_set</code> с таким значением вернут <code>false</code>/<code>NULL</code> — см. <a href="known-issues.html#dead-enum-values">известные проблемы</a>. <code>FORMA_TEXT_OVERFLOW_WRAP</code> поддерживается Label: перенос по словам, высота должна вмещать строки, строки за нижней границей не рисуются (<a href="configurations.html#label-config">конфигурация Label</a>). У Button по-прежнему допустимы только <code>CLIP</code> и <code>ELLIPSIS</code>.</div>
+
+            <h2 id="nested-boxes">Вложенные Box</h2>
+            <p>Строка кнопок внутри столбца: внутренний Box получает ширину через <code>FILL</code> по поперечной для него оси, то есть всю внутреннюю ширину родителя.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+bool build_layout(FormaWindow *window) {
+    FormaWidget *column = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(), .height = forma_size_fill(),
+        .padding = forma_padding(16.0f), .spacing = forma_spacing(8.0f)
+    ));
+    FormaWidget *row = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+        .width = forma_size_fill(), .spacing = forma_spacing(8.0f)
+    ));
+    FormaWidget *left = forma_button_create(window, forma_button_config(.text = "Назад"));
+    FormaWidget *right = forma_button_create(window, forma_button_config(.text = "Далее"));
+    if (!column || !row || !left || !right) return false;
+
+    if (!forma_window_set_root(window, column) ||
+        !forma_widget_add(column, row) ||
+        !forma_widget_add(row, left) ||
+        !forma_widget_add(row, right)) {
+        /* Window остаётся владельцем всех созданных виджетов. */
+        return false;
+    }
+    return true;
+}</code></pre>
+            <p>Порядок вызовов здесь показан традиционный: с R2 поддерево можно собирать и до подключения — add под staged-верх разрешён (<code>forma_widget.c:372-384</code>); в примере <code>column</code> подключается первым, чтобы пример читался сверху вниз.</p>
+
+            <h2 id="scrollable-box">Прокручиваемый контейнер</h2>
+            <p>Прокрутка включается полем <code>scrollable</code> у Box и Float. Чтобы вертикальная полоса появилась, контейнер должен иметь конечную высоту: у AUTO-контейнера вместо прокрутки вырастет собственный размер.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+FormaWidget *make_scrolled_list(FormaWindow *window, size_t item_count) {
+    FormaWidget *list = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(),
+        .height = forma_size_fixed(220.0f),   /* FILL или FIXED, но не AUTO */
+        .padding = forma_padding(8.0f), .spacing = forma_spacing(4.0f),
+        .scrollable = forma_bool(true)
+    ));
+    if (!list) return NULL;
+    if (!forma_window_set_root(window, list)) { forma_widget_destroy(list); return NULL; }
+    for (size_t i = 0; i &lt; item_count; i++) {
+        FormaWidget *item = forma_label_create(window, forma_label_config(.text = "Пункт"));
+        if (!item || !forma_widget_add(list, item)) return NULL;
+    }
+    return list;
+}</code></pre>
+            <p>Полоса появляется по той оси, по которой содержимое не влезло: горизонтальная прокрутка поддерживается наравне с вертикальной — со своей полосой, резервом места под неё и перетаскиванием. Колесо мыши обрабатывается, когда курсор находится над самим контейнером: вертикальная дельта сдвигает содержимое по Y, горизонтальная — по X. Подробности — в <a href="layout.html#scroll">прокручиваемых контейнерах</a>.</p>
+
+            <h2 id="interactive-widgets">Slider, Progress, Checkbox и Switch со связкой</h2>
+            <p>Ползунок обновляет индикатор выполнения, а Checkbox пишет состояние в Label; Switch остаётся без обработчика. Все изменения свойств выполняются из обработчиков: функции обновления свойств не ограничены кадром отрисовки, в отличие от операций над деревом.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+static void on_volume(FormaWidget *slider, float value, void *userdata) {
+    (void)slider;
+    FormaWidget *progress = userdata;
+    forma_progress_set(progress, forma_progress_config(.value = forma_float(value / 100.0f)));
+}
+
+static void on_enabled(FormaWidget *checkbox, bool checked, void *userdata) {
+    (void)checkbox;
+    FormaWidget *status = userdata;
+    forma_label_set(status, forma_label_config(.text = checked ? "Включено" : "Выключено"));
+}
+
+FormaWidget *make_controls(FormaWindow *window, FormaWidget *status) {
+    FormaWidget *row = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+        .width = forma_size_fill(), .spacing = forma_spacing(8.0f)
+    ));
+    FormaWidget *slider = forma_slider_create(window, forma_slider_config(
+        .min = forma_float(0.0f), .max = forma_float(100.0f),
+        .value = forma_float(25.0f), .step = forma_float(5.0f),
+        .width = forma_size_fill()
+    ));
+    FormaWidget *progress = forma_progress_create(window, forma_progress_config(
+        .min = forma_float(0.0f), .max = forma_float(1.0f),
+        .value = forma_float(0.25f), .width = forma_size_fixed(120.0f)
+    ));
+    FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(
+        .checked = forma_bool(false), .indicator_size = forma_metric(20.0f)
+    ));
+    FormaWidget *toggle = forma_switch_create(window, forma_switch_config(
+        .checked = forma_bool(true)
+    ));
+    if (!row || !slider || !progress || !checkbox || !toggle) return NULL;
+    if (!forma_window_set_root(window, row)) { forma_widget_destroy(row); return NULL; }
+
+    if (!forma_widget_add(row, slider) || !forma_widget_add(row, progress) ||
+        !forma_widget_add(row, checkbox) || !forma_widget_add(row, toggle)) return NULL;
+
+    if (!forma_slider_set_on_change(slider, on_volume, progress) ||
+        !forma_checkbox_set_on_change(checkbox, on_enabled, status)) return NULL;
+    /* Switch остаётся без обработчика: состояние доступно через forma_switch_get. */
+    (void)toggle;
+    return row;
+}</code></pre>
+            <p>Обратите внимание на <code>userdata</code>: <code>on_volume</code> получает виджет <code>progress</code>, поэтому этот указатель обязан переживать строку, которая его передала. Обработчики снимаются передачей <code>NULL</code> в ту же функцию назначения.</p>
+
+            <h2 id="screen-switching">Менеджер экранов и переключение</h2>
+            <p>Экраны регистрируются как уже прикрепленные соседние корни одного контейнера. Первый зарегистрированный становится активным, остальные отсоединяются от отображаемого дерева. Кнопки переключают экраны из обработчика; запрос применится после текущего кадра.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+typedef struct {
+    FormaScreenManager *manager;
+    const char *name;
+} ScreenTarget;
+
+static void go_to_screen(FormaWidget *button, void *userdata) {
+    (void)button;
+    const ScreenTarget *target = userdata;
+    forma_screen_manager_switch(target-&gt;manager, target-&gt;name);
+}
+
+FormaWidget *make_screens(FormaWindow *window) {
+    static FormaScreenManager *manager;
+    static ScreenTarget home_target, settings_target;
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(), .height = forma_size_fill()
+    ));
+    FormaWidget *nav = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+        .width = forma_size_fill(), .spacing = forma_spacing(6.0f)
+    ));
+    FormaWidget *content = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(), .height = forma_size_fill()
+    ));
+    FormaWidget *home = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL), .width = forma_size_fill()
+    ));
+    FormaWidget *settings = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL), .width = forma_size_fill()
+    ));
+    FormaWidget *home_label = forma_label_create(window, forma_label_config(.text = "Главная"));
+    FormaWidget *settings_label = forma_label_create(window, forma_label_config(.text = "Настройки"));
+    FormaWidget *home_button = forma_button_create(window, forma_button_config(.text = "Домой"));
+    FormaWidget *settings_button = forma_button_create(window, forma_button_config(.text = "Настройки"));
+    if (!root || !nav || !content || !home || !settings ||
+        !home_label || !settings_label || !home_button || !settings_button) return NULL;
+
+    if (!forma_window_set_root(window, root) ||
+        !forma_widget_add(root, nav) || !forma_widget_add(root, content) ||
+        !forma_widget_add(nav, home_button) || !forma_widget_add(nav, settings_button) ||
+        !forma_widget_add(content, home) || !forma_widget_add(content, settings) ||
+        !forma_widget_add(home, home_label) || !forma_widget_add(settings, settings_label)) return NULL;
+
+    manager = forma_screen_manager_create(window);
+    if (!manager) return NULL;
+    if (!forma_screen_manager_register(manager, "home", home) ||
+        !forma_screen_manager_register(manager, "settings", settings)) return NULL;
+
+    home_target = (ScreenTarget){.manager = manager, .name = "home"};
+    settings_target = (ScreenTarget){.manager = manager, .name = "settings"};
+    if (!forma_button_set_on_click(home_button, go_to_screen, &amp;home_target) ||
+        !forma_button_set_on_click(settings_button, go_to_screen, &amp;settings_target)) return NULL;
+    return root;
+}</code></pre>
+            <p>Менеджер живёт до уничтожения окна или до явного <code>forma_screen_manager_destroy</code>; все вызовы менеджера, кроме <code>forma_screen_manager_switch</code> и <code>forma_screen_manager_get_active</code>, запрещены во время кадра. Переменные сделаны <code>static</code> не для стиля: <code>userdata</code> обязан оставаться действующим дольше обработчика, а локальная структура перестала бы существовать сразу после возврата из функции. Правила регистрации и поведение при удалении экрана — в <a href="screens-overlays.html#screen-rules">правилах менеджера экранов</a>.</p>
+
+            <h2 id="safe-delete">Удаление виджета из обработчика</h2>
+            <p>Кнопка удаляет всю строку, в которой находится. Операции над деревом из callback ставятся в очередь и применяются в конце кадра.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+static void remove_row(FormaWidget *button, void *userdata) {
+    (void)button;
+    FormaWidget *row = userdata;
+    /* true означает лишь принятый запрос, а не выполненное изменение. */
+    if (forma_widget_delete(row)) {
+        /* row и его потомки нельзя использовать после завершения кадра. */
+    }
+}</code></pre>
+            <p>Если бы вместо <code>forma_widget_delete</code> здесь стоял <code>forma_widget_destroy</code>, вызов вернул бы <code>false</code>: уничтожение виджета, состоящего в дереве, из обработчика запрещено. Очередь, порядок коммита и остальные ограничения — в <a href="resources-lifecycle.html#delete-from-callback">удалении из callback</a>.</p>
+
+            <h2 id="spinner-example">Spinner и выбор пункта</h2>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+static void selected(FormaWidget *spinner, size_t index,
+                     const char *value, void *userdata) {
+    (void)spinner; (void)index;
+    FormaWidget *label = userdata;
+    forma_label_set(label, forma_label_config(.text = value));
+}
+
+FormaWidget *make_spinner(FormaWindow *window, FormaWidget *label) {
+    static const char *items[] = {"Низкий", "Средний", "Высокий"};
+    FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
+        .values = forma_spinner_values(items, FORMA_COUNT_OF(items)),
+        .selected = forma_spinner_selection(1),
+        .max_visible_items = 3
+    ));
+    if (spinner) forma_spinner_set_on_select(spinner, selected, label);
+    return spinner;
+}</code></pre>
+            <p>Spinner копирует и массив, и строки, поэтому <code>items</code> может быть локальным статическим массивом. <code>max_visible_items</code> ограничивает высоту раскрытого списка: сверх него появляется прокрутка.</p>
+
+            <h2 id="input-example">Input: фильтр, submit и чтение текста</h2>
+            <p>Однострочный ввод с фильтром: колбэки не получают текст — текущее содержимое читается через <code>forma_input_get</code> (строка <code>.text</code> заимствована у Input). Фильтр <code>DECIMAL</code> пропускает цифры, точку и дефис, но не гарантирует корректное число — финальную проверку делает приложение через <code>strtod</code> (см. <a href="known-issues.html#input-filter-semantics">фактическую семантику фильтров</a>). <code>forma_input_set</code> меняет только явно заданные поля; колбэки через него не меняются — только <code>forma_input_set_on_change/on_submit</code>.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+
+static void on_submit(FormaWidget *input, void *userdata) {
+    (void)userdata;
+    FormaInputConfig snapshot = {0};
+    if (!forma_input_get(input, &amp;snapshot) || !snapshot.text) return;
+    char *end = NULL;
+    double value = strtod(snapshot.text, &amp;end);
+    if (end &amp;&amp; *end == '\0')
+        printf("Сохранено: %.2f\n", value);
+    else
+        printf("Отклонено: \"%s\"\n", snapshot.text);
+}
+
+int main(void) {
+    FormaWindow *window = forma_window_create(forma_window_config(
+        .title = "Input", .width = 420, .height = 160));
+    if (!window) return 1;
+
+    FormaWidget *column = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .padding = forma_padding(16.0f),
+        .spacing = forma_spacing(10.0f),
+        .width = forma_size_fill(),
+        .height = forma_size_fill()));
+    FormaWidget *input = forma_input_create(window, forma_input_config(
+        .text = "42",
+        .placeholder = "Введите число",
+        .filter = FORMA_INPUT_FILTER_DECIMAL,
+        .max_length = 32));
+    if (!column || !input || !forma_window_set_root(window, column) ||
+        !forma_widget_add(column, input)) {
+        forma_window_destroy(window);
+        return 1;
+    }
+    forma_input_set_on_submit(input, on_submit, NULL);
+    /* Частичное обновление: меняется только placeholder. */
+    forma_input_set(input, forma_input_config(.placeholder = "Число от -100 до 100"));
+
+    while (forma_window_is_open(window)) forma_window_render(window);
+    forma_window_destroy(window);
+    return 0;
+}</code></pre>
+            <p>В многострочном режиме (<code>.multiline = forma_bool(true)</code>) Enter вставляет <code>
+</code>, Tab — <code>	</code>, избыток строк скроллится встроенным scrollbar'ом, а <code>on_submit</code> не вызывается: Enter не коммитит. Поле ввода и клавиатурная механика (caret, выделение, фокус) — на <a href="widget-input.html">странице виджета</a>.</p>
+            <h2 id="font-image">Свой шрифт и изображение</h2>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+bool add_media(FormaWindow *window, FormaWidget *parent) {
+    if (!window || !parent) return false;
+    FormaFont *font = forma_font_load(window, "fonts/cascadia.ttf", 18.0f);
+    FormaImage *source = forma_image_load(window, "assets/logo.png");
+    if (!font || !source) return false;
+
+    FormaWidget *image = forma_image_create(window, forma_image_config(
+        .source = source,
+        .fit = FORMA_IMAGE_FIT_CONTAIN,
+        .width = forma_size_fixed(160.0f),
+        .height = forma_size_auto()      /* высота подстроится под пропорции */
+    ));
+    if (!image) return false;
+    if (!forma_widget_add(parent, image)) return false;
+    /* Шрифт не наследуется от контейнера: он либо общий для окна,
+       либо назначается каждому текстовому виджету отдельно. */
+    if (!forma_window_set_font(window, font)) return false;
+    /* font и source принадлежат окну: освобождать их отдельно не нужно. */
+    return true;
+}</code></pre>
+            <p>Размер шрифта задаётся в логических пикселях и растеризуется с учётом масштаба дисплея. Загрузка шрифтов (<code>forma_font.c:321</code>) и уничтожение шрифтов и изображений (<code>forma_font.c:413</code>, <code>forma_image.c:150</code>) во время кадра запрещены; <code>forma_image_load</code> такую проверку не выполняет (<a href="known-issues.html#image-load-phase-guard">известная проблема</a>). Изменение размера и покрытия шрифта внутри кадра разрешено и применяется отложенно; <code>forma_font_destroy</code> удаляет шрифт даже при неудачной перестройке атласа — действующий атлас остаётся прежним. Подробности — в <a href="resources-lifecycle.html#font-image-lifetime">времени жизни шрифтов и изображений</a>.</p>
+
+            <h2 id="declarative-example">Декларативная сборка интерфейса</h2>
+            <p>Вся статическая иерархия собирается одним вызовом <code>forma_ui_build</code>: макросы <code>FUI_*</code> описывают узлы плоским списком полей — те же имена, что у соответствующего <code>forma_*_config</code>; узловые свойства (<code>.out</code>, <code>.font_size</code>, <code>.weight</code>…) — в том же списке. Выходной указатель <code>.out</code> — главный доступ к построенным виджетам; при отказе сборки он очищается, и диагностика остаётся в <code>FormaUIResult</code>. Компоненты, <code>.events</code> и полный список свойств — в <a href="declarative.html">руководстве по декларативному UI</a>.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+int main(void) {
+    FormaWindow *window = forma_window_create(forma_window_config(
+        .title = "Declarative", .width = 480, .height = 240));
+    if (!window) return 1;
+
+    FormaWidget *title = NULL;
+    FormaUIResult result = forma_ui_build(window, FUI_BOX(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .padding = forma_padding(20.0f),
+        .spacing = forma_spacing(12.0f),
+        .width = forma_size_fill(),
+        .height = forma_size_fill(),
+        .children = FUI_CHILDREN(
+            FUI_LABEL(
+                .text = "Настройки", .font_size = 24.0f,
+                .out = &amp;title),
+            FUI_INPUT(
+                .text = "", .placeholder = "Ваше имя"),
+            FUI_CHECKBOX(
+                .width = forma_size_fill()))));
+
+    if (!forma_ui_ok(result)) return 1;  /* result.error: код первого отказа */
+    if (title) forma_label_set(title, forma_label_config(.text = "Настройки профиля"));
+
+    while (forma_window_is_open(window)) forma_window_render(window);
+    forma_window_destroy(window);
+    return 0;
+}</code></pre>
+            <h2 id="dpi">DPI: ничего отдельно задавать не нужно</h2>
+            <p>Публичного API масштаба нет — и это не упущение: все размеры, координаты, отступы и кегли шрифтов задаются в логических GUI-пикселях, а платформенный слой сам пересчитывает их в физические. Поэтому один и тот же код корректен на 100% и 200% масштабе, а <code>forma_size_fixed(100.0f)</code> остаётся шириной в 100 логических пикселей.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+/* 96-логический макет не меняется от DPI: конфигурация окна тоже задана
+   в логических пикселях и масштабируется платформенным слоем. */
+FormaWindow *create_window(void) {
+    return forma_window_create(forma_window_config(
+        .title = "Форма",
+        .width = 640, .height = 480,
+        .min_width = 320, .min_height = 240,
+        .resizable = true
+    ));
+}</code></pre>
+            <p>Физические пиксели API не возвращает; если они нужны для собственных расчётов, их даёт SDL. Полный разбор — в <a href="layout.html#dpi">DPI: логические и физические пиксели</a>.</p>
+
+            <h2 id="resource-lifecycle">Жизненный цикл ресурсов</h2>
+            <p>Три разных финала для трёх ситуаций: уничтожение неприсоединённого виджета, удаление части дерева и уничтожение окна со всеми его ресурсами.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+void manage(FormaWindow *window) {
+    /* 1. Виджет создан и не присоединён: освобождает вызывающий код. */
+    FormaWidget *unused = forma_label_create(window, forma_label_config(.text = "Черновик"));
+    if (unused) forma_widget_destroy(unused);
+
+    /* 2. Виджет в дереве: только forma_widget_delete, вместе с поддеревом. */
+    FormaWidget *root = forma_window_get_root(window);
+    if (root) {
+        FormaWidget *extra = forma_button_create(window, forma_button_config(.text = "Временная"));
+        if (extra &amp;&amp; forma_widget_add(root, extra)) {
+            /* destroy для этого указателя уже был бы ошибкой. */
+            forma_widget_delete(extra);
+        } else if (extra) {
+            forma_widget_destroy(extra);
+        }
+    }
+
+    /* 3. Окно освобождает root-поддерево, оставшиеся неприсоединённые виджеты,
+          шрифты и изображения. Делать это вручную до окна не требуется. */
+    forma_window_destroy(window);
+}</code></pre>
+            <p>Вызов этот код должен находиться вне кадра: внутри <code>forma_window_render</code> дерево и ресурсы менять нельзя. Матрица допустимых операций по состояниям — в <a href="resources-lifecycle.html#lifecycle-matrix">отдельном разделе</a>.</p>
+
+            <h2 id="recycler-example">RecyclerView: виртуализированный список</h2>
+            <p>RecyclerView — обычный widget для Box или FloatLayout. Физически существуют только экземпляры видимой области плюс overscan; каждая запись описывается высотой и переиспользуемым экземпляром шаблона. Данные RecyclerView не копирует: bind-функция сама читает запись по индексу.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+#include &lt;stdlib.h&gt;
+
+typedef struct {
+    FormaWindow *window;
+    const char **titles;
+    uint64_t count;
+} RowStore;
+
+static void row_bind(FormaWidget *item, uint64_t row, void *userdata) {
+    RowStore *store = userdata;
+    if (row &gt;= store-&gt;count) return;
+    /* Экземпляр мог остаться от другой записи: задаём состояние целиком. */
+    forma_label_set(item, forma_label_config(.text = store-&gt;titles[row]));
+}
+
+static FormaWidget *row_create(unsigned template_id, void *userdata) {
+    (void)template_id;
+    return forma_label_create(((RowStore *)userdata)-&gt;window, forma_label_config(
+        .height = forma_size_fill(),
+        .vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE
+    ));
+}
+
+void build_list(FormaWindow *gui, FormaWidget *column, const char **titles, uint64_t count) {
+    FormaWidget *list = forma_recycler_create(gui, &amp;(FormaRecyclerConfig){
+        .height = forma_size_fill(),
+        .default_item_height = forma_metric(28.0f)
+    });
+    if (!list) return;
+
+    /* Данные не копируются: хранилище должно жить дольше RecyclerView. */
+    RowStore *store = malloc(sizeof *store);
+    if (!store) { forma_recycler_destroy(list); return; }
+    *store = (RowStore){.window = gui, .titles = titles, .count = count};
+
+    FormaRecyclerTemplate rows = {
+        .template_id = 1,
+        .create = row_create,
+        .bind = row_bind,
+        .userdata = store
+    };
+    if (!forma_recycler_add_template(list, &amp;rows) ||
+        !forma_recycler_set_count(list, count)) {
+        forma_recycler_destroy(list);
+        free(store); /* userdata не владеет хранилищем */
+        return;
+    }
+    forma_widget_add(column, list);
+
+    /* Вставка шести записей после третьей: экземпляры обновятся к кадру. */
+    forma_recycler_notify_inserted(list, 3, 6);
+    /* Прокрутка к записи с известным индексом. */
+    forma_recycler_scroll_to(list, 42);
+}</code></pre>
+            <p>Экземпляры переиспользуются между записями одного шаблона, поэтому bind обязан полностью задавать состояние корня: текст, подписи, фон — всё, что мог изменить bind другой записи. Подписки (клики, события) у детей экземпляра работают как обычно, но переезжают между записями; <code>unbind</code> в шаблоне позволяет снять их перед переиспользованием. Изменение высот записей вне <code>notify_changed</code> требует <code>forma_recycler_refresh</code>.</p>
+
+            <h2 id="popup-example">Popup, Context Menu и Dialog</h2>
+            <p>Один компонент покрывает три сценария. Popup — плавающая панель с anchor-привязкой; Context Menu — та же панель у курсора с закрытием по клику вне; Dialog — режим <code>modal = true</code>: fullscreen-щит перехватывает весь указатель вне панели. Контент — обычные виджеты внутри корневого Box.</p>
+            <pre><code>#include &lt;forma/forma.h&gt;
+
+static void on_delete_row(FormaWidget *widget, void *userdata) {
+    (void)widget;
+    forma_widget_delete(userdata);
+}
+
+void open_row_menu(FormaWindow *gui, FormaWidget *row, float x, float y) {
+    FormaPopup *menu = forma_popup_create(gui, forma_popup_config(
+        .close_on_outside_click = true,
+        .close_on_escape = true
+    ));
+    if (!menu) return;
+
+    FormaWidget *content = forma_popup_get_content(menu);
+    if (!content || !forma_widget_add(content, forma_button_create(gui, forma_button_config(
+            .text = "Удалить строку", .width = forma_size_fill(),
+            .on_click = on_delete_row, .userdata = row)))) {
+        forma_popup_destroy(menu);
+        return;
+    }
+
+    /* Размер задаётся один раз; далее панель открывается у курсора. */
+    forma_popup_set_bounds(menu, 0.0f, 0.0f, 160.0f, 96.0f);
+    if (!forma_popup_open_at(menu, x, y)) forma_popup_destroy(menu);
+}</code></pre>
+            <p>Без <code>open_at</code> панель открывается <code>forma_popup_open</code> по последним bounds; с anchor (<code>forma_popup_set_anchor</code>) x/y трактуются как смещение от bounds anchor-виджета и панель следует за ним. Модальный Dialog создаётся тем же вызовом с <code>.modal = true</code>: он сбрасывает фокус вне контента и не закрывается кликом мимо, пока это не разрешено явно. Popup закрывается сам, когда owner-виджет контента удалён, отсоединён или скрыт.</p>
+        </section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="resources-lifecycle.html">&larr; Владение и жизненный цикл</a><a class="pager-link next" href="widget-label.html">Label &rarr;</a></nav>
+            </div>
+            <footer>Документация FormaGUI Development · локальная версия без сетевых зависимостей.</footer>
+        </main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <div class="search-modal" id="search-modal" hidden>
+        <div class="search-backdrop" data-search-close></div>
+        <div class="search-panel" role="dialog" aria-modal="true" aria-label="Глобальный поиск">
+            <div class="search-bar">
+                <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…" autocomplete="off" spellcheck="false">
+                <button class="icon-button" type="button" data-search-close aria-label="Закрыть поиск">Esc</button>
+            </div>
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div class="search-results" id="search-results"></div>
+        </div>
+    </div>
+    <script src="../shared/js/theme.js?v=32d1132b"></script>
+    <script src="../versions-data.js?v=ab2fc140"></script>
+    <script src="search-index.js?v=f6a1850f"></script>
+    <script src="api-anchors.js?v=7caa1c7e"></script>
+    <script src="../app.js?v=3c07bd85"></script>
+</body>
+</html>

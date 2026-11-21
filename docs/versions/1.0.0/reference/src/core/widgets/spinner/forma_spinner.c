@@ -1,0 +1,1088 @@
+#include <math.h>
+#include <stdint.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "nuklear_config.h"
+#include <nuklear/nuklear.h>
+
+#include <forma/forma_spinner.h>
+#include <forma/forma_widget.h>
+
+#include "core/forma_validate_internal.h"
+#include "core/focus/forma_focus_internal.h"
+#include "core/widgets/forma_nuklear_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
+#include "core/overlay/forma_overlay_internal.h"
+#include "core/window/forma_window_internal.h"
+#include "platform/platform.h"
+#include "core/widgets/forma_widget_internal.h"
+
+#include "core/forma_internal.h"
+
+#define FORMA_SPINNER_DEFAULT_MAX_VISIBLE_ITEMS 8
+#define FORMA_SPINNER_KEY_ESCAPE 0x1Bu
+#define FORMA_SPINNER_DEFAULT_BORDER_WIDTH 1.0f
+#define FORMA_SPINNER_DEFAULT_PADDING_X 12.0f
+#define FORMA_SPINNER_DEFAULT_PADDING_Y 7.0f
+#define FORMA_SPINNER_DEFAULT_RADIUS 7.0f
+#define FORMA_SPINNER_DEFAULT_INDICATOR_SIZE 12.0f
+#define FORMA_SPINNER_DEFAULT_INDICATOR_SPACING 8.0f
+#define FORMA_SPINNER_DEFAULT_POPUP_BORDER_WIDTH 1.0f
+#define FORMA_SPINNER_DEFAULT_POPUP_PADDING 4.0f
+#define FORMA_SPINNER_DEFAULT_POPUP_OFFSET 4.0f
+#define FORMA_SPINNER_DEFAULT_POPUP_RADIUS 7.0f
+#define FORMA_SPINNER_DEFAULT_ITEM_HEIGHT 28.0f
+#define FORMA_SPINNER_DEFAULT_ITEM_PADDING_X 10.0f
+#define FORMA_SPINNER_DEFAULT_ITEM_SPACING 1.0f
+#define FORMA_SPINNER_DEFAULT_ITEM_RADIUS 5.0f
+
+/* P09: тестовый хук наблюдаемости — вызывается на каждый реально
+ * отрисованный элемент popup (см. forma_spinner_overlay_render). */
+void (*forma_spinner_item_render_hook)(size_t index) = NULL;
+
+typedef struct {
+	FormaWidget widget;
+	char **values;
+	size_t value_count;
+	size_t selected;
+	char *placeholder;
+	FormaColor hover_background;
+	FormaColor active_background;
+	FormaColor open_background;
+	FormaColor text_color;
+	FormaColor placeholder_color;
+	FormaColor border_color;
+	float border_width;
+	float padding_x;
+	float padding_y;
+	FormaSpinnerAlign alignment;
+	bool disabled;
+	FormaColor indicator_color;
+	float indicator_size;
+	float indicator_spacing;
+	FormaColor popup_background;
+	FormaColor popup_border_color;
+	float popup_border_width;
+	float popup_padding;
+	float popup_offset;
+	float popup_radius;
+	FormaColor item_background;
+	FormaColor item_hover_background;
+	FormaColor item_active_background;
+	FormaColor selected_item_background;
+	FormaColor item_text_color;
+	FormaColor item_hover_text_color;
+	FormaColor selected_item_text_color;
+	float item_height;
+	float item_padding_x;
+	float item_spacing;
+	float item_radius;
+	size_t max_visible_items;
+	FormaOverlayId overlay_id;
+	struct nk_style_window saved_window_style;
+	struct nk_style_button saved_button_style;
+	struct nk_style_scrollbar saved_scrollv_style;
+	bool style_saved;
+	bool scroll_to_selected;
+	FormaSpinnerSelectFn on_select;
+	void *userdata;
+} FormaSpinner;
+
+typedef struct {
+	char **values;
+	size_t value_count;
+	size_t selected;
+	char *placeholder;
+	FormaLayout layout;
+	FormaColor background;
+	float radius;
+	FormaColor hover_background;
+	FormaColor active_background;
+	FormaColor open_background;
+	FormaColor text_color;
+	FormaColor placeholder_color;
+	FormaColor border_color;
+	float border_width;
+	float padding_x;
+	float padding_y;
+	FormaSpinnerAlign alignment;
+	bool disabled;
+	FormaColor indicator_color;
+	float indicator_size;
+	float indicator_spacing;
+	FormaColor popup_background;
+	FormaColor popup_border_color;
+	float popup_border_width;
+	float popup_padding;
+	float popup_offset;
+	float popup_radius;
+	FormaColor item_background;
+	FormaColor item_hover_background;
+	FormaColor item_active_background;
+	FormaColor selected_item_background;
+	FormaColor item_text_color;
+	FormaColor item_hover_text_color;
+	FormaColor selected_item_text_color;
+	float item_height;
+	float item_padding_x;
+	float item_spacing;
+	float item_radius;
+	size_t max_visible_items;
+	FormaConstraints constraints;
+} FormaSpinnerState;
+
+static const FormaWidgetClass forma_spinner_class;
+
+static FormaColor forma_spinner_default_background(void) { return forma_rgb(39, 41, 49); }
+static FormaColor forma_spinner_default_hover_background(void) { return forma_rgb(45, 48, 57); }
+static FormaColor forma_spinner_default_active_background(void) { return forma_rgb(34, 36, 44); }
+static FormaColor forma_spinner_default_open_background(void) { return forma_rgb(34, 36, 44); }
+static FormaColor forma_spinner_default_text_color(void) { return forma_rgb(232, 235, 243); }
+static FormaColor forma_spinner_default_placeholder_color(void) { return forma_rgb(145, 150, 164); }
+static FormaColor forma_spinner_default_border_color(void) { return forma_rgb(57, 60, 70); }
+static FormaColor forma_spinner_default_indicator_color(void) { return forma_rgb(145, 150, 164); }
+static FormaColor forma_spinner_default_popup_background(void) { return forma_rgb(30, 31, 37); }
+static FormaColor forma_spinner_default_popup_border_color(void) { return forma_rgb(57, 60, 70); }
+static FormaColor forma_spinner_default_item_background(void) { return forma_rgb(30, 31, 37); }
+static FormaColor forma_spinner_default_item_hover_background(void) { return forma_rgb(45, 48, 57); }
+static FormaColor forma_spinner_default_item_active_background(void) { return forma_rgb(55, 86, 135); }
+static FormaColor forma_spinner_default_selected_item_background(void) { return forma_rgb(40, 52, 76); }
+static FormaColor forma_spinner_default_item_text_color(void) { return forma_rgb(225, 228, 236); }
+static FormaColor forma_spinner_default_item_hover_text_color(void) { return forma_rgb(240, 242, 248); }
+static FormaColor forma_spinner_default_selected_item_text_color(void) { return forma_rgb(240, 244, 250); }
+
+static char *forma_spinner_copy_text(const char *text) {
+	if (!text) text = "";
+	size_t length = strlen(text);
+	if (length > INT_MAX) return NULL;
+	size_t size = length + 1;
+	char *copy = malloc(size);
+	if (!copy) return NULL;
+	memcpy(copy, text, size);
+	return copy;
+}
+
+static void forma_spinner_free_values(char **values, size_t count) {
+	if (!values) return;
+	for (size_t i = 0; i < count; i++) free(values[i]);
+	free(values);
+}
+
+static char **forma_spinner_copy_values(const char *const *values, size_t count) {
+	if (!count || !values || count > SIZE_MAX / sizeof(char *)) return NULL;
+	char **copy = calloc(count, sizeof(*copy));
+	if (!copy) return NULL;
+
+	for (size_t i = 0; i < count; i++) {
+		if (!values[i]) {
+			forma_spinner_free_values(copy, count);
+			return NULL;
+		}
+		copy[i] = forma_spinner_copy_text(values[i]);
+		if (!copy[i]) {
+			forma_spinner_free_values(copy, count);
+			return NULL;
+		}
+	}
+	return copy;
+}
+
+static FormaSpinner *forma_spinner_from_widget(FormaWidget *widget) { return widget && widget->klass == &forma_spinner_class ? (FormaSpinner *)widget : NULL; }
+static const FormaSpinner *forma_spinner_from_widget_const(const FormaWidget *widget) { return widget && widget->klass == &forma_spinner_class ? (const FormaSpinner *)widget : NULL; }
+static bool forma_spinner_alignment_valid(FormaSpinnerAlign alignment) {
+	switch (alignment) {
+		case FORMA_SPINNER_ALIGN_UNSET:
+		case FORMA_SPINNER_ALIGN_LEFT:
+		case FORMA_SPINNER_ALIGN_CENTER:
+		case FORMA_SPINNER_ALIGN_RIGHT: return true;
+		default: return false;
+	}
+}
+
+static bool forma_spinner_config_valid(const FormaSpinnerConfig *config) {
+	if (!config) return false;
+	if (config->values.set) {
+		if (config->values.count && !config->values.items) return false;
+		if (!config->values.count && config->values.items) return false;
+		for (size_t i = 0; i < config->values.count; i++) if (!config->values.items[i]) return false;
+	}
+	if (!forma_spinner_alignment_valid(config->alignment)) return false;
+	if (!forma_metric_nonnegative_valid(config->border_width) || !forma_metric_nonnegative_valid(config->padding_x) || !forma_metric_nonnegative_valid(config->padding_y) ||
+		!forma_metric_nonnegative_valid(config->radius) || !forma_metric_nonnegative_valid(config->indicator_size) || !forma_metric_nonnegative_valid(config->indicator_spacing) ||
+		!forma_metric_nonnegative_valid(config->popup_border_width) || !forma_metric_nonnegative_valid(config->popup_padding) || !forma_metric_nonnegative_valid(config->popup_offset) ||
+		!forma_metric_nonnegative_valid(config->popup_radius) || !forma_metric_nonnegative_valid(config->item_height) || !forma_metric_nonnegative_valid(config->item_padding_x) ||
+		!forma_metric_nonnegative_valid(config->item_spacing) || !forma_metric_nonnegative_valid(config->item_radius)) return false;
+	if (forma_metric_is_set(config->indicator_size) && config->indicator_size.value <= 0.0f) return false;
+	if (forma_metric_is_set(config->item_height) && config->item_height.value <= 0.0f) return false;
+	return true;
+}
+
+static void forma_spinner_state_from_spinner(const FormaSpinner *spinner, FormaSpinnerState *state) {
+	*state = (FormaSpinnerState){
+		.values = spinner->values,
+		.value_count = spinner->value_count,
+		.selected = spinner->selected,
+		.placeholder = spinner->placeholder,
+		.layout = spinner->widget.layout,
+		.background = spinner->widget.background,
+		.radius = spinner->widget.radius,
+		.hover_background = spinner->hover_background,
+		.active_background = spinner->active_background,
+		.open_background = spinner->open_background,
+		.text_color = spinner->text_color,
+		.placeholder_color = spinner->placeholder_color,
+		.border_color = spinner->border_color,
+		.border_width = spinner->border_width,
+		.padding_x = spinner->padding_x,
+		.padding_y = spinner->padding_y,
+		.alignment = spinner->alignment,
+		.disabled = spinner->disabled,
+		.indicator_color = spinner->indicator_color,
+		.indicator_size = spinner->indicator_size,
+		.indicator_spacing = spinner->indicator_spacing,
+		.popup_background = spinner->popup_background,
+		.popup_border_color = spinner->popup_border_color,
+		.popup_border_width = spinner->popup_border_width,
+		.popup_padding = spinner->popup_padding,
+		.popup_offset = spinner->popup_offset,
+		.popup_radius = spinner->popup_radius,
+		.item_background = spinner->item_background,
+		.item_hover_background = spinner->item_hover_background,
+		.item_active_background = spinner->item_active_background,
+		.selected_item_background = spinner->selected_item_background,
+		.item_text_color = spinner->item_text_color,
+		.item_hover_text_color = spinner->item_hover_text_color,
+		.selected_item_text_color = spinner->selected_item_text_color,
+		.item_height = spinner->item_height,
+		.item_padding_x = spinner->item_padding_x,
+		.item_spacing = spinner->item_spacing,
+		.item_radius = spinner->item_radius,
+		.max_visible_items = spinner->max_visible_items,
+		.constraints = forma_widget_stored_constraints(&spinner->widget)
+	};
+}
+
+static void forma_spinner_state_defaults(FormaSpinnerState *state) {
+	*state = (FormaSpinnerState){
+		.selected = FORMA_SPINNER_NO_SELECTION,
+		.placeholder = NULL,
+		.layout = {.width = forma_size_auto(), .height = forma_size_auto()},
+		.background = forma_spinner_default_background(),
+		.radius = FORMA_SPINNER_DEFAULT_RADIUS,
+		.hover_background = forma_spinner_default_hover_background(),
+		.active_background = forma_spinner_default_active_background(),
+		.open_background = forma_spinner_default_open_background(),
+		.text_color = forma_spinner_default_text_color(),
+		.placeholder_color = forma_spinner_default_placeholder_color(),
+		.border_color = forma_spinner_default_border_color(),
+		.border_width = FORMA_SPINNER_DEFAULT_BORDER_WIDTH,
+		.padding_x = FORMA_SPINNER_DEFAULT_PADDING_X,
+		.padding_y = FORMA_SPINNER_DEFAULT_PADDING_Y,
+		.alignment = FORMA_SPINNER_ALIGN_LEFT,
+		.disabled = false,
+		.indicator_color = forma_spinner_default_indicator_color(),
+		.indicator_size = FORMA_SPINNER_DEFAULT_INDICATOR_SIZE,
+		.indicator_spacing = FORMA_SPINNER_DEFAULT_INDICATOR_SPACING,
+		.popup_background = forma_spinner_default_popup_background(),
+		.popup_border_color = forma_spinner_default_popup_border_color(),
+		.popup_border_width = FORMA_SPINNER_DEFAULT_POPUP_BORDER_WIDTH,
+		.popup_padding = FORMA_SPINNER_DEFAULT_POPUP_PADDING,
+		.popup_offset = FORMA_SPINNER_DEFAULT_POPUP_OFFSET,
+		.popup_radius = FORMA_SPINNER_DEFAULT_POPUP_RADIUS,
+		.item_background = forma_spinner_default_item_background(),
+		.item_hover_background = forma_spinner_default_item_hover_background(),
+		.item_active_background = forma_spinner_default_item_active_background(),
+		.selected_item_background = forma_spinner_default_selected_item_background(),
+		.item_text_color = forma_spinner_default_item_text_color(),
+		.item_hover_text_color = forma_spinner_default_item_hover_text_color(),
+		.selected_item_text_color = forma_spinner_default_selected_item_text_color(),
+		.item_height = FORMA_SPINNER_DEFAULT_ITEM_HEIGHT,
+		.item_padding_x = FORMA_SPINNER_DEFAULT_ITEM_PADDING_X,
+		.item_spacing = FORMA_SPINNER_DEFAULT_ITEM_SPACING,
+		.item_radius = FORMA_SPINNER_DEFAULT_ITEM_RADIUS,
+		.max_visible_items = FORMA_SPINNER_DEFAULT_MAX_VISIBLE_ITEMS
+	};
+}
+
+static bool forma_spinner_prepare_state(const FormaSpinner *spinner, const FormaSpinnerConfig *config, bool creating, FormaSpinnerState *state, char ***new_values, char **new_placeholder) {
+	if (!forma_spinner_config_valid(config)) return false;
+	if (creating) forma_spinner_state_defaults(state);
+	else forma_spinner_state_from_spinner(spinner, state);
+
+	if (forma_metric_is_set(config->min_width)) state->constraints.min_width = config->min_width;
+	if (forma_metric_is_set(config->max_width)) state->constraints.max_width = config->max_width;
+	if (forma_metric_is_set(config->min_height)) state->constraints.min_height = config->min_height;
+	if (forma_metric_is_set(config->max_height)) state->constraints.max_height = config->max_height;
+	if (!forma_widget_constraints_state_valid(state->constraints)) return false;
+
+	*new_values = NULL;
+	*new_placeholder = NULL;
+
+	if (config->values.set) {
+		if (config->values.count) {
+			*new_values = forma_spinner_copy_values(config->values.items, config->values.count);
+			if (!*new_values) return false;
+		}
+		state->values = *new_values;
+		state->value_count = config->values.count;
+		state->selected = FORMA_SPINNER_NO_SELECTION;
+	}
+
+	if (config->selected.set) {
+		if (config->selected.index != FORMA_SPINNER_NO_SELECTION && config->selected.index >= state->value_count) {
+			forma_spinner_free_values(*new_values, config->values.set ? config->values.count : 0);
+			*new_values = NULL;
+			return false;
+		}
+		state->selected = config->selected.index;
+	}
+
+	if (config->placeholder) {
+		*new_placeholder = forma_spinner_copy_text(config->placeholder);
+		if (!*new_placeholder) {
+			forma_spinner_free_values(*new_values, config->values.set ? config->values.count : 0);
+			*new_values = NULL;
+			return false;
+		}
+		state->placeholder = *new_placeholder;
+	}
+
+	if (forma_size_is_set(config->width)) state->layout.width = config->width;
+	if (forma_size_is_set(config->height)) state->layout.height = config->height;
+	if (forma_color_is_set(config->background)) state->background = config->background;
+	if (forma_color_is_set(config->hover_background)) state->hover_background = config->hover_background;
+	if (forma_color_is_set(config->active_background)) state->active_background = config->active_background;
+	if (forma_color_is_set(config->open_background)) state->open_background = config->open_background;
+	if (forma_color_is_set(config->text_color)) state->text_color = config->text_color;
+	if (forma_color_is_set(config->placeholder_color)) state->placeholder_color = config->placeholder_color;
+	if (forma_color_is_set(config->border_color)) state->border_color = config->border_color;
+	if (forma_metric_is_set(config->border_width)) state->border_width = config->border_width.value;
+	if (forma_metric_is_set(config->padding_x)) state->padding_x = config->padding_x.value;
+	if (forma_metric_is_set(config->padding_y)) state->padding_y = config->padding_y.value;
+	if (forma_metric_is_set(config->radius)) state->radius = config->radius.value;
+	if (config->alignment != FORMA_SPINNER_ALIGN_UNSET) state->alignment = config->alignment;
+	if (forma_bool_is_set(config->disabled)) state->disabled = config->disabled.value;
+	if (forma_color_is_set(config->indicator_color)) state->indicator_color = config->indicator_color;
+	if (forma_metric_is_set(config->indicator_size)) state->indicator_size = config->indicator_size.value;
+	if (forma_metric_is_set(config->indicator_spacing)) state->indicator_spacing = config->indicator_spacing.value;
+	if (forma_color_is_set(config->popup_background)) state->popup_background = config->popup_background;
+	if (forma_color_is_set(config->popup_border_color)) state->popup_border_color = config->popup_border_color;
+	if (forma_metric_is_set(config->popup_border_width)) state->popup_border_width = config->popup_border_width.value;
+	if (forma_metric_is_set(config->popup_padding)) state->popup_padding = config->popup_padding.value;
+	if (forma_metric_is_set(config->popup_offset)) state->popup_offset = config->popup_offset.value;
+	if (forma_metric_is_set(config->popup_radius)) state->popup_radius = config->popup_radius.value;
+	if (forma_color_is_set(config->item_background)) state->item_background = config->item_background;
+	if (forma_color_is_set(config->item_hover_background)) state->item_hover_background = config->item_hover_background;
+	if (forma_color_is_set(config->item_active_background)) state->item_active_background = config->item_active_background;
+	if (forma_color_is_set(config->selected_item_background)) state->selected_item_background = config->selected_item_background;
+	if (forma_color_is_set(config->item_text_color)) state->item_text_color = config->item_text_color;
+	if (forma_color_is_set(config->item_hover_text_color)) state->item_hover_text_color = config->item_hover_text_color;
+	if (forma_color_is_set(config->selected_item_text_color)) state->selected_item_text_color = config->selected_item_text_color;
+	if (forma_metric_is_set(config->item_height)) state->item_height = config->item_height.value;
+	if (forma_metric_is_set(config->item_padding_x)) state->item_padding_x = config->item_padding_x.value;
+	if (forma_metric_is_set(config->item_spacing)) state->item_spacing = config->item_spacing.value;
+	if (forma_metric_is_set(config->item_radius)) state->item_radius = config->item_radius.value;
+	if (config->max_visible_items) state->max_visible_items = config->max_visible_items;
+	return true;
+}
+
+static void forma_spinner_commit_state(FormaSpinner *spinner, const FormaSpinnerState *state) {
+	spinner->values = state->values;
+	spinner->value_count = state->value_count;
+	spinner->selected = state->selected;
+	spinner->placeholder = state->placeholder;
+	spinner->hover_background = state->hover_background;
+	spinner->active_background = state->active_background;
+	spinner->open_background = state->open_background;
+	spinner->text_color = state->text_color;
+	spinner->placeholder_color = state->placeholder_color;
+	spinner->border_color = state->border_color;
+	spinner->border_width = state->border_width;
+	spinner->padding_x = state->padding_x;
+	spinner->padding_y = state->padding_y;
+	spinner->alignment = state->alignment;
+	spinner->disabled = state->disabled;
+	spinner->indicator_color = state->indicator_color;
+	spinner->indicator_size = state->indicator_size;
+	spinner->indicator_spacing = state->indicator_spacing;
+	spinner->popup_background = state->popup_background;
+	spinner->popup_border_color = state->popup_border_color;
+	spinner->popup_border_width = state->popup_border_width;
+	spinner->popup_padding = state->popup_padding;
+	spinner->popup_offset = state->popup_offset;
+	spinner->popup_radius = state->popup_radius;
+	spinner->item_background = state->item_background;
+	spinner->item_hover_background = state->item_hover_background;
+	spinner->item_active_background = state->item_active_background;
+	spinner->selected_item_background = state->selected_item_background;
+	spinner->item_text_color = state->item_text_color;
+	spinner->item_hover_text_color = state->item_hover_text_color;
+	spinner->selected_item_text_color = state->selected_item_text_color;
+	spinner->item_height = state->item_height;
+	spinner->item_padding_x = state->item_padding_x;
+	spinner->item_spacing = state->item_spacing;
+	spinner->item_radius = state->item_radius;
+	spinner->max_visible_items = state->max_visible_items;
+	forma_widget_constraints_apply(&spinner->widget, &state->constraints);
+	if (spinner->disabled || !spinner->value_count) forma_overlay_set_open(&spinner->widget.window->overlays, spinner->overlay_id, false);
+}
+
+static const char *forma_spinner_display_text(const FormaSpinner *spinner, bool *placeholder) {
+	if (spinner->selected != FORMA_SPINNER_NO_SELECTION && spinner->selected < spinner->value_count) {
+		if (placeholder) *placeholder = false;
+		return spinner->values[spinner->selected];
+	}
+	if (placeholder) *placeholder = true;
+	return spinner->placeholder ? spinner->placeholder : "";
+}
+
+static void forma_spinner_destroy(FormaWidget *widget) {
+	FormaSpinner *spinner = (FormaSpinner *)widget;
+	if (spinner->overlay_id) forma_overlay_remove(&widget->window->overlays, spinner->overlay_id);
+	forma_spinner_free_values(spinner->values, spinner->value_count);
+	free(spinner->placeholder);
+	free(spinner);
+}
+
+static FormaWidgetSize forma_spinner_measure(FormaWidget *widget, void *context) {
+	FormaSpinner *spinner = (FormaSpinner *)widget;
+	struct nk_context *nk = context;
+	if (!nk || !nk->style.font || !nk->style.font->width) return (FormaWidgetSize){0};
+
+	const struct nk_user_font *font = nk->style.font;
+	bool placeholder;
+	const char *text = forma_spinner_display_text(spinner, &placeholder);
+	(void)placeholder;
+
+	float text_width = font->width(font->userdata, font->height, text, (int)strlen(text));
+	float width = spinner->padding_x + text_width + spinner->indicator_spacing + spinner->indicator_size + spinner->padding_x;
+	float height = font->height + spinner->padding_y * 2.0f;
+	return (FormaWidgetSize){.width = width, .height = height};
+}
+
+static struct nk_color forma_spinner_nk_color(FormaColor color) { return forma_nuklear_color(color); }
+
+static void forma_spinner_draw_trigger(FormaSpinner *spinner, struct nk_context *nk, struct nk_rect bounds, bool hovered, bool pressed) {
+	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	if (!canvas || !nk->style.font) return;
+	/* nk_widget int-truncates bounds; the trigger text would still draw at
+	 * full font height outside a sub-1.0 slot. */
+	if ((int)bounds.w <= 0 || (int)bounds.h <= 0) return;
+
+	bool open = forma_overlay_is_open(&spinner->widget.window->overlays, spinner->overlay_id);
+	FormaColor background_color = spinner->widget.background;
+	if (!spinner->disabled) {
+		if (open) background_color = spinner->open_background;
+		else if (pressed) background_color = spinner->active_background;
+		else if (hovered) background_color = spinner->hover_background;
+	}
+
+	float radius = fminf(spinner->widget.radius, bounds.h * 0.5f);
+	struct nk_color background = forma_spinner_nk_color(background_color);
+	nk_fill_rect(canvas, bounds, radius, background);
+	if (spinner->border_width > 0.0f) nk_stroke_rect(canvas, bounds, radius, spinner->border_width, forma_spinner_nk_color(spinner->border_color));
+
+	float inset = spinner->border_width + spinner->padding_x;
+	float available_height = fmaxf(0.0f, bounds.h - 2.0f * (spinner->border_width + spinner->padding_y));
+	float size = fminf(spinner->indicator_size, available_height);
+	float indicator_right = bounds.x + bounds.w - inset;
+	float center_x = indicator_right - size * 0.5f;
+	float center_y = bounds.y + bounds.h * 0.5f;
+	float half_width = size * 0.5f;
+	float half_height = size * 0.25f;
+	float direction = open ? -1.0f : 1.0f;
+
+	if (size > 0.0f) {
+		float thickness = fmaxf(1.0f, size / 7.0f);
+		struct nk_color color = forma_spinner_nk_color(spinner->indicator_color);
+		nk_stroke_line(canvas, center_x - half_width, center_y - direction * half_height, center_x, center_y + direction * half_height, thickness, color);
+		nk_stroke_line(canvas, center_x, center_y + direction * half_height, center_x + half_width, center_y - direction * half_height, thickness, color);
+	}
+
+	bool placeholder;
+	const char *text = forma_spinner_display_text(spinner, &placeholder);
+	int text_length = (int)strlen(text);
+	float text_left = bounds.x + spinner->border_width + spinner->padding_x;
+	float text_right = indicator_right - size - spinner->indicator_spacing;
+	float text_width = fmaxf(0.0f, text_right - text_left);
+	float font_height = nk->style.font->height;
+	float text_y = bounds.y + (bounds.h - font_height) * 0.5f;
+	if (text_width <= 0.0f || !text_length) return;
+
+	float measured = nk->style.font->width(nk->style.font->userdata, font_height, text, text_length);
+	float text_x = text_left;
+	if (spinner->alignment == FORMA_SPINNER_ALIGN_CENTER && measured < text_width) text_x += (text_width - measured) * 0.5f;
+	else if (spinner->alignment == FORMA_SPINNER_ALIGN_RIGHT && measured < text_width) text_x += text_width - measured;
+
+	struct nk_rect text_bounds = nk_rect(text_x, text_y, text_width - (text_x - text_left), font_height);
+	FormaColor text_color = placeholder ? spinner->placeholder_color : spinner->text_color;
+	nk_draw_text(canvas, text_bounds, text, text_length, nk->style.font, background, forma_spinner_nk_color(text_color));
+}
+
+static float forma_spinner_content_height(const FormaSpinner *spinner, size_t count) {
+	if (!count) return spinner->popup_padding * 2.0f;
+	return spinner->popup_padding * 2.0f + spinner->item_height * (float)count + spinner->item_spacing * (float)(count - 1);
+}
+
+static float forma_spinner_window_height(const FormaSpinner *spinner, size_t count) {
+	return forma_spinner_content_height(spinner, count) + spinner->popup_border_width * 2.0f;
+}
+
+static bool forma_spinner_popup_bounds(const FormaSpinner *spinner, struct nk_rect trigger, float viewport_width, float viewport_height, FormaOverlayBounds *bounds, bool *scrollable) {
+	if (!bounds || !scrollable || !isfinite(viewport_width) || !isfinite(viewport_height) || viewport_width <= 0.0f || viewport_height <= 0.0f || trigger.w <= 0.0f) return false;
+
+	size_t visible = spinner->value_count < spinner->max_visible_items ? spinner->value_count : spinner->max_visible_items;
+	float full_height = forma_spinner_window_height(spinner, spinner->value_count);
+	float desired_height = forma_spinner_window_height(spinner, visible);
+	float below_top = trigger.y + trigger.h + spinner->popup_offset;
+	float below_space = fmaxf(0.0f, viewport_height - below_top);
+	float above_bottom = trigger.y - spinner->popup_offset;
+	float above_space = fmaxf(0.0f, above_bottom);
+	bool above = below_space < desired_height && (above_space >= desired_height || above_space > below_space);
+	float available = above ? above_space : below_space;
+	if (available < 1.0f) return false;
+
+	float height = fminf(desired_height, available);
+	*scrollable = spinner->value_count > visible || full_height > height;
+
+	float top = above ? above_bottom - height : below_top;
+	float width = fminf(trigger.w, viewport_width);
+	float left = fmaxf(0.0f, fminf(trigger.x, viewport_width - width));
+	*bounds = (FormaOverlayBounds){left - trigger.x, top - trigger.y, width, height};
+	return true;
+}
+
+static void forma_spinner_apply_popup_style(FormaSpinner *spinner, struct nk_context *nk) {
+	float scrollbar_width = nk->style.window.scrollbar_size.x - 2.0f * (nk->style.scrollv.border + nk->style.scrollv.padding.x);
+	if (!isfinite(scrollbar_width) || scrollbar_width < 1.0f) scrollbar_width = 1.0f;
+	float scrollbar_slot = fmaxf(spinner->popup_padding * 2.0f, scrollbar_width + 2.0f * nk->style.scrollv.border);
+	nk->style.window.fixed_background = nk_style_item_color(forma_spinner_nk_color(spinner->popup_background));
+	nk->style.window.background = forma_spinner_nk_color(spinner->popup_background);
+	nk->style.window.border_color = forma_spinner_nk_color(spinner->popup_border_color);
+	nk->style.window.border = spinner->popup_border_width;
+	nk->style.window.rounding = spinner->popup_radius;
+	nk->style.window.padding = nk_vec2(0.0f, spinner->popup_padding);
+	nk->style.window.spacing = nk_vec2(0.0f, 0.0f);
+	nk->style.window.scrollbar_size.x = scrollbar_slot;
+	nk->style.window.scrollbar_size.y = 0.0f;
+	nk->style.scrollv.padding.x = fmaxf(0.0f, (scrollbar_slot - scrollbar_width) * 0.5f - nk->style.scrollv.border);
+	nk->style.button.normal = nk_style_item_color(forma_spinner_nk_color(spinner->item_background));
+	nk->style.button.hover = nk_style_item_color(forma_spinner_nk_color(spinner->item_hover_background));
+	nk->style.button.active = nk_style_item_color(forma_spinner_nk_color(spinner->item_active_background));
+	nk->style.button.text_normal = forma_spinner_nk_color(spinner->item_text_color);
+	nk->style.button.text_hover = forma_spinner_nk_color(spinner->item_hover_text_color);
+	nk->style.button.text_active = forma_spinner_nk_color(spinner->item_hover_text_color);
+	nk->style.button.border = 0.0f;
+	nk->style.button.rounding = spinner->item_radius;
+	nk->style.button.padding = nk_vec2(spinner->item_padding_x, 0.0f);
+	nk->style.button.text_alignment = NK_TEXT_LEFT;
+}
+
+static void forma_spinner_overlay_before(FormaWindow *window, struct nk_context *nk, void *userdata) {
+	(void)window;
+	FormaSpinner *spinner = userdata;
+	spinner->saved_window_style = nk->style.window;
+	spinner->saved_button_style = nk->style.button;
+	spinner->saved_scrollv_style = nk->style.scrollv;
+	spinner->style_saved = true;
+	forma_spinner_apply_popup_style(spinner, nk);
+}
+
+static void forma_spinner_overlay_after(FormaWindow *window, struct nk_context *nk, void *userdata) {
+	(void)window;
+	FormaSpinner *spinner = userdata;
+	if (!spinner->style_saved) return;
+	nk->style.scrollv = spinner->saved_scrollv_style;
+	nk->style.button = spinner->saved_button_style;
+	nk->style.window = spinner->saved_window_style;
+	spinner->style_saved = false;
+}
+
+static void forma_spinner_overlay_render(FormaWindow *window, struct nk_context *nk, void *userdata) {
+	FormaSpinner *spinner = userdata;
+	if (spinner->disabled || !spinner->value_count) {
+		forma_overlay_set_open(&window->overlays, spinner->overlay_id, false);
+		return;
+	}
+	if (spinner->scroll_to_selected) {
+		spinner->scroll_to_selected = false;
+
+		float content_height = nk_window_get_content_region_size(nk).y;
+		float stride = spinner->item_height + spinner->item_spacing;
+		size_t visible = 1;
+
+		if (content_height > 0.0f && stride > 0.0f) {
+			float rows = floorf((content_height + spinner->item_spacing) / stride);
+			if (rows >= 1.0f) {
+				/* H02: item_height валиден при любом finite > 0, крошечный
+				 * stride даёт rows до inf; float→size_t вне диапазона — UB.
+				 * Кламп до value_count до конверсии, семантика прежняя
+				 * (после конверсии всё равно клампится тем же значением). */
+				float max_rows = (float)spinner->value_count;
+				if (rows > max_rows) rows = max_rows;
+				visible = (size_t)rows;
+			}
+		}
+		if (visible > spinner->value_count) visible = spinner->value_count;
+
+		size_t first = 0;
+		if (spinner->selected != FORMA_SPINNER_NO_SELECTION && spinner->selected < spinner->value_count && visible && spinner->selected >= visible)
+			first = spinner->selected - visible + 1;
+
+		double offset = (double)first * (double)stride;
+		nk_window_set_scroll(nk, 0, offset >= (double)UINT_MAX ? UINT_MAX : (nk_uint)offset);
+	}
+	struct nk_panel *panel = nk_window_get_panel(nk);
+	bool scrollable = panel && !(panel->flags & NK_WINDOW_NO_SCROLLBAR);
+	float padding = spinner->popup_padding;
+	float content_width = nk_window_get_content_region_size(nk).x;
+	float scrollbar_slot = nk->style.window.scrollbar_size.x;
+	float item_width = fmaxf(0.0f, content_width - padding - (scrollable ? fmaxf(0.0f, padding - scrollbar_slot) : padding));
+	float stride = spinner->item_height + spinner->item_spacing;
+	float space_height = spinner->item_height * (float)spinner->value_count + spinner->item_spacing * (float)(spinner->value_count - 1) + padding;
+
+	/* P09: рендер только видимого интервала строк. Элементы вне окна
+	 * недостижимы для ввода (панель обрезает) и вырезаются клипом — полный
+	 * проход O(value_count) делал работу открытого popup растущей с числом
+	 * опций при фиксированной высоте. Клавиатурной навигации у popup нет,
+	 * целей вне видимого интервала не требуется. offset_y панели — указатель
+	 * на win->scrollbar.y, применённый scroll_to_selected виден сразу. */
+	size_t first_row = 0, last_row = spinner->value_count;
+	if (scrollable && panel && panel->offset_y && stride > 0.0f) {
+		float viewport = nk_window_get_content_region_size(nk).y;
+		double scroll_y = (double)*panel->offset_y;
+		if (viewport > 0.0f && (double)space_height > (double)viewport) {
+			double row = scroll_y / (double)stride;
+			/* H02: клампы до сужающих конверсий - крошечный stride даёт
+			 * row/visible_rows за диапазоном size_t; семантика прежняя,
+			 * обе величины дальше ограничены value_count. */
+			double max_row = (double)spinner->value_count;
+			if (row > max_row) row = max_row;
+			first_row = row > 0.0 ? (size_t)row : 0;
+			if (first_row > spinner->value_count) first_row = spinner->value_count;
+			double visible_rows = ceil((double)viewport / (double)stride) + 1.0;
+			double max_visible_rows = (double)(spinner->value_count - first_row);
+			if (visible_rows > max_visible_rows) visible_rows = max_visible_rows;
+			if (visible_rows < 1.0) visible_rows = 1.0;
+			last_row = first_row + (size_t)visible_rows;
+			if (last_row > spinner->value_count) last_row = spinner->value_count;
+		}
+	}
+	nk_layout_space_begin(nk, NK_STATIC, space_height, (int)(last_row - first_row));
+	for (size_t i = first_row; i < last_row; i++) {
+		if (forma_spinner_item_render_hook) forma_spinner_item_render_hook(i);
+		nk_layout_space_push(nk, nk_rect(padding, (float)i * stride, item_width, spinner->item_height));
+		bool selected = spinner->selected == i;
+		nk_bool clicked;
+		if (selected) {
+			struct nk_style_item old_normal = nk->style.button.normal;
+			struct nk_style_item old_hover = nk->style.button.hover;
+			struct nk_color old_text_normal = nk->style.button.text_normal;
+			struct nk_color old_text_hover = nk->style.button.text_hover;
+			nk->style.button.normal = nk_style_item_color(forma_spinner_nk_color(spinner->selected_item_background));
+			nk->style.button.hover = nk_style_item_color(forma_spinner_nk_color(spinner->selected_item_background));
+			nk->style.button.text_normal = forma_spinner_nk_color(spinner->selected_item_text_color);
+			nk->style.button.text_hover = forma_spinner_nk_color(spinner->selected_item_text_color);
+			clicked = nk_button_label(nk, spinner->values[i]);
+			nk->style.button.normal = old_normal;
+			nk->style.button.hover = old_hover;
+			nk->style.button.text_normal = old_text_normal;
+			nk->style.button.text_hover = old_text_hover;
+		} else clicked = nk_button_label(nk, spinner->values[i]);
+		if (!clicked) continue;
+		spinner->selected = i;
+		FormaSpinnerSelectFn callback = spinner->on_select;
+		void *callback_userdata = spinner->userdata;
+		FormaWidget *widget = &spinner->widget;
+		const char *value = spinner->values[i];
+		nk_layout_space_end(nk);
+		forma_overlay_set_open(&window->overlays, spinner->overlay_id, false);
+		if (callback) callback(widget, i, value, callback_userdata);
+		return;
+	}
+	nk_layout_space_end(nk);
+}
+
+static bool forma_spinner_point_inside(struct nk_vec2 point, struct nk_rect bounds) {
+	return point.x >= bounds.x && point.y >= bounds.y && point.x < bounds.x + bounds.w && point.y < bounds.y + bounds.h;
+}
+
+/* F2: клавиатурное управление focused спиннером. Стрелки коммитят выбор
+ * немедленно (тот же callback, что клик по элементу); открытый popup
+ * остаётся открытым и подскролливается к выбору. Enter/Space открывают
+ * popup (закрытый триггер) либо закрывают его. Escape закрывает popup.
+ * Значение никогда не меняется без on_select: display и selected всегда
+ * согласованы. */
+static bool forma_spinner_key(FormaWidget *widget, uint32_t keycode, uint32_t mods, bool repeat) {
+	(void)mods;
+	(void)repeat;
+	FormaSpinner *spinner = (FormaSpinner *)widget;
+	if (spinner->disabled) return false;
+	FormaOverlayManager *manager = &spinner->widget.window->overlays;
+	bool open = forma_overlay_is_open(manager, spinner->overlay_id);
+
+	if (keycode == FORMA_SPINNER_KEY_ESCAPE) {
+		if (!open) return false;
+		forma_overlay_set_open(manager, spinner->overlay_id, false);
+		return true;
+	}
+
+	FormaKeyClass key_class = forma_platform_key_class(keycode);
+	bool up = key_class == FORMA_KEY_CLASS_NAV_UP;
+	bool down = key_class == FORMA_KEY_CLASS_NAV_DOWN;
+	if (up || down) {
+		if (!spinner->value_count) return true;
+		size_t selected = spinner->selected;
+		if (selected == FORMA_SPINNER_NO_SELECTION) {
+			selected = up ? spinner->value_count - 1 : 0;
+		} else if (up && selected > 0) {
+			selected--;
+		} else if (down && selected + 1 < spinner->value_count) {
+			selected++;
+		} else {
+			return true;
+		}
+		spinner->selected = selected;
+		if (open) spinner->scroll_to_selected = true;
+		FormaSpinnerSelectFn callback = spinner->on_select;
+		void *callback_userdata = spinner->userdata;
+		FormaWidget *cb_widget = &spinner->widget;
+		const char *value = spinner->values[selected];
+		if (callback) callback(cb_widget, selected, value, callback_userdata);
+		return true;
+	}
+
+	if (key_class == FORMA_KEY_CLASS_ENTER || key_class == FORMA_KEY_CLASS_SPACE) {
+		if (open) {
+			forma_overlay_set_open(manager, spinner->overlay_id, false);
+		} else if (spinner->value_count && spinner->overlay_id) {
+			spinner->scroll_to_selected = true;
+			(void)forma_overlay_set_open(manager, spinner->overlay_id, true);
+		}
+		return true;
+	}
+	return false;
+}
+
+static FormaVisitResult forma_spinner_enter(FormaWidget *widget, void *context) {
+	FormaSpinner *spinner = (FormaSpinner *)widget;
+	struct nk_context *nk = context;
+	if (!nk) return FORMA_VISIT_CHILDREN;
+	FormaOverlayManager *manager = &widget->window->overlays;
+	struct nk_rect bounds = nk_widget_bounds(nk);
+	nk_spacer(nk);
+	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_vec2 mouse = nk->input.mouse.pos;
+	/* Release-гейт (0.9.0-C1/C3): подавление окна (перехват клика
+	 * scrollbar'ом), overlay blocking по позиции курсора и точке нажатия,
+	 * disable, когерентность владельца UP-edge. Trigger клик
+	 * release-активируемый: жест, начатый на спиннере, завершается им,
+	 * даже если в батче начался чужой пресс. */
+	bool input_allowed = forma_widget_input_release_allowed(widget, nk, spinner->disabled);
+	bool hovered = input_allowed && forma_spinner_point_inside(mouse, bounds) && forma_spinner_point_inside(mouse, canvas->clip);
+	bool pressed = hovered && nk->input.mouse.buttons[NK_BUTTON_LEFT].down;
+	bool focused = forma_focus_is_focused(widget->window, forma_object_id(&widget->object));
+	bool clicked = hovered && nk_input_is_mouse_click_in_rect(&nk->input, NK_BUTTON_LEFT, bounds);
+	bool open = forma_overlay_is_open(manager, spinner->overlay_id);
+	if (open && (spinner->disabled || !spinner->value_count || clicked)) {
+		forma_overlay_set_open(manager, spinner->overlay_id, false);
+		open = false;
+	} else if (!open && !spinner->disabled && spinner->value_count && clicked) {
+		if (forma_overlay_set_open(manager, spinner->overlay_id, true)) {
+			spinner->scroll_to_selected = true;
+			open = true;
+		}
+	}
+	if (open) {
+		FormaOverlayBounds popup;
+		float viewport_width, height;
+		bool scrollable = false;
+		if (!forma_platform_window_logical_size(widget->window->platform, &viewport_width, &height) ||
+			!forma_spinner_popup_bounds(spinner, bounds, viewport_width, height, &popup, &scrollable) ||
+			viewport_width <= 0.0f ||
+			!forma_overlay_set_bounds(manager, spinner->overlay_id, popup) ||
+			!forma_overlay_set_flags(manager, spinner->overlay_id, NK_WINDOW_BORDER | (scrollable ? 0 : NK_WINDOW_NO_SCROLLBAR))) {
+			forma_overlay_set_open(manager, spinner->overlay_id, false);
+		} else if (nk_input_is_mouse_pressed(&nk->input, NK_BUTTON_LEFT) && !clicked) {
+			FormaOverlayBounds resolved;
+			bool in_popup = forma_overlay_get_resolved_bounds(manager, spinner->overlay_id, &resolved) && forma_spinner_point_inside(nk->input.mouse.buttons[NK_BUTTON_LEFT].clicked_pos, nk_rect(resolved.x, resolved.y, resolved.width, resolved.height));
+			if (!in_popup && !forma_spinner_point_inside(nk->input.mouse.buttons[NK_BUTTON_LEFT].clicked_pos, bounds)) forma_overlay_set_open(manager, spinner->overlay_id, false);
+		}
+	}
+	/* F2: focused спиннер без hover использует hover-визуал триггера. */
+	forma_spinner_draw_trigger(spinner, nk, bounds, hovered || focused, pressed);
+	if (focused) forma_widget_draw_focus_ring(nk, bounds, spinner->widget.radius, spinner->indicator_color);
+	return FORMA_VISIT_CHILDREN;
+}
+
+static bool forma_spinner_is_enabled(const FormaWidget *widget) {
+	return widget && !forma_spinner_from_widget_const(widget)->disabled;
+}
+
+static const FormaWidgetClass forma_spinner_class = {
+	.accepts_children = false,
+	.enter = forma_spinner_enter,
+	.measure = forma_spinner_measure,
+	.destroy = forma_spinner_destroy,
+	.is_enabled = forma_spinner_is_enabled,
+	.focusable = true,
+	.key = forma_spinner_key
+};
+
+FormaWidget *forma_spinner_create(FormaWindow *window, const FormaSpinnerConfig *config) {
+	FORMA_THREAD_REJECT(NULL);
+	if (!window) return NULL;
+	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+
+	FormaSpinnerConfig initial = {0};
+	if (config) initial = *config;
+
+	FormaSpinnerState state;
+	char **new_values = NULL;
+	char *new_placeholder = NULL;
+	if (!forma_spinner_prepare_state(NULL, &initial, true, &state, &new_values, &new_placeholder)) return NULL;
+
+	FormaSpinner *spinner = calloc(1, sizeof(*spinner));
+	if (!spinner) {
+		forma_spinner_free_values(new_values, state.value_count);
+		free(new_placeholder);
+		return NULL;
+	}
+
+	if (!forma_widget_init(&spinner->widget, window, &forma_spinner_class)) {
+		forma_spinner_free_values(new_values, state.value_count);
+		free(new_placeholder);
+		free(spinner);
+		return NULL;
+	}
+
+	state.values = new_values;
+	state.placeholder = new_placeholder;
+
+	if (!forma_widget_set_layout(&spinner->widget, state.layout) || !forma_widget_set_background(&spinner->widget, state.background) || !forma_widget_set_radius(&spinner->widget, state.radius)) {
+		forma_spinner_free_values(new_values, state.value_count);
+		free(new_placeholder);
+		forma_widget_destroy_unchecked(&spinner->widget);
+		return NULL;
+	}
+
+	forma_spinner_commit_state(spinner, &state);
+	FormaObjectId id = forma_object_id(&spinner->widget.object);
+	spinner->overlay_id = forma_overlay_add(&window->overlays, id, (FormaOverlayBounds){0.0f, 0.0f, 1.0f, 1.0f}, forma_spinner_overlay_render, spinner);
+	if (!spinner->overlay_id || !forma_overlay_set_anchor(&window->overlays, spinner->overlay_id, id) || !forma_overlay_set_style_callbacks(&window->overlays, spinner->overlay_id, forma_spinner_overlay_before, forma_spinner_overlay_after)) {
+		forma_widget_destroy_unchecked(&spinner->widget);
+		return NULL;
+	}
+	spinner->on_select = initial.on_select;
+	spinner->userdata = initial.userdata;
+	if (config && !forma_widget_name_register(&spinner->widget, config->name)) {
+		forma_widget_destroy_unchecked(&spinner->widget);
+		return NULL;
+	}
+	return &spinner->widget;
+}
+
+bool forma_spinner_set(FormaWidget *widget, const FormaSpinnerConfig *config) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner || !config) return false;
+
+	char *staged_name = NULL;
+	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+
+	FormaSpinnerState state;
+	char **new_values = NULL;
+	char *new_placeholder = NULL;
+	if (!forma_spinner_prepare_state(spinner, config, false, &state, &new_values, &new_placeholder)) {
+		free(staged_name);
+		return false;
+	}
+
+	FormaLayout old_layout = spinner->widget.layout;
+	FormaColor old_background = spinner->widget.background;
+	float old_radius = spinner->widget.radius;
+
+	if (!forma_widget_set_layout(&spinner->widget, state.layout)) goto fail;
+	/* Unset background (clear_background) — допустимое состояние: шаг
+	 * пропускается, текущее значение widget не трогается, иначе частичный
+	 * set после clear падал бы на unset-цвете. */
+	if (forma_color_is_set(state.background) && !forma_widget_set_background(&spinner->widget, state.background)) {
+		forma_widget_set_layout(&spinner->widget, old_layout);
+		goto fail;
+	}
+	if (!forma_widget_set_radius(&spinner->widget, state.radius)) {
+		forma_widget_set_background(&spinner->widget, old_background);
+		forma_widget_set_layout(&spinner->widget, old_layout);
+		goto fail;
+	}
+
+	char **old_values = spinner->values;
+	size_t old_value_count = spinner->value_count;
+	char *old_placeholder = spinner->placeholder;
+
+	if (!config->values.set) {
+		state.values = old_values;
+		state.value_count = old_value_count;
+	}
+	if (!config->placeholder) state.placeholder = old_placeholder;
+
+	forma_spinner_commit_state(spinner, &state);
+	if (config->values.set) forma_spinner_free_values(old_values, old_value_count);
+	if (config->placeholder) free(old_placeholder);
+	if (staged_name) forma_widget_name_commit(widget, staged_name);
+	forma_widget_measure_cache_invalidate();
+	return true;
+
+fail:
+	spinner->widget.radius = old_radius;
+	forma_spinner_free_values(new_values, config->values.set ? config->values.count : 0);
+	free(new_placeholder);
+	free(staged_name);
+	return false;
+}
+
+bool forma_spinner_get(const FormaWidget *widget, FormaSpinnerConfig *config) {
+	FORMA_THREAD_REJECT(false);
+	const FormaSpinner *spinner = forma_spinner_from_widget_const(widget);
+	if (!spinner || !config) return false;
+
+	*config = (FormaSpinnerConfig){
+		.values = {.items = (const char *const *)spinner->values, .count = spinner->value_count, .set = true},
+		.selected = {.index = spinner->selected, .set = true},
+		.placeholder = spinner->placeholder ? spinner->placeholder : "",
+		.width = spinner->widget.layout.width,
+		.height = spinner->widget.layout.height,
+		.min_width = spinner->widget.min_width,
+		.max_width = spinner->widget.max_width,
+		.min_height = spinner->widget.min_height,
+		.max_height = spinner->widget.max_height,
+		.background = spinner->widget.background,
+		.hover_background = spinner->hover_background,
+		.active_background = spinner->active_background,
+		.open_background = spinner->open_background,
+		.text_color = spinner->text_color,
+		.placeholder_color = spinner->placeholder_color,
+		.border_color = spinner->border_color,
+		.border_width = forma_metric(spinner->border_width),
+		.padding_x = forma_metric(spinner->padding_x),
+		.padding_y = forma_metric(spinner->padding_y),
+		.radius = forma_metric(spinner->widget.radius),
+		.alignment = spinner->alignment,
+		.disabled = forma_bool(spinner->disabled),
+		.indicator_color = spinner->indicator_color,
+		.indicator_size = forma_metric(spinner->indicator_size),
+		.indicator_spacing = forma_metric(spinner->indicator_spacing),
+		.popup_background = spinner->popup_background,
+		.popup_border_color = spinner->popup_border_color,
+		.popup_border_width = forma_metric(spinner->popup_border_width),
+		.popup_padding = forma_metric(spinner->popup_padding),
+		.popup_offset = forma_metric(spinner->popup_offset),
+		.popup_radius = forma_metric(spinner->popup_radius),
+		.item_background = spinner->item_background,
+		.item_hover_background = spinner->item_hover_background,
+		.item_active_background = spinner->item_active_background,
+		.selected_item_background = spinner->selected_item_background,
+		.item_text_color = spinner->item_text_color,
+		.item_hover_text_color = spinner->item_hover_text_color,
+		.selected_item_text_color = spinner->selected_item_text_color,
+		.item_height = forma_metric(spinner->item_height),
+		.item_padding_x = forma_metric(spinner->item_padding_x),
+		.item_spacing = forma_metric(spinner->item_spacing),
+		.item_radius = forma_metric(spinner->item_radius),
+		.max_visible_items = spinner->max_visible_items,
+		.name = spinner->widget.name
+	};
+	return true;
+}
+
+bool forma_spinner_clear_placeholder_color(FormaWidget *widget) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->placeholder_color = forma_spinner_default_placeholder_color();
+	return true;
+}
+
+bool forma_spinner_clear_hover_background(FormaWidget *widget) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->hover_background = forma_spinner_default_hover_background();
+	return true;
+}
+
+bool forma_spinner_clear_active_background(FormaWidget *widget) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->active_background = forma_spinner_default_active_background();
+	return true;
+}
+
+bool forma_spinner_clear_open_background(FormaWidget *widget) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->open_background = forma_spinner_default_open_background();
+	return true;
+}
+
+bool forma_spinner_clear_popup_background(FormaWidget *widget) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->popup_background = forma_spinner_default_popup_background();
+	return true;
+}
+
+bool forma_spinner_clear_item_hover_background(FormaWidget *widget) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->item_hover_background = forma_spinner_default_item_hover_background();
+	return true;
+}
+
+bool forma_spinner_clear_item_active_background(FormaWidget *widget) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->item_active_background = forma_spinner_default_item_active_background();
+	return true;
+}
+
+bool forma_spinner_clear_selected_item_background(FormaWidget *widget) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->selected_item_background = forma_spinner_default_selected_item_background();
+	return true;
+}
+
+bool forma_spinner_clear_item_hover_text_color(FormaWidget *widget) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->item_hover_text_color = forma_spinner_default_item_hover_text_color();
+	return true;
+}
+
+bool forma_spinner_clear_selected_item_text_color(FormaWidget *widget) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->selected_item_text_color = forma_spinner_default_selected_item_text_color();
+	return true;
+}
+
+bool forma_spinner_set_on_select(FormaWidget *widget, FormaSpinnerSelectFn on_select, void *userdata) {
+	FORMA_THREAD_REJECT(false);
+	FormaSpinner *spinner = forma_spinner_from_widget(widget);
+	if (!spinner) return false;
+	spinner->on_select = on_select;
+	spinner->userdata = userdata;
+	return true;
+}

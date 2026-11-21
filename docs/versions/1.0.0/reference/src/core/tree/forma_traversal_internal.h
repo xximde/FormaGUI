@@ -1,0 +1,9 @@
+#ifndef FORMA_TRAVERSAL_INTERNAL_H
+#define FORMA_TRAVERSAL_INTERNAL_H
+
+typedef enum {
+	FORMA_SKIP_CHILDREN,
+	FORMA_VISIT_CHILDREN
+} FormaVisitResult;
+
+#endif

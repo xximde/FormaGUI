@@ -15,7 +15,7 @@ static void demo_build(FormaWindow *window) {
     FormaUIResult result = forma_ui_build(window, FUI_BOX(
         .width = forma_size_fill(), .height = forma_size_fill(),
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .padding = forma_metric(12.0f), .spacing = forma_metric(8.0f),
+        .padding = forma_padding(12.0f), .spacing = forma_spacing(8.0f),
         .out = &amp;panel,
         .children = FUI_CHILDREN(
             FUI_LABEL(.text = "Hello"),
@@ -58,12 +58,12 @@ static void demo_build(FormaWindow *window) {
             <p>До этой версии поля конфигурации передавались вложенным фабричным вызовом (<code>.label = forma_label_config(...)</code>); теперь список полей раскрыт в узел. Правило переноса механическое: развернуть фабрику, убрать её имя и лишнюю скобку. Названия полей не менялись ни разу.</p>            <table>
                 <thead><tr><th>Было</th><th>Стало</th></tr></thead>
                 <tbody>
-                    <tr><td><code>FUI_BOX(.box = forma_box_config(.padding = forma_metric(8.0f)),<br>&nbsp;&nbsp;&nbsp;&nbsp;.children = FUI_CHILDREN(...))</code></td><td><code>FUI_BOX(.padding = forma_metric(8.0f),<br>&nbsp;&nbsp;&nbsp;&nbsp;.children = FUI_CHILDREN(...))</code></td></tr>
+                    <tr><td><code>FUI_BOX(.box = forma_box_config(.padding = forma_padding(8.0f)),<br>&nbsp;&nbsp;&nbsp;&nbsp;.children = FUI_CHILDREN(...))</code></td><td><code>FUI_BOX(.padding = forma_padding(8.0f),<br>&nbsp;&nbsp;&nbsp;&nbsp;.children = FUI_CHILDREN(...))</code></td></tr>
                     <tr><td><code>FUI_LABEL(.label = forma_label_config(.text = "Hi"), .out = &amp;l)</code></td><td><code>FUI_LABEL(.text = "Hi", .out = &amp;l)</code></td></tr>
                     <tr><td><code>FUI_BUTTON(.button = forma_button_config(.text = "Ok",<br>&nbsp;&nbsp;&nbsp;&nbsp;.on_click = f))</code></td><td><code>FUI_BUTTON(.text = "Ok", .on_click = f)</code></td></tr>
                     <tr><td><code>FUI_SLIDER(.slider = forma_slider_config(.min = forma_float(0.0f),<br>&nbsp;&nbsp;&nbsp;&nbsp;.max = forma_float(10.0f)))</code></td><td><code>FUI_SLIDER(.min = forma_float(0.0f), .max = forma_float(10.0f))</code></td></tr>
                     <tr><td><code>FUI_SWITCH(.switch_cfg = forma_switch_config(.checked = forma_bool(true)))</code></td><td><code>FUI_SWITCH(.checked = forma_bool(true))</code></td></tr>
-                    <tr><td><code>FUI_SEPARATOR(.margin = 8.0f)</code></td><td>Внешний отступ — вложенный Box: <code>FUI_BOX(.padding = forma_metric(8.0f),<br>&nbsp;&nbsp;&nbsp;&nbsp;.children = FUI_CHILDREN(FUI_SEPARATOR(...)))</code>. Узлового свойства отступов больше нет — механизм <code>margin</code> удалён из FormaGUI целиком (см. CHANGELOG).</td></tr>
+                    <tr><td><code>FUI_SEPARATOR(.margin = 8.0f)</code></td><td>Внешний отступ — вложенный Box: <code>FUI_BOX(.padding = forma_padding(8.0f),<br>&nbsp;&nbsp;&nbsp;&nbsp;.children = FUI_CHILDREN(FUI_SEPARATOR(...)))</code>. Узлового свойства отступов больше нет — механизм <code>margin</code> удалён из FormaGUI целиком (см. CHANGELOG).</td></tr>
                 </tbody>
             </table>
             <p>Узловые свойства (<code>.out</code>, <code>.events</code>, <code>.weight</code>, …) остаются в том же списке без изменений — как и были, кроме <code>.margin</code>: оно удалено вместе с императивным <code>forma_widget_set_margin</code>, индивидуальные внешние отступы выражаются вложенными Box, <code>padding</code> и <code>spacing</code>. Ручное построение узлов (статические дескрипторы) переносится заменой <code>FormaBoxConfig</code> на <code>FormaUIBoxNode</code> и переносом <code>.children</code> из <code>FormaUINode</code> в дескриптор вида.</p>
@@ -101,7 +101,7 @@ static void build_preferences(FormaWindow *ui_window) {
                     .width = forma_size_fill(), .height = forma_size_fixed(28.0f),
                     .weight = 1.0f),       /* вес FILL-ребёнка Box */
                 FUI_BOX(                   /* внешний отступ — вложенный Box */
-                    .padding = forma_metric(8.0f),
+                    .padding = forma_padding(8.0f),
                     .children = FUI_CHILDREN(
                         FUI_SEPARATOR(
                             .orientation = FORMA_SEPARATOR_HORIZONTAL,
@@ -118,13 +118,13 @@ static void build_preferences(FormaWindow *ui_window) {
 static FormaUIResult build_titlebar_window(FormaWindow *window) {
     return forma_ui_build(window, FUI_BOX(
             .width = forma_size_fill(), .height = forma_size_fill(),
-            .padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+            .padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
         .children = FUI_CHILDREN(
             FUI_BOX(
                 .meta_titlebar_self = true,     /* узел становится titlebar Window */
                 .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
                 .width = forma_size_fill(), .height = forma_size_fixed(30.0f),
-                .padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+                .padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
             .children = FUI_CHILDREN(
                 FUI_LABEL(
                     .text = "ShadowsocksWrapper",
@@ -137,7 +137,7 @@ static FormaUIResult build_titlebar_window(FormaWindow *window) {
                     .height = forma_size_fixed(20.0f)))),
             FUI_BOX(                            /* тело окна — обычный layout */
                 .width = forma_size_fill(), .height = forma_size_fill(),
-                .padding = forma_metric(8.0f)))));
+                .padding = forma_padding(8.0f)))));
     /* Успех: titlebar назначен, native decorations отключены.
      * Отказ в любом узле откатывает поддерево целиком, включая titlebar:
      * native decorations возвращаются автоматически. */
@@ -153,7 +153,7 @@ static FormaUIResult card_build(FormaWidget *parent, void *userdata) {
     (void)state;
     return forma_ui_add(parent, FUI_BOX(
         .width = forma_size_fill(), .height = forma_size_fill(),
-        .padding = forma_metric(8.0f), .background = forma_rgb(36, 40, 50),
+        .padding = forma_padding(8.0f), .background = forma_rgb(36, 40, 50),
         .children = FUI_CHILDREN(
             FUI_LABEL(.text = "Card", .font_size = 14.0f))));
 }
@@ -217,7 +217,7 @@ static void demo_popup(FormaWindow *window, FormaWidget *anchor_button) {
     FormaUIResult err;
     FormaPopup *popup = forma_ui_popup(window, forma_popup_config(.close_on_escape = true),
         FUI_BOX(
-            .padding = forma_metric(10.0f), .spacing = forma_metric(8.0f),
+            .padding = forma_padding(10.0f), .spacing = forma_spacing(8.0f),
             .children = FUI_CHILDREN(
                 FUI_LABEL(.text = "Confirm action"),
                 FUI_BUTTON(.text = "Close", .on_click = on_close))),
@@ -267,7 +267,7 @@ forma_window_set_root(window, root);
 
 /* декларативная колонка внутри императивного корня */
 forma_ui_add(root, FUI_BOX(
-    .padding = forma_metric(10.0f),
+    .padding = forma_padding(10.0f),
     .children = FUI_CHILDREN(
         FUI_LABEL(.text = "declarative"))));
 

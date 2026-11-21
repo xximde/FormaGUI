@@ -2,6 +2,7 @@
 #define FORMA_SCROLL_INTERNAL_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
@@ -75,6 +76,14 @@ typedef struct FormaScrollState {
 	 */
 	struct nk_rect group_bounds; /* bounds group текущего кадра, screen space */
 	struct nk_rect visible_rect; /* clip group: group_bounds ∩ clip родителя */
+	/*
+	 * Content area контейнера в screen space: viewport минус отступы
+	 * контейнера (padding Box/FloatLayout, TRBL) без резерва полос — полосы
+	 * вычитаются в forma_scrollbar_leave по флагам кадра. Заполняется в
+	 * children_begin; при uniform padding совпадает с прежней геометрией
+	 * group_bounds минус 2*padding.
+	 */
+	struct nk_rect content_rect;
 	FormaScrollVec step;         /* шаг wheel-тика, px (native parity, см. forma_scroll_update_steps) */
 
 	/*
@@ -84,7 +93,10 @@ typedef struct FormaScrollState {
 	 * предыдущего кадра тестом overflow против нерезервированного viewport
 	 * минус резерв перпендикулярной полосы по флагам, применённым в layout
 	 * этого кадра; инвариант "полоса <=> scroll_max > 0" выполняется в
-	 * каждом кадре, осцилляции отсутствуют (см. forma_scrollbar_leave).
+	 * каждом кадре (см. forma_scrollbar_leave). При viewport-зависимом
+	 * контенте (percent/wrap-связка) переходная функция перестаёт быть
+	 * чистой функцией на решётке {0,1}^2 и возможны 2-циклы — их разрывает
+	 * фиксация latch (ниже).
 	 * track_* — полные strip-прямоугольники текущего кадра в screen space,
 	 * вдоль оси прокрутки выровнены по области размещения детей (padding
 	 * контейнера; горизонтальный уже запечён в group bounds), нижний
@@ -105,6 +117,24 @@ typedef struct FormaScrollState {
 	bool scrollbar_dragging;
 	float drag_grab_offset;    /* позиция курсора внутри thumb при захвате, px */
 	FormaScrollAxis drag_axis; /* ось активного захвата */
+
+	/*
+	 * SONUS B2: фиксация полос при обнаружении цикла переходной функции.
+	 * История хранит 3 последних применённых состояния (решётка {0,1}^2:
+	 * бит 0 — bar_v, бит 1 — bar_h); совпадение свежего состояния с любым
+	 * из них ловит все циклы длины 2-4. При фиксации флаги застывают в
+	 * более резервящем из {применённое, свежее} (контент полностью виден),
+	 * пока не изменятся viewport (content_rect) или content extent; смена
+	 * offset фиксацию не снимает — extent от offset не зависит.
+	 */
+	uint8_t bar_history[3];
+	uint8_t bar_history_len;
+	bool bar_latch_active;
+	bool bar_latch_v;
+	bool bar_latch_h;
+	FormaScrollVec bar_latch_unreserved; /* viewport в момент фиксации */
+	FormaScrollVec bar_latch_content;    /* content в момент фиксации */
+	bool bar_latch_content_valid;        /* content измерен под зафиксированным резервом */
 } FormaScrollState;
 
 /* Не-конечное значение трактуется как 0. */
@@ -212,11 +242,12 @@ void forma_scrollbar_drag(FormaScrollState *state, const struct nk_context *nk, 
 
 /*
  * Кадровое завершение прокручиваемого контейнера (вызывается layout'ом в
- * leave() до закрытия group): geometry от зарезервированного viewport,
- * флаги полос следующего кадра, track/thumb, hover-регистрация в routing,
- * hit-regions полос и отрисовка.
+ * leave() до закрытия group): geometry от content_rect кадра (viewport
+ * без отступов контейнера и без резерва полос), флаги полос следующего
+ * кадра, track/thumb, hover-регистрация в routing, hit-regions полос и
+ * отрисовка.
  */
-void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const FormaWidget *widget, FormaScrollState *state, float padding);
+void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const FormaWidget *widget, FormaScrollState *state);
 
 /*
  * Перехват свежего клика по scrollbar ДО traversal (вызывается

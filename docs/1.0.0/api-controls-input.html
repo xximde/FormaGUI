@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Input, Slider, Spinner">
+    <title>API: ввод и значения — FormaGUI v1.0.0</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="../shared/css/site.css?v=248cff46">
+</head>
+<body data-page="api-controls-input.html" data-version="1.0.0" data-asset-highlight="50f134be">
+    <a class="skip-link" href="#page-content">Перейти к содержимому</a>
+    <header class="topbar">
+        <span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>
+        <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        <select class="version-select" id="version-select" aria-label="Версия документации"><option value="dev">Development</option><option value="1.0.0" selected>v1.0.0</option></select>
+        <span class="version-badge" data-stable="true">FormaGUI v1.0.0 — Stable</span>
+        <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
+            <span class="search-trigger-label">Поиск по документации</span>
+            <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </button>
+        <span class="topbar-actions">
+            <button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button>
+            <button class="icon-button" id="nav-toggle" type="button" aria-pressed="false" title="Скрыть боковое меню">Свернуть</button>
+            <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+        </span>
+    </header>
+    <div class="shell">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+<nav class="sidebar-nav" aria-label="Основная навигация">
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g0" type="button" aria-expanded="true" aria-controls="nav-list-0">Руководство</button>
+                <ul class="nav-list" id="nav-list-0">
+                    <li><a href="index.html">Обзор</a></li>
+                    <li><a href="getting-started.html">Начало работы</a></li>
+                    <li><a href="window.html">Окно</a></li>
+                    <li><a href="layout.html">Компоновка и размеры</a></li>
+                    <li><a href="containers.html">Вложенные контейнеры</a></li>
+                    <li><a href="widgets.html">Виджеты</a></li>
+                    <li><a href="declarative.html">Декларативный UI</a></li>
+                    <li><a href="events.html">События и ввод</a></li>
+                    <li><a href="styling.html">Стилизация и графика</a></li>
+                    <li><a href="screens-overlays.html">Экраны и overlay</a></li>
+                    <li><a href="desktop.html">Интеграция с ОС</a></li>
+                    <li><a href="resources-lifecycle.html">Владение и жизненный цикл</a></li>
+                    <li><a href="examples.html">Примеры</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g1" type="button" aria-expanded="true" aria-controls="nav-list-1">Виджеты</button>
+                <ul class="nav-list" id="nav-list-1">
+                    <li><a href="widget-label.html">Label</a></li>
+                    <li><a href="widget-button.html">Button</a></li>
+                    <li><a href="widget-checkbox.html">Checkbox</a></li>
+                    <li><a href="widget-switch.html">Switch</a></li>
+                    <li><a href="widget-slider.html">Slider</a></li>
+                    <li><a href="widget-spinner.html">Spinner</a></li>
+                    <li><a href="widget-input.html">Input</a></li>
+                    <li><a href="widget-progress.html">Progress</a></li>
+                    <li><a href="widget-separator.html">Separator</a></li>
+                    <li><a href="widget-image.html">Image</a></li>
+                    <li><a href="widget-recycler.html">RecyclerView</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g2" type="button" aria-expanded="true" aria-controls="nav-list-2">Устройство</button>
+                <ul class="nav-list" id="nav-list-2">
+                    <li><a href="architecture.html">Архитектура</a></li>
+                    <li><a href="internals.html">Сборка и внутренности</a></li>
+                    <li><a href="known-issues.html">Известные проблемы</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g3" type="button" aria-expanded="true" aria-controls="nav-list-3">Справочник</button>
+                <ul class="nav-list" id="nav-list-3">
+                    <li><a href="configurations.html">Конфигурации</a></li>
+                    <li><a href="api.html">API: обзор</a></li>
+                    <li><a href="api-types.html">API: типы</a></li>
+                    <li><a href="api-values.html">API: значения</a></li>
+                    <li><a href="api-window.html">API: окно</a></li>
+                    <li><a href="api-widget.html">API: виджеты</a></li>
+                    <li><a href="api-containers.html">API: контейнеры</a></li>
+                    <li><a href="api-controls-basic.html">API: базовые контролы</a></li>
+                    <li><a href="api-controls-input.html" class="active" aria-current="page">API: ввод и значения</a></li>
+                    <li><a href="api-media.html">API: шрифты и изображения</a></li>
+                    <li><a href="api-screens.html">API: экраны и Popup</a></li>
+                    <li><a href="api-declarative.html">API: декларативный UI</a></li>
+                    <li><a href="api-recycler.html">API: RecyclerView</a></li>
+                    <li><a href="api-system.html">API: система и ОС</a></li>
+                </ul>
+            </div>
+            </nav>
+        </aside>
+        <main id="main">
+            <div class="content" id="page-content" tabindex="-1">
+<section id="api-controls-input" data-search="input slider spinner ввод текст слайдер выпадающий список значение">
+                    <h2 id="api-controls-input-title">Ввод и значения</h2>
+                    <p>Input, Slider и Spinner: текстовый ввод с фильтрами и многострочным режимом, выбор числа с шагом, выбор строки из списка. Руководства — в группе <a href="widget-input.html">«Виджеты»</a>.</p>
+<h3 id="header-forma_input"><code>forma_input.h</code></h3>
+                    <article class="api-entry" id="forma_input_create" data-search="forma_input_create forma_input.h">
+<h4><a href="#forma_input_create">forma_input_create</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_input_create" aria-expanded="false" aria-controls="tech-forma_input_create">ⓘ</button></h4>
+<pre><code>FormaWidget *forma_input_create( FormaWindow *window, const FormaInputConfig *config );</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Создаёт поле ввода Input с указанными настройками.  Виджет создаётся неприсоединённым: <a href="api-widget.html#forma_widget_add">forma_widget_add</a>.</dd><dt>Что передать</dt><dd><ul><li><code>window</code> — Окно, для которого создаётся объект.</li><li><code>config</code> — Начальные настройки поля Input; допустим <code>NULL</code>: тогда применяются значения по умолчанию реализации.</li></ul></dd><dt>Что вернёт</dt><dd>Указатель на созданный объект или <code>NULL</code>, если создать его не удалось.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_input_create" role="dialog" aria-label="Технические подробности forma_input_create" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Владение</dt><dd>Новый Input принадлежит Window, но ещё не добавлен в дерево виджетов.</dd><dt>Ошибка</dt><dd>При неверной конфигурации, нехватке памяти или недоступном окне возвращается NULL.</dd><dt>Фильтр</dt><dd>UNSET трактуется как TEXT; набор пропускаемых символов описан в <a href="api-types.html#t-FormaInputFilter">FormaInputFilter</a>.</dd><dt>Длина</dt><dd><code>max_length == 0</code> при create означает по умолчанию 1024; верхняя граница — <code>INT_MAX - 1</code>, и текущий <code>text</code> обязан в неё помещаться.</dd><dt>Обработчики</dt><dd><code>on_change</code>, <code>on_submit</code> и <code>userdata</code> читаются только здесь.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_input_set" data-search="forma_input_set forma_input.h">
+<h4><a href="#forma_input_set">forma_input_set</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_input_set" aria-expanded="false" aria-controls="tech-forma_input_set">ⓘ</button></h4>
+<pre><code>bool forma_input_set( FormaWidget *widget, const FormaInputConfig *config );</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Меняет настройки Input, перечисленные в переданной структуре. Остальные настройки сохраняются.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданное поле Input.</li><li><code>config</code> — Настройки поля Input, которые нужно изменить; указатель не может быть <code>NULL</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_input_set" role="dialog" aria-label="Технические подробности forma_input_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Обновление</dt><dd>Сначала проверяется новое состояние целиком; при ошибке прежние настройки сохраняются.</dd><dt>События</dt><dd>Назначенные обработчики эта функция не меняет.</dd><dt>Длина</dt><dd><code>max_length == 0</code> — «не менять». Уменьшение лимита ниже уже набранной длины отклоняется.</dd><dt>Фильтр</dt><dd>UNSET сохраняет прежний фильтр; смена фильтра не перефильтровывает уже набранный текст.</dd><dt>Снимок</dt><dd><a href="#forma_input_get">forma_input_get</a> не возвращает обработчики: поля <code>on_change</code>, <code>on_submit</code> и <code>userdata</code> в снимке нулевые.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_input_get" data-search="forma_input_get forma_input.h">
+<h4><a href="#forma_input_get">forma_input_get</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_input_get" aria-expanded="false" aria-controls="tech-forma_input_get">ⓘ</button></h4>
+<pre><code>bool forma_input_get( const FormaWidget *widget, FormaInputConfig *config );</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Записывает текущие настройки Input в переданную структуру.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданное поле Input.</li><li><code>config</code> — Структура, куда будут записаны настройки поля Input; указатель не может быть <code>NULL</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_input_get" role="dialog" aria-label="Технические подробности forma_input_get" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Время жизни</dt><dd>Указатели на строки в результате принадлежат виджету. Не освобождайте их и не храните после следующего изменения или удаления виджета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_input_set_on_change" data-search="forma_input_set_on_change forma_input.h">
+<h4><a href="#forma_input_set_on_change">forma_input_set_on_change</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_input_set_on_change" aria-expanded="false" aria-controls="tech-forma_input_set_on_change">ⓘ</button></h4>
+<pre><code>bool forma_input_set_on_change( FormaWidget *widget, FormaInputChangeFn callback, void *userdata );</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Назначает обработчик, вызываемый после изменения текста. Передача <code>NULL</code> отключает обработчик.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданное поле Input.</li><li><code>callback</code> — Функция-обработчик или <code>NULL</code>, чтобы удалить ранее назначенный обработчик.</li><li><code>userdata</code> — Необязательный указатель, который будет передан обработчику без изменений.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_input_set_on_change" role="dialog" aria-label="Технические подробности forma_input_set_on_change" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Время жизни</dt><dd>Указатель на обработчик и <code>userdata</code> не копируются. Приложение должно сохранять их действительными до замены обработчика или удаления виджета.</dd><dt>Повторный вход</dt><dd>Обработчик выполняется внутри кадра. Для удаления добавленного виджета используйте forma_widget_delete.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_input_set_on_submit" data-search="forma_input_set_on_submit forma_input.h">
+<h4><a href="#forma_input_set_on_submit">forma_input_set_on_submit</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_input_set_on_submit" aria-expanded="false" aria-controls="tech-forma_input_set_on_submit">ⓘ</button></h4>
+<pre><code>bool forma_input_set_on_submit( FormaWidget *widget, FormaInputSubmitFn callback, void *userdata );</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Назначает обработчик подтверждения ввода. Передача <code>NULL</code> отключает обработчик.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданное поле Input.</li><li><code>callback</code> — Функция-обработчик или <code>NULL</code>, чтобы удалить ранее назначенный обработчик.</li><li><code>userdata</code> — Необязательный указатель, который будет передан обработчику без изменений.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_input_set_on_submit" role="dialog" aria-label="Технические подробности forma_input_set_on_submit" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Время жизни</dt><dd>Указатель на обработчик и <code>userdata</code> не копируются. Приложение должно сохранять их действительными до замены обработчика или удаления виджета.</dd><dt>Повторный вход</dt><dd>Обработчик выполняется внутри кадра. Для удаления добавленного виджета используйте forma_widget_delete.</dd></dl></div>
+</article>
+<h3 id="header-forma_slider"><code>forma_slider.h</code></h3>
+                    <article class="api-entry" id="forma_slider_create" data-search="forma_slider_create forma_slider.h">
+<h4><a href="#forma_slider_create">forma_slider_create</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_slider_create" aria-expanded="false" aria-controls="tech-forma_slider_create">ⓘ</button></h4>
+<pre><code>FormaWidget *forma_slider_create(FormaWindow *window, const FormaSliderConfig *config);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Создаёт ползунок Slider с указанными настройками.  Виджет создаётся неприсоединённым: <a href="api-widget.html#forma_widget_add">forma_widget_add</a>.</dd><dt>Что передать</dt><dd><ul><li><code>window</code> — Окно, для которого создаётся объект.</li><li><code>config</code> — Начальные настройки ползунка Slider; допустим <code>NULL</code>: тогда применяются значения по умолчанию реализации.</li></ul></dd><dt>Что вернёт</dt><dd>Указатель на созданный объект или <code>NULL</code>, если создать его не удалось.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_slider_create" role="dialog" aria-label="Технические подробности forma_slider_create" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Владение</dt><dd>Новый Slider принадлежит Window, но ещё не добавлен в дерево виджетов.</dd><dt>Ошибка</dt><dd>При неверной конфигурации, нехватке памяти или недоступном окне возвращается NULL.</dd><dt>Диапазон</dt><dd>Нужны конечные значения, <code>max &gt; min</code> и <code>step &gt; 0</code>; <code>value</code> ограничивается диапазоном и округляется до сетки шага. Значения по умолчанию: 0, 1, 0, 0.01.</dd><dt>thumb</dt><dd><code>thumb_width</code> и <code>thumb_height</code> строго положительны, остальные метрики — ≥ 0.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_slider_set" data-search="forma_slider_set forma_slider.h">
+<h4><a href="#forma_slider_set">forma_slider_set</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_slider_set" aria-expanded="false" aria-controls="tech-forma_slider_set">ⓘ</button></h4>
+<pre><code>bool forma_slider_set(FormaWidget *widget, const FormaSliderConfig *config);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Меняет настройки Slider, перечисленные в переданной структуре. Остальные настройки сохраняются.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный ползунок Slider.</li><li><code>config</code> — Настройки ползунка Slider, которые нужно изменить; указатель не может быть <code>NULL</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_slider_set" role="dialog" aria-label="Технические подробности forma_slider_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Обновление</dt><dd>Сначала проверяется новое состояние целиком; при ошибке прежние настройки сохраняются.</dd><dt>События</dt><dd>Назначенные обработчики эта функция не меняет.</dd><dt>Норма</dt><dd>Проверяется итоговое состояние целиком: несовместимые min/max/step отклоняются, а успешно принятый <code>value</code> после применения диапазона и шага может отличаться от переданного.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_slider_get" data-search="forma_slider_get forma_slider.h">
+<h4><a href="#forma_slider_get">forma_slider_get</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_slider_get" aria-expanded="false" aria-controls="tech-forma_slider_get">ⓘ</button></h4>
+<pre><code>bool forma_slider_get(const FormaWidget *widget, FormaSliderConfig *config);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Записывает текущие настройки Slider в переданную структуру.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный ползунок Slider.</li><li><code>config</code> — Структура, куда будут записаны настройки ползунка Slider; указатель не может быть <code>NULL</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_slider_get" role="dialog" aria-label="Технические подробности forma_slider_get" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Для нулевого указателя или объекта неподходящего вида возвращается <code>false</code>; состояние объекта не меняется.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_slider_set_on_change" data-search="forma_slider_set_on_change forma_slider.h">
+<h4><a href="#forma_slider_set_on_change">forma_slider_set_on_change</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_slider_set_on_change" aria-expanded="false" aria-controls="tech-forma_slider_set_on_change">ⓘ</button></h4>
+<pre><code>bool forma_slider_set_on_change(FormaWidget *widget, FormaSliderChangeFn callback, void *userdata);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Назначает обработчик изменения положения ползунка. Передача <code>NULL</code> отключает обработчик.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный ползунок Slider.</li><li><code>callback</code> — Функция-обработчик или <code>NULL</code>, чтобы удалить ранее назначенный обработчик.</li><li><code>userdata</code> — Необязательный указатель, который будет передан обработчику без изменений.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_slider_set_on_change" role="dialog" aria-label="Технические подробности forma_slider_set_on_change" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Время жизни</dt><dd>Указатель на обработчик и <code>userdata</code> не копируются. Приложение должно сохранять их действительными до замены обработчика или удаления виджета.</dd><dt>Повторный вход</dt><dd>Обработчик выполняется внутри кадра. Для удаления добавленного виджета используйте forma_widget_delete.</dd></dl></div>
+</article>
+<h3 id="header-forma_spinner"><code>forma_spinner.h</code></h3>
+                    <article class="api-entry" id="forma_spinner_values" data-search="forma_spinner_values forma_spinner.h">
+<h4><a href="#forma_spinner_values">forma_spinner_values</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_values" aria-expanded="false" aria-controls="tech-forma_spinner_values">ⓘ</button></h4>
+<pre><code>FormaSpinnerValues forma_spinner_values(const char *const *items, size_t count);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Подготавливает массив строк для списка Spinner.</dd><dt>Что передать</dt><dd><ul><li><code>items</code> — Массив указателей на строки с вариантами списка.</li><li><code>count</code> — Количество элементов в массиве <code>items</code>.</li></ul></dd><dt>Что вернёт</dt><dd>Структуру <code>FormaSpinnerValues</code> со ссылкой на массив и числом элементов.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_values" role="dialog" aria-label="Технические подробности forma_spinner_values" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd><dt>Время жизни</dt><dd>Вспомогательная функция не копирует массив. Spinner копирует массив и строки при успешном create/set.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_values_empty" data-search="forma_spinner_values_empty forma_spinner.h">
+<h4><a href="#forma_spinner_values_empty">forma_spinner_values_empty</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_values_empty" aria-expanded="false" aria-controls="tech-forma_spinner_values_empty">ⓘ</button></h4>
+<pre><code>FormaSpinnerValues forma_spinner_values_empty(void);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Явно заменяет варианты Spinner пустым списком.</dd><dt>Что передать</dt><dd>Нет.</dd><dt>Что вернёт</dt><dd>Значение <code>FormaSpinnerValues</code> с нулевым числом элементов и признаком явного задания.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_values_empty" role="dialog" aria-label="Технические подробности forma_spinner_values_empty" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_selection" data-search="forma_spinner_selection forma_spinner.h">
+<h4><a href="#forma_spinner_selection">forma_spinner_selection</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_selection" aria-expanded="false" aria-controls="tech-forma_spinner_selection">ⓘ</button></h4>
+<pre><code>FormaSpinnerSelection forma_spinner_selection(size_t index);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Указывает выбранный пункт Spinner по номеру, начиная с нуля.</dd><dt>Что передать</dt><dd><ul><li><code>index</code> — Номер выбираемого пункта, начиная с нуля.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaSpinnerSelection</code> с указанным индексом и признаком выбора.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_selection" role="dialog" aria-label="Технические подробности forma_spinner_selection" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_no_selection" data-search="forma_spinner_no_selection forma_spinner.h">
+<h4><a href="#forma_spinner_no_selection">forma_spinner_no_selection</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_no_selection" aria-expanded="false" aria-controls="tech-forma_spinner_no_selection">ⓘ</button></h4>
+<pre><code>FormaSpinnerSelection forma_spinner_no_selection(void);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Снимает выбор со всех пунктов Spinner.</dd><dt>Что передать</dt><dd>Нет.</dd><dt>Что вернёт</dt><dd>Значение <code>FormaSpinnerSelection</code>, обозначающее отсутствие выбранного пункта.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_no_selection" role="dialog" aria-label="Технические подробности forma_spinner_no_selection" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_create" data-search="forma_spinner_create forma_spinner.h">
+<h4><a href="#forma_spinner_create">forma_spinner_create</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_create" aria-expanded="false" aria-controls="tech-forma_spinner_create">ⓘ</button></h4>
+<pre><code>FormaWidget *forma_spinner_create(FormaWindow *window, const FormaSpinnerConfig *config);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Создаёт выпадающий список Spinner с указанными настройками.  Виджет создаётся неприсоединённым: <a href="api-widget.html#forma_widget_add">forma_widget_add</a>.</dd><dt>Что передать</dt><dd><ul><li><code>window</code> — Окно, для которого создаётся объект.</li><li><code>config</code> — Начальные настройки списка Spinner; допустим <code>NULL</code>: тогда применяются значения по умолчанию реализации.</li></ul></dd><dt>Что вернёт</dt><dd>Указатель на созданный объект или <code>NULL</code>, если создать его не удалось.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_create" role="dialog" aria-label="Технические подробности forma_spinner_create" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Владение</dt><dd>Новый Spinner принадлежит Window, но ещё не добавлен в дерево виджетов.</dd><dt>Ошибка</dt><dd>При неверной конфигурации, нехватке памяти или недоступном окне возвращается NULL.</dd><dt>Значения</dt><dd>Строки копируются, массив <code>items</code> после вызова не нужен. Пара <code>items</code>/<code>count</code> обязана быть согласована — см. <a href="api-types.html#t-FormaSpinnerValues">FormaSpinnerValues</a>.</dd><dt>Выбор</dt><dd><code>selected</code> проверяется по количеству значений; <a href="#forma_spinner_no_selection">forma_spinner_no_selection()</a> легален.</dd><dt>Метрики</dt><dd><code>indicator_size</code> и <code>item_height</code> строго больше нуля, остальные — ≥ 0.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_set" data-search="forma_spinner_set forma_spinner.h">
+<h4><a href="#forma_spinner_set">forma_spinner_set</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_set" aria-expanded="false" aria-controls="tech-forma_spinner_set">ⓘ</button></h4>
+<pre><code>bool forma_spinner_set(FormaWidget *widget, const FormaSpinnerConfig *config);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Меняет настройки Spinner, перечисленные в переданной структуре. Остальные настройки сохраняются.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li><li><code>config</code> — Настройки списка Spinner, которые нужно изменить; указатель не может быть <code>NULL</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_set" role="dialog" aria-label="Технические подробности forma_spinner_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Обновление</dt><dd>Сначала проверяется новое состояние целиком; при ошибке прежние настройки сохраняются.</dd><dt>События</dt><dd>Назначенные обработчики эта функция не меняет.</dd><dt>Последствие для выбора</dt><dd>Если конфигурация задаёт <code>values</code>, выбор сбрасывается в «ничего не выбрано», даже когда поле <code>selected</code> не задано. Чтобы сохранить выбор, передайте его этим же вызовом — индекс проверится по новому количеству.</dd><dt>Значения</dt><dd>Строки копируются, прежний массив внутри виджета освобождается.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_get" data-search="forma_spinner_get forma_spinner.h">
+<h4><a href="#forma_spinner_get">forma_spinner_get</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_get" aria-expanded="false" aria-controls="tech-forma_spinner_get">ⓘ</button></h4>
+<pre><code>bool forma_spinner_get(const FormaWidget *widget, FormaSpinnerConfig *config);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Записывает текущие настройки Spinner в переданную структуру.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li><li><code>config</code> — Структура, куда будут записаны настройки списка Spinner; указатель не может быть <code>NULL</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_get" role="dialog" aria-label="Технические подробности forma_spinner_get" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Время жизни</dt><dd>Указатели на строки в результате принадлежат виджету. Не освобождайте их и не храните после следующего изменения или удаления виджета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_clear_placeholder_color" data-search="forma_spinner_clear_placeholder_color forma_spinner.h">
+<h4><a href="#forma_spinner_clear_placeholder_color">forma_spinner_clear_placeholder_color</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_clear_placeholder_color" aria-expanded="false" aria-controls="tech-forma_spinner_clear_placeholder_color">ⓘ</button></h4>
+<pre><code>bool forma_spinner_clear_placeholder_color(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает явно заданный цвет подсказки, чтобы снова использовать обычное оформление.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_clear_placeholder_color" role="dialog" aria-label="Технические подробности forma_spinner_clear_placeholder_color" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_clear_hover_background" data-search="forma_spinner_clear_hover_background forma_spinner.h">
+<h4><a href="#forma_spinner_clear_hover_background">forma_spinner_clear_hover_background</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_clear_hover_background" aria-expanded="false" aria-controls="tech-forma_spinner_clear_hover_background">ⓘ</button></h4>
+<pre><code>bool forma_spinner_clear_hover_background(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает явно заданный фон при наведении, чтобы снова использовать обычное оформление.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_clear_hover_background" role="dialog" aria-label="Технические подробности forma_spinner_clear_hover_background" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_clear_active_background" data-search="forma_spinner_clear_active_background forma_spinner.h">
+<h4><a href="#forma_spinner_clear_active_background">forma_spinner_clear_active_background</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_clear_active_background" aria-expanded="false" aria-controls="tech-forma_spinner_clear_active_background">ⓘ</button></h4>
+<pre><code>bool forma_spinner_clear_active_background(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает явно заданный фон при нажатии, чтобы снова использовать обычное оформление.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_clear_active_background" role="dialog" aria-label="Технические подробности forma_spinner_clear_active_background" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_clear_open_background" data-search="forma_spinner_clear_open_background forma_spinner.h">
+<h4><a href="#forma_spinner_clear_open_background">forma_spinner_clear_open_background</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_clear_open_background" aria-expanded="false" aria-controls="tech-forma_spinner_clear_open_background">ⓘ</button></h4>
+<pre><code>bool forma_spinner_clear_open_background(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает явно заданный фон открытого Spinner, чтобы снова использовать обычное оформление.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_clear_open_background" role="dialog" aria-label="Технические подробности forma_spinner_clear_open_background" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_clear_popup_background" data-search="forma_spinner_clear_popup_background forma_spinner.h">
+<h4><a href="#forma_spinner_clear_popup_background">forma_spinner_clear_popup_background</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_clear_popup_background" aria-expanded="false" aria-controls="tech-forma_spinner_clear_popup_background">ⓘ</button></h4>
+<pre><code>bool forma_spinner_clear_popup_background(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает явно заданный фон раскрывающегося списка, чтобы снова использовать обычное оформление.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_clear_popup_background" role="dialog" aria-label="Технические подробности forma_spinner_clear_popup_background" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_clear_item_hover_background" data-search="forma_spinner_clear_item_hover_background forma_spinner.h">
+<h4><a href="#forma_spinner_clear_item_hover_background">forma_spinner_clear_item_hover_background</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_clear_item_hover_background" aria-expanded="false" aria-controls="tech-forma_spinner_clear_item_hover_background">ⓘ</button></h4>
+<pre><code>bool forma_spinner_clear_item_hover_background(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает явно заданный фон пункта при наведении, чтобы снова использовать обычное оформление.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_clear_item_hover_background" role="dialog" aria-label="Технические подробности forma_spinner_clear_item_hover_background" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_clear_item_active_background" data-search="forma_spinner_clear_item_active_background forma_spinner.h">
+<h4><a href="#forma_spinner_clear_item_active_background">forma_spinner_clear_item_active_background</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_clear_item_active_background" aria-expanded="false" aria-controls="tech-forma_spinner_clear_item_active_background">ⓘ</button></h4>
+<pre><code>bool forma_spinner_clear_item_active_background(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает явно заданный фон нажатого пункта, чтобы снова использовать обычное оформление.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_clear_item_active_background" role="dialog" aria-label="Технические подробности forma_spinner_clear_item_active_background" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_clear_selected_item_background" data-search="forma_spinner_clear_selected_item_background forma_spinner.h">
+<h4><a href="#forma_spinner_clear_selected_item_background">forma_spinner_clear_selected_item_background</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_clear_selected_item_background" aria-expanded="false" aria-controls="tech-forma_spinner_clear_selected_item_background">ⓘ</button></h4>
+<pre><code>bool forma_spinner_clear_selected_item_background(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает явно заданный фон выбранного пункта, чтобы снова использовать обычное оформление.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_clear_selected_item_background" role="dialog" aria-label="Технические подробности forma_spinner_clear_selected_item_background" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_clear_item_hover_text_color" data-search="forma_spinner_clear_item_hover_text_color forma_spinner.h">
+<h4><a href="#forma_spinner_clear_item_hover_text_color">forma_spinner_clear_item_hover_text_color</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_clear_item_hover_text_color" aria-expanded="false" aria-controls="tech-forma_spinner_clear_item_hover_text_color">ⓘ</button></h4>
+<pre><code>bool forma_spinner_clear_item_hover_text_color(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает явно заданный цвет текста пункта при наведении, чтобы снова использовать обычное оформление.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_clear_item_hover_text_color" role="dialog" aria-label="Технические подробности forma_spinner_clear_item_hover_text_color" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_clear_selected_item_text_color" data-search="forma_spinner_clear_selected_item_text_color forma_spinner.h">
+<h4><a href="#forma_spinner_clear_selected_item_text_color">forma_spinner_clear_selected_item_text_color</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_clear_selected_item_text_color" aria-expanded="false" aria-controls="tech-forma_spinner_clear_selected_item_text_color">ⓘ</button></h4>
+<pre><code>bool forma_spinner_clear_selected_item_text_color(FormaWidget *widget);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Убирает явно заданный цвет текста выбранного пункта, чтобы снова использовать обычное оформление.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_clear_selected_item_text_color" role="dialog" aria-label="Технические подробности forma_spinner_clear_selected_item_text_color" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Деталь</dt><dd>Поле переводится во внутреннее состояние «не задано»; это отличается от установки прозрачного или чёрного цвета.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_spinner_set_on_select" data-search="forma_spinner_set_on_select forma_spinner.h">
+<h4><a href="#forma_spinner_set_on_select">forma_spinner_set_on_select</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_spinner_set_on_select" aria-expanded="false" aria-controls="tech-forma_spinner_set_on_select">ⓘ</button></h4>
+<pre><code>bool forma_spinner_set_on_select(FormaWidget *widget, FormaSpinnerSelectFn on_select, void *userdata);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Назначает обработчик выбора пункта списка. Передача <code>NULL</code> отключает обработчик.</dd><dt>Что передать</dt><dd><ul><li><code>widget</code> — Ранее созданный список Spinner.</li><li><code>on_select</code> — Функция-обработчик или <code>NULL</code>, чтобы удалить ранее назначенный обработчик.</li><li><code>userdata</code> — Необязательный указатель, который будет передан обработчику без изменений.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> при успехе; <code>false</code>, если аргументы или состояние объекта не позволяют выполнить операцию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_spinner_set_on_select" role="dialog" aria-label="Технические подробности forma_spinner_set_on_select" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Время жизни</dt><dd>Указатель на обработчик и <code>userdata</code> не копируются. Приложение должно сохранять их действительными до замены обработчика или удаления виджета.</dd><dt>Повторный вход</dt><dd>Обработчик выполняется внутри кадра. Для удаления добавленного виджета используйте forma_widget_delete.</dd></dl></div>
+</article>
+<article class="declaration-group" id="decl-forma_input" data-search="forma_input.h types structures enum macros"><h3><code>forma_input.h</code></h3>
+<pre><code>typedef struct FormaWindow FormaWindow;
+typedef struct FormaWidget FormaWidget;
+
+typedef void (*FormaInputChangeFn)(FormaWidget *widget, void *userdata);
+typedef void (*FormaInputSubmitFn)(FormaWidget *widget, void *userdata);
+
+typedef enum {
+	FORMA_INPUT_FILTER_UNSET,
+	FORMA_INPUT_FILTER_TEXT,
+	FORMA_INPUT_FILTER_ASCII,
+	FORMA_INPUT_FILTER_INTEGER,
+	FORMA_INPUT_FILTER_DECIMAL,
+	FORMA_INPUT_FILTER_HEXADECIMAL
+} FormaInputFilter;</code></pre>
+<pre><code>typedef struct {
+	const char *text;
+	const char *placeholder;
+
+	FormaSize width;
+	FormaSize height;
+
+	FormaColor background;
+	FormaColor hover_background;
+	FormaColor focus_background;
+
+	FormaColor text_color;
+	FormaColor placeholder_color;
+
+	FormaColor border_color;
+	FormaColor cursor_color;
+	FormaColor selection_color;
+	FormaColor selected_text_color;
+
+	FormaMetric border_width;
+	FormaMetric padding_x;
+	FormaMetric padding_y;
+	FormaMetric cursor_width;
+	FormaMetric radius;
+
+	size_t max_length;
+
+	FormaBool read_only;
+	FormaBool select_all_on_focus;
+	FormaBool multiline;
+	FormaInputFilter filter;
+
+	FormaInputChangeFn on_change;
+	FormaInputSubmitFn on_submit;
+	void *userdata;
+
+	const char *name;
+} FormaInputConfig;</code></pre>
+<pre><code>#define forma_input_config(...) (&amp;(FormaInputConfig){__VA_ARGS__})</code></pre>
+</article>
+<article class="declaration-group" id="decl-forma_slider" data-search="forma_slider.h types structures enum macros"><h3><code>forma_slider.h</code></h3>
+<pre><code>typedef struct FormaWindow FormaWindow;
+typedef struct FormaWidget FormaWidget;
+
+typedef void (*FormaSliderChangeFn)(FormaWidget *widget, float value, void *userdata);
+
+typedef struct {
+	FormaFloat min;
+	FormaFloat max;
+	FormaFloat value;
+	FormaFloat step;
+
+	FormaSize width;
+	FormaSize height;
+
+	FormaColor background;
+	FormaColor hover_background;
+	FormaColor active_background;
+
+	FormaColor fill_color;
+	FormaColor fill_hover_color;
+	FormaColor fill_active_color;
+
+	FormaColor thumb_color;
+	FormaColor thumb_hover_color;
+	FormaColor thumb_active_color;
+	FormaColor thumb_border_color;
+
+	FormaMetric track_height;
+	FormaMetric radius;
+
+	FormaMetric thumb_width;
+	FormaMetric thumb_height;
+	FormaMetric thumb_radius;
+	FormaMetric thumb_border_width;
+
+	FormaBool disabled;
+
+	FormaSliderChangeFn on_change;
+	void *userdata;
+
+	const char *name;
+} FormaSliderConfig;</code></pre>
+<pre><code>#define forma_slider_config(...) (&amp;(FormaSliderConfig){__VA_ARGS__})</code></pre>
+</article>
+<article class="declaration-group" id="decl-forma_spinner" data-search="forma_spinner.h types structures enum macros"><h3><code>forma_spinner.h</code></h3>
+<pre><code>typedef struct FormaWindow FormaWindow;
+typedef struct FormaWidget FormaWidget;
+
+#define FORMA_SPINNER_NO_SELECTION SIZE_MAX
+
+typedef void (*FormaSpinnerSelectFn)(FormaWidget *widget, size_t index, const char *value, void *userdata);
+
+typedef enum {
+	FORMA_SPINNER_ALIGN_UNSET,
+	FORMA_SPINNER_ALIGN_LEFT,
+	FORMA_SPINNER_ALIGN_CENTER,
+	FORMA_SPINNER_ALIGN_RIGHT
+} FormaSpinnerAlign;</code></pre>
+<pre><code>typedef struct {
+	const char *const *items;
+	size_t count;
+	bool set;
+} FormaSpinnerValues;</code></pre>
+<pre><code>typedef struct {
+	size_t index;
+	bool set;
+} FormaSpinnerSelection;</code></pre>
+<pre><code>typedef struct {
+	FormaSpinnerValues values;
+	FormaSpinnerSelection selected;
+	const char *placeholder;
+
+	FormaSize width;
+	FormaSize height;
+
+	FormaColor background;
+	FormaColor hover_background;
+	FormaColor active_background;
+	FormaColor open_background;
+
+	FormaColor text_color;
+	FormaColor placeholder_color;
+
+	FormaColor border_color;
+
+	FormaMetric border_width;
+	FormaMetric padding_x;
+	FormaMetric padding_y;
+	FormaMetric radius;
+
+	FormaSpinnerAlign alignment;
+	FormaBool disabled;
+
+	FormaColor indicator_color;
+	FormaMetric indicator_size;
+	FormaMetric indicator_spacing;
+
+	FormaColor popup_background;
+	FormaColor popup_border_color;
+
+	FormaMetric popup_border_width;
+	FormaMetric popup_padding;
+	FormaMetric popup_offset;
+	FormaMetric popup_radius;
+
+	FormaColor item_background;
+	FormaColor item_hover_background;
+	FormaColor item_active_background;
+	FormaColor selected_item_background;
+
+	FormaColor item_text_color;
+	FormaColor item_hover_text_color;
+	FormaColor selected_item_text_color;
+
+	FormaMetric item_height;
+	FormaMetric item_padding_x;
+	FormaMetric item_spacing;
+	FormaMetric item_radius;
+
+	size_t max_visible_items;
+
+	FormaSpinnerSelectFn on_select;
+	void *userdata;
+
+	const char *name;
+} FormaSpinnerConfig;</code></pre>
+<pre><code>#define forma_spinner_config(...) (&amp;(FormaSpinnerConfig){__VA_ARGS__})</code></pre>
+</article>
+                </section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="api-controls-basic.html">&larr; API: базовые контролы</a><a class="pager-link next" href="api-media.html">API: шрифты и изображения &rarr;</a></nav>
+            </div>
+            <footer>Документация FormaGUI v1.0.0 · локальная версия без сетевых зависимостей.</footer>
+        </main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <div class="search-modal" id="search-modal" hidden>
+        <div class="search-backdrop" data-search-close></div>
+        <div class="search-panel" role="dialog" aria-modal="true" aria-label="Глобальный поиск">
+            <div class="search-bar">
+                <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…" autocomplete="off" spellcheck="false">
+                <button class="icon-button" type="button" data-search-close aria-label="Закрыть поиск">Esc</button>
+            </div>
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div class="search-results" id="search-results"></div>
+        </div>
+    </div>
+    <script src="../shared/js/theme.js?v=32d1132b"></script>
+    <script src="../versions-data.js?v=ab2fc140"></script>
+    <script src="search-index.js?v=26520232"></script>
+    <script src="api-anchors.js?v=feef1112"></script>
+    <script src="../app.js?v=3c07bd85"></script>
+</body>
+</html>

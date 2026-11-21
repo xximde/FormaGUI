@@ -11,7 +11,7 @@ FormaWidget *make_form(FormaWindow *window) {
     FormaWidget *column = forma_box_create(window, forma_box_config(
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
         .width = forma_size_auto(), .height = forma_size_auto(),
-        .padding = forma_metric(12.0f), .spacing = forma_metric(6.0f)
+        .padding = forma_padding(12.0f), .spacing = forma_spacing(6.0f)
     ));
     if (!column) return NULL;
 
@@ -35,7 +35,7 @@ FormaWidget *make_form(FormaWindow *window) {
        свою собственную. Чтобы делить остаток высоты поровну, нужно
        .height = forma_size_fill() у обеих кнопок и конечная высота у Box:
        остаток считается после FIXED-детей, AUTO-детей и spacing
-       (forma_box.c:492-494). */
+       (forma_box.c:364-394). */
     FormaWidget *ok = forma_button_create(window, forma_button_config(
         .text = "ОК", .width = forma_size_fill()
     ));
@@ -64,7 +64,7 @@ FormaWidget *make_form(FormaWindow *window) {
 FormaWidget *make_bars(FormaWindow *window) {
     FormaWidget *column = forma_box_create(window, forma_box_config(
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .spacing = forma_metric(8.0f)
+        .width = forma_size_fill(), .spacing = forma_spacing(8.0f)
     ));
     FormaWidget *slider = forma_slider_create(window, forma_slider_config(
         .min = forma_float(0.0f), .max = forma_float(100.0f),
@@ -108,7 +108,7 @@ FormaWidget *make_labels(FormaWindow *window) {
     if (!centered || !corner || !plain) return NULL;
     FormaWidget *column = forma_box_create(window, forma_box_config(
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .spacing = forma_metric(4.0f)
+        .width = forma_size_fill(), .spacing = forma_spacing(4.0f)
     ));
     if (!column) return NULL;
     if (!forma_window_set_root(window, column)) { forma_widget_destroy(column); return NULL; }
@@ -126,11 +126,11 @@ bool build_layout(FormaWindow *window) {
     FormaWidget *column = forma_box_create(window, forma_box_config(
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
         .width = forma_size_fill(), .height = forma_size_fill(),
-        .padding = forma_metric(16.0f), .spacing = forma_metric(8.0f)
+        .padding = forma_padding(16.0f), .spacing = forma_spacing(8.0f)
     ));
     FormaWidget *row = forma_box_create(window, forma_box_config(
         .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .spacing = forma_metric(8.0f)
+        .width = forma_size_fill(), .spacing = forma_spacing(8.0f)
     ));
     FormaWidget *left = forma_button_create(window, forma_button_config(.text = "Назад"));
     FormaWidget *right = forma_button_create(window, forma_button_config(.text = "Далее"));
@@ -156,7 +156,7 @@ FormaWidget *make_scrolled_list(FormaWindow *window, size_t item_count) {
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
         .width = forma_size_fill(),
         .height = forma_size_fixed(220.0f),   /* FILL или FIXED, но не AUTO */
-        .padding = forma_metric(8.0f), .spacing = forma_metric(4.0f),
+        .padding = forma_padding(8.0f), .spacing = forma_spacing(4.0f),
         .scrollable = forma_bool(true)
     ));
     if (!list) return NULL;
@@ -188,7 +188,7 @@ static void on_enabled(FormaWidget *checkbox, bool checked, void *userdata) {
 FormaWidget *make_controls(FormaWindow *window, FormaWidget *status) {
     FormaWidget *row = forma_box_create(window, forma_box_config(
         .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .spacing = forma_metric(8.0f)
+        .width = forma_size_fill(), .spacing = forma_spacing(8.0f)
     ));
     FormaWidget *slider = forma_slider_create(window, forma_slider_config(
         .min = forma_float(0.0f), .max = forma_float(100.0f),
@@ -243,7 +243,7 @@ FormaWidget *make_screens(FormaWindow *window) {
     ));
     FormaWidget *nav = forma_box_create(window, forma_box_config(
         .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .spacing = forma_metric(6.0f)
+        .width = forma_size_fill(), .spacing = forma_spacing(6.0f)
     ));
     FormaWidget *content = forma_box_create(window, forma_box_config(
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
@@ -342,8 +342,8 @@ int main(void) {
 
     FormaWidget *column = forma_box_create(window, forma_box_config(
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .padding = forma_metric(16.0f),
-        .spacing = forma_metric(10.0f),
+        .padding = forma_padding(16.0f),
+        .spacing = forma_spacing(10.0f),
         .width = forma_size_fill(),
         .height = forma_size_fill()));
     FormaWidget *input = forma_input_create(window, forma_input_config(
@@ -403,8 +403,8 @@ int main(void) {
     FormaWidget *title = NULL;
     FormaUIResult result = forma_ui_build(window, FUI_BOX(
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .padding = forma_metric(20.0f),
-        .spacing = forma_metric(12.0f),
+        .padding = forma_padding(20.0f),
+        .spacing = forma_spacing(12.0f),
         .width = forma_size_fill(),
         .height = forma_size_fill(),
         .children = FUI_CHILDREN(

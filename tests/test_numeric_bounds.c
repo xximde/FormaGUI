@@ -38,7 +38,7 @@ static FormaWindow *forma_test_window(const char *title, FormaWidget **out_root)
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -57,11 +57,11 @@ static int test_oversize_child_consumed(void) {
 
 	FormaWidget *wide = forma_box_create(window, forma_box_config(
 		.width = forma_size_fixed(70000.0f), .height = forma_size_fixed(50.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *normal = forma_box_create(window, forma_box_config(
 		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(50.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!wide || !normal || !forma_widget_add(root, wide) || !forma_widget_add(root, normal)) {
 		forma_test_destroy(window);
@@ -104,11 +104,11 @@ static int test_ushort_boundary(void) {
 
 	FormaWidget *edge = forma_box_create(window, forma_box_config(
 		.width = forma_size_fixed(65535.0f), .height = forma_size_fixed(50.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *over = forma_box_create(window, forma_box_config(
 		.width = forma_size_fixed(65536.0f), .height = forma_size_fixed(50.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!edge || !over || !forma_widget_add(root, edge) || !forma_widget_add(root, over)) {
 		forma_test_destroy(window);
@@ -144,7 +144,7 @@ static int test_float_position_domain(void) {
 
 	FormaWidget *canvas = forma_float_create(window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f)
+		.padding = forma_padding(0.0f)
 	));
 	FormaWidget *moved = forma_button_create(window, forma_button_config(
 		.text = "M", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)
@@ -202,7 +202,7 @@ static int test_huge_radius_render(void) {
 	));
 	FormaWidget *panel = forma_box_create(window, forma_box_config(
 		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(120.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.radius = forma_metric(1.0e9f),
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(24.0f)))
 	));

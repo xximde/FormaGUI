@@ -414,8 +414,14 @@ uint64_t forma_overlay_order_seq(const FormaOverlayManager *manager, FormaOverla
 bool forma_overlay_is_topmost_open(const FormaOverlayManager *manager, FormaOverlayId id) {
 	FormaOverlay *overlay = forma_overlay_find(manager, id);
 	if (!overlay || !overlay->open || overlay->pending_remove) return false;
+	/* SONUS B5: non_interactive слои (tooltips) не участвуют в z-споре —
+	 * подсказка над popup не делает popup "не topmost", иначе close_on_escape
+	 * у popup умирал под любым tooltip. Модальные сканы (modal_allows и
+	 * blocking-проверки) не skipаются: non_interactive флаг ставят только
+	 * tooltips. */
 	for (const FormaOverlay *it = manager->open_head; it; it = it->open_next)
-		if (it->open && !it->pending_remove && it->order_seq > overlay->order_seq) return false;
+		if (it->open && !it->pending_remove && !it->non_interactive &&
+			it->order_seq > overlay->order_seq) return false;
 	return true;
 }
 

@@ -6,7 +6,7 @@ FormaWidget *fs_box(FormaWidget *parent, FormaBoxDirection dir, float spacing)
 	FormaWidget *b = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(dir),
 		.width = forma_size_fill(), .height = forma_size_auto(),
-		.spacing = forma_metric(spacing)));
+		.spacing = forma_spacing(spacing)));
 	if (b) forma_widget_add(parent, b);
 	return b;
 }
@@ -16,7 +16,7 @@ FormaWidget *fs_box_ex(FormaWidget *parent, FormaBoxDirection dir, float spacing
 	FormaWidget *b = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(dir),
 		.width = forma_size_fill(), .height = forma_size_auto(),
-		.spacing = forma_metric(spacing), .padding = forma_metric(padding)));
+		.spacing = forma_spacing(spacing), .padding = forma_padding(padding)));
 	if (b) forma_widget_add(parent, b);
 	return b;
 }
@@ -28,7 +28,7 @@ FormaWidget *fs_card(FormaWidget *parent, float padding, float radius)
 	FormaWidget *b = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_auto(),
-		.spacing = forma_metric(8.0f), .padding = forma_metric(padding),
+		.spacing = forma_spacing(8.0f), .padding = forma_padding(padding),
 		.background = fs_theme()->card, .radius = forma_metric(radius)));
 	if (b) forma_widget_add(parent, b);
 	return b;

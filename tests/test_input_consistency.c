@@ -408,7 +408,7 @@ static int test_release_with_foreign_press(void) {
 	if (!window) return 90;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 91; }
 
@@ -496,7 +496,7 @@ static int test_spinner_scrollbar_suppression(void) {
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fixed(800.0f), .height = forma_size_fixed(200.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	if (!scroller || !forma_widget_add(root, scroller)) { forma_window_destroy(window); return 112; }
@@ -550,7 +550,7 @@ static int test_spinner_drag_no_open(void) {
 	if (!window) return 120;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 121; }
 
@@ -589,7 +589,7 @@ static int test_spinner_dismiss_outside(void) {
 	if (!window) return 130;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 131; }
 

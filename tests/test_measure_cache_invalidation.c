@@ -35,14 +35,14 @@ static int step_failed(int code, const char *what) {
 static FormaWidget *build_chain(FormaWindow *window, int depth) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root) return NULL;
 	if (!forma_window_set_root(window, root)) return NULL;
 	FormaWidget *parent = root;
 	for (int i = 0; i < depth; i++) {
 		FormaWidget *box = forma_box_create(window, forma_box_config(
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 		));
 		if (!box || !forma_widget_add(parent, box)) return NULL;
 		parent = box;
@@ -121,13 +121,13 @@ static int test_callback_mutation_visible_same_frame(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
 		.text = "click", .width = forma_size_fill()
 	));
 	FormaWidget *sibling = forma_box_create(window, forma_box_config(
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
 		.text = "short"

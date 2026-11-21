@@ -1,0 +1,120 @@
+<section id="button" data-search="button кнопка нажатие on_click disabled клик">
+<h2 id="button-title">Button</h2>
+<p>Назначение: текстовая кнопка с отдельным оформлением обычного состояния, наведения и нажатия. Кнопка принимает фокус (Tab-обход и клик), активируется мышью и клавиатурой (Enter/Space в фокусе) и сообщает о нажатии через <code>FormaButtonClickFn</code>. Детей не принимает.</p>
+</section>
+<section id="button-create" data-search="forma_button_create создание button on_click userdata">
+<h2 id="button-create-title">Создание</h2>
+<p><a href="api-controls-basic.html#forma_button_create">forma_button_create(window, config)</a>: <code>config</code> допустим <code>NULL</code> (значения по умолчанию реализации); виджет создаётся неприсоединённым и принадлежит окну. Из <code>overflow</code> принимаются только <code>UNSET</code>, <code>CLIP</code> и <code>ELLIPSIS</code> — <code>WRAP</code> или <code>VISIBLE</code> дают <code>NULL</code>. Поля <code>on_click</code> и <code>userdata</code> читаются только при создании; позже обработчик меняет <a href="api-controls-basic.html#forma_button_set_on_click">forma_button_set_on_click</a>.</p>
+<pre><code>static void on_save(FormaWidget *widget, void *userdata) {
+    (void)widget;
+    bool *dirty = userdata;
+    *dirty = true;
+}
+
+static void build_toolbar(void) {
+    static bool dirty = false;
+    FormaWidget *save = forma_button_create(window, forma_button_config(
+        .text = "Сохранить",
+        .width = forma_size_fixed(140.0f)));
+    if (!save) return;
+    forma_button_set_on_click(save, on_save, &amp;dirty);
+    forma_widget_add(parent, save);
+}</code></pre>
+<p>Правила прикрепления — <a href="widgets.html#attach-rules">прикрепление и позиционирование</a>.</p>
+</section>
+<section id="button-config" data-search="FormaButtonConfig поля button конфигурация hover active border disabled">
+<h2 id="button-config-title">Конфигурация: FormaButtonConfig</h2>
+<p>Значения по умолчанию — <a href="configurations.html#button-config">configurations.html#button-config</a>: border_width 1, padding 2×2, radius 0, выравнивание CENTER, overflow CLIP, <code>disabled</code> false.</p>
+<article class="widget-guide" id="widget-button" data-search="Button"><h3>Button</h3><p>Показывает текстовую кнопку и вызывает назначенный обработчик при нажатии.</p><h4>Поля <code>FormaButtonConfig</code></h4><table><thead><tr><th>Точное объявление поля</th></tr></thead><tbody><tr><td><code>const char *text;</code></td></tr><tr><td><code>FormaSize width;</code></td></tr><tr><td><code>FormaSize height;</code></td></tr><tr><td><code>FormaMetric min_width;</code></td></tr><tr><td><code>FormaMetric max_width;</code></td></tr><tr><td><code>FormaMetric min_height;</code></td></tr><tr><td><code>FormaMetric max_height;</code></td></tr><tr><td><code>FormaColor background;</code></td></tr><tr><td><code>FormaColor hover_background;</code></td></tr><tr><td><code>FormaColor active_background;</code></td></tr><tr><td><code>FormaColor text_color;</code></td></tr><tr><td><code>FormaColor hover_text_color;</code></td></tr><tr><td><code>FormaColor active_text_color;</code></td></tr><tr><td><code>FormaColor border_color;</code></td></tr><tr><td><code>FormaMetric border_width;</code></td></tr><tr><td><code>FormaMetric padding_x;</code></td></tr><tr><td><code>FormaMetric padding_y;</code></td></tr><tr><td><code>FormaMetric radius;</code></td></tr><tr><td><code>FormaButtonAlign alignment;</code></td></tr><tr><td><code>FormaTextOverflow overflow;</code></td></tr><tr><td><code>FormaBool disabled;</code></td></tr><tr><td><code>FormaEffects effects;</code></td></tr><tr><td><code>FormaButtonClickFn on_click;</code></td></tr><tr><td><code>void *userdata;</code></td></tr><tr><td><code>const char *name;</code></td></tr></tbody></table><p><strong>События:</strong> <code>FormaButtonClickFn</code> вызывается при нажатии.</p><p><strong>Особенности:</strong> Передайте <code>forma_bool(true)</code> в <code>disabled</code>, чтобы запретить нажатия.</p><pre><code>static void on_save(FormaWidget *widget, void *userdata) {
+    (void)widget; (void)userdata;
+}
+
+void add_save_button(FormaWindow *window, FormaWidget *parent) {
+    FormaWidget *button = forma_button_create(window, forma_button_config(
+        .text = &quot;Сохранить&quot;,
+        .width = forma_size_fixed(140.0f),
+        .padding_x = forma_metric(12.0f),
+        .padding_y = forma_metric(8.0f)
+    ));
+    if (!button) return;
+    forma_button_set_on_click(button, on_save, NULL);
+    forma_widget_add(parent, button);
+}</code></pre><p>Созданный виджет ещё не в дереве: присоединить его можно только к родителю, который уже стоит в дереве, — <a href="widgets.html#attach-rules">прикрепление и ограничения</a>.</p></article>
+<p>Неочевидные поля:</p>
+<ul>
+<li>Семь цветов — три пары «фон + текст» для normal/hover/active плюс <code>border_color</code>. Пары hover и active используются только когда заданы явно; иначе в этих состояниях применяются обычный фон и цвет текста. Снимаются переопределения функциями <a href="api-controls-basic.html#forma_button_clear_hover_background">forma_button_clear_*</a>.</li>
+<li><code>disabled</code> задаётся как <code>forma_bool(true)</code>; заблокированная кнопка не нажимается мышью, не активируется клавиатурой и не принимает фокус. Ноль тоже задаётся явно — <code>forma_bool(false)</code>.</li>
+<li><code>overflow</code>: только <code>UNSET</code>, <code>CLIP</code>, <code>ELLIPSIS</code>; <code>WRAP</code> и <code>VISIBLE</code> отклоняются и в <code>create()</code>, и в <code>set()</code> — <a href="known-issues.html#dead-enum-values">известные проблемы</a>.</li>
+<li><code>effects</code> относится ко всей области кнопки, включая фон hover/active.</li>
+<li><code>name</code> — имя вида <code>^[a-z0-9_]+$</code>, уникальное в пределах окна; <code>NULL</code> — «не назначать/не менять».</li>
+</ul>
+</section>
+<section id="button-update" data-search="forma_button_set forma_button_get set_on_click clear частичное обновление snapshot">
+<h2 id="button-update-title">Обновление и чтение</h2>
+<p><a href="api-controls-basic.html#forma_button_set">forma_button_set(widget, config)</a> — частичное обновление: применяются только заданные поля, остальное сохраняется; <code>config == NULL</code> недопустим. Новое состояние проверяется целиком до применения: при ошибке возвращается <code>false</code> и прежние настройки сохраняются. Поля <code>on_click</code>/<code>userdata</code> <code>set()</code> игнорирует.</p>
+<p><a href="api-controls-basic.html#forma_button_get">forma_button_get(widget, config)</a> записывает полный snapshot; строки в нём принадлежат виджету — не освобождайте и не храните их после следующего <code>set()</code> или удаления виджета.</p>
+<p><a href="api-controls-basic.html#forma_button_set_on_click">forma_button_set_on_click(widget, on_click, userdata)</a> назначает обработчик; <code>NULL</code> отключает. Указатели не копируются: они обязаны оставаться действительными до замены обработчика или удаления виджета. Обработчик выполняется внутри кадра — удалять виджеты из него можно только <a href="api-widget.html#forma_widget_delete">forma_widget_delete</a> (<a href="resources-lifecycle.html">владение и жизненный цикл</a>).</p>
+<pre><code>FormaButtonConfig update = {0};
+update.text = "Отмена";
+update.disabled = forma_bool(true);
+if (!forma_button_set(button, &amp;update)) { /* недопустимое поле — состояние прежнее */ }
+
+/* Вернуть hover-подсветку к обычному фону кнопки. */
+forma_button_clear_hover_background(button);
+
+FormaButtonConfig snapshot;
+if (forma_button_get(button, &amp;snapshot)) {
+    snprintf(buffer, sizeof(buffer), "%s", snapshot.text);
+}</code></pre>
+</section>
+<section id="button-events" data-search="button события on_click FormaButtonClickFn подписка keyboard enter space prevention">
+<h2 id="button-events-title">События</h2>
+<p>Встроенный обработчик — <code>on_click</code> (<a href="api-types.html#types-callbacks">FormaButtonClickFn</a>: виджет и <code>userdata</code>). Клик мышью и клавиатурная активация кнопки в фокусе (Enter/Space) вызывают один и тот же <code>on_click</code>. Отменить клавиатурную активацию можно флагом <code>default_prevented</code> в подписке на <code>KEY_DOWN</code>, а нажатие мышью — в подписке на <code>MOUSE_DOWN</code> (<a href="events.html#event-prevention">отмена встроенных действий</a>).</p>
+<p>Подписки <a href="api-widget.html#forma_widget_on">forma_widget_on</a> с <code>on_click</code> не дублируются: события доставляются независимо. Содержательны <code>MOUSE_ENTER</code>/<code>MOUSE_LEAVE</code> (свои hover-эффекты поверх стандартных цветов) и <code>MOUSE_DOUBLE_CLICK</code>; drag-подписки тоже работают — перетаскивание стартует на доступном для ввода виджете.</p>
+<pre><code>static void on_send_click(FormaWidget *widget, void *userdata) {
+    (void)widget;
+    FormaWidget *status = userdata;
+    forma_label_set(status, forma_label_config(.text = "Отправлено"));
+}
+
+static void on_send_enter(FormaEvent *event, void *userdata) {
+    (void)event; (void)userdata;
+}
+
+static void wire_send_button(void) {
+    forma_button_set_on_click(button, on_send_click, label);
+    forma_widget_on(button, FORMA_EVENT_MOUSE_ENTER, on_send_enter, NULL);
+}</code></pre>
+<p>Сигнатуры <code>FormaButtonClickFn</code> и <code>FormaEventCallbackFn</code> несовместимы: один обработчик нельзя использовать и как <code>on_click</code>, и как подписку — нужны отдельные функции.</p>
+</section>
+<section id="button-styling" data-search="button стилизация цвета hover active border radius font effects">
+<h2 id="button-styling-title">Стилизация</h2>
+<pre><code>FormaButtonConfig skin = {0};
+skin.background = forma_rgb(28, 34, 46);
+skin.hover_background = forma_rgb(36, 44, 60);
+skin.active_background = forma_rgb(44, 54, 74);
+skin.text_color = forma_rgb(235, 240, 250);
+skin.border_color = forma_rgb(70, 80, 100);
+skin.border_width = forma_metric(1.0f);
+skin.radius = forma_metric(6.0f);
+skin.padding_x = forma_metric(12.0f);
+skin.padding_y = forma_metric(8.0f);
+forma_button_set(button, &amp;skin);</code></pre>
+<ul>
+<li>Не заданные цвета состояния наследуют обычный фон и текст; сброс конкретного переопределения — соответствующая функция <a href="api-controls-basic.html#forma_button_clear_hover_background">forma_button_clear_*</a> (пять функций: фон и текст hover/active плюс цвет текста).</li>
+<li><code>radius</code> в конфигурации — <a href="api-types.html#t-FormaMetric">FormaMetric</a>; общее свойство <a href="api-widget.html#forma_widget_set_radius">forma_widget_set_radius</a> принимает <code>float</code>. Радиус и padding входят в intrinsic-размер кнопки.</li>
+<li>Шрифт — <a href="api-widget.html#forma_widget_set_font">forma_widget_set_font</a> (шрифт того же окна; <code>NULL</code> — шрифт окна); высота текста задаёт высоту intrinsic-размера.</li>
+<li>Эффекты: Gaussian Backdrop поддерживается — Button один из носителей <a href="api-types.html#t-FormaEffects">FormaEffects</a>; снимается только явно (<a href="styling.html#styling-effects-title">Эффекты: Gaussian Backdrop</a>).</li>
+</ul>
+</section>
+<section id="button-limits" data-search="button ограничения overflow wrap visible disabled known issues">
+<h2 id="button-limits-title">Ограничения и особенности</h2>
+<ul>
+<li><code>WRAP</code> и <code>VISIBLE</code> недопустимы в <code>overflow</code>: <code>create()</code> вернёт <code>NULL</code>, <code>set()</code> отклонит конфигурацию — <a href="known-issues.html#dead-enum-values">известные проблемы</a>.</li>
+<li>Поля <code>on_click</code>/<code>userdata</code> читаются только при <code>create()</code> — <code>set()</code> их игнорирует; после создания обработчик меняет только <a href="api-controls-basic.html#forma_button_set_on_click">forma_button_set_on_click</a>.</li>
+<li><code>disabled</code> блокирует мышь, клавиатуру и фокус, но состояние меняется обычным <code>forma_button_set</code> с <code>forma_bool(...)</code>.</li>
+<li>Текст копируется при <code>create</code>/<code>set</code>; строки из <a href="api-controls-basic.html#forma_button_get">forma_button_get</a> принадлежат виджету.</li>
+<li>Все операции — из потока-владельца окна: <a href="window.html#thread-model">потоковая модель</a>.</li>
+</ul>
+<p>См. также: <a href="api-controls-basic.html#header-forma_button">точные контракты forma_button.h</a>, <a href="configurations.html#button-config">значения по умолчанию FormaButtonConfig</a>, <a href="events.html">События и ввод</a>, <a href="styling.html#styling-effects-title">Эффекты</a>, рецепт в <a href="examples.html#nested-boxes">Примерах</a>.</p>
+</section>

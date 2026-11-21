@@ -77,7 +77,7 @@ static int test_multiline_enter_newline(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
@@ -140,7 +140,7 @@ static int test_multiline_measure(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
@@ -181,7 +181,7 @@ static int test_multiline_utf8(void) {
 	if (!input) { forma_window_destroy(window); return 2; }
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root) || !forma_widget_add(root, input)) { forma_window_destroy(window); return 2; }
 
@@ -248,7 +248,7 @@ static int test_label_wrap(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
@@ -296,7 +296,7 @@ static int test_label_wrap_alignment(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 

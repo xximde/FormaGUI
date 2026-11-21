@@ -107,7 +107,7 @@ int main(void) {
 
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *recycler = forma_recycler_create(g_window, forma_recycler_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.default_item_height = forma_metric(ITEM_H),

@@ -123,6 +123,7 @@ set(FORMA_TESTS_WHITEBOX
     test_namemap
     test_numeric_bounds
     test_overlay_bookkeeping
+    test_padding_spacing
     test_platform_system
     test_popup
     test_popup_focus
@@ -145,6 +146,13 @@ set(FORMA_TESTS_WHITEBOX
     test_scroll_routing
     test_scrollbar
     test_size_constraints
+    test_sonus_b1_constrained
+    test_sonus_b2_scrollbar_latch
+    test_sonus_b3_weights
+    test_sonus_b4_press_capture
+    test_sonus_b5_popup_tooltip
+    test_sonus_box_hfw
+    test_sonus_fui
     test_spinner_virtual
     test_subscriptions
     test_tree_arrays

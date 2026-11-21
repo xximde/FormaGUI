@@ -115,7 +115,7 @@ static FormaWindow *forma_test_window(const char *title) {
 static FormaWidget *forma_test_root(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	return root;
@@ -138,7 +138,7 @@ static int test_build_label(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "Hello", .out = &label))));
@@ -185,7 +185,7 @@ static int test_button_click(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_BUTTON(
 					.text = "Click me", .height = forma_size_fixed(60.0f),
@@ -240,7 +240,7 @@ static int test_button_click_positioning(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_BUTTON(
 					.text = "A", .height = forma_size_fixed(60.0f),
@@ -310,7 +310,7 @@ static int test_layout_properties(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fixed(100.0f),
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(
 					.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(100.0f),
@@ -332,9 +332,9 @@ static int test_layout_properties(void) {
 	result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
-			FUI_BOX(.padding = forma_metric(10.0f),
+			FUI_BOX(.padding = forma_padding(10.0f),
 				.children = FUI_CHILDREN(
 					FUI_LABEL(.text = "M", .height = forma_size_fixed(40.0f),
 						.out = &wrapped))))));
@@ -382,7 +382,7 @@ static int test_all_widgets(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(4.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(4.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "L", .out = &w_label),
 			FUI_BUTTON(.text = "B", .out = &w_button),
@@ -422,7 +422,7 @@ static int test_events_userdata(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "Hover", .height = forma_size_fixed(40.0f),
 				.events = &(const FormaUIEvents){
@@ -476,7 +476,7 @@ static int test_mixing_imperative(void) {
 	result = forma_ui_add(root, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &sub));
 	CHECK(forma_ui_ok(result) && sub != NULL, 86, "декларативный box");
 	FormaWidget *btn = forma_button_create(window, forma_button_config(.text = "Imperative"));
@@ -499,7 +499,7 @@ static FormaUIResult forma_test_card_build(FormaWidget *parent, void *userdata) 
 	FormaUIResult r = forma_ui_add(parent, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fixed(80.0f),
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(8.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "Card title"),
 			FUI_LABEL(.text = "Card body"))));
@@ -518,7 +518,7 @@ static int test_components(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "Header", .height = forma_size_fixed(30.0f)),
 			FUI_COMPONENT(&(const FormaUIComponent){
@@ -562,7 +562,7 @@ static int test_component_failure(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&(const FormaUIComponent){
@@ -596,7 +596,7 @@ static int test_component_deletes_parent(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&(const FormaUIComponent){
 				.build = forma_test_parent_deleter_build}))));
@@ -629,7 +629,7 @@ static int test_component_recursion_bounded(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&forma_test_self_recursive))));
 	CHECK(result.error == FORMA_UI_ERR_COMPONENT, 311, "рекурсия упёрлась в бюджет");
@@ -649,7 +649,7 @@ static FormaUIResult forma_test_nested_build(FormaWidget *parent, void *userdata
 	FormaUIResult result = forma_ui_build(parent->window, FUI_BOX(
 			.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	*inner = result.error;
 	return forma_ui_success();
 }
@@ -662,7 +662,7 @@ static int test_build_inside_build_rejected(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&(const FormaUIComponent){
 				.build = forma_test_nested_build, .userdata = &inner}))));
@@ -690,7 +690,7 @@ static int test_destroy_inside_build_deferred(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&(const FormaUIComponent){
 				.build = forma_test_destroy_inside_build}))));
@@ -913,7 +913,7 @@ static int test_repeat_build(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &first_root));
 	CHECK(forma_ui_ok(result) && first_root != NULL, 111, "первый build");
 	CHECK(window->tree.count == 1, 112, "tree.count 1");
@@ -922,7 +922,7 @@ static int test_repeat_build(void) {
 	result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &second_root,
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "second"))));
@@ -948,7 +948,7 @@ static int test_oom_build_rollback(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "a",
@@ -969,7 +969,7 @@ static int test_oom_build_rollback(void) {
 	result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "ok"))));
 	CHECK(forma_ui_ok(result), 126, "повторный build");
@@ -1039,7 +1039,7 @@ static int test_rollback_bad_config(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "ok"),
@@ -1054,7 +1054,7 @@ static int test_rollback_bad_config(void) {
 	result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "ok"),
 			FUI_BUTTON(.text = "ok now"))));
@@ -1147,7 +1147,7 @@ static void forma_test_deep_init(void) {
 	for (size_t i = 0; i <= FORMA_UI_MAX_DEPTH; i++) {
 		g_deep_cfgs[i] = (FormaUIBoxNode){
 			.width = forma_size_fill(), .height = forma_size_fill(),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)};
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)};
 		g_deep_nodes[i].kind = FORMA_UI_BOX;
 		g_deep_nodes[i].box = &g_deep_cfgs[i];
 		if (i < FORMA_UI_MAX_DEPTH) {
@@ -1199,7 +1199,7 @@ static int test_popup(void) {
 		FUI_BOX(
 				.width = forma_size_fixed(300.0f), .height = forma_size_fixed(200.0f),
 				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-				.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+				.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 			.children = FUI_CHILDREN(
 				FUI_LABEL(.text = "Popup", .out = &label))),
 		&err);
@@ -1252,7 +1252,7 @@ static int test_recycler(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.children = FUI_CHILDREN(
 			FUI_RECYCLER(
 				.width = forma_size_fill(), .height = forma_size_fixed(300.0f),
@@ -1302,7 +1302,7 @@ static int test_dispatch_rejected(void) {
 			.name = "dispatch_root",
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
 			FUI_BUTTON(
@@ -1361,7 +1361,7 @@ static int test_font_property(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.font = font,
 		.out = &root,
 		.children = FUI_CHILDREN(
@@ -1438,7 +1438,7 @@ static int test_defaults_and_explicit_zeros(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.out = &declarative_zero))));
@@ -1503,7 +1503,7 @@ static int test_font_size_property(void) {
 	FormaUIResult result = forma_ui_build(window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &root,
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = "Big", .font_size = 24.0f, .out = &big),

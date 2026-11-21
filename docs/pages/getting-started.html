@@ -87,8 +87,8 @@ int main(void) {
         .direction = forma_box_direction(FORMA_BOX_VERTICAL),
         .width = forma_size_fill(),
         .height = forma_size_fill(),
-        .padding = forma_metric(16.0f),
-        .spacing = forma_metric(8.0f)
+        .padding = forma_padding(16.0f),
+        .spacing = forma_spacing(8.0f)
     ));
     FormaWidget *label = forma_label_create(window, forma_label_config(
         .text = "Приложение запущено"

@@ -8,6 +8,7 @@ build-release/
 # Санитайзер-харнесс предыдущих этапов (ASan/UBSan вне канонического build/)
 build-asan/
 build-ubsan/
+build-san/
 
 # Debug-выход пользователя (параллельно canonical build/)
 build-debug/

@@ -23,7 +23,7 @@ static int test_box_cross_positions(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *unset = forma_button_create(window, forma_button_config(
 		.text = "UNSET", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(60.0f)
@@ -43,7 +43,7 @@ static int test_box_cross_positions(void) {
 	FormaWidget *hbox = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(60.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *hbox_child = forma_button_create(window, forma_button_config(
 		.text = "H", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(30.0f)

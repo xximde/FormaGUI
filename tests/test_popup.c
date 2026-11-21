@@ -88,7 +88,7 @@ static bool forma_test_near(float value, float expected) {
 static FormaWidget *forma_test_main_tree(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	FormaWidget *button = forma_button_create(window, forma_button_config(
@@ -255,7 +255,7 @@ static int test_popup_anchor_destroy_recover(void) {
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *anchor_a = forma_button_create(window, forma_button_config(
 		.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)));
@@ -506,7 +506,7 @@ static int test_popup_anchor_from_click(void) {
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	/* Box вертикальный центрирует: fixed 200x34 -> (300,0,200,34). */
 	AnchoredCtx ctx;
@@ -611,7 +611,7 @@ static int test_popup_context_menu(void) {
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *canvas = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill()));
@@ -724,7 +724,7 @@ static int test_popup_anchor_resize(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *spacer = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill()));
@@ -779,12 +779,12 @@ static int test_popup_anchor_scroll_out(void) {
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(100.0f),
 		.scrollable = forma_bool(true),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!scroller || !forma_widget_add(root, scroller)) return 3;
 	FormaWidget *rows[4];
 	for (int i = 0; i < 4; i++) {
@@ -838,12 +838,12 @@ static int test_popup_beyond_parent_clip(void) {
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
 		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(100.0f),
 		.scrollable = forma_bool(true),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!scroller || !forma_widget_add(root, scroller)) return 3;
 	FormaWidget *anchor = forma_button_create(window, forma_button_config(
 		.text = "anchor", .width = forma_size_fixed(150.0f), .height = forma_size_fixed(30.0f)));
@@ -902,7 +902,7 @@ static int test_popup_area_corners(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	/* Canvas 400x300 в центре окна: justify center даёт (200,150). */
 	FormaWidget *canvas = forma_box_create(window, forma_box_config(
@@ -985,7 +985,7 @@ static int test_popup_area_size_clamp_scroll(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *canvas = forma_box_create(window, forma_box_config(
 		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(300.0f)));
@@ -1069,7 +1069,7 @@ static int test_popup_area_resize(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *canvas = forma_box_create(window, forma_box_config(
 		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(300.0f)));
@@ -1134,7 +1134,7 @@ static int test_popup_area_anchored(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *canvas = forma_box_create(window, forma_box_config(
 		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(300.0f)));
@@ -1213,12 +1213,12 @@ static int test_popup_area_scroll_out(void) {
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(100.0f),
 		.scrollable = forma_bool(true),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!scroller || !forma_widget_add(root, scroller)) return 3;
 	FormaWidget *rows[4];
 	for (int i = 0; i < 4; i++) {

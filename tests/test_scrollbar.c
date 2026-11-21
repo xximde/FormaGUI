@@ -149,12 +149,12 @@ static bool scene_build_ex(Scene *scene, int rows, float root_pad, float scrolle
 	if (!scene->window) return false;
 	scene->root = forma_box_create(scene->window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(root_pad), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(root_pad), .spacing = forma_spacing(0.0f)
 	));
 	scene->scroller = forma_box_create(scene->window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
-		.padding = forma_metric(scroller_pad), .spacing = forma_metric(spacing),
+		.padding = forma_padding(scroller_pad), .spacing = forma_spacing(spacing),
 		.scrollable = forma_bool(true)
 	));
 	if (!scene->root || !scene->scroller ||
@@ -474,12 +474,12 @@ static int test_both_bars(void) {
 	if (!window) return 60;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *wide = forma_button_create(window, forma_button_config(
@@ -589,18 +589,18 @@ static int test_side_by_side_sticky(void) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *left = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fixed(300.0f), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *right = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *rows[40] = {0};
@@ -661,15 +661,15 @@ static int test_topmost_floats(void) {
 	if (!window) return 80;
 	FormaWidget *root = forma_float_create(window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f)
+		.padding = forma_padding(0.0f)
 	));
 	FormaWidget *lower = forma_float_create(window, forma_float_config(
 		.width = forma_size_fixed(600.0f), .height = forma_size_fixed(350.0f),
-		.padding = forma_metric(0.0f), .scrollable = forma_bool(true)
+		.padding = forma_padding(0.0f), .scrollable = forma_bool(true)
 	));
 	FormaWidget *upper = forma_float_create(window, forma_float_config(
 		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(300.0f),
-		.padding = forma_metric(0.0f), .scrollable = forma_bool(true)
+		.padding = forma_padding(0.0f), .scrollable = forma_bool(true)
 	));
 	FormaWidget *rows[30] = {0};
 	if (!root || !lower || !upper || !forma_window_set_root(window, root) ||
@@ -740,12 +740,12 @@ static int test_click_through_suppressed(void) {
 	if (!window) return 90;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	/* Checkbox FIXED 600 - заходит под вертикальную полосу (590..600). */
@@ -1122,12 +1122,12 @@ static int test_padding_track_alignment(void) {
 	if (!window) return 190;
 	root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	scroller = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
-		.padding = forma_metric(PAD), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(PAD), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	if (!root || !scroller || !forma_window_set_root(window, root) ||
@@ -1211,12 +1211,12 @@ static int test_padding_track_alignment(void) {
 	if (!window) return 200;
 	root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	scroller = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
-		.padding = forma_metric(PAD), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(PAD), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	wide = forma_button_create(window, forma_button_config(

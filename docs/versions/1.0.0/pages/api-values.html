@@ -1,0 +1,161 @@
+<section id="api-values" data-search="forma_bool forma_float forma_metric forma_color forma_rgb forma_rgba forma_size forma_pos конструкторы optional значения">
+                    <h2 id="api-values-title">Значения и конструкторы</h2>
+                    <p>Конструкторы и проверки optional-значений: <code>FormaBool</code>, <code>FormaFloat</code>, <code>FormaMetric</code>, <code>FormaColor</code>, <code>FormaSize</code> и <code>FormaPos</code>. Эти функции не трогают GUI-состояние, поэтому разрешены из любого потока.</p>
+<h3 id="header-forma_types"><code>forma_types.h</code></h3>
+                    <article class="api-entry" id="forma_bool_is_set" data-search="forma_bool_is_set forma_types.h">
+<h4><a href="#forma_bool_is_set">forma_bool_is_set</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_bool_is_set" aria-expanded="false" aria-controls="tech-forma_bool_is_set">ⓘ</button></h4>
+<pre><code>bool forma_bool_is_set(FormaBool value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Проверяет, указано ли логическое значение явно.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Новое значение свойства.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если значение было задано явно; иначе <code>false</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_bool_is_set" role="dialog" aria-label="Технические подробности forma_bool_is_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Функция читает только поле <code>set</code> и не проверяет само значение.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_bool" data-search="forma_bool forma_types.h">
+<h4><a href="#forma_bool">forma_bool</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_bool" aria-expanded="false" aria-controls="tech-forma_bool">ⓘ</button></h4>
+<pre><code>FormaBool forma_bool(bool value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Подготавливает логическое значение для настройки виджета. Можно явно передать как <code>true</code>, так и <code>false</code>.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Логическое значение, включая явно заданное <code>false</code>.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaBool</code>, в котором сохранены переданный флаг и признак его явного задания.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_bool" role="dialog" aria-label="Технические подробности forma_bool" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_float_is_set" data-search="forma_float_is_set forma_types.h">
+<h4><a href="#forma_float_is_set">forma_float_is_set</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_float_is_set" aria-expanded="false" aria-controls="tech-forma_float_is_set">ⓘ</button></h4>
+<pre><code>bool forma_float_is_set(FormaFloat value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Проверяет, указано ли число явно.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Новое значение свойства.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если значение было задано явно; иначе <code>false</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_float_is_set" role="dialog" aria-label="Технические подробности forma_float_is_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Функция читает только поле <code>set</code> и не проверяет само значение.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_float" data-search="forma_float forma_types.h">
+<h4><a href="#forma_float">forma_float</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_float" aria-expanded="false" aria-controls="tech-forma_float">ⓘ</button></h4>
+<pre><code>FormaFloat forma_float(float value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Подготавливает числовое значение для настройки диапазона или текущего состояния.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Число с плавающей точкой, которое нужно явно задать.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaFloat</code> с переданным числом и признаком его явного задания.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_float" role="dialog" aria-label="Технические подробности forma_float" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_metric_is_set" data-search="forma_metric_is_set forma_types.h">
+<h4><a href="#forma_metric_is_set">forma_metric_is_set</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_metric_is_set" aria-expanded="false" aria-controls="tech-forma_metric_is_set">ⓘ</button></h4>
+<pre><code>bool forma_metric_is_set(FormaMetric metric);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Проверяет, указан ли размер, отступ или радиус явно.</dd><dt>Что передать</dt><dd><ul><li><code>metric</code> — Проверяемое значение <code>FormaMetric</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если значение было задано явно; иначе <code>false</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_metric_is_set" role="dialog" aria-label="Технические подробности forma_metric_is_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Функция читает только поле <code>set</code> и не проверяет само значение.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_metric" data-search="forma_metric forma_types.h">
+<h4><a href="#forma_metric">forma_metric</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_metric" aria-expanded="false" aria-controls="tech-forma_metric">ⓘ</button></h4>
+<pre><code>FormaMetric forma_metric(float value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Подготавливает размер, отступ или радиус. Ноль считается явно заданным значением.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Размер, отступ или радиус в логических пикселях.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaMetric</code> с переданным размером и признаком его явного задания.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_metric" role="dialog" aria-label="Технические подробности forma_metric" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_color_is_set" data-search="forma_color_is_set forma_types.h">
+<h4><a href="#forma_color_is_set">forma_color_is_set</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_color_is_set" aria-expanded="false" aria-controls="tech-forma_color_is_set">ⓘ</button></h4>
+<pre><code>bool forma_color_is_set(FormaColor color);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Проверяет, указан ли цвет явно.</dd><dt>Что передать</dt><dd><ul><li><code>color</code> — Цвет в формате RGBA.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если значение было задано явно; иначе <code>false</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_color_is_set" role="dialog" aria-label="Технические подробности forma_color_is_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Функция читает только поле <code>set</code> и не проверяет само значение.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_rgb" data-search="forma_rgb forma_types.h">
+<h4><a href="#forma_rgb">forma_rgb</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_rgb" aria-expanded="false" aria-controls="tech-forma_rgb">ⓘ</button></h4>
+<pre><code>FormaColor forma_rgb(uint8_t r, uint8_t g, uint8_t b);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Создаёт полностью непрозрачный цвет из красного, зелёного и синего каналов.</dd><dt>Что передать</dt><dd><ul><li><code>r</code> — Красный: целое число от 0 до 255.</li><li><code>g</code> — Зелёный: целое число от 0 до 255.</li><li><code>b</code> — Синий: целое число от 0 до 255.</li></ul></dd><dt>Что вернёт</dt><dd>Непрозрачный цвет <code>FormaColor</code> с альфа-каналом 255.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_rgb" role="dialog" aria-label="Технические подробности forma_rgb" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_rgba" data-search="forma_rgba forma_types.h">
+<h4><a href="#forma_rgba">forma_rgba</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_rgba" aria-expanded="false" aria-controls="tech-forma_rgba">ⓘ</button></h4>
+<pre><code>FormaColor forma_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Создаёт цвет из красного, зелёного, синего каналов и прозрачности.</dd><dt>Что передать</dt><dd><ul><li><code>r</code> — Красный: целое число от 0 до 255.</li><li><code>g</code> — Зелёный: целое число от 0 до 255.</li><li><code>b</code> — Синий: целое число от 0 до 255.</li><li><code>a</code> — Альфа-канал: целое число от 0 до 255.</li></ul></dd><dt>Что вернёт</dt><dd>Цвет <code>FormaColor</code> с указанными каналами RGBA.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_rgba" role="dialog" aria-label="Технические подробности forma_rgba" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_size_is_set" data-search="forma_size_is_set forma_types.h">
+<h4><a href="#forma_size_is_set">forma_size_is_set</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_size_is_set" aria-expanded="false" aria-controls="tech-forma_size_is_set">ⓘ</button></h4>
+<pre><code>bool forma_size_is_set(FormaSize size);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Проверяет, выбрано ли правило вычисления размера.</dd><dt>Что передать</dt><dd><ul><li><code>size</code> — Проверяемое значение <code>FormaSize</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если значение было задано явно; иначе <code>false</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_size_is_set" role="dialog" aria-label="Технические подробности forma_size_is_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Функция читает только поле <code>set</code> и не проверяет само значение.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_size_auto" data-search="forma_size_auto forma_types.h">
+<h4><a href="#forma_size_auto">forma_size_auto</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_size_auto" aria-expanded="false" aria-controls="tech-forma_size_auto">ⓘ</button></h4>
+<pre><code>FormaSize forma_size_auto(void);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Просит контейнер подобрать размер виджета по его содержимому.</dd><dt>Что передать</dt><dd>Нет.</dd><dt>Что вернёт</dt><dd>Значение <code>FormaSize</code> в режиме <code>FORMA_SIZE_AUTO</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_size_auto" role="dialog" aria-label="Технические подробности forma_size_auto" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_size_fill" data-search="forma_size_fill forma_types.h">
+<h4><a href="#forma_size_fill">forma_size_fill</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_size_fill" aria-expanded="false" aria-controls="tech-forma_size_fill">ⓘ</button></h4>
+<pre><code>FormaSize forma_size_fill(void);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Просит контейнер отдать виджету доступное свободное место.</dd><dt>Что передать</dt><dd>Нет.</dd><dt>Что вернёт</dt><dd>Значение <code>FormaSize</code> в режиме <code>FORMA_SIZE_FILL</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_size_fill" role="dialog" aria-label="Технические подробности forma_size_fill" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_size_fixed" data-search="forma_size_fixed forma_types.h">
+<h4><a href="#forma_size_fixed">forma_size_fixed</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_size_fixed" aria-expanded="false" aria-controls="tech-forma_size_fixed">ⓘ</button></h4>
+<pre><code>FormaSize forma_size_fixed(float value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Задаёт виджету фиксированный размер в логических пикселях.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Фиксированный размер в логических пикселях.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaSize</code> в режиме <code>FORMA_SIZE_FIXED</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_size_fixed" role="dialog" aria-label="Технические подробности forma_size_fixed" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd><dt>Проверка</dt><dd>Вспомогательная функция не проверяет знак и конечность числа. Проверка выполняется функцией, которая принимает FormaSize.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_size_percent" data-search="forma_size_percent forma_types.h">
+<h4><a href="#forma_size_percent">forma_size_percent</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_size_percent" aria-expanded="false" aria-controls="tech-forma_size_percent">ⓘ</button></h4>
+<pre><code>FormaSize forma_size_percent(float value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Задаёт размер виджета как долю доступной области контейнера по этой оси: <code>value · A</code>.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Доля области: <code>0.5</code> — половина; <code>1.0</code> — вся область; доля больше 1 допустима, отрицательное значение отклоняется.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaSize</code> в режиме <code>FORMA_SIZE_PERCENT</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_size_percent" role="dialog" aria-label="Технические подробности forma_size_percent" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Относительно чего</dt><dd>В Box по главной оси доля считается от доступной длины оси до вычета содержимого, по поперечной — от поперечной области; в Float — от внутренней области контейнера. Нулевая или отрицательная доля даёт нулевой размер.</dd><dt>В измерении</dt><dd>Как и FILL, при измерении вносит 0 в intrinsic-размер родителя; веса не действуют.</dd><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_pos_is_set" data-search="forma_pos_is_set forma_types.h">
+<h4><a href="#forma_pos_is_set">forma_pos_is_set</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_pos_is_set" aria-expanded="false" aria-controls="tech-forma_pos_is_set">ⓘ</button></h4>
+<pre><code>bool forma_pos_is_set(FormaPos pos);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Проверяет, задан ли позиционный hint явно.</dd><dt>Что передать</dt><dd><ul><li><code>pos</code> — Проверяемое значение <code>FormaPos</code>.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code>, если позиция была задана явно; иначе <code>false</code> — тогда родитель применит своё позиционирование по умолчанию.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_pos_is_set" role="dialog" aria-label="Технические подробности forma_pos_is_set" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Проверка</dt><dd>Функция читает только поле <code>set</code> и не проверяет mode или значение.</dd><dt>Сброс hint'а</dt><dd>Позицию можно снять, передав <code>(FormaPos){0}</code> в <a href="api-widget.html#forma_widget_set_position">forma_widget_set_position</a>: флаг <code>set</code> равен <code>false</code>, и это допустимый вызов.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_pos_px" data-search="forma_pos_px forma_types.h">
+<h4><a href="#forma_pos_px">forma_pos_px</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_pos_px" aria-expanded="false" aria-controls="tech-forma_pos_px">ⓘ</button></h4>
+<pre><code>FormaPos forma_pos_px(float value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Задаёт смещение левого верхнего угла виджета в логических GUI-пикселях от края внутренней области родителя.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Смещение по одной оси в логических пикселях; отрицательное значение уводит виджет за край.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaPos</code> в режиме <code>FORMA_POS_PX</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_pos_px" role="dialog" aria-label="Технические подробности forma_pos_px" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd><dt>Проверка</dt><dd>Функция не проверяет конечность числа — это делает <a href="api-widget.html#forma_widget_set_position">forma_widget_set_position</a>.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_pos_percent" data-search="forma_pos_percent forma_types.h">
+<h4><a href="#forma_pos_percent">forma_pos_percent</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_pos_percent" aria-expanded="false" aria-controls="tech-forma_pos_percent">ⓘ</button></h4>
+<pre><code>FormaPos forma_pos_percent(float value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Задаёт начало виджета как долю внутренней области родителя: <code>value · A</code> по этой оси.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Доля области: <code>0.25</code> — четверть; значения вне диапазона <code>0..1</code> допустимы и означают выход за начало отсчёта или за край.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaPos</code> в режиме <code>FORMA_POS_PERCENT</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_pos_percent" role="dialog" aria-label="Технические подробности forma_pos_percent" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Относительно чего</dt><dd>Доля считается от размера внутренней области родителя, а не от размера самого виджета и не от размера окна.</dd><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_pos_center" data-search="forma_pos_center forma_types.h">
+<h4><a href="#forma_pos_center">forma_pos_center</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_pos_center" aria-expanded="false" aria-controls="tech-forma_pos_center">ⓘ</button></h4>
+<pre><code>FormaPos forma_pos_center(float value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Ставит центр виджета в долю внутренней области родителя: итоговое начало равно <code>value · A − S / 2</code>.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Доля области, в которую помещается центр виджета; <code>0.5</code> — точное центрирование.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaPos</code> в режиме <code>FORMA_POS_CENTER</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_pos_center" role="dialog" aria-label="Технические подробности forma_pos_center" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Размер вычитается</dt><dd>Итоговая координата зависит от фактического размера виджета по этой оси, поэтому при изменении размера смещается и позиция.</dd><dt>Default для Box</dt><dd>Box сам подставляет <code>forma_pos_center(0.5f)</code> по поперечной оси, когда позиция не задана и виджет не занимает всю поперечную область.</dd><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_pos_end" data-search="forma_pos_end forma_types.h">
+<h4><a href="#forma_pos_end">forma_pos_end</a> <span class="badge">static inline</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_pos_end" aria-expanded="false" aria-controls="tech-forma_pos_end">ⓘ</button></h4>
+<pre><code>FormaPos forma_pos_end(float value);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Прижимает виджет к концу внутренней области родителя по этой оси с отступом: итоговый край ребёнка стоит в <code>A − value</code>, то есть <code>x<sub>итог</sub> = A − value − S</code>.</dd><dt>Что передать</dt><dd><ul><li><code>value</code> — Отступ от конца области до края виджета: <code>0</code> — вплотную, отрицательное значение выносит виджет за край.</li></ul></dd><dt>Что вернёт</dt><dd>Значение <code>FormaPos</code> в режиме <code>FORMA_POS_END</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_pos_end" role="dialog" aria-label="Технические подробности forma_pos_end" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Пивот игнорируется</dt><dd>END несёт собственный фиксированный якорь (конец виджета): заданный <a href="api-widget.html#forma_widget_set_pivot">пивот</a> на этот режим не влияет, в отличие от PX и PERCENT.</dd><dt>Кто читает</dt><dd>Обе оси Float и поперечная ось Box; вдоль главной оси Box позиции не читаются.</dd><dt>Реализация</dt><dd>Это <code>static inline</code> функция из заголовка; отдельного символа в DLL нет.</dd></dl></div>
+</article>
+<article class="declaration-group" id="decl-forma_types" data-search="forma_types.h types structures enum macros"><h3><code>forma_types.h</code></h3>
+<pre><code>typedef struct {
+	bool value;
+	bool set;
+} FormaBool;</code></pre>
+<pre><code>typedef struct {
+	float value;
+	bool set;
+} FormaFloat;</code></pre>
+<pre><code>typedef struct {
+	float value;
+	bool set;
+} FormaMetric;</code></pre>
+<pre><code>typedef struct {
+	uint8_t r;
+	uint8_t g;
+	uint8_t b;
+	uint8_t a;
+	bool set;
+} FormaColor;</code></pre>
+<pre><code>typedef enum {
+	FORMA_TEXT_OVERFLOW_UNSET,
+	FORMA_TEXT_OVERFLOW_CLIP,
+	FORMA_TEXT_OVERFLOW_ELLIPSIS,
+	FORMA_TEXT_OVERFLOW_WRAP,
+	FORMA_TEXT_OVERFLOW_VISIBLE
+} FormaTextOverflow;</code></pre>
+<pre><code>typedef enum {
+	FORMA_SIZE_AUTO,
+	FORMA_SIZE_FILL,
+	FORMA_SIZE_FIXED
+} FormaSizeMode;</code></pre>
+<pre><code>typedef struct {
+	FormaSizeMode mode;
+	float value;
+	bool set;
+} FormaSize;</code></pre>
+<pre><code>typedef struct {
+	FormaSize width;
+	FormaSize height;
+} FormaLayout;</code></pre>
+</article>
+                </section>

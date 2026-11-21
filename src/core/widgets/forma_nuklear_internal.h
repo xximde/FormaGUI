@@ -69,8 +69,8 @@ static inline float forma_nuklear_scroll_extent_limit(const struct nk_context *n
  */
 static inline bool forma_nuklear_group_begin(struct nk_context *nk, const char *name,
 	nk_uint *native_offset_x, nk_uint *native_offset_y,
-	FormaColor background, float radius, float padding) {
-	bool padding_pushed = nk_style_push_vec2(nk, &nk->style.window.group_padding, nk_vec2(padding, padding));
+	FormaColor background, float radius, float padding_x, float padding_y) {
+	bool padding_pushed = nk_style_push_vec2(nk, &nk->style.window.group_padding, nk_vec2(padding_x, padding_y));
 
 	unsigned floats = 0, items = 0;
 	floats += nk_style_push_float(nk, &nk->style.window.group_border, 0.0f);
@@ -93,13 +93,13 @@ static inline bool forma_nuklear_group_begin(struct nk_context *nk, const char *
  * конфигурационные стеки свободны, поэтому глубина вложенности их
  * не расходует.
  */
-static inline void forma_nuklear_group_end(struct nk_context *nk, float padding, bool *layout_space_open) {
+static inline void forma_nuklear_group_end(struct nk_context *nk, float padding_x, float padding_y, bool *layout_space_open) {
 	if (*layout_space_open) {
 		nk_layout_space_end(nk);
 		*layout_space_open = false;
 	}
 
-	bool padding_pushed = nk_style_push_vec2(nk, &nk->style.window.group_padding, nk_vec2(padding, padding));
+	bool padding_pushed = nk_style_push_vec2(nk, &nk->style.window.group_padding, nk_vec2(padding_x, padding_y));
 
 	nk_group_end(nk);
 

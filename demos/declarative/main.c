@@ -83,7 +83,7 @@ static FormaUIResult card_build(FormaWidget *parent, void *userdata) {
 	return forma_ui_add(parent, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(8.0f), .spacing = forma_metric(2.0f),
+			.padding = forma_padding(8.0f), .spacing = forma_spacing(2.0f),
 			.background = C_PANEL, .radius = forma_metric(6.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = g_card_titles[index], .text_color = C_MUT,
@@ -171,7 +171,7 @@ static void apply_add_block(void) {
 	FormaUIResult r = forma_ui_add(g_app.host, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fixed(26.0f),
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.padding = forma_metric(6.0f), .spacing = forma_metric(0.0f),
+			.padding = forma_padding(6.0f), .spacing = forma_spacing(0.0f),
 			.background = C_ACCENT, .radius = forma_metric(4.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(.text = g_app.block_bufs[i], .text_color = C_TEXT))));
@@ -253,7 +253,7 @@ static bool build_ui(void) {
 	FormaUIResult r = forma_ui_build(g_app.window, FUI_BOX(
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(10.0f), .spacing = forma_metric(8.0f),
+			.padding = forma_padding(10.0f), .spacing = forma_spacing(8.0f),
 			.background = C_WINDOW,
 		.out = &g_app.root,
 		.children = FUI_CHILDREN(
@@ -261,7 +261,7 @@ static bool build_ui(void) {
 			FUI_BOX(
 					.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
 					.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-					.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f),
+					.padding = forma_padding(0.0f), .spacing = forma_spacing(8.0f),
 				.children = FUI_CHILDREN(
 					FUI_LABEL(
 						.text = "FormaGUI - Declarative UI", .text_color = C_TEXT),
@@ -275,7 +275,7 @@ static bool build_ui(void) {
 			FUI_BOX(
 					.width = forma_size_fill(), .height = forma_size_fixed(64.0f),
 					.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-					.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f),
+					.padding = forma_padding(0.0f), .spacing = forma_spacing(8.0f),
 				.children = FUI_CHILDREN(
 					FUI_COMPONENT(&g_cards[0]),
 					FUI_COMPONENT(&g_cards[1]),
@@ -284,7 +284,7 @@ static bool build_ui(void) {
 			FUI_BOX(
 					.width = forma_size_fill(), .height = forma_size_fixed(26.0f),
 					.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-					.padding = forma_metric(0.0f), .spacing = forma_metric(12.0f),
+					.padding = forma_padding(0.0f), .spacing = forma_spacing(12.0f),
 				.children = FUI_CHILDREN(
 					FUI_CHECKBOX(
 						.checked = forma_bool(true),
@@ -310,7 +310,7 @@ static bool build_ui(void) {
 			FUI_BOX(
 					.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
 					.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-					.padding = forma_metric(0.0f), .spacing = forma_metric(8.0f),
+					.padding = forma_padding(0.0f), .spacing = forma_spacing(8.0f),
 				.children = FUI_CHILDREN(
 					FUI_BUTTON(
 						.text = "Add block", .width = forma_size_fill(),
@@ -334,7 +334,7 @@ static bool build_ui(void) {
 			FUI_BOX(
 					.width = forma_size_fill(), .height = forma_size_fixed(90.0f),
 					.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-					.padding = forma_metric(4.0f), .spacing = forma_metric(4.0f),
+					.padding = forma_padding(4.0f), .spacing = forma_spacing(4.0f),
 					.background = C_PANEL, .radius = forma_metric(6.0f),
 				.out = &g_app.host),
 			/* RecyclerView: декларативный узел, шаблон регистрируется обычно */
@@ -354,7 +354,7 @@ static void open_popup(void) {
 		FUI_BOX(
 				.width = forma_size_fill(), .height = forma_size_fill(),
 				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-				.padding = forma_metric(10.0f), .spacing = forma_metric(8.0f),
+				.padding = forma_padding(10.0f), .spacing = forma_spacing(8.0f),
 			.children = FUI_CHILDREN(
 				FUI_LABEL(
 					.text = g_app.popup_label_buf, .text_color = C_TEXT),

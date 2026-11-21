@@ -255,7 +255,7 @@ static const FormaBoxConfig *sweep_box_cfg(void) {
 	if (!init) {
 		cfg = *forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f));
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 		init = true;
 	}
 	return &cfg;
@@ -365,7 +365,7 @@ static FormaWidget *sweep_recycler_create(unsigned template_id, void *userdata) 
 	(void)userdata;
 	return forma_box_create(g_sweep_window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(24.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
 
@@ -456,7 +456,7 @@ static const FormaUINode *sweep_ui_root(void) {
 		box_cfg = (FormaUIBoxNode){
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)};
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)};
 		for (size_t i = 0; i < UI_LABELS; i++) {
 			labels[i].kind = FORMA_UI_LABEL;
 			labels[i].label = &label_cfg;

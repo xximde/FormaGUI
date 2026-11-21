@@ -48,8 +48,8 @@ static FormaWidget *row_create(unsigned template_id, void *userdata)
 	(void)template_id; (void)userdata;
 	return forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.spacing = forma_metric(10.0f),
-		.padding = forma_metric(6.0f)));
+		.spacing = forma_spacing(10.0f),
+		.padding = forma_padding(6.0f)));
 }
 
 static void row_fill(FormaWidget *root, unsigned template_id, void *userdata)
@@ -214,7 +214,7 @@ FormaWidget *fs_activity_build(FormaWidget *host)
 	s.root = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(16.0f), .spacing = forma_metric(12.0f)));
+		.padding = forma_padding(16.0f), .spacing = forma_spacing(12.0f)));
 	if (!s.root || !forma_widget_add(host, s.root)) return NULL;
 
 	FormaWidget *head = fs_box(s.root, FORMA_BOX_HORIZONTAL, 10.0f);
@@ -244,7 +244,7 @@ FormaWidget *fs_activity_build(FormaWidget *host)
 	s.list_card = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.spacing = forma_metric(8.0f)));
+		.spacing = forma_spacing(8.0f)));
 	if (!s.list_card || !forma_widget_add(s.root, s.list_card)) return NULL;
 
 	s.empty_label = forma_label_create(g_app.win, forma_label_config(
@@ -281,7 +281,7 @@ void fs_activity_apply_theme(void)
 	const FsTheme *t = fs_theme();
 	float r = fs_corner();
 
-	forma_box_set(s.root, forma_box_config(.padding = forma_metric(16.0f)));
+	forma_box_set(s.root, forma_box_config(.padding = forma_padding(16.0f)));
 	forma_label_set(s.head_title, forma_label_config(.text_color = t->text_bright));
 	forma_recycler_set(s.recycler, forma_recycler_config(
 		.background = t->panel, .radius = forma_metric(r + 2.0f)));

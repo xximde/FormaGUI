@@ -78,7 +78,7 @@ static int test_slider_keyboard(void) {
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *slider = forma_slider_create(window, forma_slider_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
@@ -173,7 +173,7 @@ static int test_tab_reaches_spinner(void) {
 	if (!window) return 20;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
 		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f),
@@ -217,7 +217,7 @@ static int test_button_activation_after_widgets(void) {
 	if (!window) return 30;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
 		.text = "go", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
@@ -253,7 +253,7 @@ static int test_multiline_tab_policy(void) {
 	if (!window) return 40;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *multiline = forma_input_create(window, forma_input_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(80.0f),

@@ -44,8 +44,8 @@ static bool build_titlebar(FormaWidget *root)
 	FormaWidget *row = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_auto(),
-		.spacing = forma_metric(10.0f),
-		.padding = forma_metric(8.0f)));
+		.spacing = forma_spacing(10.0f),
+		.padding = forma_padding(8.0f)));
 	if (!row || !forma_widget_add(s.bar, row)) return false;
 
 	/* логотип: акцентный квадрат с ядром */
@@ -135,7 +135,7 @@ static bool build_sidebar(FormaWidget *body)
 	s.sidebar = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fixed(214.0f), .height = forma_size_fill(),
-		.padding = forma_metric(12.0f), .spacing = forma_metric(6.0f),
+		.padding = forma_padding(12.0f), .spacing = forma_spacing(6.0f),
 		.background = t->sidebar));
 	if (!s.sidebar || !forma_widget_add(body, s.sidebar)) return false;
 
@@ -147,7 +147,7 @@ static bool build_sidebar(FormaWidget *body)
 		FormaWidget *row = forma_box_create(g_app.win, forma_box_config(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 			.width = forma_size_fill(), .height = forma_size_fixed(38.0f),
-			.spacing = forma_metric(6.0f)));
+			.spacing = forma_spacing(6.0f)));
 		if (!row || !forma_widget_add(s.sidebar, row)) return false;
 
 		nr->button = forma_button_create(g_app.win, forma_button_config(

@@ -47,7 +47,7 @@ static bool forma_test_bounds(FormaWidget *widget, FormaRect *out) {
 static FormaWidget *forma_test_vroot(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	return root;
@@ -178,7 +178,7 @@ static int test_nested_box_auto_height(void) {
 	/* Вложенный Box: FIXED ширина 200, AUTO высота; WRAP-метка внутри. */
 	FormaWidget *nested = forma_box_create(window, forma_box_config(
 		.width = forma_size_fixed(200.0f), .height = forma_size_auto(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
 		.text = g_long_text, .width = forma_size_fill(), .height = forma_size_auto(),
@@ -221,7 +221,7 @@ static int test_float_auto_height(void) {
 
 	FormaWidget *floating = forma_float_create(window, forma_float_config(
 		.width = forma_size_fixed(250.0f), .height = forma_size_auto(),
-		.padding = forma_metric(0.0f)
+		.padding = forma_padding(0.0f)
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
 		.text = g_long_text, .width = forma_size_fill(), .height = forma_size_auto(),

@@ -167,7 +167,7 @@ static int test_wheel_scrolls_edit(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
 		.width = forma_size_fixed(INPUT_W), .height = forma_size_fixed(INPUT_H),
@@ -222,7 +222,7 @@ static int test_no_double_wheel(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
@@ -279,7 +279,7 @@ static int test_hidden_without_overflow(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
 		.width = forma_size_fixed(INPUT_W), .height = forma_size_fixed(INPUT_H),
@@ -321,7 +321,7 @@ static int test_caret_autoscroll(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
 		.width = forma_size_fixed(INPUT_W), .height = forma_size_fixed(INPUT_H),

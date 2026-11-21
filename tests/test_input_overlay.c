@@ -98,7 +98,7 @@ static FormaWindow *forma_test_window(const char *title) {
 static bool forma_test_setup(FormaWindow *window, FormaWidget **inputs) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(10.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(10.0f)
 	));
 	if (!root) return false;
 	if (!forma_window_set_root(window, root)) return false;

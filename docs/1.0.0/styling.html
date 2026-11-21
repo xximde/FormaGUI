@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Цвета, шрифты, изображения, эффекты">
+    <title>Стилизация и графика — FormaGUI v1.0.0</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="../shared/css/site.css?v=248cff46">
+</head>
+<body data-page="styling.html" data-version="1.0.0" data-asset-highlight="50f134be">
+    <a class="skip-link" href="#page-content">Перейти к содержимому</a>
+    <header class="topbar">
+        <span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>
+        <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        <select class="version-select" id="version-select" aria-label="Версия документации"><option value="dev">Development</option><option value="1.0.0" selected>v1.0.0</option></select>
+        <span class="version-badge" data-stable="true">FormaGUI v1.0.0 — Stable</span>
+        <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
+            <span class="search-trigger-label">Поиск по документации</span>
+            <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </button>
+        <span class="topbar-actions">
+            <button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button>
+            <button class="icon-button" id="nav-toggle" type="button" aria-pressed="false" title="Скрыть боковое меню">Свернуть</button>
+            <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+        </span>
+    </header>
+    <div class="shell">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+<nav class="sidebar-nav" aria-label="Основная навигация">
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g0" type="button" aria-expanded="true" aria-controls="nav-list-0">Руководство</button>
+                <ul class="nav-list" id="nav-list-0">
+                    <li><a href="index.html">Обзор</a></li>
+                    <li><a href="getting-started.html">Начало работы</a></li>
+                    <li><a href="window.html">Окно</a></li>
+                    <li><a href="layout.html">Компоновка и размеры</a></li>
+                    <li><a href="containers.html">Вложенные контейнеры</a></li>
+                    <li><a href="widgets.html">Виджеты</a></li>
+                    <li><a href="declarative.html">Декларативный UI</a></li>
+                    <li><a href="events.html">События и ввод</a></li>
+                    <li><a href="styling.html" class="active" aria-current="page">Стилизация и графика</a></li>
+                    <li><a href="screens-overlays.html">Экраны и overlay</a></li>
+                    <li><a href="desktop.html">Интеграция с ОС</a></li>
+                    <li><a href="resources-lifecycle.html">Владение и жизненный цикл</a></li>
+                    <li><a href="examples.html">Примеры</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g1" type="button" aria-expanded="true" aria-controls="nav-list-1">Виджеты</button>
+                <ul class="nav-list" id="nav-list-1">
+                    <li><a href="widget-label.html">Label</a></li>
+                    <li><a href="widget-button.html">Button</a></li>
+                    <li><a href="widget-checkbox.html">Checkbox</a></li>
+                    <li><a href="widget-switch.html">Switch</a></li>
+                    <li><a href="widget-slider.html">Slider</a></li>
+                    <li><a href="widget-spinner.html">Spinner</a></li>
+                    <li><a href="widget-input.html">Input</a></li>
+                    <li><a href="widget-progress.html">Progress</a></li>
+                    <li><a href="widget-separator.html">Separator</a></li>
+                    <li><a href="widget-image.html">Image</a></li>
+                    <li><a href="widget-recycler.html">RecyclerView</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g2" type="button" aria-expanded="true" aria-controls="nav-list-2">Устройство</button>
+                <ul class="nav-list" id="nav-list-2">
+                    <li><a href="architecture.html">Архитектура</a></li>
+                    <li><a href="internals.html">Сборка и внутренности</a></li>
+                    <li><a href="known-issues.html">Известные проблемы</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g3" type="button" aria-expanded="true" aria-controls="nav-list-3">Справочник</button>
+                <ul class="nav-list" id="nav-list-3">
+                    <li><a href="configurations.html">Конфигурации</a></li>
+                    <li><a href="api.html">API: обзор</a></li>
+                    <li><a href="api-types.html">API: типы</a></li>
+                    <li><a href="api-values.html">API: значения</a></li>
+                    <li><a href="api-window.html">API: окно</a></li>
+                    <li><a href="api-widget.html">API: виджеты</a></li>
+                    <li><a href="api-containers.html">API: контейнеры</a></li>
+                    <li><a href="api-controls-basic.html">API: базовые контролы</a></li>
+                    <li><a href="api-controls-input.html">API: ввод и значения</a></li>
+                    <li><a href="api-media.html">API: шрифты и изображения</a></li>
+                    <li><a href="api-screens.html">API: экраны и Popup</a></li>
+                    <li><a href="api-declarative.html">API: декларативный UI</a></li>
+                    <li><a href="api-recycler.html">API: RecyclerView</a></li>
+                    <li><a href="api-system.html">API: система и ОС</a></li>
+                </ul>
+            </div>
+            </nav>
+        </aside>
+        <main id="main">
+            <div class="content" id="page-content" tabindex="-1">
+<section id="styling" data-search="стилизация стили цвет шрифт изображения эффекты blur тема appearance">
+<h2 id="styling-title">Styling &amp; Graphics</h2>
+<p>Внешний вид виджетов задаётся двумя путями: полями конфигурации при создании (цвета, отступы, скругления — <a href="configurations.html#common-rules">правила конфигураций</a>) и императивными setter'ами после создания. Тема как глобальный объект в FormaGUI отсутствует: приложение задаёт дефолтный цвет фона окна через <code>root_color</code> и собственные цвета каждому виджету. Детали реализации рендеринга (Nuklear, OpenGL, атлас) вынесены в <a href="architecture.html">Архитектуру</a>.</p>
+</section>
+<section id="styling-colors" data-search="цвет FormaColor forma_rgb rgba прозрачность background">
+<h2 id="styling-colors-title">Цвета</h2>
+<p>Все цвета — <code>FormaColor</code> (RGBA, 8 бит на канал) с конструкторами <code>forma_rgb()</code> и <code>forma_rgba()</code>. Обёртка <code>set</code> отличает «цвет не задан» от «чёрный»: поля вида <code>background</code>/<code>text_color</code> в конфигурациях и <code>FormaBool</code>-обёртки подчиняются <a href="configurations.html#optional-values">семантике set-флагов</a> — нулевая структура означает «не менять», а не прозрачность.</p>
+<p>Фон и скругление любого виджета — <a href="api-widget.html#forma_widget_set_background">forma_widget_set_background</a>, <a href="api-widget.html#forma_widget_clear_background">forma_widget_clear_background</a>, <a href="api-widget.html#forma_widget_set_radius">forma_widget_set_radius</a>; у Box и Float есть собственные <code>background</code>/<code>radius</code> в конфигурациях. Фон корневой области окна — <code>root_color</code> в <a href="window.html#window-config">FormaWindowConfig</a> (по умолчанию тёмный: <code>forma_rgb(24, 24, 24)</code>).</p>
+<pre><code>forma_widget_set_background(panel, forma_rgba(30, 34, 40, 220));
+forma_widget_set_radius(panel, 12.0f);</code></pre>
+</section>
+<section id="styling-fonts" data-search="шрифт font forma_font_load load_many atlas glyphs размер">
+<h2 id="styling-fonts-title">Шрифты</h2>
+<p>Шрифт — <code>FormaFont</code>, принадлежит окну. <a href="api-media.html#forma_font_load">forma_font_load</a> загружает TTF с текстовым набором глифов, <a href="api-media.html#forma_font_load_glyphs">forma_font_load_glyphs</a> позволяет выбрать набор: <code>FORMA_FONT_GLYPHS_TEXT</code> (текст) или <code>FORMA_FONT_GLYPHS_ICONS</code> (текст + icon-диапазоны). Размер задаётся в логических GUI-пикселях и масштабируется с DPI; глифы запекаются в атлас окна, который перестраивается при добавлении и удалении шрифтов.</p>
+<p>Дефолтный шрифт текста окна — <a href="api-window.html#forma_window_set_font">forma_window_set_font</a> (<code>NULL</code> возвращает встроенный). Отдельному виджету назначается собственный шрифт — <a href="api-widget.html#forma_widget_set_font">forma_widget_set_font</a> (шрифт чужого окна отклоняется; в декларативном слое то же делает свойство <a href="declarative.html#properties">.font</a>).</p>
+<p>Для пакета шрифтов используйте <a href="api-media.html#forma_font_load_many">forma_font_load_many</a>: атлас перестраивается один раз на весь пакет. Загрузка транзакционна: при ошибке ни один шрифт пакета не остаётся зарегистрированным, ранее загруженные шрифты окна сохраняются. <a href="api-media.html#forma_font_destroy">forma_font_destroy</a> удаляет шрифт и пересобирает атлас; отказ пересборки (например, недоступный файл шрифта) не удерживает шрифт — он удаляется логически, действующий атлас остаётся прежним.</p>
+<pre><code>static int setup_fonts(void) {
+    FormaFont *ui_font = forma_font_load(window, "fonts/app.ttf", 16.0f);
+    FormaFont *icons = forma_font_load_glyphs(window, "fonts/icons.ttf", 14.0f,
+                                              FORMA_FONT_GLYPHS_ICONS);
+    if (!ui_font || !icons || !forma_window_set_font(window, ui_font)) {
+        forma_window_destroy(window);
+        return 1;
+    }
+    return 0;
+}</code></pre>
+</section>
+<section id="styling-images" data-search="изображение image forma_image_load fit contain cover регион crop">
+<h2 id="styling-images-title">Изображения</h2>
+<p><a href="api-media.html#forma_image_load">forma_image_load</a> декодирует файл средствами stb_image (PNG, JPEG, BMP и другие растровые форматы) в <code>FormaImage</code>, принадлежащий окну; размеры — <a href="api-media.html#forma_image_get_width">forma_image_get_width</a>/<a href="api-media.html#forma_image_get_height">forma_image_get_height</a>. Изображение отображает виджет Image: в конфигурации задаются <code>source</code>, масштабирование <code>FormaImageFit</code> (FILL, CONTAIN, COVER, NONE, SCALE_DOWN), выравнивание по горизонтали и вертикали и необязательный <code>region</code> — кроп прямоугольником (<code>forma_image_region(x, y, w, h)</code>).</p>
+<p>Смена источника и параметров — <a href="api-media.html#forma_image_set">forma_image_set</a> (атомарно, поля без <code>set</code> не меняются); снятие источника — <a href="api-media.html#forma_image_clear_source">forma_image_clear_source</a>. Освобождение — <a href="api-media.html#forma_image_destroy">forma_image_destroy</a>; неиспользованные изображения окно освободит при уничтожении.</p>
+<pre><code>FormaImage *logo = forma_image_load(window, "assets/logo.png");
+FormaWidget *picture = forma_image_create(window, forma_image_config(
+    .source = logo,
+    .fit = FORMA_IMAGE_FIT_CONTAIN,
+    .width = forma_size_fixed(96.0f),
+    .height = forma_size_fixed(96.0f)
+));</code></pre>
+<p>Время жизни и правила работы с ресурсами внутри кадра — <a href="resources-lifecycle.html#resources-title">ресурсы и жизненный цикл</a>.</p>
+</section>
+<section id="styling-effects" data-search="эффекты blur размытие gauss backdrop FormaEffects">
+<h2 id="styling-effects-title">Эффекты</h2>
+<p>Эффект в текущей версии один — <code>FORMA_EFFECT_GAUSS_BACKDROP</code>: гауссово размытие уже нарисованного фона в прямоугольнике виджета. Поле <code>effects</code> принимают только Box, Float, Label и Button; список содержит не более одного эффекта.</p>
+<ul>
+<li>Размытая область ровно равна слоту виджета: даже максимальный радиус не затрагивает соседей за пределами слота. У Box это внешние границы целиком, включая собственный padding.</li>
+<li>Радиус — в логических пикселях, диапазон <code>0…64</code> (<code>FORMA_GAUSS_BACKDROP_MAX_RADIUS</code>); <code>radius</code> обязан быть задан — <code>set == false</code> отклоняет всю конфигурацию.</li>
+<li>Нулевой радиус и «эффекта нет» неразличимы при чтении: <code>get</code> возвращает <code>count == 0</code> в обоих случаях.</li>
+<li>Недопустимое значение ничего не меняет: проверка выполняется до записи — частичный <code>set</code> с плохим радиусом оставляет и эффекты, и остальные поля нетронутыми.</li>
+</ul>
+<p>Задать: <code>forma_effects(forma_effect_gauss_backdrop(forma_metric(20.0f)))</code> — макрос строит временный массив, create/set копируют значения. Снять: <code>forma_effects_clear()</code> или <code>set</code> без поля effects. Детальная семантика — <a href="configurations.html#effects">Эффекты в справочнике конфигураций</a>.</p>
+<pre><code>static void apply_card_effect(FormaWidget *card) {
+    forma_box_set(card, forma_box_config(
+        .effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(20.0f)))
+    ));
+}</code></pre>
+</section>
+<section id="styling-widgets" data-search="скругление radius отступы padding вид внешний виджета">
+<h3 id="styling-widgets-title">Внешний вид конкретных виджетов</h3>
+<p>У каждого виджета есть собственные поля вида (цвета состояний, рамки, отступы) — они описаны на страницах виджетов и в <a href="configurations.html#config-index">справочнике конфигураций</a>. Динамическое изменение любого поля — соответствующий <code>*_set(widget, config)</code>: он применяет только поля с выставленными set-флагами, остальное не трогает.</p>
+<p>См. также: <a href="widgets.html#property-update">изменение свойств виджетов</a>, <a href="examples.html">примеры</a>.</p>
+</section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="events.html">&larr; События и ввод</a><a class="pager-link next" href="screens-overlays.html">Экраны и overlay &rarr;</a></nav>
+            </div>
+            <footer>Документация FormaGUI v1.0.0 · локальная версия без сетевых зависимостей.</footer>
+        </main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <div class="search-modal" id="search-modal" hidden>
+        <div class="search-backdrop" data-search-close></div>
+        <div class="search-panel" role="dialog" aria-modal="true" aria-label="Глобальный поиск">
+            <div class="search-bar">
+                <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…" autocomplete="off" spellcheck="false">
+                <button class="icon-button" type="button" data-search-close aria-label="Закрыть поиск">Esc</button>
+            </div>
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div class="search-results" id="search-results"></div>
+        </div>
+    </div>
+    <script src="../shared/js/theme.js?v=32d1132b"></script>
+    <script src="../versions-data.js?v=ab2fc140"></script>
+    <script src="search-index.js?v=26520232"></script>
+    <script src="api-anchors.js?v=feef1112"></script>
+    <script src="../app.js?v=3c07bd85"></script>
+</body>
+</html>

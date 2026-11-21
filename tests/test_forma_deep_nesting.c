@@ -49,14 +49,14 @@ int main(int argc, char **argv) {
 			container = forma_float_create(window, forma_float_config(
 				.width = forma_size_fill(),
 				.height = forma_size_fill(),
-				.padding = forma_metric(2.0f),
+				.padding = forma_padding(2.0f),
 				.scrollable = scrollable
 			));
 		} else {
 			container = forma_box_create(window, forma_box_config(
 				.width = forma_size_fill(),
 				.height = forma_size_fill(),
-				.padding = forma_metric(2.0f),
+				.padding = forma_padding(2.0f),
 				.scrollable = scrollable
 			));
 		}

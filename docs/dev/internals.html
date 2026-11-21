@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Слои тестов, раскладка и прокрутка изнутри">
+    <title>Сборка и внутренности — FormaGUI Development</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="../shared/css/site.css?v=248cff46">
+</head>
+<body data-page="internals.html" data-version="dev" data-asset-highlight="50f134be">
+    <a class="skip-link" href="#page-content">Перейти к содержимому</a>
+    <header class="topbar">
+        <span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>
+        <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        <select class="version-select" id="version-select" aria-label="Версия документации"><option value="dev" selected>Development</option><option value="1.0.0">v1.0.0</option></select>
+        <span class="version-badge" data-stable="false">Development — unstable API</span>
+        <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
+            <span class="search-trigger-label">Поиск по документации</span>
+            <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </button>
+        <span class="topbar-actions">
+            <button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button>
+            <button class="icon-button" id="nav-toggle" type="button" aria-pressed="false" title="Скрыть боковое меню">Свернуть</button>
+            <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+        </span>
+    </header>
+    <div class="shell">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+<nav class="sidebar-nav" aria-label="Основная навигация">
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g0" type="button" aria-expanded="true" aria-controls="nav-list-0">Руководство</button>
+                <ul class="nav-list" id="nav-list-0">
+                    <li><a href="index.html">Обзор</a></li>
+                    <li><a href="getting-started.html">Начало работы</a></li>
+                    <li><a href="window.html">Окно</a></li>
+                    <li><a href="layout.html">Компоновка и размеры</a></li>
+                    <li><a href="containers.html">Вложенные контейнеры</a></li>
+                    <li><a href="widgets.html">Виджеты</a></li>
+                    <li><a href="declarative.html">Декларативный UI</a></li>
+                    <li><a href="events.html">События и ввод</a></li>
+                    <li><a href="styling.html">Стилизация и графика</a></li>
+                    <li><a href="screens-overlays.html">Экраны и overlay</a></li>
+                    <li><a href="desktop.html">Интеграция с ОС</a></li>
+                    <li><a href="resources-lifecycle.html">Владение и жизненный цикл</a></li>
+                    <li><a href="examples.html">Примеры</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g1" type="button" aria-expanded="true" aria-controls="nav-list-1">Виджеты</button>
+                <ul class="nav-list" id="nav-list-1">
+                    <li><a href="widget-label.html">Label</a></li>
+                    <li><a href="widget-button.html">Button</a></li>
+                    <li><a href="widget-checkbox.html">Checkbox</a></li>
+                    <li><a href="widget-switch.html">Switch</a></li>
+                    <li><a href="widget-slider.html">Slider</a></li>
+                    <li><a href="widget-spinner.html">Spinner</a></li>
+                    <li><a href="widget-input.html">Input</a></li>
+                    <li><a href="widget-progress.html">Progress</a></li>
+                    <li><a href="widget-separator.html">Separator</a></li>
+                    <li><a href="widget-image.html">Image</a></li>
+                    <li><a href="widget-recycler.html">RecyclerView</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g2" type="button" aria-expanded="true" aria-controls="nav-list-2">Устройство</button>
+                <ul class="nav-list" id="nav-list-2">
+                    <li><a href="architecture.html">Архитектура</a></li>
+                    <li><a href="internals.html" class="active" aria-current="page">Сборка и внутренности</a></li>
+                    <li><a href="known-issues.html">Известные проблемы</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g3" type="button" aria-expanded="true" aria-controls="nav-list-3">Справочник</button>
+                <ul class="nav-list" id="nav-list-3">
+                    <li><a href="configurations.html">Конфигурации</a></li>
+                    <li><a href="api.html">API: обзор</a></li>
+                    <li><a href="api-types.html">API: типы</a></li>
+                    <li><a href="api-values.html">API: значения</a></li>
+                    <li><a href="api-window.html">API: окно</a></li>
+                    <li><a href="api-widget.html">API: виджеты</a></li>
+                    <li><a href="api-containers.html">API: контейнеры</a></li>
+                    <li><a href="api-controls-basic.html">API: базовые контролы</a></li>
+                    <li><a href="api-controls-input.html">API: ввод и значения</a></li>
+                    <li><a href="api-media.html">API: шрифты и изображения</a></li>
+                    <li><a href="api-screens.html">API: экраны и Popup</a></li>
+                    <li><a href="api-declarative.html">API: декларативный UI</a></li>
+                    <li><a href="api-recycler.html">API: RecyclerView</a></li>
+                    <li><a href="api-system.html">API: система и ОС</a></li>
+                    <li><a href="api-diagnostics.html">API: диагностика</a></li>
+                </ul>
+            </div>
+            </nav>
+        </aside>
+        <main id="main">
+            <div class="content" id="page-content" tabindex="-1">
+<section id="internals" data-search="internals внутренности сборка тесты white-box oom audit-gates">
+            <h2 id="internals-title">Сборка и тестирование изнутри</h2>
+            <p>Эта страница собирает механику, которая не нужна для использования FormaGUI, но полезна при отладке, профилировании и работе над самой библиотекой. Номера строк вида <code>forma_*.c:NNN</code> относятся к текущему состоянию исходников и проверяются при сборке документации.</p>
+            <h3 id="internals-build-list">Список исходников</h3>
+            <p>Все 43 translate units библиотеки перечислены явно в <code>FORMA_LIBRARY_SOURCES</code> корневого <code>CMakeLists.txt</code>, без glob-поиска: новый <code>.c</code>-файл не попадает в сборку, пока не добавлен в список. Демонстрационный <code>demos/basic/main.c</code> собирается отдельной целью.</p>
+            <h3 id="internals-tests">Слои тестов</h3>
+            <p><code>ctest --preset &lt;preset&gt;</code> прогоняет пять слоёв:</p>
+            <ul>
+                <li>чёрно-ящичные <code>tests/test_*.c</code> — линкуются с <code>FormaGUI::Shared</code>, видят только публичный API;</li>
+                <li>бело-ящичные тесты — компилируют исходники библиотеки внутри <code>tests/</code> со статической инструментированной сборкой, поэтому могут вызывать внутренние символы;</li>
+                <li>интеграционный <code>static_smoke</code> — собирает потребительский проект против <code>FormaGUI::Static</code>;</li>
+                <li>два Nuklear audit-гейта — <code>test_font_atlas_overflow</code> и <code>test_style_stack_stress</code> в режимах <code>new-static</code>/<code>new-scroll</code>;</li>
+                <li>Python-раннеры OOM-сценариев <code>tests/run_oom_tests.py</code> и <code>tests/run_nuklear_tests.py</code> (при отсутствии Python пропускаются); подробные отчёты пишутся в <code>tests/*_results.txt</code>.</li>
+            </ul>
+            <p>Глубина вложенности контейнеров ограничена ёмкостью стилей-стеков Nuklear и проверяется тестом <code>tests/test_forma_deep_nesting.c</code> на 48 уровнях.</p>
+        </section>
+        <section id="internals-layout" data-search="internals раскладка прокрутка nuklear slot клип padding колесо кэш измерения стек стилей оси">
+            <h2 id="internals-layout-title">Раскладка, прокрутка и Nuklear изнутри</h2>
+            <p>Механика раскладки и прокрутки опирается на внутренние представления Nuklear. Подробности о времени жизни объектов — в <a href="resources-lifecycle.html#lifecycle-internals">технических деталях владения</a>; об архитектуре в целом — в <a href="architecture.html">Устройстве библиотеки</a>.</p>
+            <details>
+                <summary>Как выделенный прямоугольник становится slot'ом виджета</summary>
+                <p>Каждый контейнер открывает группу Nuklear через helper <code>forma_nuklear_group_begin</code> — всегда <code>nk_group_scrolled_offset_begin</code> с <code>NK_WINDOW_NO_SCROLLBAR</code> (<code>forma_nuklear_internal.h:70-86</code>) — и внутри неё пространство координат (<code>nk_layout_space_begin</code> с типом <code>NK_STATIC</code>), где на каждого ребёнка публикуется прямоугольник (<code>nk_layout_space_push</code>). Прямоугольник сохраняется как <code>layout-&gt;row.item</code> (<code>nuklear.h:22902</code>) и потребляется следующим виджетом (<code>nuklear.h:23105-23115</code>): итог равен началу внутренней области группы плюс координаты rectangle минус текущие смещения прокрутки. Отсюда и определение «внутренней области» в координатах Box и Float.</p>
+                <p>Сам контейнер получает свой slot от родителя до начала собственного layout: <code>nk_group_scrolled_offset_begin</code> вызывает <code>nk_panel_alloc_space</code>, который забирает прямоугольник, опубликованный родителем для этого ребёнка (<code>nuklear.h:23557</code>; определение — <code>nuklear.h:23149</code>). Поэтому вложенность — это цепочка «родитель выдал область → ребёнок поделил её внутри себя», а не взаимное согласование размеров.</p>
+            </details>
+            <details>
+                <summary>Почему вертикальный padding не участвует в клипе</summary>
+                <p>В <code>nk_panel_begin</code> padding группы применяется только к X: <code>bounds.x += panel_padding.x</code>, <code>bounds.w -= 2*panel_padding.x</code> (<code>nuklear.h:20535-20536</code>). Клип устанавливается равным этим <code>bounds</code>, пересечённым с клипом родителя (<code>nuklear.h:20687-20693</code>). Вертикальный отступ при этом выражается не в клипе, а в начальном <code>row.height = panel_padding.y</code> (<code>nuklear.h:20552</code>): первая строка сдвигает <code>at_y</code> на величину padding, и с неё начинается пространство координат детей. FormaGUI из полученной <code>bounds.h</code> дополнительно вычитает <code>top + bottom</code> сам (<code>forma_box.c:632-633</code>, <code>forma_float.c:287-288</code>), поэтому итоговая «доступная высота» меньше видимой области ровно на сумму вертикальных сторон. Вычеты scrollbar_size/footer в <code>nk_panel_begin</code> для групп FormaGUI не срабатывают: группы всегда открываются с <code>NK_WINDOW_NO_SCROLLBAR</code> (<code>forma_nuklear_internal.h:80</code>).</p>
+            </details>
+            <details>
+                <summary>Формула диапазона прокрутки</summary>
+                <p>Диапазон считает scroll-подсистема FormaGUI, а не Nuklear: <code>scroll_max = max(0, content − viewport)</code> по каждой оси (<code>forma_scroll.c:42-45</code>). Viewport — доступная область контейнера: по ширине — bounds группы + 2·min − left − right минус резерв вертикальной полосы, по высоте — bounds минус top + bottom и резерв горизонтальной полосы (<code>forma_box.c:624-646</code>, <code>forma_float.c:284-302</code>); резерв берётся по флагам полос прошлого кадра (<code>forma_scrollbar.c:273-286</code>). Содержимое по вертикали — разрешённые размеры детей с подъёмом до доступной области (Box: <code>forma_box.c:653-671</code>); по горизонтали — края детей в layout space (<code>forma_box.c:770-775</code>, <code>forma_float.c:365-370</code>). Если содержимое не больше viewport, максимум равен нулю и полоса не появляется; смещение жёстко клампится в <code>[0, scroll_max]</code> (<code>forma_scroll.c:15-20</code>, <code>forma_scroll.c:61-65</code>).</p>
+                <p>Горизонтальная полоса — полноценная часть подсистемы: track и бегунок по X рисуются FormaGUI поверх содержимого (<code>forma_scrollbar.c:244-270</code>), а резерв под неё снимается с высоты области только пока полоса видима (<code>forma_scrollbar.c:77-84</code>).</p>
+            </details>
+            <details id="scroll-internals">
+                <summary>Ограничение виртуального диапазона и сброс смещения</summary>
+                <p>Nuklear хранит смещение группы в целочисленной таблице состояний и в конце кадра приводит величину <code>at_y</code> к <code>int</code> (<code>nuklear.h:20830 , nuklear.h:26873</code>). Гигантский virtual extent — например контейнер с ребёнком <code>FIXED</code> высотой в миллиард пикселей — попал бы за границу этой конверсии, поэтому оба контейнера предварительно ограничивают высоту пространства координат одним и тем же helper (<code>forma_nuklear_internal.h:39-46</code>, вызовы в <code>forma_box.c:691</code> и <code>forma_float.c:304</code>). Ограничение касается только extent'а прокрутки: выделенные размеры детей, распределение <code>FILL</code> и intrinsic-размер контейнера остаются прежними.</p>
+                <p>Смещение группы живёт в ячейках <code>FormaScrollState</code> самого контейнера: begin привязывает хранилище напрямую через указатели (<code>nuklear.h:23550-23583</code>), значения ячеек перед открытием группы записывает <code>forma_scroll_sync_native()</code> — и только она (<code>forma_nuklear_internal.h:48-58</code>), а после закрытия Nuklear возвращает финальное смещение по тем же указателям (<code>nuklear.h:20834 , nuklear.h:20853</code>). Поэтому при переходе <code>scrollable: true → false</code> контейнер обнуляет offset в commit-фазе смены конфигурации (<code>forma_box.c:183-187</code>, <code>forma_float.c:133-138</code>), а native-представление группы синхронизируется в следующем <code>enter</code>. Для пользователя это выглядит так: после отключения прокрутки содержимое встало в начало области.</p>
+            </details>
+            <details>
+                <summary>Кто именно обрабатывает колесо мыши при вложенных scrollable</summary>
+                <p>Колесо обрабатывает scroll-подсистема FormaGUI после traversal: цель — верхний hit-регион текущего кадра под курсором, затем первый прокручиваемый контейнер по цепочке его предков; потреблённые дельты обнуляются (<code>forma_scroll_route.c:266-296</code>). Поэтому внутренняя панель «выигрывает» всегда: она ближе к hit-региону. Вертикальный канал движет ось Y, горизонтальный дельта-канал (наклон колеса, тачпад) — ось X (<code>forma_scroll_route.c:289-296</code>). Отдельно: <code>NK_WINDOW_ROM</code> родителя наследуется группам (<code>nuklear.h:23563-23564</code>), а пересечение rect'а группы с клипом родителя — условие открытия (<code>nuklear.h:23558-23562</code>).</p>
+            </details>
+            <details>
+                <summary>Почему push'и стиля точечные, а не на всё поддерево</summary>
+                <p>Nuklear хранит стиль в стеках фиксированной ёмкости: 16 элементов для векторов и style items, 32 для float и флагов, 8 для шрифтов и button behavior (<code>nuklear.h:5967-5988</code>). Переполнение в debug-сборке приводит к assert, в release — <code>push</code> возвращает <code>false</code>, и значение не меняется (<code>nuklear.h:19722-19738</code>).</p>
+                <p>Box и Float поэтому удерживают <code>group_padding</code> только внутри helper'ов <code>forma_nuklear_group_begin</code>/<code>forma_nuklear_group_end</code>, которые обрамляют открытие и закрытие группы обоих контейнеров: padding запекается в границы группы немедленно, и держать его в стеке на всё поддерево незачем (<code>forma_nuklear_internal.h:70-86</code> — push перед <code>nk_group_begin_titled</code> и pop после, <code>forma_nuklear_internal.h:96-107</code>). Если бы push удерживался уровень за уровнем, 17-й уровень исчерпал бы стек, и вложенные контейнеры стали бы игнорировать свой padding; это проверяет <code>tests/test_forma_deep_nesting.c</code> на 48 уровнях.</p>
+            </details>
+            <details>
+                <summary>Кэш измерения</summary>
+                <p>Measure может быть вызвано сначала для intrinsic-размера контейнера, затем для разрешения осей. Результат кэшируется в direct-mapped таблице на 4096 записей с ключом widget/context/font/constrained/available_width (<code>forma_widget.c:1010-1022</code>). Поколение сбрасывается на границах кадра и сразу после мутаций измеримых входов — сеттеры свойств (текст, размеры, отступы, шрифт) вызывают invalidation сами (rebuild экземпляров recycler'а доходит до них через те же сеттеры, <code>forma_widget.c:1027-1033</code>); поэтому измерение после колбэка видит свежее состояние, а немутирующие проходы сохраняют кэш на весь обход. Кэш сокращает повторы, но не гарантирует одно измерение на кадр. Текстовые метрики используют активный Nuklear font; смена шрифта учитывается ключом кэша.</p>
+                <p>Следствие для отладки: измерение всегда происходит с тем шрифтом, который действует в момент запроса. Если виджету назначен другой шрифт (<a href="api-widget.html#forma_widget_set_font">forma_widget_set_font</a>, не наследуется), его intrinsic-размер отличается от размера соседей с шрифтом окна.</p>
+            </details>
+            <details>
+                <summary>Что именно делает разрешение оси ребёнка</summary>
+                <p>Функция измерения ребёнка вызывает <code>measure</code> целиком (обе оси сразу) и возвращает пару разрешённых размеров, причём измерение запускается только если хотя бы одна ось — AUTO (<code>forma_widget_internal.h:288-307</code>). FIXED отдаёт <code>value</code>, AUTO — соответствующую ось результата, FILL и PERCENT — <code>0</code> (доля области до раскладки неизвестна). Именно здесь «запрошенный» размер превращается в число, которое родитель кладёт в свою формулу.</p>
+                <p>Разрешение по одной оси делает внутренняя <code>forma_widget_resolve_intrinsic_axis</code> (<code>forma_widget.c:1060-1065</code>), когда родителю нужен только один габарит. Результат тот же, и оба пути используют общий кэш измерения.</p>
+            </details>
+        </section>
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="architecture.html">&larr; Архитектура</a><a class="pager-link next" href="known-issues.html">Известные проблемы &rarr;</a></nav>
+            </div>
+            <footer>Документация FormaGUI Development · локальная версия без сетевых зависимостей.</footer>
+        </main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <div class="search-modal" id="search-modal" hidden>
+        <div class="search-backdrop" data-search-close></div>
+        <div class="search-panel" role="dialog" aria-modal="true" aria-label="Глобальный поиск">
+            <div class="search-bar">
+                <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…" autocomplete="off" spellcheck="false">
+                <button class="icon-button" type="button" data-search-close aria-label="Закрыть поиск">Esc</button>
+            </div>
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div class="search-results" id="search-results"></div>
+        </div>
+    </div>
+    <script src="../shared/js/theme.js?v=32d1132b"></script>
+    <script src="../versions-data.js?v=ab2fc140"></script>
+    <script src="search-index.js?v=f6a1850f"></script>
+    <script src="api-anchors.js?v=7caa1c7e"></script>
+    <script src="../app.js?v=3c07bd85"></script>
+</body>
+</html>

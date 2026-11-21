@@ -15,6 +15,18 @@ static inline bool forma_float_positive_valid(float value) { return isfinite(val
 static inline bool forma_metric_nonnegative_valid(FormaMetric metric) { return !forma_metric_is_set(metric) || forma_float_nonnegative_valid(metric.value); }
 static inline bool forma_metric_positive_valid(FormaMetric metric) { return !forma_metric_is_set(metric) || forma_float_positive_valid(metric.value); }
 
+/* Каждая сторона padding и каждая ось spacing обязаны быть конечными
+ * неотрицательными; unset валиден («не менять» / нулевые). */
+static inline bool forma_padding_nonnegative_valid(FormaPadding padding) {
+	return !forma_padding_is_set(padding) ||
+		(forma_float_nonnegative_valid(padding.top) && forma_float_nonnegative_valid(padding.right) &&
+			forma_float_nonnegative_valid(padding.bottom) && forma_float_nonnegative_valid(padding.left));
+}
+
+static inline bool forma_spacing_nonnegative_valid(FormaSpacing spacing) {
+	return !forma_spacing_is_set(spacing) || (forma_float_nonnegative_valid(spacing.x) && forma_float_nonnegative_valid(spacing.y));
+}
+
 /* FORMA_SIZE_FIXED и FORMA_SIZE_PERCENT требуют конечный неотрицательный
  * размер; неизвестный enum отклоняется. */
 static inline bool forma_size_mode_valid(FormaSize size) {

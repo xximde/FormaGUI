@@ -118,8 +118,8 @@ static FormaWidget *row_create(unsigned template_id, void *userdata)
 	(void)template_id; (void)userdata;
 	return forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.spacing = forma_metric(10.0f),
-		.padding = forma_metric(6.0f)));
+		.spacing = forma_spacing(10.0f),
+		.padding = forma_padding(6.0f)));
 }
 
 static void row_fill(FormaWidget *root, unsigned template_id, void *userdata)
@@ -144,7 +144,7 @@ static void row_fill(FormaWidget *root, unsigned template_id, void *userdata)
 	FormaWidget *info = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_auto(),
-		.spacing = forma_metric(1.0f)));
+		.spacing = forma_spacing(1.0f)));
 	if (info) {
 		forma_widget_add(root, info);
 		slot->name = forma_label_create(g_app.win, forma_label_config(
@@ -452,7 +452,7 @@ FormaWidget *fs_workspace_build(FormaWidget *host)
 	s.root = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(16.0f), .spacing = forma_metric(12.0f)));
+		.padding = forma_padding(16.0f), .spacing = forma_spacing(12.0f)));
 	if (!s.root || !forma_widget_add(host, s.root)) return NULL;
 
 	FormaWidget *head = fs_box(s.root, FORMA_BOX_HORIZONTAL, 10.0f);
@@ -518,13 +518,13 @@ FormaWidget *fs_workspace_build(FormaWidget *host)
 	FormaWidget *body = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.spacing = forma_metric(12.0f)));
+		.spacing = forma_spacing(12.0f)));
 	if (!body || !forma_widget_add(s.root, body)) return NULL;
 
 	s.list_card = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.spacing = forma_metric(8.0f)));
+		.spacing = forma_spacing(8.0f)));
 	if (!s.list_card || !forma_widget_add(body, s.list_card)) return NULL;
 	forma_widget_set_weight(s.list_card, 3.0f);
 
@@ -553,7 +553,7 @@ FormaWidget *fs_workspace_build(FormaWidget *host)
 	s.details_card = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(14.0f), .spacing = forma_metric(10.0f),
+		.padding = forma_padding(14.0f), .spacing = forma_spacing(10.0f),
 		.background = t->card, .radius = forma_metric(fs_corner() + 2.0f)));
 	if (!s.details_card || !forma_widget_add(body, s.details_card)) return NULL;
 	forma_widget_set_weight(s.details_card, 2.0f);

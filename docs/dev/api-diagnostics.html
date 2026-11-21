@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Журнал диагностики, последняя ошибка потока, отчёты по операциям">
+    <title>API: диагностика — FormaGUI Development</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="../shared/css/site.css?v=248cff46">
+</head>
+<body data-page="api-diagnostics.html" data-version="dev" data-asset-highlight="50f134be">
+    <a class="skip-link" href="#page-content">Перейти к содержимому</a>
+    <header class="topbar">
+        <span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>
+        <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        <select class="version-select" id="version-select" aria-label="Версия документации"><option value="dev" selected>Development</option><option value="1.0.0">v1.0.0</option></select>
+        <span class="version-badge" data-stable="false">Development — unstable API</span>
+        <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
+            <span class="search-trigger-label">Поиск по документации</span>
+            <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </button>
+        <span class="topbar-actions">
+            <button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button>
+            <button class="icon-button" id="nav-toggle" type="button" aria-pressed="false" title="Скрыть боковое меню">Свернуть</button>
+            <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+        </span>
+    </header>
+    <div class="shell">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+<nav class="sidebar-nav" aria-label="Основная навигация">
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g0" type="button" aria-expanded="true" aria-controls="nav-list-0">Руководство</button>
+                <ul class="nav-list" id="nav-list-0">
+                    <li><a href="index.html">Обзор</a></li>
+                    <li><a href="getting-started.html">Начало работы</a></li>
+                    <li><a href="window.html">Окно</a></li>
+                    <li><a href="layout.html">Компоновка и размеры</a></li>
+                    <li><a href="containers.html">Вложенные контейнеры</a></li>
+                    <li><a href="widgets.html">Виджеты</a></li>
+                    <li><a href="declarative.html">Декларативный UI</a></li>
+                    <li><a href="events.html">События и ввод</a></li>
+                    <li><a href="styling.html">Стилизация и графика</a></li>
+                    <li><a href="screens-overlays.html">Экраны и overlay</a></li>
+                    <li><a href="desktop.html">Интеграция с ОС</a></li>
+                    <li><a href="resources-lifecycle.html">Владение и жизненный цикл</a></li>
+                    <li><a href="examples.html">Примеры</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g1" type="button" aria-expanded="true" aria-controls="nav-list-1">Виджеты</button>
+                <ul class="nav-list" id="nav-list-1">
+                    <li><a href="widget-label.html">Label</a></li>
+                    <li><a href="widget-button.html">Button</a></li>
+                    <li><a href="widget-checkbox.html">Checkbox</a></li>
+                    <li><a href="widget-switch.html">Switch</a></li>
+                    <li><a href="widget-slider.html">Slider</a></li>
+                    <li><a href="widget-spinner.html">Spinner</a></li>
+                    <li><a href="widget-input.html">Input</a></li>
+                    <li><a href="widget-progress.html">Progress</a></li>
+                    <li><a href="widget-separator.html">Separator</a></li>
+                    <li><a href="widget-image.html">Image</a></li>
+                    <li><a href="widget-recycler.html">RecyclerView</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g2" type="button" aria-expanded="true" aria-controls="nav-list-2">Устройство</button>
+                <ul class="nav-list" id="nav-list-2">
+                    <li><a href="architecture.html">Архитектура</a></li>
+                    <li><a href="internals.html">Сборка и внутренности</a></li>
+                    <li><a href="known-issues.html">Известные проблемы</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g3" type="button" aria-expanded="true" aria-controls="nav-list-3">Справочник</button>
+                <ul class="nav-list" id="nav-list-3">
+                    <li><a href="configurations.html">Конфигурации</a></li>
+                    <li><a href="api.html">API: обзор</a></li>
+                    <li><a href="api-types.html">API: типы</a></li>
+                    <li><a href="api-values.html">API: значения</a></li>
+                    <li><a href="api-window.html">API: окно</a></li>
+                    <li><a href="api-widget.html">API: виджеты</a></li>
+                    <li><a href="api-containers.html">API: контейнеры</a></li>
+                    <li><a href="api-controls-basic.html">API: базовые контролы</a></li>
+                    <li><a href="api-controls-input.html">API: ввод и значения</a></li>
+                    <li><a href="api-media.html">API: шрифты и изображения</a></li>
+                    <li><a href="api-screens.html">API: экраны и Popup</a></li>
+                    <li><a href="api-declarative.html">API: декларативный UI</a></li>
+                    <li><a href="api-recycler.html">API: RecyclerView</a></li>
+                    <li><a href="api-system.html">API: система и ОС</a></li>
+                    <li><a href="api-diagnostics.html" class="active" aria-current="page">API: диагностика</a></li>
+                </ul>
+            </div>
+            </nav>
+        </aside>
+        <main id="main">
+            <div class="content" id="page-content" tabindex="-1">
+<section id="api-diagnostics" data-search="forma_diag журнал диагностика diagnostics error_last op_report snapshot describe reason cause journal">
+                    <h2 id="api-diagnostics-title">Диагностика</h2>
+                    <p>Журнал диагностики FormaGUI: единое хранилище причин отказов публичного API. Функция вернула <code>false</code> — причина уже записана: последняя ошибка текущего потока читается мгновенно, полный контекст операции восстанавливается по <code>op_id</code>. Тексты в записях не хранятся — только коды; читаемые имена печатает отчёт на стороне чтения. Уровень диагностики process-global и работает без активного runtime.</p>
+                    <p class="see-also">См. также: <a href="known-issues.html#error-diagnostics">диагностика ошибок</a>, <a href="resources-lifecycle.html#lifetime">владение и жизненный цикл</a>.</p>
+<h3 id="header-forma_diag"><code>forma_diag.h</code></h3>
+                    <article class="api-entry" id="forma_diag_set_level" data-search="forma_diag_set_level уровень диагностики уровень записи journal level forma_diag.h">
+<h4><a href="#forma_diag_set_level">forma_diag_set_level</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_diag_set_level" aria-expanded="false" aria-controls="tech-forma_diag_set_level">ⓘ</button></h4>
+<pre><code>void forma_diag_set_level(FormaDiagLevel level);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Устанавливает уровень диагностики: OFF — выработка отключена, ERRORS — пишутся ERROR/CAUSE/SECONDARY (по умолчанию), FULL — все виды, включая STEP/INFO.</dd><dt>Что передать</dt><dd><ul><li><code>level</code> — значение <a href="api-types.html#t-FormaDiagLevel">FormaDiagLevel</a>; недопустимые значения трактуются как ERRORS.</li></ul></dd><dt>Что вернёт</dt><dd>Ничего.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_diag_set_level" role="dialog" aria-label="Технические подробности forma_diag_set_level" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Поток</dt><dd>Process-global, потокобезопасно; допустимо до <code>forma_runtime_start</code> и после shutdown. OFF — полная выработка отключена: записи не создаются, <code>op_id</code> не расходуются, счётчики не двигаются; error-cursor и чтение кольца продолжают обслуживать накопленное до OFF.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_diag_get_level" data-search="forma_diag_get_level уровень диагностики read level forma_diag.h">
+<h4><a href="#forma_diag_get_level">forma_diag_get_level</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_diag_get_level" aria-expanded="false" aria-controls="tech-forma_diag_get_level">ⓘ</button></h4>
+<pre><code>FormaDiagLevel forma_diag_get_level(void);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Возвращает текущий уровень диагностики.</dd><dt>Что передать</dt><dd>Аргументов нет.</dd><dt>Что вернёт</dt><dd>Значение <a href="api-types.html#t-FormaDiagLevel">FormaDiagLevel</a>, установленное последним <a href="#forma_diag_set_level">forma_diag_set_level</a> (по умолчанию ERRORS).</dd></dl>
+<div class="api-tech-popup" id="tech-forma_diag_get_level" role="dialog" aria-label="Технические подробности forma_diag_get_level" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Поток</dt><dd>Process-global, потокобезопасно, работает без активного runtime; не сбрасывается restart'ом.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_diag_error_last" data-search="forma_diag_error_last последняя ошибка error last cursor forma_diag.h">
+<h4><a href="#forma_diag_error_last">forma_diag_error_last</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_diag_error_last" aria-expanded="false" aria-controls="tech-forma_diag_error_last">ⓘ</button></h4>
+<pre><code>bool forma_diag_error_last(FormaDiagError *out);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Читает последнюю ошибку текущего потока: полную копию 48-байтовой записи (<a href="api-types.html#t-FormaDiagRecord">FormaDiagRecord</a>) и признак <code>detail_available</code> — жива ли запись в кольце.</dd><dt>Что передать</dt><dd><ul><li><code>out</code> — буфер <a href="api-types.html#t-FormaDiagError">FormaDiagError</a>; <code>NULL</code> — отказ.</li></ul></dd><dt>Что вернёт</dt><dd><code>true</code> и заполненный <code>out</code>; <code>false</code> — ошибки нет (не было записи, был clear, либо per-thread состояние недоступно). Ошибка не очищается успешными вызовами API — только следующей ERROR-записью потока или явным <a href="#forma_diag_error_clear">forma_diag_error_clear</a>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_diag_error_last" role="dialog" aria-label="Технические подробности forma_diag_error_last" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Гарантии</dt><dd><code>record</code> — копия: данные гарантированы независимо от вытеснения в кольце. Переживает shutdown/restart runtime. ERROR-записи вне кольца (pre-runtime, после shutdown, деградация хранилища) попадают в курсор с <code>detail_available == false</code>; при живой записи полный контекст — <a href="#forma_diag_op_report">forma_diag_op_report</a> по <code>record.op_id</code>. Для <code>FORMA_DIAG_REASON_WRONG_THREAD</code> поле <code>object_id</code> несёт идентификатор потока-нарушителя, а не ObjectId.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_diag_error_clear" data-search="forma_diag_error_clear сброс последней ошибки clear forma_diag.h">
+<h4><a href="#forma_diag_error_clear">forma_diag_error_clear</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_diag_error_clear" aria-expanded="false" aria-controls="tech-forma_diag_error_clear">ⓘ</button></h4>
+<pre><code>void forma_diag_error_clear(void);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Явно сбрасывает последнюю ошибку текущего потока.</dd><dt>Что передать</dt><dd>Аргументов нет.</dd><dt>Что вернёт</dt><dd>Ничего.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_diag_error_clear" role="dialog" aria-label="Технические подробности forma_diag_error_clear" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Поток</dt><dd>Влияет только на курсор вызывающего потока; работает без активного runtime, при любом уровне диагностики.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_diag_error_describe" data-search="forma_diag_error_describe описание последней ошибки текст describe forma_diag.h">
+<h4><a href="#forma_diag_error_describe">forma_diag_error_describe</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_diag_error_describe" aria-expanded="false" aria-controls="tech-forma_diag_error_describe">ⓘ</button></h4>
+<pre><code>size_t forma_diag_error_describe(char *buffer, size_t capacity);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Пишет читаемое описание последней ошибки текущего потока: <code>Result: &lt;REASON&gt;</code> и строку с <code>op</code>/<code>obj</code>/<code>value</code>; для структурных отказов <code>value</code> печатается как <code>cause=&lt;ИМЯ_FORMA_DIAG_CAUSE&gt;</code>.</dd><dt>Что передать</dt><dd><ul><li><code>buffer</code> — буфер для текста (UTF-8, строки завершаются <code>\n</code>); <code>NULL</code> или <code>capacity == 0</code> — запрос размера.</li><li><code>capacity</code> — ёмкость буфера в байтах.</li></ul></dd><dt>Что вернёт</dt><dd>Полный размер описания без завершающего NUL; <code>0</code> — ошибки нет, буфер не изменяется. <code>ret &gt; capacity - 1</code> — содержимое усечено (при <code>capacity &gt; 0</code> всегда NUL-терминировано); выделите <code>capacity &gt;= ret + 1</code>.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_diag_error_describe" role="dialog" aria-label="Технические подробности forma_diag_error_describe" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Поток</dt><dd>Читает per-thread курсор без кольца журнала: работает до <code>forma_runtime_start</code>, после shutdown и при деградации хранилища. heap-аллокаций нет; метка <code>NO_DETAIL</code> означает, что запись не отражена в кольце. Уровень OFF не влияет.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_diag_journal_snapshot" data-search="forma_diag_journal_snapshot снимок журнала записи ring snapshot forma_diag.h">
+<h4><a href="#forma_diag_journal_snapshot">forma_diag_journal_snapshot</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_diag_journal_snapshot" aria-expanded="false" aria-controls="tech-forma_diag_journal_snapshot">ⓘ</button></h4>
+<pre><code>size_t forma_diag_journal_snapshot(FormaDiagRecord *buffer, size_t capacity);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Копирует живые записи кольца журнала от старейшей к новейшей, не более <code>capacity</code>.</dd><dt>Что передать</dt><dd><ul><li><code>buffer</code> — массив <a href="api-types.html#t-FormaDiagRecord">FormaDiagRecord</a>; <code>NULL</code> или <code>capacity == 0</code> — отказ.</li><li><code>capacity</code> — сколько записей помещается в буфер.</li></ul></dd><dt>Что вернёт</dt><dd>Число скопированных записей; <code>0</code> — кольцо отсутствует (до <code>forma_runtime_start</code>, после shutdown), записей нет или аргументы некорректны. При <code>capacity</code> меньше live копируются старейшие <code>capacity</code> записей.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_diag_journal_snapshot" role="dialog" aria-label="Технические подробности forma_diag_journal_snapshot" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Консистентность</dt><dd>Копирование под внутренним мьютексом: порядок <code>seq</code> возрастает, разрывов нет. heap-аллокаций нет. Записи самодостаточны (без указателей и строк) и переживают вытеснение соседей.</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_diag_op_report" data-search="forma_diag_op_report отчёт по операции op id report forma_diag.h">
+<h4><a href="#forma_diag_op_report">forma_diag_op_report</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_diag_op_report" aria-expanded="false" aria-controls="tech-forma_diag_op_report">ⓘ</button></h4>
+<pre><code>size_t forma_diag_op_report(uint64_t op_id, char *buffer, size_t capacity);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Строит читаемый отчёт по одной операции: записи кольца с <code>op_id == op_id</code> (плюс записи её самостоятельных дочерних операций), в порядке <code>seq</code>; заголовок с признаком TRUNCATED и итоговый <code>Result: &lt;REASON&gt;</code> либо <code>INCOMPLETE</code>.</dd><dt>Что передать</dt><dd><ul><li><code>op_id</code> — идентификатор операции из <code>record.op_id</code> (например, из <a href="#forma_diag_error_last">forma_diag_error_last</a>).</li><li><code>buffer</code> — буфер для текста; <code>NULL</code> или <code>capacity == 0</code> — запрос размера.</li><li><code>capacity</code> — ёмкость буфера в байтах.</li></ul></dd><dt>Что вернёт</dt><dd>Полный размер отчёта без завершающего NUL; <code>0</code> — <code>op_id == 0</code>, операция не найдена или кольцо отсутствует, буфер не изменяется. <code>ret &gt; capacity - 1</code> — усечённо (всегда NUL-терминировано при <code>capacity &gt; 0</code>).</dd></dl>
+<div class="api-tech-popup" id="tech-forma_diag_op_report" role="dialog" aria-label="Технические подробности forma_diag_op_report" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Консистентность</dt><dd>Размер advisory — кольцо меняется конкурентно. Форматирование выполняется вне пользовательских callback'ов; heap-аллокаций нет. TRUNCATED означает, что первая запись операции вытеснена (ни у одной записи цепочки нет флага <code>FORMA_DIAG_FLAG_FIRST_OF_OP</code>).</dd></dl></div>
+</article>
+                    <article class="api-entry" id="forma_diag_print" data-search="forma_diag_print печать журнала статистика debug stream forma_diag.h">
+<h4><a href="#forma_diag_print">forma_diag_print</a> <span class="badge">FORMA_API</span><button class="api-info-button" type="button" aria-label="Технические подробности forma_diag_print" aria-expanded="false" aria-controls="tech-forma_diag_print">ⓘ</button></h4>
+<pre><code>void forma_diag_print(FILE *stream);</code></pre>
+<dl class="api-details"><dt>Что делает</dt><dd>Печатает состояние журнала (статистика и все живые записи) в поток.</dd><dt>Что передать</dt><dd><ul><li><code>stream</code> — поток <code>FILE *</code> (например, <code>stderr</code>); <code>NULL</code> — no-op.</li></ul></dd><dt>Что вернёт</dt><dd>Ничего.</dd></dl>
+<div class="api-tech-popup" id="tech-forma_diag_print" role="dialog" aria-label="Технические подробности forma_diag_print" hidden><strong class="api-tech-title">Технические подробности</strong><dl class="api-tech-details"><dt>Назначение</dt><dd>Отладочное удобство: одно heap-выделение под снимок записей, при отказе печатает только статистику. Для программной обработки используйте <a href="#forma_diag_journal_snapshot">forma_diag_journal_snapshot</a>, для одной операции — <a href="#forma_diag_op_report">forma_diag_op_report</a>.</dd></dl></div>
+</article>
+                    <h3 id="diagnostics-codes">Коды причин и событий</h3>
+                    <p>Запись несёт только коды. <strong>Вид события</strong> (<a href="api-types.html#t-FormaDiagKind">FormaDiagKind</a>): <code>STEP</code> — шаг операции (FULL), <code>CAUSE</code> — вклад в отказ, <code>ERROR</code> — терминальный исход операции, <code>SECONDARY</code> — отказ cleanup/побочного шага, <code>INFO</code> — контекстное событие (FULL). <strong>Категория</strong> (<a href="api-types.html#t-FormaDiagCategory">FormaDiagCategory</a>) указывает подсистему-источник: LIFECYCLE, TREE, EVENT, RENDER, RESOURCE, THREAD, TEST, UI, POPUP.</p>
+                    <p><strong>Причина отказа структурной операции</strong> (<a href="api-types.html#t-FormaDiagCause">FormaDiagCause</a>, значение поля <code>value</code> у <code>WIDGET_*_FAILED</code>):</p>
+                    <table>
+                        <thead><tr><th>Код</th><th>Имя</th><th>Смысл</th></tr></thead>
+                        <tbody>
+                            <tr><td>1</td><td><code>FORMA_DIAG_CAUSE_INVALID_ARGS</code></td><td>NULL или некорректные аргументы</td></tr>
+                            <tr><td>2</td><td><code>FORMA_DIAG_CAUSE_LIFECYCLE</code></td><td>render-фаза, <code>destroy_pending</code>, состояние не допускает операцию</td></tr>
+                            <tr><td>3</td><td><code>FORMA_DIAG_CAUSE_PARENT_INVALID</code></td><td>родитель разрушен, чужое окно, не принимает детей</td></tr>
+                            <tr><td>4</td><td><code>FORMA_DIAG_CAUSE_NOT_IN_TREE</code></td><td>виджет отсутствует в дереве (staged-верх вне active topology)</td></tr>
+                            <tr><td>5</td><td><code>FORMA_DIAG_CAUSE_PENDING_DELETE</code></td><td>сторона операции в pending-delete</td></tr>
+                            <tr><td>6</td><td><code>FORMA_DIAG_CAUSE_ROOT_FORBIDDEN</code></td><td>root Window/ScreenManager не перемещается</td></tr>
+                            <tr><td>7</td><td><code>FORMA_DIAG_CAUSE_CYCLE</code></td><td>новый родитель лежит в собственном поддереве виджета</td></tr>
+                            <tr><td>8</td><td><code>FORMA_DIAG_CAUSE_OOM</code></td><td>нехватка памяти</td></tr>
+                            <tr><td>9</td><td><code>FORMA_DIAG_CAUSE_OBJECT_ID</code></td><td>исчерпание ObjectId</td></tr>
+                            <tr><td>10</td><td><code>FORMA_DIAG_CAUSE_DEPTH</code></td><td>превышение глубины дерева</td></tr>
+                            <tr><td>11</td><td><code>FORMA_DIAG_CAUSE_TREE_REJECTED</code></td><td>ядро дерева отклонило операцию (identity/depth/OOM)</td></tr>
+                        </tbody>
+                    </table>
+                    <p><strong>Ключевые причины уровня ERROR</strong> (<a href="api-types.html#t-FormaDiagReason">FormaDiagReason</a>; полный список в объявлении заголовка ниже): структурные операции дерева пишут <code>FORMA_DIAG_REASON_WIDGET_INIT_FAILED</code>, <code>WIDGET_ADD_FAILED</code>, <code>WIDGET_DELETE_FAILED</code>, <code>WIDGET_REPARENT_FAILED</code>, <code>WIDGET_DETACH_FAILED</code>, <code>WIDGET_ATTACH_FAILED</code>, <code>WIDGET_DESTROY_FAILED</code>, <code>WIDGET_REORDER_FAILED</code> — у каждой в <code>value</code> лежит <a href="api-types.html#t-FormaDiagCause">FormaDiagCause</a>, в <code>object_id</code> — виджет-контекст. Создание окна пишет группу <code>WINDOW_*</code>, popup — <code>POPUP_*</code>, декларативная сборка — <code>UI_ERR_*</code> (зеркала <code>FormaUIError</code>) и <code>UI_BUILD_FAILED</code>. Общие коды: <code>FORMA_DIAG_REASON_OOM</code>, <code>FORMA_DIAG_REASON_WRONG_THREAD</code> (нарушение thread-affinity, <code>object_id</code> = поток-нарушитель), <code>FORMA_DIAG_REASON_INVALID_ARG</code>. Отложенные мутации и задачи видны в FULL: <code>TREE_MUTATION_QUEUED</code>/<code>APPLIED</code>/<code>APPLY_FAILED</code>, <code>POST_SUBMITTED</code>/<code>POST_SUBMIT_FAILED</code>/<code>POST_EXECUTION_BEGIN</code>/<code>POST_EXECUTION_END</code>/<code>POST_TASK_DROPPED</code>. Значения не переиспользуются — расширение только новыми значениями.</p>
+<article class="declaration-group" id="decl-forma_diag" data-search="forma_diag.h types structures enum macros FormaDiagRecord FormaDiagError"><h3><code>forma_diag.h</code></h3>
+<pre><code>typedef enum {
+	FORMA_DIAG_OFF = 0,    /* выработка отключена, ноль побочных эффектов записи */
+	FORMA_DIAG_ERRORS = 1, /* ERROR/CAUSE/SECONDARY (по умолчанию) */
+	FORMA_DIAG_FULL = 2    /* все виды, включая STEP/INFO */
+} FormaDiagLevel;</code></pre>
+<pre><code>typedef enum {
+	FORMA_DIAG_KIND_STEP = 0,
+	FORMA_DIAG_KIND_CAUSE = 1,
+	FORMA_DIAG_KIND_ERROR = 2,
+	FORMA_DIAG_KIND_SECONDARY = 3,
+	FORMA_DIAG_KIND_INFO = 4
+} FormaDiagKind;</code></pre>
+<pre><code>typedef enum {
+	FORMA_DIAG_CAT_LIFECYCLE = 0,
+	FORMA_DIAG_CAT_TREE = 1,
+	FORMA_DIAG_CAT_EVENT = 2,
+	FORMA_DIAG_CAT_RENDER = 3,
+	FORMA_DIAG_CAT_RESOURCE = 4,
+	FORMA_DIAG_CAT_THREAD = 5,
+	FORMA_DIAG_CAT_TEST = 6,
+	FORMA_DIAG_CAT_UI = 7,
+	FORMA_DIAG_CAT_POPUP = 8
+} FormaDiagCategory;</code></pre>
+<pre><code>typedef enum {
+	FORMA_DIAG_REASON_NONE = 0,
+	FORMA_DIAG_REASON_GENERIC_FAILED = 1,
+	FORMA_DIAG_REASON_OOM = 2,
+	FORMA_DIAG_REASON_WRONG_THREAD = 3,
+	FORMA_DIAG_REASON_INVALID_ARG = 4,
+
+	FORMA_DIAG_REASON_WINDOW_CREATE_BEGIN = 10,
+	FORMA_DIAG_REASON_WINDOW_CONFIG_INVALID = 11,
+	FORMA_DIAG_REASON_WINDOW_ALLOC_FAILED = 12,
+	FORMA_DIAG_REASON_WINDOW_RUNTIME_START_FAILED = 13,
+	FORMA_DIAG_REASON_WINDOW_RUNTIME_ALREADY_ACTIVE = 14,
+	FORMA_DIAG_REASON_WINDOW_LOCK_FAILED = 15,
+	FORMA_DIAG_REASON_WINDOW_TREE_INIT_FAILED = 16,
+	FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED = 17,
+	FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY = 18,
+
+	FORMA_DIAG_REASON_POPUP_OPEN_BEGIN = 20,
+	FORMA_DIAG_REASON_POPUP_INVALID_ARGS = 21,
+	FORMA_DIAG_REASON_POPUP_OVERLAY_FAILED = 22,
+	FORMA_DIAG_REASON_POPUP_ANCHOR_SYNC_FAILED = 23,
+	FORMA_DIAG_REASON_POPUP_AREA_SYNC_FAILED = 24,
+	FORMA_DIAG_REASON_POPUP_OPEN_FAILED = 25,
+
+	FORMA_DIAG_REASON_UI_BUILD_BEGIN = 30,
+	FORMA_DIAG_REASON_UI_ERR_NULL = 31,
+	FORMA_DIAG_REASON_UI_ERR_KIND = 32,
+	FORMA_DIAG_REASON_UI_ERR_CONFIG_MISSING = 33,
+	FORMA_DIAG_REASON_UI_ERR_PROPERTY = 34,
+	FORMA_DIAG_REASON_UI_ERR_CREATE = 35,
+	FORMA_DIAG_REASON_UI_ERR_ADD = 36,
+	FORMA_DIAG_REASON_UI_ERR_EVENT = 37,
+	FORMA_DIAG_REASON_UI_ERR_DEPTH = 38,
+	FORMA_DIAG_REASON_UI_ERR_ROOT_KIND = 39,
+	FORMA_DIAG_REASON_UI_ERR_ROOT_INSTALL = 40,
+	FORMA_DIAG_REASON_UI_ERR_COMPONENT = 41,
+	FORMA_DIAG_REASON_UI_ERR_THREAD = 42,
+	FORMA_DIAG_REASON_UI_ERR_META = 43,
+	FORMA_DIAG_REASON_UI_BUILD_ROLLBACK = 44,
+	FORMA_DIAG_REASON_UI_BUILD_FAILED = 45,
+
+	FORMA_DIAG_REASON_WIDGET_INIT_FAILED = 50,
+	FORMA_DIAG_REASON_WIDGET_ADD_FAILED = 51,
+	FORMA_DIAG_REASON_WIDGET_DELETE_FAILED = 52,
+	FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED = 53,
+	FORMA_DIAG_REASON_WIDGET_DETACH_FAILED = 54,
+	FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED = 55,
+	FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED = 56,
+	FORMA_DIAG_REASON_WIDGET_REORDER_FAILED = 57,
+	FORMA_DIAG_REASON_TREE_MUTATION_QUEUED = 58,
+	FORMA_DIAG_REASON_TREE_MUTATION_APPLIED = 59,
+	FORMA_DIAG_REASON_TREE_MUTATION_APPLY_FAILED = 60,
+
+	FORMA_DIAG_REASON_POST_SUBMITTED = 70,
+	FORMA_DIAG_REASON_POST_SUBMIT_FAILED = 71,
+	FORMA_DIAG_REASON_POST_EXECUTION_BEGIN = 72,
+	FORMA_DIAG_REASON_POST_EXECUTION_END = 73,
+	FORMA_DIAG_REASON_POST_TASK_DROPPED = 74,
+
+	FORMA_DIAG_REASON_TEST_A = 100,
+	FORMA_DIAG_REASON_TEST_B = 101,
+	FORMA_DIAG_REASON_TEST_C = 102
+} FormaDiagReason;</code></pre>
+<pre><code>typedef enum {
+	FORMA_DIAG_CAUSE_NONE = 0,
+	FORMA_DIAG_CAUSE_INVALID_ARGS = 1,
+	FORMA_DIAG_CAUSE_LIFECYCLE = 2,
+	FORMA_DIAG_CAUSE_PARENT_INVALID = 3,
+	FORMA_DIAG_CAUSE_NOT_IN_TREE = 4,
+	FORMA_DIAG_CAUSE_PENDING_DELETE = 5,
+	FORMA_DIAG_CAUSE_ROOT_FORBIDDEN = 6,
+	FORMA_DIAG_CAUSE_CYCLE = 7,
+	FORMA_DIAG_CAUSE_OOM = 8,
+	FORMA_DIAG_CAUSE_OBJECT_ID = 9,
+	FORMA_DIAG_CAUSE_DEPTH = 10,
+	FORMA_DIAG_CAUSE_TREE_REJECTED = 11
+} FormaDiagCause;</code></pre>
+<pre><code>typedef struct {
+	uint64_t seq;          /* монотонный process-global */
+	uint64_t op_id;        /* идентификатор операции; 0 = вне операции */
+	uint64_t parent_op_id; /* op_id родителя для самостоятельной дочерней операции */
+	uint64_t object_id;    /* ObjectId объекта-контекста; для WRONG_THREAD — поток */
+	uint32_t value;        /* числовая деталь; смысл задан у reason */
+	uint32_t timestamp_ms; /* время записи, обрезано до u32 */
+	uint16_t reason;       /* код причины (FormaDiagReason) */
+	uint8_t kind;          /* FormaDiagKind */
+	uint8_t category;      /* FormaDiagCategory */
+	uint8_t flags;         /* FORMA_DIAG_FLAG_* */
+	uint8_t reserved;
+} FormaDiagRecord;</code></pre>
+<pre><code>typedef struct {
+	FormaDiagRecord record;
+	bool detail_available;
+} FormaDiagError;</code></pre>
+<pre><code>#define FORMA_DIAG_FLAG_WORKER 0x1u       /* событие из не-owner потока */
+#define FORMA_DIAG_FLAG_FIRST_OF_OP 0x2u  /* первая запись операции в журнале потока */
+#define FORMA_DIAG_FLAG_LATCHED 0x4u      /* зарезервировано последующим фазам */</code></pre>
+</article>
+                </section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="api-system.html">&larr; API: система и ОС</a></nav>
+            </div>
+            <footer>Документация FormaGUI Development · локальная версия без сетевых зависимостей.</footer>
+        </main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <div class="search-modal" id="search-modal" hidden>
+        <div class="search-backdrop" data-search-close></div>
+        <div class="search-panel" role="dialog" aria-modal="true" aria-label="Глобальный поиск">
+            <div class="search-bar">
+                <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…" autocomplete="off" spellcheck="false">
+                <button class="icon-button" type="button" data-search-close aria-label="Закрыть поиск">Esc</button>
+            </div>
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div class="search-results" id="search-results"></div>
+        </div>
+    </div>
+    <script src="../shared/js/theme.js?v=32d1132b"></script>
+    <script src="../versions-data.js?v=ab2fc140"></script>
+    <script src="search-index.js?v=f6a1850f"></script>
+    <script src="api-anchors.js?v=7caa1c7e"></script>
+    <script src="../app.js?v=3c07bd85"></script>
+</body>
+</html>

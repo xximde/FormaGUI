@@ -107,7 +107,7 @@ static FormaWidget *tpl_create(unsigned template_id, void *userdata) {
 	return forma_box_create(g_window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(0.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
 
@@ -120,7 +120,7 @@ static void tpl_fill(FormaWidget *root, unsigned template_id, void *userdata) {
 	));
 	FormaWidget *spacer = forma_box_create(g_window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(28.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *menu = forma_button_create(g_window, forma_button_config(
 		.text = "", .width = forma_size_fixed(30.0f), .height = forma_size_fixed(28.0f)
@@ -332,7 +332,7 @@ static bool scene_init(int renders) {
 
 	g_root = forma_float_create(g_window, forma_float_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f)
+		.padding = forma_padding(0.0f)
 	));
 	g_recycler = forma_recycler_create(g_window, forma_recycler_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),

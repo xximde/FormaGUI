@@ -28,7 +28,7 @@ static FormaWindow *forma_test_window(const char *title) {
 static FormaWidget *forma_test_root(FormaWindow *window) {
 	return forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
 
@@ -52,7 +52,7 @@ static int test_fill_zero_height_in_auto_box(void) {
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *column = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_auto(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *above = forma_button_create(window, forma_button_config(
 		.text = "ABOVE", .width = forma_size_fill(), .height = forma_size_fixed(40.0f),
@@ -111,7 +111,7 @@ static int test_zero_width_label(void) {
 	FormaWidget *row = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *left = forma_button_create(window, forma_button_config(
 		.text = "L", .width = forma_size_fixed(400.0f), .height = forma_size_fill()
@@ -161,7 +161,7 @@ static int test_zero_positive_zero_transition(void) {
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *column = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(80.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *above = forma_button_create(window, forma_button_config(
 		.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
@@ -241,7 +241,7 @@ static int test_zero_interactive_column(void) {
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *column = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
 		.text = "B", .width = forma_size_fill(), .height = forma_size_fixed(0.0f),
@@ -325,7 +325,7 @@ static int test_zero_interactive_row(void) {
 	FormaWidget *row = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
 		.text = "B", .width = forma_size_fixed(0.0f), .height = forma_size_fill()
@@ -381,11 +381,11 @@ static int test_nested_zero_containers(void) {
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *outer = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(0.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *inner = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(0.0f),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *buried = forma_button_create(window, forma_button_config(
 		.text = "X", .width = forma_size_fixed(50.0f), .height = forma_size_fixed(10.0f)

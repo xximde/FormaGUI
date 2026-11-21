@@ -1,0 +1,65 @@
+# Порядок групп и страниц = порядок сайдбара и ссылок «назад/вперёд».
+NAV: list[tuple[str, tuple[tuple[str, str, str], ...]]] = [
+    (
+        "Руководство",
+        (
+            ("index.html", "Обзор", "FormaGUI — retained-mode GUI на C17, Nuklear и SDL3"),
+            ("getting-started.html", "Начало работы", "Сборка, SDK, первое приложение FormaGUI"),
+            ("window.html", "Окно", "Конфигурация окна, DPI, жизненный цикл, потоковая модель"),
+            ("layout.html", "Компоновка и размеры", "Модель компоновки: размеры, оси, justify, позиции, прокрутка"),
+            ("containers.html", "Вложенные контейнеры", "Правила вложенности Box и Float, передача области"),
+            ("widgets.html", "Виджеты", "Обзор виджетов, изменение свойств, прикрепление"),
+            ("declarative.html", "Декларативный UI", "Макросы FUI_*, построение дерева, компоненты"),
+            ("events.html", "События и ввод", "Модель событий, подписки, drag, клавиатура, Drag & Drop"),
+            ("styling.html", "Стилизация и графика", "Цвета, шрифты, изображения, эффекты"),
+            ("screens-overlays.html", "Экраны и overlay", "Менеджер экранов, Popup, Context Menu, Dialog"),
+            ("desktop.html", "Интеграция с ОС", "Буфер обмена, файловые диалоги, tray, пути, прогресс"),
+            ("resources-lifecycle.html", "Владение и жизненный цикл", "Владение, удаление, отложенные операции, ресурсы"),
+            ("examples.html", "Примеры", "Практические рецепты: размеры, события, ресурсы, компоненты"),
+        ),
+    ),
+    (
+        "Виджеты",
+        (
+            ("widget-label.html", "Label", "Текстовая метка: перенос, ellipsis, выравнивание"),
+            ("widget-button.html", "Button", "Кнопка: клик, состояния, стилизация"),
+            ("widget-checkbox.html", "Checkbox", "Флажок: отметка, событие изменения"),
+            ("widget-switch.html", "Switch", "Переключатель: toggle-состояние"),
+            ("widget-slider.html", "Slider", "Слайдер: диапазон, шаг, drag"),
+            ("widget-spinner.html", "Spinner", "Spinner: значение, шаг, dropdown-режим"),
+            ("widget-input.html", "Input", "Текстовый ввод: однострочный и multiline, фильтры"),
+            ("widget-progress.html", "Progress", "Индикатор прогресса и неопределённый режим"),
+            ("widget-separator.html", "Separator", "Разделитель контента"),
+            ("widget-image.html", "Image", "Изображение: масштабирование, кроп, tint"),
+            ("widget-recycler.html", "RecyclerView", "Виртуализированный список: dataset, rebind, события"),
+        ),
+    ),
+    (
+        "Устройство",
+        (
+            ("architecture.html", "Архитектура", "Слои FormaGUI, кадр, потоки и повторный вход"),
+            ("internals.html", "Сборка и внутренности", "Слои тестов, раскладка и прокрутка изнутри"),
+            ("known-issues.html", "Известные проблемы", "Актуальные ограничения и их причины"),
+        ),
+    ),
+    (
+        "Справочник",
+        (
+            ("configurations.html", "Конфигурации", "Все Forma*Config: поля, типы, значения по умолчанию"),
+            ("api.html", "API: обзор", "Модули справочника API и правила поиска по нему"),
+            ("api-types.html", "API: типы", "Все публичные типы, перечисления и их значения"),
+            ("api-values.html", "API: значения", "Конструкторы FormaBool/Float/Metric/Color/Size/Pos"),
+            ("api-window.html", "API: окно", "Функции Window: жизненный цикл, задачи, события, интеграция"),
+            ("api-widget.html", "API: виджеты", "Дерево, layout, свойства, фокус и подписки виджетов"),
+            ("api-containers.html", "API: контейнеры", "Box, Float и Gaussian-эффекты"),
+            ("api-controls-basic.html", "API: базовые контролы", "Label, Button, Checkbox, Switch, Progress, Separator"),
+            ("api-controls-input.html", "API: ввод и значения", "Input, Slider, Spinner"),
+            ("api-media.html", "API: шрифты и изображения", "Загрузка шрифтов и изображений, fit и tint"),
+            ("api-screens.html", "API: экраны и Popup", "Screen Manager, overlay, Popup и Context Menu"),
+            ("api-declarative.html", "API: декларативный UI", "forma_ui_build, узлы, popup, коды FormaUIResult"),
+            ("api-recycler.html", "API: RecyclerView", "Dataset, шаблон записей, высоты, уведомления"),
+            ("api-system.html", "API: система и ОС", "Пути, окружение, буфер обмена, диалоги, tray, версия"),
+        ),
+    ),
+]
+

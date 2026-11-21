@@ -164,7 +164,7 @@ int main(void) {
 	for (int round = 0; round < 3 && !rc; round++) {
 		FormaWidget *root = forma_box_create(window, forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
-			.spacing = forma_metric(4.0f)));
+			.spacing = forma_spacing(4.0f)));
 		if (!root || !forma_window_set_root(window, root)) { rc = 90; break; }
 		if (round == 0) rc = label_checks(window, root);
 		else if (round == 1) rc = button_checks(window, root);

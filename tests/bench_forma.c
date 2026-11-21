@@ -119,7 +119,7 @@ static const FormaBoxConfig *bench_box_cfg(void) {
 	if (!init) {
 		cfg = *forma_box_config(
 			.width = forma_size_fill(), .height = forma_size_fill(),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f));
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 		init = true;
 	}
 	return &cfg;
@@ -245,7 +245,7 @@ static int bench_w04(void) {
 		fill_cfg = *forma_box_config(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
 			.width = forma_size_fill(), .height = forma_size_fill(),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f));
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 		fill_child_cfg = *forma_label_config(
 			.text = "", .width = forma_size_fill(), .height = forma_size_fixed(20.0f));
 		constrained_child_cfg = fill_child_cfg;
@@ -510,7 +510,7 @@ static int bench_w03(void) {
 	if (!init) {
 		box_cfg_s = *forma_box_config(
 			.width = forma_size_fixed(200.0f), .height = forma_size_fixed(200.0f),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f));
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 		float_cfg_s = *forma_float_config(
 			.width = forma_size_fixed(200.0f), .height = forma_size_fixed(200.0f));
 		init = true;
@@ -1201,7 +1201,7 @@ static int bench_w14(void) {
 	for (int c = 0; c < 10000; c++) {
 		FormaWidget *box = forma_box_create(window, forma_box_config(
 			.width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 		if (!box || !forma_widget_add(root, box)) return 3;
 		for (size_t j = 0; j < 10; j++) {
 			FormaWidget *label = forma_label_create(window, bench_label_cfg());

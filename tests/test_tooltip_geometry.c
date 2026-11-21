@@ -145,7 +145,7 @@ static int run_scenario(const geo_scenario *s, int base_code) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(4.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(4.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return base_code + 22; }
 
@@ -273,7 +273,7 @@ static int run_edge(int tooltip_row_index, float hover_dx, float hover_dy, int b
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return base_code + 3; }
 	rows[0] = forma_button_create(window, forma_button_config(

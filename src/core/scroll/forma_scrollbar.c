@@ -22,10 +22,13 @@
  * "полоса <=> scroll_max > 0" выполняется в каждом кадре. Исключение -
  * кадр включения полосы: content ещё измерен без свежего резерва, вычет
  * дал бы ложную перпендикулярную полосу, поэтому порог берётся
- * нерезервированным (см. комментарий в forma_scrollbar_leave). Осцилляции
- * отсутствуют при любом контенте (перебор режимов переходной функции,
- * сходимость <= 2 шагов); полосы исчезают при уменьшении контента/окна
- * тем же правилом.
+ * нерезервированным (см. комментарий в forma_scrollbar_leave). Переходная
+ * функция детерминирована по (content, viewport), поэтому при
+ * viewport-зависимом контенте возможны циклы {0,1}² вместо точки покоя;
+ * их перехватывает бар-защёлка (см. комментарий у перехода в
+ * forma_scrollbar_leave): детект по 3-кадровой истории, удержание более
+ * резервного состояния, снятие при изменении viewport/content. Полосы
+ * исчезают при уменьшении контента/окна тем же правилом.
  *
  * Согласованность layout и пределов. scroll_max считается от viewport,
  * зарезервированного только на осях с активной полосой: на оси без полосы
@@ -35,11 +38,11 @@
  * нет.
  *
  * Геометрия. Полоса занимает strip толщиной style.window.scrollbar_size
- * у края bounds; вдоль оси прокрутки track выровнен по области размещения
- * детей: вертикальный — от bounds.y + padding.top до bounds.bottom −
- * padding.bottom, горизонтальный — по bounds.x/w, куда horizontal
- * group_padding запечён самим Nuklear. При двух полосах нижний правый
- * угол не принадлежит ни одному track. Хит-зона — весь видимый strip
+ * у края bounds; вдоль оси прокрутки track выровнен по content area кадра
+ * (state->content_rect — viewport без отступов контейнера TRBL): вертикальный
+ * — от content_rect.y до content bottom, горизонтальный — по content_rect.x/w;
+ * нижний край горизонтального track — у нижней границы group. При двух полосах
+ * нижний правый угол не принадлежит ни одному track. Хит-зона — весь видимый strip
  * (track ∩ visible_rect); бегунок отображается через forma_scroll_thumb()
  * и занимает track вдоль оси целиком — при offset 0 верх бегунка совпадает
  * с верхней границей области детей (along-axis inset стиля убран), поперёк
@@ -160,26 +163,26 @@ void forma_scrollbar_drag(FormaScrollState *state, const struct nk_context *nk, 
 
 /*
  * Полный strip полосы текущего кадра; угол при двух полосах исключён.
- * Вдоль оси прокрутки track выровнен по области размещения детей.
- * Вертикаль: bounds.y/h НЕ содержат вертикальный group_padding
- * (nk_panel_begin инсетит bounds только по X, вертикальный padding
- * расходуется ведущей строкой layout), поэтому верх = bounds.y +
- * padding.top, низ — за padding.bottom. Горизонталь: bounds.x/w уже
- * исключают group_padding.x (padding.left/right) — повторный вычет
- * был бы двойным.
+ * Вдоль оси прокрутки track выровнен по области размещения детей
+ * (content_rect кадра — viewport без отступов контейнера TRBL).
+ * Вертикаль: top = content_rect.y, низ — за bottom-вставку контейнера.
+ * Горизонталь: по content_rect.x/w. Нижний край горизонтального track
+ * остаётся у нижней границы group (не content area) — паритет с прежней
+ * геометрией, где track лежал у края panel независимо от padding.
  */
-static struct nk_rect forma_scrollbar_track_v(const FormaScrollState *state, float padding, float thickness_x, float thickness_y) {
-	struct nk_rect bounds = state->group_bounds;
-	float height = bounds.h - padding * 2.0f - (state->bar_h ? thickness_y : 0.0f);
+static struct nk_rect forma_scrollbar_track_v(const FormaScrollState *state, float thickness_x, float thickness_y) {
+	struct nk_rect content = state->content_rect;
+	float height = content.h - (state->bar_h ? thickness_y : 0.0f);
 	if (height < 0.0f) height = 0.0f;
-	return nk_rect(bounds.x + bounds.w - thickness_x, bounds.y + padding, thickness_x, height);
+	return nk_rect(content.x + content.w - thickness_x, content.y, thickness_x, height);
 }
 
 static struct nk_rect forma_scrollbar_track_h(const FormaScrollState *state, float thickness_x, float thickness_y) {
+	struct nk_rect content = state->content_rect;
 	struct nk_rect bounds = state->group_bounds;
-	float width = state->bar_v ? bounds.w - thickness_x : bounds.w;
+	float width = state->bar_v ? content.w - thickness_x : content.w;
 	if (width < 0.0f) width = 0.0f;
-	return nk_rect(bounds.x, bounds.y + bounds.h - thickness_y, width, thickness_y);
+	return nk_rect(content.x, bounds.y + bounds.h - thickness_y, width, thickness_y);
 }
 
 /* Видимая часть track: пересечение с clip группы. */
@@ -265,12 +268,11 @@ static void forma_scrollbar_draw(struct nk_context *nk, const FormaScrollState *
 	}
 }
 
-void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const FormaWidget *widget, FormaScrollState *state, float padding) {
+void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const FormaWidget *widget, FormaScrollState *state) {
 	if (!window || !nk || !widget || !state) return;
 
-	struct nk_rect bounds = state->group_bounds;
-	float unreserved_x = forma_scroll_sanitize(bounds.w);
-	float unreserved_y = forma_scroll_sanitize(bounds.h - padding * 2.0f);
+	float unreserved_x = forma_scroll_sanitize(state->content_rect.w);
+	float unreserved_y = forma_scroll_sanitize(state->content_rect.h);
 	if (unreserved_y < 0.0f) unreserved_y = 0.0f;
 	float thickness_x = forma_scrollbar_thickness_x(nk);
 	float thickness_y = forma_scrollbar_thickness_y(nk);
@@ -302,21 +304,110 @@ void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const For
 	 * "вторая полоса из-за первой") или не появится вовсе (FILL-контент
 	 * занимает весь viewport по определению и не переполняется).
 	 *
-	 * Отсутствие осцилляций: переходная функция на решётке {0,1}^2 -
-	 * bar_v = f(bar_h), bar_h = Cx > ux - ((v_applied && v_fresh) ? tx : 0);
-	 * перебор всех режимов f (f(0), f(1)) и порогов g0/g1 (g1 => g0) даёт
-	 * сходимость к неподвижной точке не более чем за два шага из любого
-	 * состояния. Чистый Якоби (вычет по v_applied без учёта свежего флага)
-	 * даёт подлинный 2-цикл на пограничном контенте (f(0)=0, f(1)=1,
-	 * g0=0, g1=1: 10 <-> 01), поэтому свежий флаг учитывается при
-	 * совпадении с прошлым. Полосы исчезают при уменьшении контента/окна
-	 * тем же правилом. */
+	 * SONUS B2: при контенте, зависящем от viewport (percent/wrap-связка),
+	 * переходная функция перестаёт быть чистой на решётке {0,1}^2 - перебор
+	 * её режимов больше не гарантирует неподвижную точку, возможен подлинный
+	 * 2-цикл "обе полосы <-> ни одной" (child percent(1.05) + отрицательный
+	 * position). Циклы ловятся историей применённых состояний: совпадение
+	 * свежего состояния с любым из трёх предыдущих применённых означает
+	 * цикл длины 2-4 (длиннее не бывает на решётке из 4 состояний, а
+	 * совпадение с A_t было бы неподвижной точкой). Детерминированное
+	 * отображение на конечной решётке достигает неподвижной точки или цикла,
+	 * поэтому окно истории из 3 состояний гарантирует остановку.
+	 *
+	 * Фиксация: флаги застывают в более резервящем из {применённое, свежее}
+	 * - контент гарантированно полностью виден (мертвая полоса с
+	 * scroll_max = 0 лучше мигания) - пока не изменятся viewport
+	 * (content_rect) или extent контента; смена offset фиксацию не снимает,
+	 * extent от offset не зависит. */
 	bool bar_v_applied = state->bar_v;
 	bool bar_h_applied = state->bar_h;
-	bool bar_v_fresh = state->content.y > NK_MAX(unreserved_y - (state->bar_h ? thickness_y : 0.0f), 0.0f);
-	state->bar_v = bar_v_fresh;
-	state->bar_h = state->content.x >
-		NK_MAX(unreserved_x - ((bar_v_applied && bar_v_fresh) ? thickness_x : 0.0f), 0.0f);
+	uint8_t applied_bits = (uint8_t)((bar_v_applied ? 1u : 0u) | (bar_h_applied ? 2u : 0u));
+
+	if (state->bar_latch_active) {
+		bool viewport_changed = state->bar_latch_unreserved.x != unreserved_x ||
+			state->bar_latch_unreserved.y != unreserved_y;
+		bool content_changed = state->bar_latch_content_valid &&
+			(state->bar_latch_content.x != state->content.x || state->bar_latch_content.y != state->content.y);
+		if (viewport_changed || content_changed) {
+			state->bar_latch_active = false;
+			state->bar_history_len = 0;
+		}
+	}
+
+	if (state->bar_latch_active) {
+		state->bar_v = state->bar_latch_v;
+		state->bar_h = state->bar_latch_h;
+		if (!state->bar_latch_content_valid) {
+			/* Первый кадр под зафиксированным резервом: content этого кадра
+			 * измерен уже с ним - с этого момента он контролирует release. */
+			state->bar_latch_content = state->content;
+			state->bar_latch_content_valid = true;
+		}
+	} else {
+		bool bar_v_fresh = state->content.y > NK_MAX(unreserved_y - (state->bar_h ? thickness_y : 0.0f), 0.0f);
+		bool bar_h_fresh = state->content.x >
+			NK_MAX(unreserved_x - ((bar_v_applied && bar_v_fresh) ? thickness_x : 0.0f), 0.0f);
+		uint8_t fresh_bits = (uint8_t)((bar_v_fresh ? 1u : 0u) | (bar_h_fresh ? 2u : 0u));
+
+		bool cycle = false;
+		if (fresh_bits != applied_bits) {
+			for (uint8_t i = 0; i < state->bar_history_len; i++) {
+				if (state->bar_history[i] == fresh_bits) {
+					cycle = true;
+					break;
+				}
+			}
+		}
+
+		/* Защита от ложного цикла на смене карты (resize, изменение контента):
+		 * история переживает смену порогов, поэтому совпадение с устаревшим
+		 * состоянием не обязательно цикл. Фиксация разрешена только в
+		 * состояние с реальным overflow: включённая ось обязана переполнять
+		 * viewport ПОД фиксируемым резервом (для latch == applied это в точности
+		 * scroll_max этого кадра, для latch == fresh - оценка по content,
+		 * измеренному под applied). Неоправданный цикл пропускается: флаги
+		 * берутся свежие; настоящий цикл детектируется заново на следующем
+		 * кадре уже с оправданным более резервящим состоянием. */
+		bool latched = false;
+		if (cycle) {
+			int applied_pop = (applied_bits & 1u ? 1 : 0) + (applied_bits & 2u ? 1 : 0);
+			int fresh_pop = (fresh_bits & 1u ? 1 : 0) + (fresh_bits & 2u ? 1 : 0);
+			uint8_t latch_bits = applied_pop >= fresh_pop ? applied_bits : fresh_bits;
+			float latch_v_threshold = NK_MAX(unreserved_y - ((latch_bits & 2u) ? thickness_y : 0.0f), 0.0f);
+			float latch_h_threshold = NK_MAX(unreserved_x - ((latch_bits & 1u) ? thickness_x : 0.0f), 0.0f);
+			bool justified = (!(latch_bits & 1u) || state->content.y > latch_v_threshold) &&
+				(!(latch_bits & 2u) || state->content.x > latch_h_threshold);
+			if (justified) {
+				state->bar_latch_active = true;
+				state->bar_latch_v = (latch_bits & 1u) != 0;
+				state->bar_latch_h = (latch_bits & 2u) != 0;
+				state->bar_v = state->bar_latch_v;
+				state->bar_h = state->bar_latch_h;
+				state->bar_latch_unreserved.x = unreserved_x;
+				state->bar_latch_unreserved.y = unreserved_y;
+				state->bar_latch_content = state->content;
+				/* content этого кадра измерен под резервом applied: он валиден
+				 * для release-проверки только при latch == applied; иначе
+				 * заполняется первым кадром под зафиксированным резервом. */
+				state->bar_latch_content_valid = latch_bits == applied_bits;
+				state->bar_history_len = 0;
+				latched = true;
+			}
+		}
+
+		if (!latched) {
+			state->bar_v = bar_v_fresh;
+			state->bar_h = bar_h_fresh;
+			if (state->bar_history_len < 3) {
+				state->bar_history[state->bar_history_len++] = applied_bits;
+			} else {
+				state->bar_history[0] = state->bar_history[1];
+				state->bar_history[1] = state->bar_history[2];
+				state->bar_history[2] = applied_bits;
+			}
+		}
+	}
 
 	/* L2: смена флагов полос меняет резерв viewport в layout следующего
 	 * кадра — кадр нужен даже без ввода (иначе остановленный цикл оставляет
@@ -336,7 +427,7 @@ void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const For
 	 * устаревший strip создал бы фантомные hit-регионы и hover после
 	 * исчезновения overflow. */
 	if (state->bar_v) {
-		state->track_v = forma_scrollbar_track_v(state, padding, thickness_x, thickness_y);
+		state->track_v = forma_scrollbar_track_v(state, thickness_x, thickness_y);
 		state->thumb_v = forma_scroll_thumb(state->offset.y, state->viewport.y, state->scroll_max.y,
 			forma_scrollbar_span(&state->track_v, FORMA_SCROLL_Y), FORMA_SCROLLBAR_MIN_THUMB);
 	} else {

@@ -35,6 +35,44 @@ typedef struct {
 static inline bool forma_metric_is_set(FormaMetric metric) { return metric.set; }
 static inline FormaMetric forma_metric(float value) { FormaMetric result = {.value = value, .set = true}; return result; }
 
+/*
+ * Отступы контейнера (Box, FloatLayout) по четырём сторонам, px.
+ *
+ * Unset — не менять поле в set-функциях и нулевые отступы в create.
+ * Фабрики: forma_padding — все четыре стороны; forma_padding_xy —
+ * left/right = x, top/bottom = y; forma_padding_trbl — стороны в порядке
+ * top, right, bottom, left. Реальные позиции детей учитывают именно
+ * left и top; суммарные вставки осей — left+right и top+bottom.
+ */
+typedef struct {
+	float top;
+	float right;
+	float bottom;
+	float left;
+	bool set;
+} FormaPadding;
+
+static inline bool forma_padding_is_set(FormaPadding padding) { return padding.set; }
+static inline FormaPadding forma_padding(float value) { FormaPadding padding = {.top = value, .right = value, .bottom = value, .left = value, .set = true}; return padding; }
+static inline FormaPadding forma_padding_xy(float x, float y) { FormaPadding padding = {.top = y, .right = x, .bottom = y, .left = x, .set = true}; return padding; }
+static inline FormaPadding forma_padding_trbl(float top, float right, float bottom, float left) { FormaPadding padding = {.top = top, .right = right, .bottom = bottom, .left = left, .set = true}; return padding; }
+
+/*
+ * Расстояние между соседними детьми Box по осям, px (не margin).
+ *
+ * Unset — не менять поле в set-функциях и нулевой spacing в create.
+ * Горизонтальный Box использует x, вертикальный — y.
+ */
+typedef struct {
+	float x;
+	float y;
+	bool set;
+} FormaSpacing;
+
+static inline bool forma_spacing_is_set(FormaSpacing spacing) { return spacing.set; }
+static inline FormaSpacing forma_spacing(float value) { FormaSpacing spacing = {.x = value, .y = value, .set = true}; return spacing; }
+static inline FormaSpacing forma_spacing_xy(float x, float y) { FormaSpacing spacing = {.x = x, .y = y, .set = true}; return spacing; }
+
 /* Независимое от backend представление RGBA-цвета. */
 typedef struct {
 	uint8_t r;

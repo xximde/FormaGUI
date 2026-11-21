@@ -23,7 +23,11 @@
 typedef struct {
 	FormaWidget widget;
 	FormaEffectState effects;
-	float padding;
+	FormaPadding padding;
+	/* Сдвиг детей в layout space по X: left - min(left, right) >= 0;
+	 * Nuklear запекает group_padding.x = min(left, right), поэтому
+	 * асимметрия left/right компенсируется координатами children. */
+	float pad_offset_x;
 	bool scrollable;
 
 	float available_width;
@@ -43,7 +47,7 @@ typedef struct {
 typedef struct {
 	FormaLayout layout;
 	FormaConstraints constraints;
-	float padding;
+	FormaPadding padding;
 	FormaColor background;
 	float radius;
 	bool scrollable;
@@ -89,9 +93,9 @@ static bool forma_float_prepare_state(FormaFloatState *state, const FormaFloatCo
 		state->layout.height = config->height;
 	}
 
-	if (forma_metric_is_set(config->padding)) {
-		if (!forma_float_nonnegative_valid(config->padding.value)) return false;
-		state->padding = config->padding.value;
+	if (forma_padding_is_set(config->padding)) {
+		if (!forma_padding_nonnegative_valid(config->padding)) return false;
+		state->padding = config->padding;
 	}
 
 	if (forma_color_is_set(config->background)) state->background = config->background;
@@ -111,7 +115,7 @@ static bool forma_float_prepare_state(FormaFloatState *state, const FormaFloatCo
 	return forma_required_size_valid(state->layout.width) &&
 		forma_required_size_valid(state->layout.height) &&
 		forma_widget_constraints_state_valid(state->constraints) &&
-		forma_float_nonnegative_valid(state->padding) &&
+		forma_padding_nonnegative_valid(state->padding) &&
 		forma_float_nonnegative_valid(state->radius);
 }
 
@@ -167,8 +171,8 @@ static FormaWidgetSize forma_float_measure(FormaWidget *widget, void *context) {
 		child_node = forma_tree_next_sibling(tree, child_node);
 	}
 
-	width += floating->padding * 2.0f;
-	height += floating->padding * 2.0f;
+	width += floating->padding.left + floating->padding.right;
+	height += floating->padding.top + floating->padding.bottom;
 
 	return (FormaWidgetSize){
 		.width = width,
@@ -182,6 +186,11 @@ static FormaWidgetSize forma_float_measure(FormaWidget *widget, void *context) {
  * участвуют, как в unconstrained measure. AUTO-высота child измеряется
  * при его ширине (FIXED — значение, FILL — min — как в measure_both_axes);
  * резерв полос прокрутки в измерении не учитывается.
+ *
+ * SONUS B1: available_width — уже финальная ширина Float, разрешённая и
+ * заклампленная родителем (FIXED-кламп, PERCENT-доля, AUTO-intrinsic);
+ * declared режим здесь не читается, иначе FIXED+max, PERCENT и AUTO+max
+ * измеряют контент не при той ширине, при которой произойдёт layout.
  */
 static FormaWidgetSize forma_float_measure_constrained(FormaWidget *widget, void *context, float available_width) {
 	FormaFloatLayout *floating = (FormaFloatLayout *)widget;
@@ -192,15 +201,9 @@ static FormaWidgetSize forma_float_measure_constrained(FormaWidget *widget, void
 	FormaTree *tree = &widget->window->tree;
 	FormaNodeIndex child_node = forma_tree_first_child(tree, node);
 
-	FormaWidgetSize intrinsic = forma_float_measure(widget, context);
-	float width;
-	switch (widget->layout.width.mode) {
-		case FORMA_SIZE_FIXED: width = widget->layout.width.value; break;
-		case FORMA_SIZE_FILL: width = available_width; break;
-		default: width = intrinsic.width; break;
-	}
+	float width = available_width;
 
-	float inner_width = width - floating->padding * 2.0f;
+	float inner_width = width - floating->padding.left - floating->padding.right;
 	if (inner_width < 0.0f) inner_width = 0.0f;
 
 	float height = 0.0f;
@@ -214,7 +217,7 @@ static FormaWidgetSize forma_float_measure_constrained(FormaWidget *widget, void
 		child_node = forma_tree_next_sibling(tree, child_node);
 	}
 
-	height += floating->padding * 2.0f;
+	height += floating->padding.top + floating->padding.bottom;
 	return (FormaWidgetSize){.width = width, .height = height};
 }
 
@@ -237,9 +240,14 @@ static FormaVisitResult forma_float_enter(FormaWidget *widget, void *context) {
 	/* Guarded so a plain float container never pays for nk_widget_bounds(). */
 	if (floating->effects.gauss_enabled) forma_effect_state_draw(&floating->effects, nk, nk_widget_bounds(nk), widget->radius);
 
+	/* Nuklear group_padding симметричен по X и запекается в bounds/clip:
+	 * берём min(left, right), асимметрия компенсируется координатами
+	 * children в before_child. Vertical padding становится origin'ом
+	 * layout space (фиксирован при скролле). */
+	float pad_nk_x = fminf(floating->padding.left, floating->padding.right);
 	if (!forma_nuklear_group_begin(nk, floating->name,
 			&floating->scroll.native_offset_x, &floating->scroll.native_offset_y,
-			widget->background, widget->radius, floating->padding))
+			widget->background, widget->radius, pad_nk_x, floating->padding.top))
 		return FORMA_SKIP_CHILDREN;
 
 	struct nk_panel *panel = nk_window_get_panel(nk);
@@ -252,10 +260,13 @@ static FormaVisitResult forma_float_enter(FormaWidget *widget, void *context) {
 /*
  * Подготавливает свободное статическое layout space.
  *
- * panel->bounds.w уже исключает horizontal group padding в Nuklear.
- * Вертикальный group padding входит в начальную row и нижний край panel,
- * поэтому для согласованности с существующим Box доступная высота
- * уменьшается на padding с обеих сторон.
+ * Nuklear запёк group_padding.x = min(left, right) в bounds, поэтому полная
+ * ширина content area = bounds.w + 2*min - left - right; вертикальный
+ * group_padding (= top) входит в начальную row и origin layout space,
+ * bottom вычитается вручную. Схема идентична Box, см.
+ * forma_box_children_begin: content area (screen space) захватывается в
+ * scroll.content_rect для forma_scrollbar_leave, дети сдвигаются на
+ * pad_offset_x = left - min.
  *
  * Высота layout space не меньше viewport height и расширяется до нижней
  * границы content. Это позволяет штатному Nuklear group обеспечить
@@ -270,18 +281,28 @@ static void forma_float_children_begin(FormaWidget *widget, void *context) {
 	struct nk_panel *panel = nk_window_get_panel(nk);
 	if (!panel) return;
 
+	float pad_nk_x = fminf(floating->padding.left, floating->padding.right);
+	floating->pad_offset_x = floating->padding.left - pad_nk_x;
+
+	float content_width = panel->bounds.w + 2.0f * pad_nk_x - floating->padding.left - floating->padding.right;
+	float content_height = panel->bounds.h - floating->padding.top - floating->padding.bottom;
+	if (content_width < 0.0f) content_width = 0.0f;
+	if (content_height < 0.0f) content_height = 0.0f;
+	if (floating->scrollable)
+		floating->scroll.content_rect = nk_rect(panel->bounds.x + floating->pad_offset_x, panel->bounds.y + floating->padding.top, content_width, content_height);
+
 	/* Reserved-space scrollbar (этап 3): резерв — как у Box, см.
 	 * forma_box_children_begin. */
-	floating->available_width = panel->bounds.w -
+	floating->available_width = content_width -
 		(floating->scrollable ? forma_scrollbar_reserve_x(&floating->scroll, nk) : 0.0f);
-	floating->available_height = panel->bounds.h - floating->padding * 2.0f -
+	floating->available_height = content_height -
 		(floating->scrollable ? forma_scrollbar_reserve_y(&floating->scroll, nk) : 0.0f);
 
 	if (floating->available_width < 0.0f) floating->available_width = 0.0f;
 	if (floating->available_height < 0.0f) floating->available_height = 0.0f;
 
 	float scroll_extent_limit = forma_nuklear_scroll_extent_limit(nk, panel);
-	float content_height = floating->available_height < scroll_extent_limit
+	float space_height = floating->available_height < scroll_extent_limit
 		? floating->available_height : scroll_extent_limit;
 	uint32_t visible_count = 0;
 
@@ -302,8 +323,8 @@ static void forma_float_children_begin(FormaWidget *widget, void *context) {
 			 * отражать фактическое размещение child. */
 			if (forma_pos_resolve_pivot(child->position_y, floating->available_height, child_height, child->pivot_y, &y)) {
 				double bottom = (double)y + (double)child_height;
-				if (isfinite(bottom) && bottom > content_height && bottom <= scroll_extent_limit)
-					content_height = (float)bottom;
+				if (isfinite(bottom) && bottom > space_height && bottom <= scroll_extent_limit)
+					space_height = (float)bottom;
 			}
 			visible_count++;
 		}
@@ -311,9 +332,9 @@ static void forma_float_children_begin(FormaWidget *widget, void *context) {
 		child_node = forma_tree_next_sibling(tree, child_node);
 	}
 
-	if (content_height < 0.0f) content_height = 0.0f;
+	if (space_height < 0.0f) space_height = 0.0f;
 
-	nk_layout_space_begin(nk, NK_STATIC, content_height, (int)visible_count);
+	nk_layout_space_begin(nk, NK_STATIC, space_height, (int)visible_count);
 	floating->layout_space_open = true;
 }
 
@@ -334,8 +355,10 @@ static void forma_float_before_child(FormaWidget *widget, FormaWidget *child, vo
 		return;
 	}
 
-	/* Content extent для scroll core: правый/нижний край child в layout
-	 * space (координаты до применения offset). Отрицательные координаты
+	/* Content extent для scroll core: правый/нижний край child в
+	 * координатах content area (layout space минус pad_offset_x — FILL
+	 * children обязаны давать extent ровно viewport, иначе асимметрия
+	 * left > right дала бы фантомный scroll_max). Отрицательные координаты
 	 * не расширяют extent: offset прокрутки неотрицателен, контент левее
 	 * или выше origin недостижим прокруткой. */
 	if (floating->scrollable) {
@@ -345,7 +368,7 @@ static void forma_float_before_child(FormaWidget *widget, FormaWidget *child, vo
 		if (isfinite(bottom) && bottom > floating->scroll.content.y) floating->scroll.content.y = bottom;
 	}
 
-	nk_layout_space_push(nk, nk_rect(x, y, width, height));
+	nk_layout_space_push(nk, nk_rect(x + floating->pad_offset_x, y, width, height));
 }
 
 /*
@@ -364,11 +387,12 @@ static void forma_float_leave(FormaWidget *widget, void *context) {
 	struct nk_context *nk = context;
 
 	if (floating->scrollable) {
-		forma_scrollbar_leave(widget->window, nk, widget, &floating->scroll, floating->padding);
+		forma_scrollbar_leave(widget->window, nk, widget, &floating->scroll);
 		forma_scroll_update_steps(&floating->scroll);
 	}
 
-	forma_nuklear_group_end(nk, floating->padding, &floating->layout_space_open);
+	float pad_nk_x = fminf(floating->padding.left, floating->padding.right);
+	forma_nuklear_group_end(nk, pad_nk_x, floating->padding.top, &floating->layout_space_open);
 }
 
 static void forma_float_destroy(FormaWidget *widget) {
@@ -456,7 +480,7 @@ bool forma_float_get(const FormaWidget *widget, FormaFloatConfig *config) {
 		.max_width = floating->widget.max_width,
 		.min_height = floating->widget.min_height,
 		.max_height = floating->widget.max_height,
-		.padding = forma_metric(floating->padding),
+		.padding = floating->padding,
 		.background = floating->widget.background,
 		.radius = forma_metric(floating->widget.radius),
 		.scrollable = forma_bool(floating->scrollable),

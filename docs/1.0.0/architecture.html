@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Слои FormaGUI, кадр, потоки и повторный вход">
+    <title>Архитектура — FormaGUI v1.0.0</title>
+    <script>try{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}catch(e){}</script>
+    <link rel="stylesheet" href="../shared/css/site.css?v=248cff46">
+</head>
+<body data-page="architecture.html" data-version="1.0.0" data-asset-highlight="50f134be">
+    <a class="skip-link" href="#page-content">Перейти к содержимому</a>
+    <header class="topbar">
+        <span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>
+        <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        <select class="version-select" id="version-select" aria-label="Версия документации"><option value="dev">Development</option><option value="1.0.0" selected>v1.0.0</option></select>
+        <span class="version-badge" data-stable="true">FormaGUI v1.0.0 — Stable</span>
+        <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
+            <span class="search-trigger-label">Поиск по документации</span>
+            <span class="kbd" aria-hidden="true">Ctrl K</span>
+        </button>
+        <span class="topbar-actions">
+            <button class="icon-button" id="theme-button" type="button" aria-pressed="false">Тёмная тема</button>
+            <button class="icon-button" id="nav-toggle" type="button" aria-pressed="false" title="Скрыть боковое меню">Свернуть</button>
+            <button class="icon-button mobile-menu-button" id="menu-button" type="button" aria-expanded="false" aria-controls="sidebar">Меню</button>
+        </span>
+    </header>
+    <div class="shell">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
+<nav class="sidebar-nav" aria-label="Основная навигация">
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g0" type="button" aria-expanded="true" aria-controls="nav-list-0">Руководство</button>
+                <ul class="nav-list" id="nav-list-0">
+                    <li><a href="index.html">Обзор</a></li>
+                    <li><a href="getting-started.html">Начало работы</a></li>
+                    <li><a href="window.html">Окно</a></li>
+                    <li><a href="layout.html">Компоновка и размеры</a></li>
+                    <li><a href="containers.html">Вложенные контейнеры</a></li>
+                    <li><a href="widgets.html">Виджеты</a></li>
+                    <li><a href="declarative.html">Декларативный UI</a></li>
+                    <li><a href="events.html">События и ввод</a></li>
+                    <li><a href="styling.html">Стилизация и графика</a></li>
+                    <li><a href="screens-overlays.html">Экраны и overlay</a></li>
+                    <li><a href="desktop.html">Интеграция с ОС</a></li>
+                    <li><a href="resources-lifecycle.html">Владение и жизненный цикл</a></li>
+                    <li><a href="examples.html">Примеры</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g1" type="button" aria-expanded="true" aria-controls="nav-list-1">Виджеты</button>
+                <ul class="nav-list" id="nav-list-1">
+                    <li><a href="widget-label.html">Label</a></li>
+                    <li><a href="widget-button.html">Button</a></li>
+                    <li><a href="widget-checkbox.html">Checkbox</a></li>
+                    <li><a href="widget-switch.html">Switch</a></li>
+                    <li><a href="widget-slider.html">Slider</a></li>
+                    <li><a href="widget-spinner.html">Spinner</a></li>
+                    <li><a href="widget-input.html">Input</a></li>
+                    <li><a href="widget-progress.html">Progress</a></li>
+                    <li><a href="widget-separator.html">Separator</a></li>
+                    <li><a href="widget-image.html">Image</a></li>
+                    <li><a href="widget-recycler.html">RecyclerView</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g2" type="button" aria-expanded="true" aria-controls="nav-list-2">Устройство</button>
+                <ul class="nav-list" id="nav-list-2">
+                    <li><a href="architecture.html" class="active" aria-current="page">Архитектура</a></li>
+                    <li><a href="internals.html">Сборка и внутренности</a></li>
+                    <li><a href="known-issues.html">Известные проблемы</a></li>
+                </ul>
+            </div>
+            <div class="nav-group">
+                <button class="nav-group-toggle" id="nav-g3" type="button" aria-expanded="true" aria-controls="nav-list-3">Справочник</button>
+                <ul class="nav-list" id="nav-list-3">
+                    <li><a href="configurations.html">Конфигурации</a></li>
+                    <li><a href="api.html">API: обзор</a></li>
+                    <li><a href="api-types.html">API: типы</a></li>
+                    <li><a href="api-values.html">API: значения</a></li>
+                    <li><a href="api-window.html">API: окно</a></li>
+                    <li><a href="api-widget.html">API: виджеты</a></li>
+                    <li><a href="api-containers.html">API: контейнеры</a></li>
+                    <li><a href="api-controls-basic.html">API: базовые контролы</a></li>
+                    <li><a href="api-controls-input.html">API: ввод и значения</a></li>
+                    <li><a href="api-media.html">API: шрифты и изображения</a></li>
+                    <li><a href="api-screens.html">API: экраны и Popup</a></li>
+                    <li><a href="api-declarative.html">API: декларативный UI</a></li>
+                    <li><a href="api-recycler.html">API: RecyclerView</a></li>
+                    <li><a href="api-system.html">API: система и ОС</a></li>
+                </ul>
+            </div>
+            </nav>
+        </aside>
+        <main id="main">
+            <div class="content" id="page-content" tabindex="-1">
+<section id="architecture" data-search="runtime window object widget class tree rendering platform architecture">
+                    <h2 id="architecture-title">Архитектура</h2>
+                    <div class="diagram" aria-label="Схема архитектуры"><div class="flow"><div class="flow-node">Приложение<br><small>публичный API C</small></div><span class="flow-arrow">→</span><div class="flow-node">Окно<br><small>дерево · экраны · всплывающие элементы</small></div><span class="flow-arrow">→</span><div class="flow-node">Виджеты<br><small>измерение · отрисовка</small></div><span class="flow-arrow">→</span><div class="flow-node">Nuklear</div><span class="flow-arrow">→</span><div class="flow-node">SDL3 + OpenGL</div></div></div>
+                    <h3>Среда выполнения и окно</h3>
+                    <p>Создание первого окна запускает общую среду выполнения. Реализация хранит единственный <code>runtime.root</code>, поэтому одновременно может существовать только одно окно FormaGUI. Оно отвечает за платформенное окно, дерево интерфейса, менеджеры и реестры виджетов, шрифтов и изображений.</p>
+                    <h3>Объекты, виджеты и их классы</h3>
+                    <p><code>FormaObject</code>, стабильные идентификаторы и <code>FormaWidgetClass</code> используются только внутри библиотеки. Публичный тип <code>FormaWidget</code> непрозрачен. Класс виджета определяет его возможности, допустимость дочерних элементов, измерение, участие в обходе дерева и освобождение ресурсов.</p>
+                    <h3>Дерево, компоновка и отрисовка</h3>
+                    <p>Связи между виджетами хранятся отдельно от самих объектов. Window хранит идентификатор единственного назначенного root layout-контейнера; сейчас эту роль поддерживают Box и Float. Каждый кадр состоит из подготовки графического слоя, обхода поддерева root, отрисовки всплывающих элементов и применения отложенных изменений. Кеш результатов измерения действует только до конца текущего кадра.</p>
+                    <h3>Платформенный слой</h3>
+                    <p><code>src/platform/sdl3.c</code> скрывает работу с окном, событиями, контекстом OpenGL, масштабированием DPI, шрифтами, изображениями и системной проверкой области перетаскивания собственной строки заголовка. Типы этого слоя не входят в публичный API.</p>
+                </section>
+<section id="render-cycle">
+    <h2 id="render-cycle-title">Кадр и обработка событий</h2>
+    <ol>
+        <li><code>forma_window_render</code> отклоняет рекурсивный вызов и увеличивает <code>render_depth</code>.</li>
+        <li>Открывается кеш измерений и начинается область, в которой изменения дерева откладываются.</li>
+        <li>Платформенный слой начинает кадр SDL/Nuklear и получает логический размер окна.</li>
+        <li>Главное Nuklear window открывается на всю логическую клиентскую область, а его внутренний отступ <code>style.window.padding</code> временно обнуляется (<code>forma_window.c:281</code>), чтобы дети получили точно измеренные координаты. Единственному root выделяется весь content region через статический layout-space; его собственные width/height размер области root не определяют.</li>
+        <li>Для root и его видимого поддерева вызываются внутренние этапы класса виджета: вход, подготовка children, обработка перед дочерним элементом и выход. Дальнейший layout выполняет сам Box или Float.</li>
+        <li>После основного дерева рисуются всплывающие элементы, затем обновляются системные области перетаскивания собственной строки заголовка.</li>
+        <li>Платформенный слой обходит команды кадра: команды-метки Gaussian Backdrop (их положили виджеты на шаге 5) не рисуются, а заменяются размытием уже нарисованной к этому моменту области; затем кадр завершается, кеш очищается, а отложенные изменения дерева и переключение экрана применяются.</li>
+    </ol>
+    <p>Это описание внутренней реализации помогает понять момент вызова обработчиков. Публичный API не позволяет подключаться к отдельным стадиям кадра.</p>
+</section>
+<section id="threading">
+    <h2 id="threading-title">Потоки и повторный вход</h2>
+    <div class="callout warning">Публичный UI API привязан к owner-потоку: runtime закрепляет поток, успешно создавший окно, и отклоняет вызовы из других потоков. Проверка выполняется до первого доступа к GUI-объектам и активна и в Release-сборке: wrong-thread вызов возвращает отказ (false/NULL/0/no-op) без побочных эффектов. Владелец не переносится — закрепление снимается только при полном shutdown (уничтожение окна). Thread affinity исключает конкурентный доступ к GUI-состоянию, но не делает безопасными произвольные dangling pointers.</div>
+    <p>Создавайте окно, отрисовывайте кадры и изменяйте интерфейс из одного потока. Не вызывайте <code>forma_window_render</code> рекурсивно: реализация просто вернётся при ненулевом <code>render_depth</code>. Для фоновой работы используйте <code>forma_window_post()</code> — единственный публичный вход, разрешённый из чужого потока: задача ставится в потокобезопасную очередь Window и выполняется на owner-потоке в начале следующего кадра. Собственных worker-потоков фреймворк не создаёт; детальная модель — <a href="window.html#thread-model">«Окно» → «Потоковая модель»</a>.</p>
+    <p class="see-also">Глубже в реализацию: <a href="internals.html">слои тестов и механика раскладки/прокрутки</a>, <a href="resources-lifecycle.html#lifecycle-internals">технические детали владения</a>, <a href="known-issues.html">известные ограничения</a>.</p>
+</section>
+
+            <nav class="pager" aria-label="Страницы"><a class="pager-link prev" href="widget-recycler.html">&larr; RecyclerView</a><a class="pager-link next" href="internals.html">Сборка и внутренности &rarr;</a></nav>
+            </div>
+            <footer>Документация FormaGUI v1.0.0 · локальная версия без сетевых зависимостей.</footer>
+        </main>
+        <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
+    </div>
+    <div class="search-modal" id="search-modal" hidden>
+        <div class="search-backdrop" data-search-close></div>
+        <div class="search-panel" role="dialog" aria-modal="true" aria-label="Глобальный поиск">
+            <div class="search-bar">
+                <input class="search-input" id="search-input" type="search" placeholder="Функция, тип, виджет…" autocomplete="off" spellcheck="false">
+                <button class="icon-button" type="button" data-search-close aria-label="Закрыть поиск">Esc</button>
+            </div>
+            <div class="search-status" id="search-status" aria-live="polite"></div>
+            <div class="search-results" id="search-results"></div>
+        </div>
+    </div>
+    <script src="../shared/js/theme.js?v=32d1132b"></script>
+    <script src="../versions-data.js?v=ab2fc140"></script>
+    <script src="search-index.js?v=26520232"></script>
+    <script src="api-anchors.js?v=feef1112"></script>
+    <script src="../app.js?v=3c07bd85"></script>
+</body>
+</html>

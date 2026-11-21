@@ -57,7 +57,7 @@ static int u_collect_positions(FormaWidget *recycler, double *out_index, double 
 static int u_check_uniform(void) {
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *recycler = forma_recycler_create(g_window, forma_recycler_config(
 		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(120.0f),
 		.default_item_height = forma_metric(24.0f),
@@ -118,7 +118,7 @@ static int u_check_uniform(void) {
 static int u_check_differential(void) {
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *uniform_rc = forma_recycler_create(g_window, forma_recycler_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.default_item_height = forma_metric(24.0f)));
@@ -164,7 +164,7 @@ static int u_check_differential(void) {
 static int u_check_transition(void) {
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *recycler = forma_recycler_create(g_window, forma_recycler_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(200.0f),
 		.default_item_height = forma_metric(24.0f)));
@@ -199,7 +199,7 @@ static int u_check_transition(void) {
 static int u_check_empty_transition(void) {
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *recycler = forma_recycler_create(g_window, forma_recycler_config(
 		.width = forma_size_fill(), .height = forma_size_fixed(120.0f),
 		.default_item_height = forma_metric(24.0f)));
@@ -236,7 +236,7 @@ static int u_check_empty_transition(void) {
 static int u_check_uniform_geometry(void) {
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *recycler = forma_recycler_create(g_window, forma_recycler_config(
 		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(200.0f),
 		.default_item_height = forma_metric(24.0f),

@@ -170,7 +170,7 @@ static bool build_edit_dialog(FsRecord *r)
 
 	const FormaUINode *name_field = FUI_BOX(
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.width = forma_size_fill(), .spacing = forma_metric(4.0f),
+			.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(
 				.text = "NAME", .text_color = t->text_faint),
@@ -190,7 +190,7 @@ static bool build_edit_dialog(FsRecord *r)
 
 	const FormaUINode *category_field = FUI_BOX(
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.width = forma_size_fill(), .spacing = forma_metric(4.0f),
+			.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(
 				.text = "CATEGORY", .text_color = t->text_faint),
@@ -217,7 +217,7 @@ static bool build_edit_dialog(FsRecord *r)
 
 	const FormaUINode *region_field = FUI_BOX(
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.width = forma_size_fill(), .spacing = forma_metric(4.0f),
+			.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(
 				.text = "REGION", .text_color = t->text_faint),
@@ -235,12 +235,12 @@ static bool build_edit_dialog(FsRecord *r)
 
 	const FormaUINode *cat_region_row = FUI_BOX(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .spacing = forma_metric(12.0f),
+			.width = forma_size_fill(), .spacing = forma_spacing(12.0f),
 		.children = FUI_CHILDREN(category_field, region_field));
 
 	const FormaUINode *status_field = FUI_BOX(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .spacing = forma_metric(8.0f),
+			.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(
 				.text = "STATUS", .text_color = t->text_faint),
@@ -267,7 +267,7 @@ static bool build_edit_dialog(FsRecord *r)
 
 	const FormaUINode *progress_row = FUI_BOX(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .spacing = forma_metric(8.0f),
+			.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
 		.children = FUI_CHILDREN(
 			FUI_LABEL(
 				.text = "PROGRESS", .text_color = t->text_faint,
@@ -294,12 +294,12 @@ static bool build_edit_dialog(FsRecord *r)
 
 	const FormaUINode *status_progress_box = FUI_BOX(
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.width = forma_size_fill(), .spacing = forma_metric(4.0f),
+			.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
 		.children = FUI_CHILDREN(status_field, progress_row));
 
 	const FormaUINode *dialog_buttons = FUI_BOX(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .spacing = forma_metric(8.0f),
+			.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
 			.justify = forma_box_justify(FORMA_BOX_JUSTIFY_END),
 		.children = FUI_CHILDREN(
 			FUI_BUTTON(
@@ -324,7 +324,7 @@ static bool build_edit_dialog(FsRecord *r)
 		FUI_BOX(
 				.width = forma_size_fill(), .height = forma_size_fill(),
 				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-				.padding = forma_metric(18.0f), .spacing = forma_metric(12.0f),
+				.padding = forma_padding(18.0f), .spacing = forma_spacing(12.0f),
 			.children = FUI_CHILDREN(
 				FUI_LABEL(
 						.text = r ? "Edit record" : "New record",
@@ -377,7 +377,7 @@ static bool build_confirm_dialog(const char *title, const char *message, bool da
 
 	const FormaUINode *dialog_buttons = FUI_BOX(
 			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .spacing = forma_metric(8.0f),
+			.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
 			.justify = forma_box_justify(FORMA_BOX_JUSTIFY_END),
 		.children = FUI_CHILDREN(cancel_button, confirm_button));
 
@@ -386,7 +386,7 @@ static bool build_confirm_dialog(const char *title, const char *message, bool da
 		FUI_BOX(
 				.width = forma_size_fill(), .height = forma_size_fill(),
 				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-				.padding = forma_metric(18.0f), .spacing = forma_metric(12.0f),
+				.padding = forma_padding(18.0f), .spacing = forma_spacing(12.0f),
 			.children = FUI_CHILDREN(
 				FUI_LABEL(
 					.text = title, .text_color = t->text_bright),
@@ -455,7 +455,7 @@ void fs_open_ctx_menu(float x, float y)
 	FormaWidget *col = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(6.0f), .spacing = forma_metric(2.0f)));
+		.padding = forma_padding(6.0f), .spacing = forma_spacing(2.0f)));
 	if (!col || !forma_widget_add(content, col)) {
 		forma_popup_destroy(g_app.ctx_menu);
 		g_app.ctx_menu = NULL;

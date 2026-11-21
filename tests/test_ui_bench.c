@@ -45,11 +45,11 @@ static void bench_descriptors_init(void) {
 	bench_root_cfg = *forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 	bench_root_desc = (FormaUIBoxNode){
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)};
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)};
 	bench_label_cfg = *forma_label_config(
 		.text = "row", .height = forma_size_fixed(20.0f));
 	bench_label_desc = (FormaUILabelNode){
@@ -63,12 +63,12 @@ static void bench_descriptors_init(void) {
 	bench_deep_cfg = *forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f));
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 	for (size_t i = 0; i < 64; i++) {
 		bench_deep_descs[i] = (FormaUIBoxNode){
 			.width = forma_size_fill(), .height = forma_size_fill(),
 			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)};
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)};
 		bench_deep_nodes[i].kind = FORMA_UI_BOX;
 		bench_deep_nodes[i].box = &bench_deep_descs[i];
 		if (i < 63) {

@@ -69,7 +69,7 @@ static int test_default_line(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
 		.width = forma_size_fixed(300.0f), .height = forma_size_fixed(40.0f)
@@ -97,7 +97,7 @@ static int test_block_roundtrip(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
 		.width = forma_size_fixed(300.0f), .height = forma_size_fixed(40.0f),
@@ -164,7 +164,7 @@ static int test_create_invalid(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
@@ -186,7 +186,7 @@ static int run_edit_script(FormaInputCaret caret, const char *title, char *out, 
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
 		.width = forma_size_fixed(300.0f), .height = forma_size_fixed(40.0f),
@@ -257,7 +257,7 @@ static int run_multiline_script(FormaInputCaret caret, const char *title, char *
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
 		.width = forma_size_fixed(300.0f), .height = forma_size_fixed(120.0f),
@@ -309,7 +309,7 @@ static int test_switch_live(void) {
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
 		.width = forma_size_fixed(300.0f), .height = forma_size_fixed(40.0f)

@@ -309,7 +309,7 @@ FormaWidget *fs_components_build(FormaWidget *host)
 	s.root = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(16.0f), .spacing = forma_metric(12.0f),
+		.padding = forma_padding(16.0f), .spacing = forma_spacing(12.0f),
 		.scrollable = forma_bool(true)));
 	if (!s.root || !forma_widget_add(host, s.root)) return NULL;
 
@@ -470,7 +470,7 @@ FormaWidget *fs_components_build(FormaWidget *host)
 		.min = forma_float(0.0f), .max = forma_float(100.0f), .value = forma_float(30.0f),
 		.background = t->inset, .fill_color = t->warn,
 		.track_height = forma_metric(8.0f), .radius = forma_metric(4.0f),
-		.width = forma_size_percent(50.0f), .height = forma_size_fixed(8.0f)));
+		.width = forma_size_percent(0.5f), .height = forma_size_fixed(8.0f)));
 	forma_widget_add(s.sl_card, s.progress2);
 
 	/* ---- разделители ---- */
@@ -554,7 +554,7 @@ FormaWidget *fs_components_build(FormaWidget *host)
 	FormaWidget *prow = fs_box(s.lay_card, FORMA_BOX_HORIZONTAL, 8.0f);
 	s.lay_pct = stage_box(prow, t->ok, "width 50%");
 	forma_widget_set_layout(s.lay_pct, (FormaLayout){
-		.width = forma_size_percent(50.0f), .height = forma_size_fixed(30.0f)});
+		.width = forma_size_percent(0.5f), .height = forma_size_fixed(30.0f)});
 	c_caption(prow, "percent of the parent width");
 
 	s.float_stage = forma_float_create(g_app.win, forma_float_config(
@@ -570,7 +570,7 @@ FormaWidget *fs_components_build(FormaWidget *host)
 		forma_widget_add(s.float_stage, s.float_dots[i]);
 	}
 	/* percent-точка: 25% ширины, центр по вертикали */
-	forma_widget_set_position(s.float_dots[0], forma_pos_percent(25.0f), forma_pos_center(0.5f));
+	forma_widget_set_position(s.float_dots[0], forma_pos_percent(0.25f), forma_pos_center(0.5f));
 	forma_widget_set_position(s.float_dots[1], forma_pos_center(0.6f), forma_pos_center(0.5f));
 	forma_widget_set_pivot(s.float_dots[2], 1.0f, 0.5f);
 	forma_widget_set_position(s.float_dots[2], forma_pos_end(12.0f), forma_pos_center(0.5f));
@@ -700,7 +700,7 @@ void fs_components_apply_theme(void)
 	const FsTheme *t = fs_theme();
 	float r = fs_corner();
 
-	forma_box_set(s.root, forma_box_config(.padding = forma_metric(16.0f)));
+	forma_box_set(s.root, forma_box_config(.padding = forma_padding(16.0f)));
 
 	for (int i = 0; i < s_label_count; i++) {
 		FormaColor c = s_labels[i].role == LBL_BRIGHT ? t->text_bright

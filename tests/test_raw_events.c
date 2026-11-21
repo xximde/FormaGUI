@@ -38,7 +38,7 @@ static FormaWindow *forma_test_window(const char *title) {
 	if (!window) return NULL;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root) ||
 		!forma_font_load(window, "fonts/sharetech.otf", 18.0f)) {

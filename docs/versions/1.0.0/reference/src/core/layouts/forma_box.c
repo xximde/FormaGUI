@@ -1,0 +1,781 @@
+#include <float.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "nuklear_config.h"
+#include <nuklear/nuklear.h>
+
+#include <forma/forma_box.h>
+
+#include "core/layouts/forma_box_internal.h"
+#include "rendering/forma_effect_state_internal.h"
+#include "core/forma_validate_internal.h"
+#include "core/scroll/forma_scroll_internal.h"
+#include "core/widgets/forma_nuklear_internal.h"
+#include "core/tree/forma_tree_internal.h"
+#include "core/widgets/forma_widget_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
+#include "core/window/forma_window_internal.h"
+
+#include "core/forma_internal.h"
+
+void *(*forma_box_alloc_hook)(size_t size) = NULL;
+
+/*
+ * Режим распределения main-axis остатка между FILL-children, выбранный в
+ * children_begin по суммарным ограничениям. Значения существуют только на
+ * время одного кадра и сбрасываются в enter().
+ */
+typedef enum {
+	FORMA_BOX_FILL_NONE,
+	FORMA_BOX_FILL_MIN_FLOOR,
+	FORMA_BOX_FILL_MAX_CAP,
+	/* Единственный FILL-child: весь остаток его целиком, решается точно. */
+	FORMA_BOX_FILL_SINGLE,
+	FORMA_BOX_FILL_LEVEL
+} FormaBoxFillMode;
+
+typedef struct {
+	FormaWidget widget;
+	FormaBoxDirection direction;
+	float padding;
+	float spacing;
+	bool scrollable;
+	FormaEffectState effects;
+	FormaBoxJustify justify;
+	/*
+	 * Хранилище подсистемы прокрутки FormaGUI. Offset — источник истины,
+	 * native-ячейки — представление для placement; прокрутка всегда
+	 * NO_SCROLLBAR со стороны Nuklear. Обнуляется calloc'ом при создании.
+	 */
+	FormaScrollState scroll;
+	float fill_main_size;
+	float fill_residual;
+	uint32_t fill_mid_count;
+	FormaBoxFillMode fill_mode;
+	float cross_size;
+	float main_cursor;
+	/* Content-box размер главной оси кадра: база PERCENT-размеров children. */
+	float main_available;
+	/* Justify-состояние кадра: сдвиг перед первым child и дополнительный
+	 * зазор после каждого child. Обнуляются в enter(). */
+	float justify_shift;
+	float justify_gap;
+	bool layout_space_open;
+	char name[64];
+} FormaBox;
+
+typedef struct {
+	FormaBoxDirection direction;
+	FormaLayout layout;
+	FormaConstraints constraints;
+	float padding;
+	float spacing;
+	FormaColor background;
+	float radius;
+	bool scrollable;
+	FormaEffectState effects;
+	FormaBoxJustify justify;
+} FormaBoxState;
+
+static const FormaWidgetClass forma_box_class;
+
+static FormaBox *forma_box_from_widget(FormaWidget *widget) { return widget && widget->klass == &forma_box_class ? (FormaBox *)widget : NULL; }
+static const FormaBox *forma_box_from_widget_const(const FormaWidget *widget) { return widget && widget->klass == &forma_box_class ? (const FormaBox *)widget : NULL; }
+static bool forma_box_direction_valid(FormaBoxDirection direction) { return direction == FORMA_BOX_VERTICAL || direction == FORMA_BOX_HORIZONTAL; }
+
+static FormaBoxState forma_box_default_state(void) {
+	return (FormaBoxState){
+		.direction = FORMA_BOX_VERTICAL,
+		.layout = {.width = forma_size_auto(), .height = forma_size_auto()}
+	};
+}
+
+static FormaBoxState forma_box_current_state(const FormaBox *box) {
+	return (FormaBoxState){
+		.direction = box->direction,
+		.layout = box->widget.layout,
+		.constraints = forma_widget_stored_constraints(&box->widget),
+		.padding = box->padding,
+		.spacing = box->spacing,
+		.background = box->widget.background,
+		.radius = box->widget.radius,
+		.scrollable = box->scrollable,
+		.effects = box->effects,
+		.justify = box->justify
+	};
+}
+
+static bool forma_box_prepare_state(FormaBoxState *state, const FormaBoxConfig *config) {
+	if (!state || !config) return false;
+
+	if (forma_box_direction_is_set(config->direction)) {
+		if (!forma_box_direction_valid(config->direction.value)) return false;
+		state->direction = config->direction.value;
+	}
+	if (forma_size_is_set(config->width)) {
+		if (!forma_required_size_valid(config->width)) return false;
+		state->layout.width = config->width;
+	}
+	if (forma_size_is_set(config->height)) {
+		if (!forma_required_size_valid(config->height)) return false;
+		state->layout.height = config->height;
+	}
+	if (forma_metric_is_set(config->padding)) {
+		if (!forma_float_nonnegative_valid(config->padding.value)) return false;
+		state->padding = config->padding.value;
+	}
+	if (forma_metric_is_set(config->spacing)) {
+		if (!forma_float_nonnegative_valid(config->spacing.value)) return false;
+		state->spacing = config->spacing.value;
+	}
+	if (forma_color_is_set(config->background)) state->background = config->background;
+	if (forma_metric_is_set(config->radius)) {
+		if (!forma_float_nonnegative_valid(config->radius.value)) return false;
+		state->radius = config->radius.value;
+	}
+	if (forma_metric_is_set(config->min_width)) state->constraints.min_width = config->min_width;
+	if (forma_metric_is_set(config->max_width)) state->constraints.max_width = config->max_width;
+	if (forma_metric_is_set(config->min_height)) state->constraints.min_height = config->min_height;
+	if (forma_metric_is_set(config->max_height)) state->constraints.max_height = config->max_height;
+	if (forma_bool_is_set(config->scrollable)) state->scrollable = config->scrollable.value;
+	if (forma_box_justify_is_set(config->justify)) {
+		switch (config->justify.value) {
+			case FORMA_BOX_JUSTIFY_START:
+			case FORMA_BOX_JUSTIFY_CENTER:
+			case FORMA_BOX_JUSTIFY_END:
+			case FORMA_BOX_JUSTIFY_SPACE_BETWEEN:
+			case FORMA_BOX_JUSTIFY_SPACE_EVENLY: state->justify = config->justify.value; break;
+			default: return false;
+		}
+	}
+	if (!forma_effect_state_prepare(&state->effects, config->effects)) return false;
+
+	return forma_box_direction_valid(state->direction) &&
+		forma_required_size_valid(state->layout.width) &&
+		forma_required_size_valid(state->layout.height) &&
+		forma_widget_constraints_state_valid(state->constraints) &&
+		forma_float_nonnegative_valid(state->padding) &&
+		forma_float_nonnegative_valid(state->spacing) &&
+		forma_float_nonnegative_valid(state->radius);
+}
+
+static void forma_box_commit_state(FormaBox *box, const FormaBoxState *state) {
+	bool disable_scroll = box->scrollable && !state->scrollable;
+	box->direction = state->direction;
+	box->widget.layout = state->layout;
+	box->padding = state->padding;
+	box->spacing = state->spacing;
+	box->widget.background = state->background;
+	box->widget.radius = state->radius;
+	box->scrollable = state->scrollable;
+	box->effects = state->effects;
+	box->justify = state->justify;
+	forma_widget_constraints_apply(&box->widget, &state->constraints);
+	if (disable_scroll) {
+		/* Отключение прокрутки сбрасывает offset в ноль; native-представление
+		 * синхронизируется в следующем enter(). */
+		forma_scroll_set_offset(&box->scroll, FORMA_SCROLL_X, 0.0f);
+		forma_scroll_set_offset(&box->scroll, FORMA_SCROLL_Y, 0.0f);
+	}
+}
+
+static FormaNodeIndex forma_box_node(FormaBox *box) {
+	if (!box || !box->widget.window) return FORMA_NODE_INVALID;
+	return forma_tree_find(&box->widget.window->tree, forma_object_id(&box->widget.object));
+}
+
+static FormaWidgetAxis forma_box_main_axis(const FormaBox *box) { return box->direction == FORMA_BOX_VERTICAL ? FORMA_WIDGET_AXIS_HEIGHT : FORMA_WIDGET_AXIS_WIDTH; }
+static FormaWidgetAxis forma_box_cross_axis(const FormaBox *box) { return box->direction == FORMA_BOX_VERTICAL ? FORMA_WIDGET_AXIS_WIDTH : FORMA_WIDGET_AXIS_HEIGHT; }
+static FormaSize forma_box_axis_size(const FormaWidget *widget, FormaWidgetAxis axis) { return axis == FORMA_WIDGET_AXIS_WIDTH ? widget->layout.width : widget->layout.height; }
+
+static FormaMetric forma_box_axis_min(const FormaWidget *widget, FormaWidgetAxis axis) { return axis == FORMA_WIDGET_AXIS_WIDTH ? widget->min_width : widget->min_height; }
+static FormaMetric forma_box_axis_max(const FormaWidget *widget, FormaWidgetAxis axis) { return axis == FORMA_WIDGET_AXIS_WIDTH ? widget->max_width : widget->max_height; }
+
+/*
+ * Обходит видимых FILL-children main axis и возвращает g(level) =
+ * Σ clamp(level·weight[i], min[i], max[i]). g монотонно неубывает по level,
+ * что даёт корректную бисекцию. Попутно считает children, для которых
+ * min < level·weight < max строго: только им можно раздать остаток
+ * округления, не выйдя за границы.
+ */
+static float forma_box_fill_level_eval(FormaTree *tree, FormaNodeIndex node, FormaWidgetAxis main_axis, float level, uint32_t *mid_count) {
+	float sum = 0.0f;
+	uint32_t mid = 0;
+
+	FormaNodeIndex child_node = forma_tree_first_child(tree, node);
+	while (child_node != FORMA_NODE_INVALID) {
+		FormaWidget *child = forma_tree_widget(tree, child_node);
+		if (child && forma_tree_is_visible(tree, child_node)) {
+			FormaSize main_size = forma_box_axis_size(child, main_axis);
+			if (main_size.mode == FORMA_SIZE_FILL) {
+				FormaMetric min_metric = forma_box_axis_min(child, main_axis);
+				FormaMetric max_metric = forma_box_axis_max(child, main_axis);
+				float min_value = min_metric.set ? min_metric.value : 0.0f;
+				float max_value = max_metric.set ? max_metric.value : FLT_MAX;
+				float target = level * child->weight;
+				float value = target < min_value ? min_value : target > max_value ? max_value : target;
+				sum += value;
+				if (target > min_value && target < max_value) mid++;
+			}
+		}
+		child_node = forma_tree_next_sibling(tree, child_node);
+	}
+
+	if (mid_count) *mid_count = mid;
+	return sum;
+}
+
+/*
+ * Окончательный main-axis размер очередного FILL-child — чистая функция от
+ * scalar-состояния Box и ограничений child, без per-child массивов:
+ *
+ * MIN_FLOOR: дефицит — каждый FILL-child получает свой min, содержимое
+ * выходит за доступную область.
+ * MAX_CAP: все max конечны и суммарно не превышают остаток — каждый получает
+ * свой max.
+ * LEVEL: единый уровень s*, найденный бисекцией из условия
+ * Σ clamp(s*·weight, min, max) = remaining; строго внутренним по отношению
+ * к своим границам children дополнительно достаётся остаток округления.
+ * weight = 1 воспроизводит деление остатка поровну.
+ */
+static float forma_box_fill_child_size(const FormaBox *box, const FormaWidget *child) {
+	if (box->fill_mode == FORMA_BOX_FILL_NONE) return box->fill_main_size;
+
+	FormaWidgetAxis main_axis = forma_box_main_axis(box);
+	FormaMetric min_metric = forma_box_axis_min(child, main_axis);
+	FormaMetric max_metric = forma_box_axis_max(child, main_axis);
+	float min_value = min_metric.set ? min_metric.value : 0.0f;
+	float max_value = max_metric.set ? max_metric.value : FLT_MAX;
+
+	float value;
+	switch (box->fill_mode) {
+		case FORMA_BOX_FILL_MIN_FLOOR: value = min_value; break;
+		case FORMA_BOX_FILL_MAX_CAP: value = max_value; break;
+		case FORMA_BOX_FILL_SINGLE: value = box->fill_main_size; break;
+		case FORMA_BOX_FILL_LEVEL:
+			value = box->fill_main_size * child->weight;
+			if (value > min_value && value < max_value && box->fill_mid_count)
+				value += box->fill_residual / (float)box->fill_mid_count;
+			break;
+		case FORMA_BOX_FILL_NONE:
+		default: value = box->fill_main_size; break;
+	}
+
+	if (value < min_value) value = min_value;
+	if (value > max_value) value = max_value;
+	return value;
+}
+
+/*
+ * Возвращает preferred размер Box.
+ *
+ * FIXED children используют заданный размер, AUTO — concrete measure,
+ * FILL/PERCENT вносят в intrinsic-размер только собственный min: без него
+ * родитель не смог бы гарантировать минимум такому child при измерении
+ * AUTO-контейнера.
+ *
+ * Margin child входит обеими сторонами: в главную ось (сумма) и в поперечную
+ * (max). Фактически скрытые children не участвуют в измерении.
+ *
+ * Padding входит с обеих сторон, spacing — только между видимыми children.
+ */
+static FormaWidgetSize forma_box_measure(FormaWidget *widget, void *context) {
+	FormaBox *box = (FormaBox *)widget;
+	FormaNodeIndex node = forma_box_node(box);
+	if (node == FORMA_NODE_INVALID) return (FormaWidgetSize){0};
+
+	FormaTree *tree = &widget->window->tree;
+	FormaNodeIndex child_node = forma_tree_first_child(tree, node);
+	float width = 0.0f, height = 0.0f;
+	uint32_t count = 0;
+
+	while (child_node != FORMA_NODE_INVALID) {
+		FormaWidget *child = forma_tree_widget(tree, child_node);
+		if (child && forma_tree_is_visible(tree, child_node)) {
+			FormaWidgetSize child_size = forma_widget_measure_both_axes(child, context);
+			float child_width = child_size.width;
+			float child_height = child_size.height;
+
+			if (box->direction == FORMA_BOX_VERTICAL) {
+				if (child_width > width) width = child_width;
+				height += child_height;
+			} else {
+				width += child_width;
+				if (child_height > height) height = child_height;
+			}
+			count++;
+		}
+		child_node = forma_tree_next_sibling(tree, child_node);
+	}
+
+	if (count > 1) {
+		if (box->direction == FORMA_BOX_VERTICAL) height += box->spacing * (float)(count - 1);
+		else width += box->spacing * (float)(count - 1);
+	}
+
+	width += box->padding * 2.0f;
+	height += box->padding * 2.0f;
+	return (FormaWidgetSize){.width = width, .height = height};
+}
+
+/*
+ * L1: preferred размер вертикального Box при ограниченной ширине — AUTO-
+ * высоты children измеряются при их итоговой ширине (FIXED — значение,
+ * FILL — внутренняя ширина, AUTO — intrinsic), как в arrange-фазе.
+ * Горизонтальный Box, неконечная ширина и FILL-высоты (вносят min) не
+ * зависят от ограничения. Резерв полос прокрутки в измерении не учитывается:
+ * его знает только arrange-фаза; FILL-width Box принимает available_width.
+ */
+static FormaWidgetSize forma_box_measure_constrained(FormaWidget *widget, void *context, float available_width) {
+	FormaBox *box = (FormaBox *)widget;
+	if (box->direction != FORMA_BOX_VERTICAL) return forma_box_measure(widget, context);
+	FormaNodeIndex node = forma_box_node(box);
+	if (node == FORMA_NODE_INVALID) return (FormaWidgetSize){0};
+	if (!isfinite(available_width) || available_width < 0.0f) return forma_box_measure(widget, context);
+
+	FormaTree *tree = &widget->window->tree;
+	FormaNodeIndex child_node = forma_tree_first_child(tree, node);
+
+	/* OPT-02: intrinsic через публичный memo-measure. Прямой вызов статической
+	 * forma_box_measure миновал кэш measure и на каждом constrained-спуске
+	 * повторял обход children; forma_widget_measure возвращает тот же
+	 * klass->measure, но попадает в кэш и при тёплом кадре стоит O(1). */
+	FormaWidgetSize intrinsic = forma_widget_measure(widget, context);
+	float width;
+	switch (widget->layout.width.mode) {
+		case FORMA_SIZE_FIXED: width = widget->layout.width.value; break;
+		case FORMA_SIZE_FILL: width = available_width; break;
+		default: width = intrinsic.width; break;
+	}
+
+	float inner_width = width - box->padding * 2.0f;
+	if (inner_width < 0.0f) inner_width = 0.0f;
+
+	float height = 0.0f;
+	uint32_t count = 0;
+	while (child_node != FORMA_NODE_INVALID) {
+		FormaWidget *child = forma_tree_widget(tree, child_node);
+		if (child && forma_tree_is_visible(tree, child_node)) {
+			float child_width = forma_widget_resolve_axis(child, FORMA_WIDGET_AXIS_WIDTH, inner_width, context);
+			float child_height = forma_widget_resolve_intrinsic_axis_constrained(child, FORMA_WIDGET_AXIS_HEIGHT, child_width, context);
+			height += child_height;
+			count++;
+		}
+		child_node = forma_tree_next_sibling(tree, child_node);
+	}
+	if (count > 1) height += box->spacing * (float)(count - 1);
+	height += box->padding * 2.0f;
+	return (FormaWidgetSize){.width = width, .height = height};
+}
+
+/*
+ * Открывает Nuklear group Box; прокрутка под управлением FormaGUI,
+ * механика открытия и стилей общая, см. forma_nuklear_group_begin().
+ *
+ * Group сначала занимает slot родителя с родительским spacing. Только после
+ * этого текущий Box начинает собственный layout непосредственных children.
+ */
+static FormaVisitResult forma_box_enter(FormaWidget *widget, void *context) {
+	FormaBox *box = (FormaBox *)widget;
+	struct nk_context *nk = context;
+
+	box->layout_space_open = false;
+	box->fill_main_size = 0.0f;
+	box->fill_residual = 0.0f;
+	box->fill_mid_count = 0;
+	box->fill_mode = FORMA_BOX_FILL_NONE;
+	box->cross_size = 0.0f;
+	box->main_cursor = 0.0f;
+	box->main_available = 0.0f;
+	box->justify_shift = 0.0f;
+	box->justify_gap = 0.0f;
+	box->scroll.content.x = 0.0f;
+	box->scroll.content.y = 0.0f;
+	forma_scroll_sync_native(&box->scroll);
+
+	/* Guarded so a plain box never pays for nk_widget_bounds(). */
+	if (box->effects.gauss_enabled) forma_effect_state_draw(&box->effects, nk, nk_widget_bounds(nk), widget->radius);
+
+	if (!forma_nuklear_group_begin(nk, box->name,
+			&box->scroll.native_offset_x, &box->scroll.native_offset_y,
+			widget->background, widget->radius, box->padding))
+		return FORMA_SKIP_CHILDREN;
+
+	struct nk_panel *panel = nk_window_get_panel(nk);
+	box->scroll.group_bounds = panel->bounds;
+	box->scroll.visible_rect = panel->clip;
+
+	return FORMA_VISIT_CHILDREN;
+}
+
+/*
+ * Подготавливает единый linear layout для обеих ориентаций Box.
+ *
+ * Main axis:
+ * FIXED/AUTO занимают собственный размер (с учётом их min/max), PERCENT —
+ * долю content-box главной оси, FILL-children делят положительный остаток
+ * доступной области по water-filling с весами:
+ * size[i] = clamp(level·weight[i], min[i], max[i]) с общим уровнем.
+ * Дефицит оставляет каждому FILL-child его min (overflow), суммарные max
+ * дают каждому его max. Margin child расходует главную ось обеими
+ * сторонами у любого size mode.
+ *
+ * Положительный остаток после content (fill-LEVEL потребляет его целиком)
+ * распределяется justify-политикой Box.
+ *
+ * Cross axis разрешается отдельно для каждого child в before_child.
+ *
+ * Nuklear spacing здесь не используется: spacing Box входит непосредственно
+ * в координаты children.
+ */
+static void forma_box_children_begin(FormaWidget *widget, void *context) {
+	FormaBox *box = (FormaBox *)widget;
+	struct nk_context *nk = context;
+	FormaNodeIndex node = forma_box_node(box);
+	if (node == FORMA_NODE_INVALID) return;
+
+	struct nk_panel *panel = nk_window_get_panel(nk);
+	/* Reserved-space scrollbar (этап 3): полосы текущего кадра уже
+	 * зарезервированы прошлым leave(); доступная область детей — viewport
+	 * без strip'ов полос. У не-прокручиваемого Box резерв всегда нулевой. */
+	float available_width = panel->bounds.w - (box->scrollable ? forma_scrollbar_reserve_x(&box->scroll, nk) : 0.0f);
+	float available_height = panel->bounds.h - box->padding * 2.0f -
+		(box->scrollable ? forma_scrollbar_reserve_y(&box->scroll, nk) : 0.0f);
+	if (available_width < 0.0f) available_width = 0.0f;
+	if (available_height < 0.0f) available_height = 0.0f;
+
+	FormaTree *tree = &widget->window->tree;
+	FormaNodeIndex child_node = forma_tree_first_child(tree, node);
+	FormaWidgetAxis main_axis = forma_box_main_axis(box);
+	float available_main = box->direction == FORMA_BOX_VERTICAL ? available_height : available_width;
+	box->cross_size = box->direction == FORMA_BOX_VERTICAL ? available_width : available_height;
+	box->main_available = available_main;
+	float used = 0.0f;
+	float fill_mins_sum = 0.0f;
+	float fill_maxs_sum = 0.0f;
+	float fill_weight_sum = 0.0f;
+	bool fill_all_maxs = true;
+	bool fill_constrained = false;
+	uint32_t fill_count = 0;
+	uint32_t visible_count = 0;
+
+	while (child_node != FORMA_NODE_INVALID) {
+		FormaWidget *child = forma_tree_widget(tree, child_node);
+		if (child && forma_tree_is_visible(tree, child_node)) {
+			FormaSize main_size = forma_box_axis_size(child, main_axis);
+			visible_count++;
+			if (main_size.mode == FORMA_SIZE_FILL) {
+				FormaMetric min_metric = forma_box_axis_min(child, main_axis);
+				FormaMetric max_metric = forma_box_axis_max(child, main_axis);
+				fill_mins_sum += min_metric.set ? min_metric.value : 0.0f;
+				if (max_metric.set) fill_maxs_sum += max_metric.value;
+				else fill_all_maxs = false;
+				fill_weight_sum += child->weight;
+				if (min_metric.set || max_metric.set) fill_constrained = true;
+				fill_count++;
+			} else if (main_size.mode == FORMA_SIZE_PERCENT) {
+				used += forma_widget_resolve_axis(child, main_axis, available_main, nk);
+			} else if (box->direction == FORMA_BOX_VERTICAL && main_size.mode == FORMA_SIZE_AUTO) {
+				/* L1: AUTO-высота при итоговой ширине child — та же
+				 * разрешающая последовательность, что в before_child. */
+				float child_width = forma_widget_resolve_axis(child, FORMA_WIDGET_AXIS_WIDTH, available_width, nk);
+				used += forma_widget_resolve_intrinsic_axis_constrained(child, main_axis, child_width, nk);
+			} else {
+				used += forma_widget_resolve_intrinsic_axis(child, main_axis, nk);
+			}
+		}
+		child_node = forma_tree_next_sibling(tree, child_node);
+	}
+
+	if (visible_count > 1) used += box->spacing * (float)(visible_count - 1);
+
+	float remaining = available_main - used;
+	box->fill_main_size = 0.0f;
+	box->fill_residual = 0.0f;
+	box->fill_mid_count = 0;
+	box->fill_mode = FORMA_BOX_FILL_NONE;
+
+	if (fill_count && remaining > 0.0f && fill_mins_sum < remaining) {
+		if (fill_all_maxs && fill_maxs_sum <= remaining) {
+			box->fill_mode = FORMA_BOX_FILL_MAX_CAP;
+		} else if (fill_count == 1) {
+			/* Точный путь: единственный FILL-child забирает весь остаток.
+			 * Ветка гарантирует min < remaining и (max не задан или
+			 * max > remaining), иначе сработали бы MAX_CAP/MIN_FLOOR,
+			 * поэтому clamp в fill_child_size не изменит remaining. */
+			box->fill_mode = FORMA_BOX_FILL_SINGLE;
+			box->fill_main_size = remaining;
+		} else if (!fill_constrained) {
+			/* Точный путь: у всех FILL-children нет min/max, веса > 0 —
+			 * g(level) = level·Σw, level = remaining/Σw решает уравнение
+			 * без бисекции. Все children строго внутри границ, остаток
+			 * round-off делится как в LEVEL. */
+			box->fill_mode = FORMA_BOX_FILL_LEVEL;
+			box->fill_main_size = remaining / fill_weight_sum;
+			box->fill_residual = remaining - box->fill_main_size * fill_weight_sum;
+			box->fill_mid_count = fill_count;
+		} else {
+			/* Бисекция g(level) = remaining: g(0) = Σ min < remaining по
+			 * условию ветки. Верхняя граница удваивается, пока g(high) <
+			 * remaining: вес < 1 может сдвинуть нужный уровень выше remaining,
+			 * веса > 0 гарантируют монотонный рост g. Берётся нижняя граница:
+			 * g(low) <= remaining, поэтому остаток round-off неотрицателен и
+			 * алгебраически сокращает ошибку бисекции — каждый внутренний
+			 * child получает точно (remaining - Σ pinned) / mid_count. */
+			float low = 0.0f;
+			float high = remaining;
+			while (forma_box_fill_level_eval(tree, node, main_axis, high, NULL) < remaining && high <= FLT_MAX / 4.0f)
+				high *= 2.0f;
+			for (int iteration = 0; iteration < 32; iteration++) {
+				float mid = low + (high - low) * 0.5f;
+				if (forma_box_fill_level_eval(tree, node, main_axis, mid, NULL) < remaining) low = mid;
+				else high = mid;
+			}
+
+			uint32_t mid_count = 0;
+			float level_sum = forma_box_fill_level_eval(tree, node, main_axis, low, &mid_count);
+			box->fill_mode = FORMA_BOX_FILL_LEVEL;
+			box->fill_main_size = low;
+			box->fill_residual = remaining - level_sum;
+			box->fill_mid_count = mid_count;
+		}
+	} else if (fill_count) {
+		/* remaining <= 0 или Σ min >= remaining: минимальные размеры не
+		 * помещаются, каждый FILL-child получает свой min (overflow). */
+		box->fill_mode = FORMA_BOX_FILL_MIN_FLOOR;
+	}
+
+	float content_main_size;
+	switch (box->fill_mode) {
+		case FORMA_BOX_FILL_MIN_FLOOR: content_main_size = used + fill_mins_sum; break;
+		case FORMA_BOX_FILL_MAX_CAP: content_main_size = used + fill_maxs_sum; break;
+		case FORMA_BOX_FILL_SINGLE: content_main_size = used + box->fill_main_size; break;
+		case FORMA_BOX_FILL_LEVEL: content_main_size = used + remaining; break;
+		case FORMA_BOX_FILL_NONE:
+		default: content_main_size = used; break;
+	}
+
+	/* Justify распределяет только положительный остаток: LEVEL потребляет
+	 * его целиком, MIN_FLOOR переполняет — там no-op. */
+	float justify_leftover = available_main - content_main_size;
+	if (content_main_size < available_main) content_main_size = available_main;
+
+	box->justify_shift = 0.0f;
+	box->justify_gap = 0.0f;
+	if (justify_leftover > 0.0f) {
+		switch (box->justify) {
+			case FORMA_BOX_JUSTIFY_CENTER: box->justify_shift = justify_leftover * 0.5f; break;
+			case FORMA_BOX_JUSTIFY_END: box->justify_shift = justify_leftover; break;
+			case FORMA_BOX_JUSTIFY_SPACE_BETWEEN:
+				if (visible_count > 1) box->justify_gap = justify_leftover / (float)(visible_count - 1);
+				break;
+			case FORMA_BOX_JUSTIFY_SPACE_EVENLY:
+				box->justify_gap = justify_leftover / (float)(visible_count + 1);
+				box->justify_shift = box->justify_gap;
+				break;
+			case FORMA_BOX_JUSTIFY_START: break;
+		}
+	}
+
+	float space_height = box->direction == FORMA_BOX_VERTICAL ? content_main_size : box->cross_size;
+	float extent_limit = forma_nuklear_scroll_extent_limit(nk, panel);
+	/* Виртуальная высота layout space ограничена int-доменом внутренних
+	 * вычислений Nuklear так же, как у FloatLayout. Ограничение не затрагивает
+	 * размеры children и распределение FILL. */
+	if (!isfinite(space_height) || space_height > extent_limit) space_height = extent_limit;
+	if (space_height < 0.0f) space_height = 0.0f;
+
+	nk_layout_space_begin(nk, NK_STATIC, space_height, (int)visible_count);
+	box->layout_space_open = true;
+}
+
+/*
+ * Вычисляет окончательный rect очередного непосредственного child.
+ *
+ * Main axis располагается последовательно (justify-сдвиг первого child и
+ * justify-зазоры входят в cursor), PERCENT-размер разрешается от
+ * content-box главной оси.
+ *
+ * Cross-axis FIXED/AUTO сохраняет собственный размер и центрируется внутри
+ * content-box; FILL/PERCENT занимают её долю. Заданный position-hint
+ * разрешается с pivot child внутри content-box.
+ */
+static void forma_box_before_child(FormaWidget *widget, FormaWidget *child, void *context) {
+	FormaBox *box = (FormaBox *)widget;
+	struct nk_context *nk = context;
+	if (!box->layout_space_open) return;
+
+	FormaWidgetAxis main_axis = forma_box_main_axis(box);
+	FormaWidgetAxis cross_axis = forma_box_cross_axis(box);
+	FormaSize main_size_mode = forma_box_axis_size(child, main_axis);
+	float main_fill_size = main_size_mode.mode == FORMA_SIZE_PERCENT
+		? box->main_available
+		: forma_box_fill_child_size(box, child);
+
+	float cross_available = box->cross_size;
+
+	float main_size, cross_size;
+	if (box->direction == FORMA_BOX_VERTICAL) {
+		/* L1: cross (width) разрешается до main (height) — AUTO-высота
+		 * измеряется при итоговой ширине child (та же ширина, что в
+		 * used children_begin). */
+		cross_size = forma_widget_resolve_axis(child, cross_axis, cross_available, nk);
+		main_size = main_size_mode.mode == FORMA_SIZE_AUTO
+			? forma_widget_resolve_intrinsic_axis_constrained(child, main_axis, cross_size, nk)
+			: forma_widget_resolve_axis(child, main_axis, main_fill_size, nk);
+	} else {
+		main_size = forma_widget_resolve_axis(child, main_axis, main_fill_size, nk);
+		cross_size = forma_widget_resolve_axis(child, cross_axis, cross_available, nk);
+	}
+	FormaPos cross_position = cross_axis == FORMA_WIDGET_AXIS_WIDTH ? child->position_x : child->position_y;
+	float cross_pivot = cross_axis == FORMA_WIDGET_AXIS_WIDTH ? child->pivot_x : child->pivot_y;
+	if (!cross_position.set) {
+		FormaSize size = forma_box_axis_size(child, cross_axis);
+		cross_position = size.mode != FORMA_SIZE_FILL && cross_size < cross_available
+			? forma_pos_center(0.5f)
+			: forma_pos_px(0.0f);
+	}
+	float cross_offset = 0.0f;
+	bool position_valid = forma_pos_resolve_pivot(cross_position, cross_available, cross_size, cross_pivot, &cross_offset);
+	struct nk_rect rect;
+
+	/* cursor — начало main box child; advance включает justify-зазор. */
+	box->main_cursor += box->justify_shift;
+	if (!position_valid) rect = nk_rect(0.0f, 0.0f, 0.0f, 0.0f);
+	else {
+		if (box->direction == FORMA_BOX_VERTICAL) rect = nk_rect(cross_offset, box->main_cursor, cross_size, main_size);
+		else rect = nk_rect(box->main_cursor, cross_offset, main_size, cross_size);
+
+		/* Content extent для scroll core: правый/нижний край child в
+		 * layout space (координаты до применения offset). */
+		if (box->scrollable) {
+			float right = rect.x + rect.w;
+			float bottom = rect.y + rect.h;
+			if (isfinite(right) && right > box->scroll.content.x) box->scroll.content.x = right;
+			if (isfinite(bottom) && bottom > box->scroll.content.y) box->scroll.content.y = bottom;
+		}
+	}
+
+	nk_layout_space_push(nk, rect);
+	box->main_cursor += main_size + box->justify_gap + box->spacing;
+	box->justify_shift = 0.0f;
+}
+
+/*
+ * Завершает кадр прокручиваемого Box: geometry от зарезервированного
+ * viewport, флаги полос следующего кадра, track/thumb, hover и отрисовка
+ * полос — общая подсистема scroll (см. forma_scrollbar.c). Viewport:
+ * горизонтально — bounds.w минус вертикальная полоса (group_padding запечён
+ * в bounds, layout space начинается ровно на clip-границе); вертикально —
+ * bounds.h минус 2*padding и горизонтальная полоса. Кламп offset при
+ * изменении viewport/content виден в следующем кадре — native-представление
+ * синхронизируется в enter().
+ */
+static void forma_box_leave(FormaWidget *widget, void *context) {
+	FormaBox *box = (FormaBox *)widget;
+	struct nk_context *nk = context;
+
+	if (box->scrollable) {
+		forma_scrollbar_leave(widget->window, nk, widget, &box->scroll, box->padding);
+		forma_scroll_update_steps(&box->scroll);
+	}
+
+	forma_nuklear_group_end(nk, box->padding, &box->layout_space_open);
+}
+
+static void forma_box_destroy(FormaWidget *widget) { free((FormaBox *)widget); }
+
+static FormaScrollState *forma_box_scroll_state(FormaWidget *widget) {
+	FormaBox *box = forma_box_from_widget(widget);
+	return box && box->scrollable ? &box->scroll : NULL;
+}
+
+static const FormaWidgetClass forma_box_class = {
+	.capabilities = FORMA_WIDGET_CAP_LAYOUT_ROOT,
+	.accepts_children = true,
+	.enter = forma_box_enter,
+	.children_begin = forma_box_children_begin,
+	.before_child = forma_box_before_child,
+	.leave = forma_box_leave,
+	.measure = forma_box_measure,
+	.measure_constrained = forma_box_measure_constrained,
+	.scroll_state = forma_box_scroll_state,
+	.destroy = forma_box_destroy
+};
+
+FormaScrollState *forma_box_scroll(FormaWidget *widget) {
+	FormaBox *box = forma_box_from_widget(widget);
+	return box ? &box->scroll : NULL;
+}
+
+FormaWidget *forma_box_create(FormaWindow *window, const FormaBoxConfig *config) {
+	FORMA_THREAD_REJECT(NULL);
+	if (!window) return NULL;
+	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+
+	FormaBoxState state = forma_box_default_state();
+	if (config && !forma_box_prepare_state(&state, config)) return NULL;
+
+	FormaBox *box = forma_box_alloc_hook ? forma_box_alloc_hook(sizeof(*box)) : calloc(1, sizeof(*box));
+	if (!box) return NULL;
+	if (!forma_widget_init(&box->widget, window, &forma_box_class)) {
+		free(box);
+		return NULL;
+	}
+
+	forma_box_commit_state(box, &state);
+	snprintf(box->name, sizeof(box->name), "FormaBox:%llu", (unsigned long long)forma_object_id(&box->widget.object));
+
+	if (config && !forma_widget_name_register(&box->widget, config->name)) {
+		forma_widget_destroy_unchecked(&box->widget);
+		return NULL;
+	}
+	return &box->widget;
+}
+
+bool forma_box_set(FormaWidget *widget, const FormaBoxConfig *config) {
+	FORMA_THREAD_REJECT(false);
+	FormaBox *box = forma_box_from_widget(widget);
+	if (!box || !config) return false;
+
+	char *staged_name = NULL;
+	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+
+	FormaBoxState state = forma_box_current_state(box);
+	if (!forma_box_prepare_state(&state, config)) {
+		free(staged_name);
+		return false;
+	}
+
+	forma_box_commit_state(box, &state);
+	if (staged_name) forma_widget_name_commit(widget, staged_name);
+	forma_widget_measure_cache_invalidate();
+	return true;
+}
+
+bool forma_box_get(const FormaWidget *widget, FormaBoxConfig *config) {
+	FORMA_THREAD_REJECT(false);
+	const FormaBox *box = forma_box_from_widget_const(widget);
+	if (!box || !config) return false;
+
+	*config = (FormaBoxConfig){
+		.direction = forma_box_direction(box->direction),
+		.width = box->widget.layout.width,
+		.height = box->widget.layout.height,
+		.min_width = box->widget.min_width,
+		.max_width = box->widget.max_width,
+		.min_height = box->widget.min_height,
+		.max_height = box->widget.max_height,
+		.padding = forma_metric(box->padding),
+		.spacing = forma_metric(box->spacing),
+		.background = box->widget.background,
+		.radius = forma_metric(box->widget.radius),
+		.scrollable = forma_bool(box->scrollable),
+		.effects = forma_effect_state_get(&box->effects),
+		.name = box->widget.name,
+		.justify = forma_box_justify(box->justify)
+	};
+	return true;
+}

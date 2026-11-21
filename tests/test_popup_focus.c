@@ -82,7 +82,7 @@ static uint32_t forma_test_open_overlays(const FormaWindow *window) {
 static FormaWidget *forma_test_main_tree(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	FormaWidget *button = forma_button_create(window, forma_button_config(

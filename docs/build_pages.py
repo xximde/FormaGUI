@@ -1,42 +1,77 @@
 #!/usr/bin/env python3
-"""Сборка HTML-страниц документации FormaGUI.
+"""Сборка HTML-страниц документации FormaGUI по версиям.
 
-Каждая страница = фрагмент docs/pages/<file> (содержимое <main>) + общий каркас
-(топбар, сайдбар с раскрывающимися группами, оглавление, скрипты). Каркас един
-для всех страниц: это контракт SPA-клиента app.js — при клиентской навигации
-меняется только внутренность #page-content, сайдбар и топбар не пересоздаются,
-поэтому прокрутка меню и раскрытые группы сохраняются между переходами.
+Манифест docs/versions.json перечисляет версии документации. Для каждой
+версии: фрагменты pages (содержимое <main>), реестр NAV (сайдбар и порядок
+страниц), каталог артефактов docs/<dir>/ и source_root (дерево исходников,
+с которым валидатор сверяет именно эту версию).
+
+Development живёт в docs/pages + docs/dev; релизные версии — в
+docs/versions/<id>/pages + docs/<id>/ (фрагменты и снимок исходников
+извлечены из соответствующего git-тега и не зависят от состояния main).
+
+Каркас един для всех страниц версии: это контракт SPA-клиента app.js — при
+клиентской навигации меняется только внутренность #page-content, сайдбар и
+топбар не пересоздаются. Версия выбирается переключателем в топбаре: он
+полностью перезагружает страницу (у версий разные сайдбары и поисковые
+индексы), сохраняя текущую страницу и anchor, если они существуют в целевой
+версии (данные для этого генерируются в versions-data.js).
 
 Контракты, обязательные для каркаса:
-- body[data-page="<file>"]                    — подсветка активной ссылки (app.js)
-- header.topbar > #search-trigger, #theme-button, #nav-toggle, #menu-button
+- body[data-page="<file>"][data-version="<id>"][data-asset-highlight="<digest>"]
+  — подсветка активной ссылки, текущая версия, digest highlight.js для
+  ленивой загрузки (app.js)
+- header.topbar > #search-trigger, #version-select, #theme-button,
+  #nav-toggle, #menu-button
 - aside#sidebar > .nav-group > button.nav-group-toggle + ul.nav-list > a
-  (все 41 ссылка обязаны физически присутствовать в разметке: их сверяет
+  (все ссылки реестра обязаны физически присутствовать в разметке: их сверяет
   validate_docs.check_nav, а раскрытие групп — чисто клиентское поведение)
 - #page-content (tabindex="-1")               — единственная область SPA-свопа
 - aside.page-toc > #toc-links                 — оглавление строит app.js по h2/h3[id]
 - div#search-modal                            — модальный поиск (Ctrl+K)
-- скрипты: search-index.js, api-anchors.js, app.js (highlight.js грузится лениво)
+- скрипты: ../versions-data.js, search-index.js, api-anchors.js, ../app.js
+  (highlight.js грузится лениво из ../highlight.js); у каждого ресурса
+  параметр ?v=<sha256[:8]> содержимого — кэш-инвалидация без ручных констант
 """
 
 from __future__ import annotations
 
+import hashlib
+import importlib.util
 import json
 import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-PAGES_DIR = ROOT / "pages"
+from build_search_index import build_index_from_pages, search_index_js
 
-# Версия статических ассетов: меняется при правках styles.css/ui.js/search.js,
-# чтобы браузер не подмешивал закэшированные старые файлы к новой разметке.
-ASSET_VERSION = "20261119"
+ROOT = Path(__file__).resolve().parent
+MANIFEST_PATH = ROOT / "versions.json"
+
+# Кэш-инвалидация ресурсов: параметр ?v= — короткий SHA-256 дайджест
+# содержимого файла. Статические ресурсы читаются с диска; генерируемые
+# (versions-data.js, api-anchors.js, search-index.js) дайджестируются в
+# памяти до записи. Одинаковые байты — одинаковый ?v=, пересборка без
+# изменений побайтово идентична.
+DIGEST_LEN = 8
+
+# Плейсхолдер дайджеста для чернового рендера. Поисковый индекс строится из
+# текста страниц, а значения ?v= живут внутри атрибутов тегов, которые
+# извлечение текста отбрасывает, — поэтому индекс и его дайджест не зависят
+# от значений ?v= и сходятся за один дополнительный проход.
+PLACEHOLDER_DIGEST = "0" * DIGEST_LEN
+
+STATIC_ASSETS: dict[str, str] = {
+    "site-css": "shared/css/site.css",
+    "theme": "shared/js/theme.js",
+    "app": "app.js",
+    "highlight": "highlight.js",
+}
 
 # Режим сборки: standalone (по умолчанию) — самодостаточный docs/ со ссылкой на
 # синхронизируемую копию shared/ рядом; site — публикация в дерево
-# docs.xximde.tech: префикс "../" ведёт на корневой /shared/ портала и на
-# главную страницу (работает при любом base path без хардкода домена).
+# docs.xximde.tech/forma/: префикс "../" ведёт на shared внутри forma/ и на
+# главную страницу портала (publish_docsweb кладёт shared/ внутрь forma/).
 SITE_MODE = False
 OUTPUT_DIR = ROOT
 
@@ -107,20 +142,56 @@ NAV: list[tuple[str, tuple[tuple[str, str, str], ...]]] = [
 ]
 
 
-def find_page(filename: str) -> tuple[str, str] | None:
-    for _, pages in NAV:
+def content_digest(data: bytes | str) -> str:
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    return hashlib.sha256(data).hexdigest()[:DIGEST_LEN]
+
+
+def load_manifest() -> dict:
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    ids = [version["id"] for version in manifest["versions"]]
+    if len(set(ids)) != len(ids):
+        raise SystemExit("build_pages: дублирующиеся id версий в versions.json")
+    if manifest.get("default") not in ids:
+        raise SystemExit("build_pages: versions.json default не входит в список версий")
+    return manifest
+
+
+def load_nav(version: dict):
+    registry = version["registry"]
+    module_part, _, attribute = registry.partition(":")
+    if module_part == "build_pages":
+        return globals()[attribute]
+    path = ROOT / module_part
+    spec = importlib.util.spec_from_file_location(
+        f"forma_docs_nav_{re.sub(r'[^0-9a-zA-Z_]', '_', version['id'])}", path
+    )
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"build_pages: не удалось загрузить реестр {registry}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return getattr(module, attribute)
+
+
+def fragments_dir(version: dict) -> Path:
+    return ROOT / version["fragments"]
+
+
+def find_page(nav, filename: str) -> tuple[str, str] | None:
+    for _, pages in nav:
         for file, label, desc in pages:
             if file == filename:
                 return label, desc
     return None
 
 
-def render_nav(current: str) -> str:
+def render_nav(nav, current: str) -> str:
     """Сайдбар: раскрывающиеся группы. Группы по умолчанию раскрыты — без JS
     навигация полностью доступна; app.js сворачивает группы без активной
     страницы и помнит выбор в sessionStorage."""
     parts = ['<nav class="sidebar-nav" aria-label="Основная навигация">']
-    for gi, (group, pages) in enumerate(NAV):
+    for gi, (group, pages) in enumerate(nav):
         parts.append('            <div class="nav-group">')
         parts.append(
             f'                <button class="nav-group-toggle" id="nav-g{gi}" type="button" '
@@ -136,8 +207,8 @@ def render_nav(current: str) -> str:
     return "\n".join(parts)
 
 
-def render_pagination(current: str) -> str:
-    flat = [file for _, pages in NAV for file, _, _ in pages]
+def render_pagination(nav, current: str) -> str:
+    flat = [file for _, pages in nav for file, _, _ in pages]
     try:
         pos = flat.index(current)
     except ValueError:
@@ -146,35 +217,51 @@ def render_pagination(current: str) -> str:
     next_html = ""
     if pos > 0:
         prev_file = flat[pos - 1]
-        prev_label = find_page(prev_file)[0]
+        prev_label = find_page(nav, prev_file)[0]
         prev_html = f'<a class="pager-link prev" href="{prev_file}">&larr; {prev_label}</a>'
     if pos < len(flat) - 1:
         next_file = flat[pos + 1]
-        next_label = find_page(next_file)[0]
+        next_label = find_page(nav, next_file)[0]
         next_html = f'<a class="pager-link next" href="{next_file}">{next_label} &rarr;</a>'
     if not prev_html and not next_html:
         return ""
     return f'            <nav class="pager" aria-label="Страницы">{prev_html}{next_html}</nav>'
 
 
-def render_page(filename: str) -> str:
-    entry = find_page(filename)
+def render_switcher(manifest: dict, current_id: str) -> str:
+    options = []
+    for version in manifest["versions"]:
+        selected = " selected" if version["id"] == current_id else ""
+        options.append(
+            f'<option value="{version["id"]}"{selected}>{version["label"]}</option>'
+        )
+    return (
+        '<select class="version-select" id="version-select" '
+        'aria-label="Версия документации">' + "".join(options) + "</select>"
+    )
+
+
+def render_page(manifest: dict, version: dict, nav, filename: str, av: dict[str, str]) -> str:
+    entry = find_page(nav, filename)
     if entry is None:
-        raise SystemExit(f"build_pages: {filename} отсутствует в реестре NAV")
+        raise SystemExit(f"build_pages: {filename} отсутствует в реестре NAV версии {version['id']}")
     label, desc = entry
-    fragment_path = PAGES_DIR / filename
+    fragment_path = fragments_dir(version) / filename
     if not fragment_path.exists():
         raise SystemExit(f"build_pages: нет фрагмента {fragment_path}")
     content = fragment_path.read_text(encoding="utf-8")
-    title = f"{label} — FormaGUI" if filename != "index.html" else "FormaGUI — документация"
-    nav = render_nav(filename)
-    pager = render_pagination(filename)
-    asset_prefix = "../" if SITE_MODE else ""
+    suffix = "" if filename == "index.html" else f"{label} — "
+    title = f"FormaGUI — документация ({version['label']})" if filename == "index.html" \
+        else f"{suffix}FormaGUI {version['label']}"
+    nav_html = render_nav(nav, filename)
+    pager = render_pagination(nav, filename)
+    asset_prefix = "../"
     site_brand = (
-        '<a class="site-brand" href="../"><span class="brand-mark">X</span>XXIMDE Docs</a>'
+        '<a class="site-brand" href="../../"><span class="brand-mark">X</span>XXIMDE Docs</a>'
         if SITE_MODE
         else '<span class="site-brand"><span class="brand-mark">X</span>XXIMDE Docs</span>'
     )
+    switcher = render_switcher(manifest, version["id"])
     return f"""<!doctype html>
 <html lang="ru">
 <head>
@@ -183,13 +270,15 @@ def render_page(filename: str) -> str:
     <meta name="description" content="{desc}">
     <title>{title}</title>
     <script>try{{var t=localStorage.getItem("xximde-docs-theme");if(t!=="light"&&t!=="dark")t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t;if(t==="dark"){{document.documentElement.style.background="#101419";document.documentElement.style.colorScheme="dark"}}}}catch(e){{}}</script>
-    <link rel="stylesheet" href="{asset_prefix}shared/css/site.css?v={ASSET_VERSION}">
+    <link rel="stylesheet" href="{asset_prefix}shared/css/site.css?v={av["site-css"]}">
 </head>
-<body data-page="{filename}">
+<body data-page="{filename}" data-version="{version["id"]}" data-asset-highlight="{av["highlight"]}">
     <a class="skip-link" href="#page-content">Перейти к содержимому</a>
     <header class="topbar">
         {site_brand}
         <span class="crumb-sep">/</span><span class="crumb-current">FormaGUI</span>
+        {switcher}
+        <span class="version-badge" data-stable="{str(version["stable"]).lower()}">{version["banner"]}</span>
         <button class="search-trigger" id="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-modal">
             <span class="search-trigger-label">Поиск по документации</span>
             <span class="kbd" aria-hidden="true">Ctrl K</span>
@@ -203,14 +292,14 @@ def render_page(filename: str) -> str:
     <div class="shell">
         <aside class="sidebar" id="sidebar">
             <div class="brand"><span class="brand-mark">F</span> FormaGUI</div>
-{nav}
+{nav_html}
         </aside>
         <main id="main">
             <div class="content" id="page-content" tabindex="-1">
 {content}
 {pager}
             </div>
-            <footer>Документация FormaGUI · локальная версия без сетевых зависимостей.</footer>
+            <footer>Документация FormaGUI {version["label"]} · локальная версия без сетевых зависимостей.</footer>
         </main>
         <aside class="page-toc" aria-label="Оглавление страницы"><div class="nav-heading">На этой странице</div><nav id="toc-links"></nav></aside>
     </div>
@@ -225,45 +314,115 @@ def render_page(filename: str) -> str:
             <div class="search-results" id="search-results"></div>
         </div>
     </div>
-    <script src="{asset_prefix}shared/js/theme.js?v={ASSET_VERSION}"></script>
-    <script src="search-index.js?v={ASSET_VERSION}"></script>
-    <script src="api-anchors.js?v={ASSET_VERSION}"></script>
-    <script src="app.js?v={ASSET_VERSION}"></script>
+    <script src="{asset_prefix}shared/js/theme.js?v={av["theme"]}"></script>
+    <script src="{asset_prefix}versions-data.js?v={av["versions-data"]}"></script>
+    <script src="search-index.js?v={av["search-index"]}"></script>
+    <script src="api-anchors.js?v={av["api-anchors"]}"></script>
+    <script src="{asset_prefix}app.js?v={av["app"]}"></script>
 </body>
 </html>
 """
 
 
-def write_anchor_map(out_dir: Path) -> None:
-    """Статическая карта якорей для старых deep-ссылок.
+def fragment_ids(version: dict) -> dict[str, set[str]]:
+    ids: dict[str, set[str]] = {}
+    for fragment in sorted(fragments_dir(version).glob("*.html")):
+        ids[fragment.name] = set(
+            re.findall(r'id="([^"]+)"', fragment.read_text(encoding="utf-8"))
+        )
+    return ids
+
+
+def anchor_owners(version: dict, nav) -> tuple[str, ...]:
+    """Страницы, чьи якоря попадают в карту перенаправления устаревших ссылок."""
+    names = {file for _, pages in nav for file, _, _ in pages}
+    owners = sorted(name for name in names if re.fullmatch(r"api(-[a-z-]+)?\.html", name))
+    owners += [name for name in ("internals.html", "containers.html") if name in names]
+    owners += sorted(name for name in names if re.fullmatch(r"widget-[a-z]+\.html", name))
+    return tuple(owners)
+
+
+def anchor_map_js(version: dict, nav, counted: dict[str, int]) -> str:
+    """Содержимое api-anchors.js: статическая карта якорей для старых deep-ссылок.
 
     Старые адреса вида api.html#forma_button_set после разделения справочника
     указывают на страницу, где якоря больше нет. Карта хранит якоря страниц,
     куда содержимое было перенесено (модули API, страницы виджетов, internals,
-    containers); ui.js перенаправляет, если на текущей странице якоря нет.
+    containers); app.js перенаправляет, если на текущей странице якоря нет.
     Якоря, живущие в нескольких фрагментах, исключаются: для них перенаправление
     неоднозначно.
     """
-    owners = ("api-types.html", "api-values.html", "api-window.html", "api-widget.html",
-              "api-containers.html", "api-controls-basic.html", "api-controls-input.html",
-              "api-media.html", "api-screens.html", "api-declarative.html", "api-recycler.html",
-              "api-system.html", "internals.html", "containers.html")
-    owners += tuple(f"widget-{name}.html" for name in
-                    ("label", "button", "checkbox", "switch", "slider", "spinner",
-                     "input", "progress", "separator", "image", "recycler"))
-    counted: dict[str, int] = {}
-    for fragment in PAGES_DIR.glob("*.html"):
-        for anchor in re.findall(r'id="([^"]+)"', fragment.read_text(encoding="utf-8")):
-            counted[anchor] = counted.get(anchor, 0) + 1
     mapping: dict[str, str] = {}
-    for owner in owners:
-        text = (PAGES_DIR / owner).read_text(encoding="utf-8")
+    for owner in anchor_owners(version, nav):
+        text = (fragments_dir(version) / owner).read_text(encoding="utf-8")
         for anchor in re.findall(r'id="([^"]+)"', text):
             if counted[anchor] == 1:
                 mapping[anchor] = owner
     body = json.dumps(dict(sorted(mapping.items())), ensure_ascii=False, indent=1)
-    (out_dir / "api-anchors.js").write_text(
-        "window.FORMA_MOVED_ANCHORS = " + body + ";\n", encoding="utf-8", newline="\n")
+    return "window.FORMA_MOVED_ANCHORS = " + body + ";\n"
+
+
+def versions_data_js(manifest: dict, all_ids: dict[str, dict[str, set[str]]]) -> str:
+    """Содержимое versions-data.js — данные переключателя версий для клиента.
+
+    Генерируется из versions.json и фрагментов: список версий, набор страниц
+    каждой версии и набор якорей каждой страницы. app.js использует их, чтобы
+    при переключении версии сохранить текущую страницу и anchor, если они
+    существуют в целевой версии, и открыть index целевой версии, если нет.
+    """
+    data = {
+        "default": manifest["default"],
+        "versions": [
+            {
+                "id": version["id"],
+                "label": version["label"],
+                "dir": version["dir"],
+                "stable": version["stable"],
+            }
+            for version in manifest["versions"]
+        ],
+        "pages": {vid: sorted(pages) for vid, pages in ((v["id"], all_ids.get(v["id"], {})) for v in manifest["versions"])},
+        "anchors": {
+            vid: {page: sorted(ids) for page, ids in sorted(all_ids.get(vid, {}).items())}
+            for vid in (v["id"] for v in manifest["versions"])
+        },
+    }
+    body = json.dumps(data, ensure_ascii=False, indent=1, sort_keys=False)
+    return "window.FORMA_VERSIONS_DATA = " + body + ";\n"
+
+
+def prepare_version(version: dict) -> dict:
+    """Проверка NAV/фрагментов версии и содержимое карты якорей (без записи)."""
+    nav = load_nav(version)
+    source = fragments_dir(version)
+    if not source.is_dir():
+        raise SystemExit(f"build_pages: нет каталога фрагментов {source}")
+    all_pages = [file for _, pages in nav for file, _, _ in pages]
+    fragments = sorted(path.name for path in source.glob("*.html"))
+    orphans = [name for name in fragments if name not in all_pages]
+    if orphans:
+        raise SystemExit(
+            "build_pages: фрагменты вне реестра NAV (добавьте страницу в реестр версии "
+            f"{version['id']}): " + ", ".join(orphans)
+        )
+    missing = [name for name in all_pages if name not in fragments]
+    if missing:
+        raise SystemExit(
+            f"build_pages: в реестре NAV версии {version['id']} нет фрагментов: "
+            + ", ".join(missing)
+        )
+    page_ids = fragment_ids(version)
+    counted: dict[str, int] = {}
+    for anchors in page_ids.values():
+        for anchor in anchors:
+            counted[anchor] = counted.get(anchor, 0) + 1
+    return {
+        "version": version,
+        "nav": nav,
+        "all_pages": all_pages,
+        "page_ids": page_ids,
+        "anchor_js": anchor_map_js(version, nav, counted),
+    }
 
 
 def main() -> None:
@@ -281,19 +440,52 @@ def main() -> None:
             args = args[2:]
         else:
             raise SystemExit("build_pages: использование: build_pages.py [--site] [--out DIR]")
-    all_pages = [file for _, pages in NAV for file, _, _ in pages]
-    fragments = sorted(path.name for path in PAGES_DIR.glob("*.html")) if PAGES_DIR.exists() else []
-    orphans = [name for name in fragments if name not in all_pages]
-    if orphans:
-        raise SystemExit(
-            "build_pages: фрагменты вне реестра NAV (добавьте страницу в NAV): " + ", ".join(orphans)
+    manifest = load_manifest()
+    states = [prepare_version(version) for version in manifest["versions"]]
+    all_ids = {state["version"]["id"]: state["page_ids"] for state in states}
+    versions_data = versions_data_js(manifest, all_ids)
+
+    digests = {
+        slot: content_digest((ROOT / path).read_bytes())
+        for slot, path in STATIC_ASSETS.items()
+    }
+    digests["versions-data"] = content_digest(versions_data)
+
+    # Проход 1: черновой рендер всех страниц с плейсхолдером ?v=. Извлечение
+    # поискового индекса работает с текстом страниц и отбрасывает атрибуты
+    # тегов, поэтому индекс не зависит от значений ?v= — дайджест, полученный
+    # из черновых страниц, совпадает с дайджестом финальных.
+    for state in states:
+        version = state["version"]
+        draft_av = dict.fromkeys(
+            [*STATIC_ASSETS, "versions-data", "search-index", "api-anchors"],
+            PLACEHOLDER_DIGEST,
         )
-    for filename in all_pages:
-        (OUTPUT_DIR / filename).write_text(render_page(filename), encoding="utf-8", newline="\n")
-    write_anchor_map(OUTPUT_DIR)
-    mode = "site (../shared)" if SITE_MODE else "standalone (shared/)"
-    print(f"build_pages: собрано {len(all_pages)} страниц [{mode}] в {OUTPUT_DIR}, "
-          f"карта якорей api-anchors.js записана")
+        draft_pages = {
+            name: render_page(manifest, version, state["nav"], name, draft_av)
+            for name in state["all_pages"]
+        }
+        state["search_js"] = search_index_js(build_index_from_pages(draft_pages))
+
+    # Проход 2: финальный рендер с реальными дайджестами и запись артефактов.
+    mode = "site (forma/)" if SITE_MODE else "standalone (shared/)"
+    for state in states:
+        version = state["version"]
+        out_dir = OUTPUT_DIR / version["dir"]
+        out_dir.mkdir(parents=True, exist_ok=True)
+        av = dict(digests)
+        av["api-anchors"] = content_digest(state["anchor_js"])
+        av["search-index"] = content_digest(state["search_js"])
+        for name in state["all_pages"]:
+            (out_dir / name).write_text(
+                render_page(manifest, version, state["nav"], name, av),
+                encoding="utf-8", newline="\n")
+        (out_dir / "api-anchors.js").write_text(state["anchor_js"], encoding="utf-8", newline="\n")
+        (out_dir / "search-index.js").write_text(state["search_js"], encoding="utf-8", newline="\n")
+        print(f"build_pages: {version['id']}: собрано {len(state['all_pages'])} страниц [{mode}] "
+              f"в {out_dir}, api-anchors.js и search-index.js записаны")
+    (OUTPUT_DIR / "versions-data.js").write_text(versions_data, encoding="utf-8", newline="\n")
+    print(f"build_pages: versions-data.js записан ({len(manifest['versions'])} версий)")
 
 
 if __name__ == "__main__":

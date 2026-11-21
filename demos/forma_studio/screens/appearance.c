@@ -125,7 +125,7 @@ FormaWidget *fs_appearance_build(FormaWidget *host)
 	s.root = forma_box_create(g_app.win, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(16.0f), .spacing = forma_metric(12.0f),
+		.padding = forma_padding(16.0f), .spacing = forma_spacing(12.0f),
 		.scrollable = forma_bool(true)));
 	if (!s.root || !forma_widget_add(host, s.root)) return NULL;
 
@@ -261,7 +261,7 @@ void fs_appearance_apply_theme(void)
 	const FsTheme *t = fs_theme();
 	float r = fs_corner();
 
-	forma_box_set(s.root, forma_box_config(.padding = forma_metric(16.0f)));
+	forma_box_set(s.root, forma_box_config(.padding = forma_padding(16.0f)));
 
 	for (int i = 0; i < s_label_count; i++) {
 		FormaColor c = s_labels[i].role == LBL_BRIGHT ? t->text_bright

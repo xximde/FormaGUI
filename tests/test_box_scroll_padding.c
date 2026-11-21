@@ -81,12 +81,12 @@ static bool scene_build(Scene *scene, float padding, float spacing, int rows, fl
 	if (!scene->window) return false;
 	scene->root = forma_box_create(scene->window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	scene->scroller = forma_box_create(scene->window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_HEIGHT),
-		.padding = forma_metric(padding), .spacing = forma_metric(spacing),
+		.padding = forma_padding(padding), .spacing = forma_spacing(spacing),
 		.scrollable = forma_bool(true)
 	));
 	if (!scene->root || !scene->scroller ||
@@ -348,18 +348,18 @@ static int test_nested(void) {
 	if (!window) return 81;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *outer = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(10.0f), .spacing = forma_metric(10.0f),
+		.padding = forma_padding(10.0f), .spacing = forma_spacing(10.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *inner = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(300.0f),
-		.padding = forma_metric(5.0f), .spacing = forma_metric(5.0f),
+		.padding = forma_padding(5.0f), .spacing = forma_spacing(5.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *inner_rows[12] = {0};
@@ -426,12 +426,12 @@ static int test_wide_child(void) {
 	if (!window) return 91;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
 		.width = forma_size_fill(), .height = forma_size_fill(),
-		.padding = forma_metric(0.0f), .spacing = forma_metric(0.0f)
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
 		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
 		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_HEIGHT),
-		.padding = forma_metric(10.0f), .spacing = forma_metric(0.0f),
+		.padding = forma_padding(10.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *wide = forma_button_create(window, forma_button_config(
