@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 #include "core/forma_internal.h"
+#include "core/diag/forma_diag_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/window/forma_window_internal.h"
@@ -60,7 +61,32 @@ static bool forma_ui_parent_valid(FormaWindow *window, const FormaWidget *parent
 	return node != FORMA_NODE_INVALID && !forma_tree_is_pending_delete(&window->tree, node);
 }
 
+/* Единая точка отказа UI-walker'а: каждый FormaUIError получает
+ * ERROR-запись в журнал (op-контекст разрешается из ambient — ошибки
+ * forma_ui_build/forma_ui_add коррелируют с активной операцией сборки).
+ * value упаковывает (depth << 16) | child_index — легенда в forma/diag.h. */
+static uint16_t forma_ui_diag_reason(FormaUIError error) {
+	switch (error) {
+		case FORMA_UI_ERR_NULL: return FORMA_DIAG_REASON_UI_ERR_NULL;
+		case FORMA_UI_ERR_KIND: return FORMA_DIAG_REASON_UI_ERR_KIND;
+		case FORMA_UI_ERR_CONFIG_MISSING: return FORMA_DIAG_REASON_UI_ERR_CONFIG_MISSING;
+		case FORMA_UI_ERR_PROPERTY: return FORMA_DIAG_REASON_UI_ERR_PROPERTY;
+		case FORMA_UI_ERR_CREATE: return FORMA_DIAG_REASON_UI_ERR_CREATE;
+		case FORMA_UI_ERR_ADD: return FORMA_DIAG_REASON_UI_ERR_ADD;
+		case FORMA_UI_ERR_EVENT: return FORMA_DIAG_REASON_UI_ERR_EVENT;
+		case FORMA_UI_ERR_DEPTH: return FORMA_DIAG_REASON_UI_ERR_DEPTH;
+		case FORMA_UI_ERR_ROOT_KIND: return FORMA_DIAG_REASON_UI_ERR_ROOT_KIND;
+		case FORMA_UI_ERR_ROOT_INSTALL: return FORMA_DIAG_REASON_UI_ERR_ROOT_INSTALL;
+		case FORMA_UI_ERR_COMPONENT: return FORMA_DIAG_REASON_UI_ERR_COMPONENT;
+		case FORMA_UI_ERR_THREAD: return FORMA_DIAG_REASON_UI_ERR_THREAD;
+		case FORMA_UI_ERR_META: return FORMA_DIAG_REASON_UI_ERR_META;
+		default: return FORMA_DIAG_REASON_GENERIC_FAILED;
+	}
+}
+
 static FormaUIResult forma_ui_fail(FormaUIKind kind, uint32_t depth, uint32_t child_index, FormaUIError error) {
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_UI,
+		forma_ui_diag_reason(error), 0, (depth << 16) | (child_index & 0xFFFFu));
 	return (FormaUIResult){.error = error, .kind = kind, .depth = depth, .child_index = child_index, .root = NULL};
 }
 
@@ -668,7 +694,11 @@ static FormaUIResult forma_ui_child(FormaWindow *window, const FormaUINode *node
 	FormaWidget *widget = forma_ui_create(window, node);
 	if (!widget) return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_CREATE);
 	if (!forma_widget_add(parent, widget)) {
-		(void)forma_widget_destroy(widget);
+		/* add отклонён — виджет остался staged-верхом (никогда не был в
+		 * active topology). destroy в render-фазе отклоняется blanket-гейтом,
+		 * поэтому откат идёт через S05-форму discard_unattached: она
+		 * разрешена в кадре именно для never-exposed виджетов. */
+		(void)forma_widget_discard_unattached(widget);
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_ADD);
 	}
 
@@ -680,8 +710,28 @@ static FormaUIResult forma_ui_child(FormaWindow *window, const FormaUINode *node
 	return (FormaUIResult){.error = FORMA_UI_OK, .root = widget};
 }
 
+static FormaUIResult forma_ui_build_impl(FormaWindow *window, const FormaUINode *root);
+
 FormaUIResult forma_ui_build(FormaWindow *window, const FormaUINode *root) {
-	FORMA_THREAD_REJECT(forma_ui_fail(FORMA_UI_NONE, 0, 0, FORMA_UI_ERR_THREAD));
+	/* Thread-отказ идёт через собственный recorded-путь forma_ui_fail
+	 * (UI_ERR_THREAD): централизованный макрос добавил бы второй
+	 * WRONG_THREAD-записи на тот же отказ. */
+	if (!forma_runtime_is_owner_thread())
+		return forma_ui_fail(FORMA_UI_NONE, 0, 0, FORMA_UI_ERR_THREAD);
+	/* Op-контекст до impl, восстановление в единственной точке выхода:
+	 * ранние возвраты impl (валидация, create, apply) не оставляют ambient.
+	 * forma_diag_op_begin создаёт самостоятельную операцию с parent = op
+	 * внешней сборки (вложенный forma_ui_build из компонента). */
+	FormaDiagOpCtx saved_op = forma_diag_op_ctx();
+	(void)forma_diag_op_begin();
+	FormaUIResult result = forma_ui_build_impl(window, root);
+	forma_diag_op_ctx_restore(saved_op);
+	return result;
+}
+
+static FormaUIResult forma_ui_build_impl(FormaWindow *window, const FormaUINode *root) {
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_CAT_UI,
+		FORMA_DIAG_REASON_UI_BUILD_BEGIN, 0, 0);
 	if (!window || !root) return forma_ui_fail(FORMA_UI_NONE, 0, 0, FORMA_UI_ERR_NULL);
 	if (root->kind != FORMA_UI_BOX && root->kind != FORMA_UI_FLOAT)
 		return forma_ui_fail(root->kind, 0, 0, FORMA_UI_ERR_ROOT_KIND);
@@ -721,23 +771,45 @@ FormaUIResult forma_ui_build(FormaWindow *window, const FormaUINode *root) {
 		 * вне scope — forma_window_set_root отклоняет вызовы внутри него.
 		 * Корень, удалённый в ходе сессии, уже освобождён коммитом: откат
 		 * по captured id, без разыменования виджета. */
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_SECONDARY, FORMA_DIAG_CAT_UI,
+			FORMA_DIAG_REASON_UI_BUILD_ROLLBACK, root_id, 0);
 		if (forma_tree_find(&window->tree, root_id) != FORMA_NODE_INVALID)
 			(void)forma_widget_delete(root_widget);
 		(void)forma_window_set_root(window, NULL);
 		forma_ui_clear_out(root, 0);
 		result.root = NULL;
 		if (forma_ui_ok(result)) result = forma_ui_fail(root->kind, 0, 0, FORMA_UI_ERR_COMPONENT);
+		/* Терминальная запись операции: value = FormaUIError первичной
+		 * ошибки (легенда в forma/diag.h). */
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_UI,
+			FORMA_DIAG_REASON_UI_BUILD_FAILED, root_id, (uint32_t)result.error);
 		return result;
 	}
 	return (FormaUIResult){.error = FORMA_UI_OK, .kind = FORMA_UI_NONE, .root = root_widget};
 }
 
 FormaUIResult forma_ui_add(FormaWidget *parent, const FormaUINode *node) {
-	FORMA_THREAD_REJECT(forma_ui_fail(FORMA_UI_NONE, 0, 0, FORMA_UI_ERR_THREAD));
+	/* Thread-отказ через forma_ui_fail (см. forma_ui_build): одна запись. */
+	if (!forma_runtime_is_owner_thread())
+		return forma_ui_fail(FORMA_UI_NONE, 0, 0, FORMA_UI_ERR_THREAD);
 	if (!parent || !node || !parent->window) return forma_ui_fail(FORMA_UI_NONE, 0, 0, FORMA_UI_ERR_NULL);
 	FormaWindow *window = parent->window;
-	if (window->render_depth || window->destroy_pending)
+	if (window->destroy_pending)
 		return forma_ui_fail(node->kind, 0, 0, FORMA_UI_ERR_ADD);
+	if (window->render_depth) {
+		/* S2/R2/F2: паритет с forma_widget_add — в render-фазе разрешён add
+		 * под staged-дерево (parent linked, но не active; глубина композиции
+		 * произвольна); мутация active topology отклоняется, кроме
+		 * fill-фазы Recycler (factory_depth, D02). Root-install
+		 * (forma_ui_build/set_root) остаётся отклонённым в кадре
+		 * независимо от parent. */
+		FormaNodeIndex parent_node = forma_tree_find(&window->tree,
+			forma_object_id(&parent->object));
+		if (parent_node == FORMA_NODE_INVALID ||
+			(!window->factory_depth &&
+				forma_tree_node_active(&window->tree, parent_node)))
+			return forma_ui_fail(node->kind, 0, 0, FORMA_UI_ERR_ADD);
+	}
 	/* S07: вложенная сборка продолжает общий бюджет рекурсии сессии. */
 	uint32_t base = window->ui_build_depth;
 	bool titlebar_claimed = false;
@@ -762,12 +834,9 @@ FormaUIResult forma_ui_add(FormaWidget *parent, const FormaUINode *node) {
 
 FormaPopup *forma_ui_popup(FormaWindow *window, const FormaPopupConfig *config,
 	const FormaUINode *content, FormaUIResult *out_error) {
-	if (!forma_runtime_is_owner_thread()) {
-		/* Чужой поток: пользовательские указатели (out_error) не
-		 * разыменовываются — контракт thread-guard не трогает аргументы. */
-		FORMA_THREAD_REPORT();
-		return NULL;
-	}
+	/* Чужой поток: пользовательские указатели (out_error) не
+	 * разыменовываются — контракт thread-guard не трогает аргументы. */
+	FORMA_THREAD_REJECT(NULL);
 	if (out_error) *out_error = forma_ui_fail(FORMA_UI_NONE, 0, 0, FORMA_UI_ERR_NULL);
 	if (!window || !config || !content) return NULL;
 	if (window->destroy_pending) {

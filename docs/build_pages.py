@@ -101,6 +101,7 @@ NAV: list[tuple[str, tuple[tuple[str, str, str], ...]]] = [
             ("api-declarative.html", "API: декларативный UI", "forma_ui_build, узлы, popup, коды FormaUIResult"),
             ("api-recycler.html", "API: RecyclerView", "Dataset, шаблон записей, высоты, уведомления"),
             ("api-system.html", "API: система и ОС", "Пути, окружение, буфер обмена, диалоги, tray, версия"),
+            ("api-diagnostics.html", "API: диагностика", "Журнал диагностики, последняя ошибка потока, отчёты по операциям"),
         ),
     ),
 ]

@@ -21,6 +21,7 @@
 # Требуют SHARED-вариант; без него эти тесты пропускаются.
 
 set(FORMA_TESTS_BLACKBOX
+    test_diag_dll_consumer
     test_font_atlas_cost
     test_forma_deep_nesting
     test_ui_bench
@@ -36,6 +37,20 @@ foreach(t IN LISTS FORMA_TESTS_BLACKBOX)
     add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     set_tests_properties(${t} PROPERTIES TIMEOUT 300)
 endforeach()
+
+# Статический двойник потребителя diag: та же линковка через SDK-таргет
+# FormaGUI::Static (FORMA_STATIC приходит через INTERFACE-определения).
+if(FORMA_BUILD_STATIC)
+    add_executable(test_diag_dll_consumer_static test_diag_dll_consumer.c)
+    target_link_libraries(test_diag_dll_consumer_static PRIVATE FormaGUI::Static)
+    forma_target_flags(test_diag_dll_consumer_static)
+    forma_link_sanitizers(test_diag_dll_consumer_static)
+    forma_copy_runtime_dlls(test_diag_dll_consumer_static)
+    add_test(NAME test_diag_dll_consumer_static
+        COMMAND test_diag_dll_consumer_static
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(test_diag_dll_consumer_static PROPERTIES TIMEOUT 300)
+endif()
 endif()
 
 # --- White-box: инструментированная статическая сборка (исключение) -------
@@ -68,6 +83,13 @@ set(FORMA_TESTS_WHITEBOX
     test_box_cross_positions
     test_box_fill_solver
     test_box_scroll_padding
+    test_diag_integration
+    test_diag_journal
+    test_diag_phase2
+    test_diag_thread_state
+    test_diag_tls_fail
+    test_detached_composition
+    test_staged_render_composition
     test_drag
     test_drop_events
     test_dynamic_tree
@@ -325,6 +347,14 @@ target_link_libraries(bench_font_ranges PRIVATE forma_test_instrumented)
 forma_target_flags(bench_font_ranges)
 forma_link_sanitizers(bench_font_ranges)
 forma_copy_runtime_dlls(bench_font_ranges)
+
+# --- Phase 2: стоимость диагностики в горячих путях. Ручной запуск из корня
+# репозитория в Release-сборке, в CTest не регистрируется.
+add_executable(bench_diag_phase2 bench_diag_phase2.c)
+target_link_libraries(bench_diag_phase2 PRIVATE forma_test_instrumented)
+forma_target_flags(bench_diag_phase2)
+forma_link_sanitizers(bench_diag_phase2)
+forma_copy_runtime_dlls(bench_diag_phase2)
 
 # --- Автономные Nuklear-тесты: только заголовок форка, без API FormaGUI ---
 

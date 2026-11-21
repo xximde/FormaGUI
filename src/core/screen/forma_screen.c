@@ -146,7 +146,13 @@ bool forma_screen_manager_register(FormaScreenManager *manager, const char *name
 	if (!id || window->root_id == id || forma_screen_manager_owns_root(window, id)) return false;
 	FormaTree *tree = &window->tree;
 	FormaNodeIndex node = forma_tree_find(tree, id);
-	if (node == FORMA_NODE_INVALID || !forma_screen_manager_same_parent(manager, node) || !forma_screen_manager_contiguous_with(manager, node)) return false;
+	/* A1: screen-корень обязан состоять в active topology; staged-верх и
+	 * linked-узел недостижимого staged-дерева отклоняются. Проверка linked
+	 * пропускала первый screen: без существующих страниц same_parent/
+	 * contiguous не проверяются, и member недостижимого staged-дерева
+	 * регистрировался в manager, оставаясь невидимым. */
+	if (node == FORMA_NODE_INVALID || !forma_tree_node_active(tree, node) ||
+		!forma_screen_manager_same_parent(manager, node) || !forma_screen_manager_contiguous_with(manager, node)) return false;
 	FormaScreenEntry *entry = calloc(1, sizeof(*entry));
 	if (!entry) return false;
 	size_t name_length = strlen(name) + 1;

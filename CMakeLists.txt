@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(FormaGUI
-    VERSION 1.0.0
+    VERSION 1.0.1
     DESCRIPTION "Immediate-mode C GUI framework with a retained widget tree (Nuklear fork + SDL3 + OpenGL 3.3)"
     LANGUAGES C)
 
@@ -33,6 +33,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 set(FORMA_LIBRARY_SOURCES
     src/core/forma.c
+    src/core/diag/forma_diag.c
     src/core/forma_idmap.c
     src/core/forma_namemap.c
     src/core/forma_version.c

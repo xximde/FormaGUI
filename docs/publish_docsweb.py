@@ -110,8 +110,8 @@ def run_step(title: str, command: list[str]) -> None:
 
 def collect_publish_set(staging: Path) -> dict[str, Path]:
     pages = sorted(staging.glob("*.html"))
-    if len(pages) != 41:
-        fail(f"в сайт-варианте {len(pages)} страниц вместо 41")
+    if len(pages) != 42:
+        fail(f"в сайт-варианте {len(pages)} страниц вместо 42")
     sources: dict[str, Path] = {page.name: page for page in pages}
     for name in ("api-anchors.js", *RUNTIME_ASSETS):
         candidate = staging / name if (staging / name).is_file() else DOCS / name

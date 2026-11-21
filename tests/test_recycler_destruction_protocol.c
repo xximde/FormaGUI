@@ -171,7 +171,8 @@ static int test_widget_destroy_from_height_fn_unattached(void) {
 
 	FormaWidget *rec = make_recycler(NULL, NULL, NULL);
 	CHECK(rec, 2, "recycler create");
-	CHECK(forma_tree_find(&g_window->tree, forma_object_id(&rec->object)) == FORMA_NODE_INVALID, 3, "recycler must be unattached");
+	/* A1: узел существует от create; unattached = unlinked staged-верх. */
+	CHECK(!forma_tree_node_linked(&g_window->tree, forma_tree_find(&g_window->tree, forma_object_id(&rec->object))), 3, "recycler must be unattached");
 	CHECK(forma_recycler_set(rec, forma_recycler_config(
 		.height_fn = height_destroy_generic, .height_userdata = rec
 	)), 4, "set destroying height_fn");

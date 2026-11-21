@@ -32,9 +32,9 @@ extern "C" {
 
 #define FORMA_VERSION_MAJOR 1
 #define FORMA_VERSION_MINOR 0
-#define FORMA_VERSION_PATCH 0
+#define FORMA_VERSION_PATCH 1
 
-#define FORMA_VERSION_STRING "1.0.0"
+#define FORMA_VERSION_STRING "1.0.1"
 
 /* (major << 16) | (minor << 8) | patch */
 #define FORMA_VERSION_MAKE(major, minor, patch) \

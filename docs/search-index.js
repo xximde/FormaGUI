@@ -493,7 +493,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "forma_ui_add",
-    "text": "forma_ui_add FORMA_API ⓘ FormaUIResult forma_ui_add(FormaWidget *parent, const FormaUINode *node); Что делает Материализует декларативное поддерево под произвольного живого parent в дереве окна — контейнер Box / Float , корень содержимого popup и т.п. Декларативный аналог forma_widget_add для целого поддерева: построенное — обычные виджеты. Что передать parent — Живой контейнер дерева окна, принимающий детей. node — Дескриптор корневого узла поддерева (любой FUI_* -макрос). Что вернёт FormaUIResult : при успехе root — корень добавленного поддерева (для component-узла NULL); при отказе — диагностика первого отказа, созданное этим вызовом поддерево удалено, более раннее содержимое parent не тронуто, .out очищены. Технические подробности Откат Неудача в глубине (ошибка свойства, конструктора, подписки или превышение глубины) удаляет всё поддерево этого вызова: ни частично прикреплённых виджетов, ни висячих подписок, ни заполненных .out не остаётся. Во время кадра Вызов из callback отклоняется с FORMA_UI_ERR_ADD — та же семантика, что у forma_widget_add : структурные добавления в дерево недоступны в середине dispatch. Паттерн для интерфейсов: callback выставляет флаг, добавление выполняется между кадрами. Смешение слоёв Поддерево добавляется последним ребёнком parent; родительский порядок и существующие дети не меняются. Дальнейшее управление — любые императивные setters. См. также: forma_ui_build , forma_widget_add , динамические изменения .",
+    "text": "forma_ui_add FORMA_API ⓘ FormaUIResult forma_ui_add(FormaWidget *parent, const FormaUINode *node); Что делает Материализует декларативное поддерево под произвольного живого parent в дереве окна — контейнер Box / Float , корень содержимого popup и т.п. Декларативный аналог forma_widget_add для целого поддерева: построенное — обычные виджеты. Что передать parent — Живой контейнер дерева окна, принимающий детей. node — Дескриптор корневого узла поддерева (любой FUI_* -макрос). Что вернёт FormaUIResult : при успехе root — корень добавленного поддерева (для component-узла NULL); при отказе — диагностика первого отказа, созданное этим вызовом поддерево удалено, более раннее содержимое parent не тронуто, .out очищены. Технические подробности Откат Неудача в глубине (ошибка свойства, конструктора, подписки или превышение глубины) удаляет всё поддерево этого вызова: ни частично прикреплённых виджетов, ни висячих подписок, ни заполненных .out не остаётся. Во время кадра Паритет с forma_widget_add : во время кадра разрешён add под staged-поддерево (композиция произвольной глубины), add под активный родитель отклоняется с FORMA_UI_ERR_ADD ; исключение — fill-колбэк Recycler. Root-install ( forma_ui_build / forma_ui_set_root ) в кадре отклоняется независимо от parent. Паттерн для интерфейсов: callback выставляет флаг, добавление выполняется между кадрами. Смешение слоёв Поддерево добавляется последним ребёнком parent; родительский порядок и существующие дети не меняются. Дальнейшее управление — любые императивные setters. См. также: forma_ui_build , forma_widget_add , динамические изменения .",
     "kind": "API",
     "url": "api-declarative.html#forma_ui_add"
   },
@@ -532,6 +532,72 @@ window.FORMA_SEARCH_INDEX = [
     "text": "forma_ui.h",
     "kind": "Раздел",
     "url": "api-declarative.html#header-forma_ui"
+  },
+  {
+    "title": "forma_diag_set_level",
+    "text": "forma_diag_set_level FORMA_API ⓘ void forma_diag_set_level(FormaDiagLevel level); Что делает Устанавливает уровень диагностики: OFF — выработка отключена, ERRORS — пишутся ERROR/CAUSE/SECONDARY (по умолчанию), FULL — все виды, включая STEP/INFO. Что передать level — значение FormaDiagLevel ; недопустимые значения трактуются как ERRORS. Что вернёт Ничего. Технические подробности Поток Process-global, потокобезопасно; допустимо до forma_runtime_start и после shutdown. OFF — полная выработка отключена: записи не создаются, op_id не расходуются, счётчики не двигаются; error-cursor и чтение кольца продолжают обслуживать накопленное до OFF.",
+    "kind": "API",
+    "url": "api-diagnostics.html#forma_diag_set_level"
+  },
+  {
+    "title": "forma_diag_get_level",
+    "text": "forma_diag_get_level FORMA_API ⓘ FormaDiagLevel forma_diag_get_level(void); Что делает Возвращает текущий уровень диагностики. Что передать Аргументов нет. Что вернёт Значение FormaDiagLevel , установленное последним forma_diag_set_level (по умолчанию ERRORS). Технические подробности Поток Process-global, потокобезопасно, работает без активного runtime; не сбрасывается restart'ом.",
+    "kind": "API",
+    "url": "api-diagnostics.html#forma_diag_get_level"
+  },
+  {
+    "title": "forma_diag_error_last",
+    "text": "forma_diag_error_last FORMA_API ⓘ bool forma_diag_error_last(FormaDiagError *out); Что делает Читает последнюю ошибку текущего потока: полную копию 48-байтовой записи ( FormaDiagRecord ) и признак detail_available — жива ли запись в кольце. Что передать out — буфер FormaDiagError ; NULL — отказ. Что вернёт true и заполненный out ; false — ошибки нет (не было записи, был clear, либо per-thread состояние недоступно). Ошибка не очищается успешными вызовами API — только следующей ERROR-записью потока или явным forma_diag_error_clear . Технические подробности Гарантии record — копия: данные гарантированы независимо от вытеснения в кольце. Переживает shutdown/restart runtime. ERROR-записи вне кольца (pre-runtime, после shutdown, деградация хранилища) попадают в курсор с detail_available == false ; при живой записи полный контекст — forma_diag_op_report по record.op_id . Для FORMA_DIAG_REASON_WRONG_THREAD поле object_id несёт идентификатор потока-нарушителя, а не ObjectId.",
+    "kind": "API",
+    "url": "api-diagnostics.html#forma_diag_error_last"
+  },
+  {
+    "title": "forma_diag_error_clear",
+    "text": "forma_diag_error_clear FORMA_API ⓘ void forma_diag_error_clear(void); Что делает Явно сбрасывает последнюю ошибку текущего потока. Что передать Аргументов нет. Что вернёт Ничего. Технические подробности Поток Влияет только на курсор вызывающего потока; работает без активного runtime, при любом уровне диагностики.",
+    "kind": "API",
+    "url": "api-diagnostics.html#forma_diag_error_clear"
+  },
+  {
+    "title": "forma_diag_error_describe",
+    "text": "forma_diag_error_describe FORMA_API ⓘ size_t forma_diag_error_describe(char *buffer, size_t capacity); Что делает Пишет читаемое описание последней ошибки текущего потока: Result: <REASON> и строку с op / obj / value ; для структурных отказов value печатается как cause=<ИМЯ_FORMA_DIAG_CAUSE> . Что передать buffer — буфер для текста (UTF-8, строки завершаются \\n ); NULL или capacity == 0 — запрос размера. capacity — ёмкость буфера в байтах. Что вернёт Полный размер описания без завершающего NUL; 0 — ошибки нет, буфер не изменяется. ret > capacity - 1 — содержимое усечено (при capacity > 0 всегда NUL-терминировано); выделите capacity >= ret + 1 . Технические подробности Поток Читает per-thread курсор без кольца журнала: работает до forma_runtime_start , после shutdown и при деградации хранилища. heap-аллокаций нет; метка NO_DETAIL означает, что запись не отражена в кольце. Уровень OFF не влияет.",
+    "kind": "API",
+    "url": "api-diagnostics.html#forma_diag_error_describe"
+  },
+  {
+    "title": "forma_diag_journal_snapshot",
+    "text": "forma_diag_journal_snapshot FORMA_API ⓘ size_t forma_diag_journal_snapshot(FormaDiagRecord *buffer, size_t capacity); Что делает Копирует живые записи кольца журнала от старейшей к новейшей, не более capacity . Что передать buffer — массив FormaDiagRecord ; NULL или capacity == 0 — отказ. capacity — сколько записей помещается в буфер. Что вернёт Число скопированных записей; 0 — кольцо отсутствует (до forma_runtime_start , после shutdown), записей нет или аргументы некорректны. При capacity меньше live копируются старейшие capacity записей. Технические подробности Консистентность Копирование под внутренним мьютексом: порядок seq возрастает, разрывов нет. heap-аллокаций нет. Записи самодостаточны (без указателей и строк) и переживают вытеснение соседей.",
+    "kind": "API",
+    "url": "api-diagnostics.html#forma_diag_journal_snapshot"
+  },
+  {
+    "title": "forma_diag_op_report",
+    "text": "forma_diag_op_report FORMA_API ⓘ size_t forma_diag_op_report(uint64_t op_id, char *buffer, size_t capacity); Что делает Строит читаемый отчёт по одной операции: записи кольца с op_id == op_id (плюс записи её самостоятельных дочерних операций), в порядке seq ; заголовок с признаком TRUNCATED и итоговый Result: <REASON> либо INCOMPLETE . Что передать op_id — идентификатор операции из record.op_id (например, из forma_diag_error_last ). buffer — буфер для текста; NULL или capacity == 0 — запрос размера. capacity — ёмкость буфера в байтах. Что вернёт Полный размер отчёта без завершающего NUL; 0 — op_id == 0 , операция не найдена или кольцо отсутствует, буфер не изменяется. ret > capacity - 1 — усечённо (всегда NUL-терминировано при capacity > 0 ). Технические подробности Консистентность Размер advisory — кольцо меняется конкурентно. Форматирование выполняется вне пользовательских callback'ов; heap-аллокаций нет. TRUNCATED означает, что первая запись операции вытеснена (ни у одной записи цепочки нет флага FORMA_DIAG_FLAG_FIRST_OF_OP ).",
+    "kind": "API",
+    "url": "api-diagnostics.html#forma_diag_op_report"
+  },
+  {
+    "title": "forma_diag_print",
+    "text": "forma_diag_print FORMA_API ⓘ void forma_diag_print(FILE *stream); Что делает Печатает состояние журнала (статистика и все живые записи) в поток. Что передать stream — поток FILE * (например, stderr ); NULL — no-op. Что вернёт Ничего. Технические подробности Назначение Отладочное удобство: одно heap-выделение под снимок записей, при отказе печатает только статистику. Для программной обработки используйте forma_diag_journal_snapshot , для одной операции — forma_diag_op_report .",
+    "kind": "API",
+    "url": "api-diagnostics.html#forma_diag_print"
+  },
+  {
+    "title": "Диагностика",
+    "text": "Диагностика",
+    "kind": "Раздел",
+    "url": "api-diagnostics.html#api-diagnostics-title"
+  },
+  {
+    "title": "forma_diag.h",
+    "text": "forma_diag.h",
+    "kind": "Раздел",
+    "url": "api-diagnostics.html#header-forma_diag"
+  },
+  {
+    "title": "Коды причин и событий",
+    "text": "Коды причин и событий",
+    "kind": "Раздел",
+    "url": "api-diagnostics.html#diagnostics-codes"
   },
   {
     "title": "forma_font_load",
@@ -985,13 +1051,13 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "forma_version",
-    "text": "forma_version FORMA_API ⓘ uint32_t forma_version(void); Что делает Возвращает версию загруженной библиотеки в упакованном виде (major << 16) | (minor << 8) | patch . Что передать Аргументов нет. Что вернёт Упакованный номер версии загруженной библиотеки; для сборки 1.0.0 совпадает с FORMA_VERSION . Технические подробности Проверка совместимости Сравнивайте с FORMA_VERSION из заголовков, с которыми собран потребитель: несовпадение major означает несовместимый ABI, отличный patch — сборку с исправлениями. Макросы FORMA_VERSION_* описывают заголовки, forma_version() — фактическую библиотеку.",
+    "text": "forma_version FORMA_API ⓘ uint32_t forma_version(void); Что делает Возвращает версию загруженной библиотеки в упакованном виде (major << 16) | (minor << 8) | patch . Что передать Аргументов нет. Что вернёт Упакованный номер версии загруженной библиотеки; для сборки 1.0.1 совпадает с FORMA_VERSION . Технические подробности Проверка совместимости Сравнивайте с FORMA_VERSION из заголовков, с которыми собран потребитель: несовпадение major означает несовместимый ABI, отличный patch — сборку с исправлениями. Макросы FORMA_VERSION_* описывают заголовки, forma_version() — фактическую библиотеку.",
     "kind": "API",
     "url": "api-system.html#forma_version"
   },
   {
     "title": "forma_version_string",
-    "text": "forma_version_string FORMA_API ⓘ const char *forma_version_string(void); Что делает Возвращает строку версии библиотеки, например \"1.0.0\" . Что передать Аргументов нет. Что вернёт Статическую строку с версией загруженной библиотеки; освобождать её не нужно, указатель живёт всё время работы процесса. Технические подробности Назначение Строка формируется из FORMA_VERSION_MAJOR.MINOR.PATCH той библиотеки, которая реально загружена, — для логов и диалогов «о программе». Для программного сравнения используйте forma_version .",
+    "text": "forma_version_string FORMA_API ⓘ const char *forma_version_string(void); Что делает Возвращает строку версии библиотеки, например \"1.0.1\" . Что передать Аргументов нет. Что вернёт Статическую строку с версией загруженной библиотеки; освобождать её не нужно, указатель живёт всё время работы процесса. Технические подробности Назначение Строка формируется из FORMA_VERSION_MAJOR.MINOR.PATCH той библиотеки, которая реально загружена, — для логов и диалогов «о программе». Для программного сравнения используйте forma_version .",
     "kind": "API",
     "url": "api-system.html#forma_version_string"
   },
@@ -1390,6 +1456,48 @@ window.FORMA_SEARCH_INDEX = [
     "text": "FormaClipboardCleanupCallback callback type typedef void (*FormaClipboardCleanupCallback)(void *userdata); Назначение Освобождение данных, опубликованных forma_clipboard_set_data : вызывается при очистке или замене данных, включая завершение runtime. По этому сигналу приложение освобождает буфер, который отдавал FormaClipboardDataCallback . Момент вызова Синхронно, в потоке-владельце: при forma_clipboard_clear_data , при замене набора данных повторным set_data и при завершении runtime.",
     "kind": "Тип",
     "url": "api-types.html#t-FormaClipboardCleanupCallback"
+  },
+  {
+    "title": "FormaDiagLevel enum",
+    "text": "FormaDiagLevel enum FORMA_DIAG_OFF = 0 Выработка отключена: записи не создаются, op_id не расходуются, счётчики не двигаются. error-cursor и чтение кольца продолжают обслуживать накопленное до OFF. FORMA_DIAG_ERRORS = 1 По умолчанию. Пишутся ERROR/CAUSE/SECONDARY. FORMA_DIAG_FULL = 2 Все виды, включая STEP/INFO.",
+    "kind": "Тип",
+    "url": "api-types.html#t-FormaDiagLevel"
+  },
+  {
+    "title": "FormaDiagKind enum",
+    "text": "FormaDiagKind enum FORMA_DIAG_KIND_STEP = 0 Шаг операции; пишется только на FULL. FORMA_DIAG_KIND_CAUSE = 1 Вклад в отказ. FORMA_DIAG_KIND_ERROR = 2 Терминальный исход операции. FORMA_DIAG_KIND_SECONDARY = 3 Отказ cleanup или побочного шага. FORMA_DIAG_KIND_INFO = 4 Контекстное событие; пишется только на FULL.",
+    "kind": "Тип",
+    "url": "api-types.html#t-FormaDiagKind"
+  },
+  {
+    "title": "FormaDiagCategory enum",
+    "text": "FormaDiagCategory enum FORMA_DIAG_CAT_LIFECYCLE = 0 Создание окна, runtime, cross-thread post. FORMA_DIAG_CAT_TREE = 1 Структурные операции виджетов и дерева. FORMA_DIAG_CAT_EVENT = 2 События и ввод. FORMA_DIAG_CAT_RENDER = 3 Кадр и отрисовка. FORMA_DIAG_CAT_RESOURCE = 4 Шрифты и изображения. FORMA_DIAG_CAT_THREAD = 5 Thread-affinity и потоки. FORMA_DIAG_CAT_TEST = 6 Маркеры тестов; в production-кодах не используются. FORMA_DIAG_CAT_UI = 7 Декларативная сборка. FORMA_DIAG_CAT_POPUP = 8 Popup и overlay.",
+    "kind": "Тип",
+    "url": "api-types.html#t-FormaDiagCategory"
+  },
+  {
+    "title": "FormaDiagReason enum",
+    "text": "FormaDiagReason enum Значения не переиспользуются — расширение только новыми значениями. Имя в отчётах печатает forma_diag_error_describe / forma_diag_op_report ; полный список — в объявлении forma_diag.h на странице диагностики . FORMA_DIAG_REASON_NONE = 0 Запись без причины (STEP/INFO). FORMA_DIAG_REASON_GENERIC_FAILED = 1 Отказ без специализированной причины. FORMA_DIAG_REASON_OOM = 2 Нехватка памяти. FORMA_DIAG_REASON_WRONG_THREAD = 3 Нарушение thread-affinity (единый reject-guard потоков); object_id несёт идентификатор потока-нарушителя. FORMA_DIAG_REASON_INVALID_ARG = 4 NULL или некорректные аргументы. FORMA_DIAG_REASON_WINDOW_CREATE_BEGIN = 10 STEP: начало составной операции создания окна. FORMA_DIAG_REASON_WINDOW_CONFIG_INVALID = 11 ERROR: невалидная конфигурация окна. FORMA_DIAG_REASON_WINDOW_ALLOC_FAILED = 12 ERROR: OOM при calloc окна. FORMA_DIAG_REASON_WINDOW_RUNTIME_START_FAILED = 13 ERROR: runtime не поднялся. FORMA_DIAG_REASON_WINDOW_RUNTIME_ALREADY_ACTIVE = 14 ERROR: runtime уже активен. FORMA_DIAG_REASON_WINDOW_LOCK_FAILED = 15 ERROR: OOM task-lock. FORMA_DIAG_REASON_WINDOW_TREE_INIT_FAILED = 16 ERROR: отказ forma_tree_init . FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED = 17 ERROR: отказ платформенного окна. FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY = 18 SECONDARY: cleanup после частичного отказа. FORMA_DIAG_REASON_POPUP_OPEN_BEGIN = 20 STEP: начало открытия popup. FORMA_DIAG_REASON_POPUP_INVALID_ARGS = 21 ERROR: NULL или bounds не заданы. FORMA_DIAG_REASON_POPUP_OVERLAY_FAILED = 22 ERROR: отказ создания overlay. FORMA_DIAG_REASON_POPUP_ANCHOR_SYNC_FAILED = 23 ERROR: отказ синхронизации anchor. FORMA_DIAG_REASON_POPUP_AREA_SYNC_FAILED = 24 ERROR: отказ синхронизации area. FORMA_DIAG_REASON_POPUP_OPEN_FAILED = 25 ERROR: отказ overlay_set_open . FORMA_DIAG_REASON_UI_BUILD_BEGIN = 30 STEP: начало декларативной сборки. FORMA_DIAG_REASON_UI_ERR_NULL = 31 ERROR: зеркало FORMA_UI_ERR_NULL . FORMA_DIAG_REASON_UI_ERR_KIND = 32 ERROR: зеркало FORMA_UI_ERR_KIND . FORMA_DIAG_REASON_UI_ERR_CONFIG_MISSING = 33 ERROR: зеркало FORMA_UI_ERR_CONFIG_MISSING . FORMA_DIAG_REASON_UI_ERR_PROPERTY = 34 ERROR: зеркало FORMA_UI_ERR_PROPERTY . FORMA_DIAG_REASON_UI_ERR_CREATE = 35 ERROR: зеркало FORMA_UI_ERR_CREATE . FORMA_DIAG_REASON_UI_ERR_ADD = 36 ERROR: зеркало FORMA_UI_ERR_ADD . FORMA_DIAG_REASON_UI_ERR_EVENT = 37 ERROR: зеркало FORMA_UI_ERR_EVENT . FORMA_DIAG_REASON_UI_ERR_DEPTH = 38 ERROR: зеркало FORMA_UI_ERR_DEPTH . FORMA_DIAG_REASON_UI_ERR_ROOT_KIND = 39 ERROR: зеркало FORMA_UI_ERR_ROOT_KIND . FORMA_DIAG_REASON_UI_ERR_ROOT_INSTALL = 40 ERROR: зеркало FORMA_UI_ERR_ROOT_INSTALL . FORMA_DIAG_REASON_UI_ERR_COMPONENT = 41 ERROR: зеркало FORMA_UI_ERR_COMPONENT . FORMA_DIAG_REASON_UI_ERR_THREAD = 42 ERROR: зеркало FORMA_UI_ERR_THREAD . FORMA_DIAG_REASON_UI_ERR_META = 43 ERROR: зеркало FORMA_UI_ERR_META . FORMA_DIAG_REASON_UI_BUILD_ROLLBACK = 44 SECONDARY: выполнен откат root. FORMA_DIAG_REASON_UI_BUILD_FAILED = 45 ERROR: итоговый отказ сборки; value = первичный FormaUIError . FORMA_DIAG_REASON_WIDGET_INIT_FAILED = 50 ERROR: конструктор виджета; value = FormaDiagCause . FORMA_DIAG_REASON_WIDGET_ADD_FAILED = 51 ERROR: forma_widget_add . FORMA_DIAG_REASON_WIDGET_DELETE_FAILED = 52 ERROR: forma_widget_delete . FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED = 53 ERROR: forma_widget_reparent . FORMA_DIAG_REASON_WIDGET_DETACH_FAILED = 54 ERROR: forma_widget_detach . FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED = 55 ERROR: forma_widget_attach . FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED = 56 ERROR: forma_widget_destroy . FORMA_DIAG_REASON_WIDGET_REORDER_FAILED = 57 ERROR: forma_widget_reorder . FORMA_DIAG_REASON_TREE_MUTATION_QUEUED = 58 STEP (FULL): отложенная мутация принята; value : 1=delete, 2=reparent, 3=detach, 4=attach. FORMA_DIAG_REASON_TREE_MUTATION_APPLIED = 59 STEP (FULL): применение мутации в commit. FORMA_DIAG_REASON_TREE_MUTATION_APPLY_FAILED = 60 ERROR: apply мутации в commit провалился (target жив, операция отклонена). FORMA_DIAG_REASON_POST_SUBMITTED = 70 STEP (FULL): задача поставлена в очередь. FORMA_DIAG_REASON_POST_SUBMIT_FAILED = 71 ERROR: постановка отклонена; value = FormaDiagCause . FORMA_DIAG_REASON_POST_EXECUTION_BEGIN = 72 STEP (FULL): дочерняя op в UI-потоке; parent = op постановщика. FORMA_DIAG_REASON_POST_EXECUTION_END = 73 STEP (FULL): callback вернулся. FORMA_DIAG_REASON_POST_TASK_DROPPED = 74 STEP (FULL): задача отменена без выполнения (drop очереди, destroy_pending). FORMA_DIAG_REASON_TEST_A = 100 Маркер тестов; в production-кодах не используется. FORMA_DIAG_REASON_TEST_B = 101 Маркер тестов. FORMA_DIAG_REASON_TEST_C = 102 Маркер тестов.",
+    "kind": "Тип",
+    "url": "api-types.html#t-FormaDiagReason"
+  },
+  {
+    "title": "FormaDiagCause enum",
+    "text": "FormaDiagCause enum Причина отказа структурной операции: значение value у WIDGET_*_FAILED и POST_SUBMIT_FAILED . Полная таблица — на странице диагностики . FORMA_DIAG_CAUSE_NONE = 0 Деталь не задана. FORMA_DIAG_CAUSE_INVALID_ARGS = 1 NULL или некорректные аргументы. FORMA_DIAG_CAUSE_LIFECYCLE = 2 Render-фаза, destroy_pending , состояние не допускает операцию. FORMA_DIAG_CAUSE_PARENT_INVALID = 3 Родитель разрушен, чужое окно, не принимает детей. FORMA_DIAG_CAUSE_NOT_IN_TREE = 4 Виджет отсутствует в дереве (staged-верх вне active topology). FORMA_DIAG_CAUSE_PENDING_DELETE = 5 Сторона операции в pending-delete. FORMA_DIAG_CAUSE_ROOT_FORBIDDEN = 6 Root Window/ScreenManager не перемещается. FORMA_DIAG_CAUSE_CYCLE = 7 Новый родитель лежит в собственном поддереве виджета. FORMA_DIAG_CAUSE_OOM = 8 Нехватка памяти. FORMA_DIAG_CAUSE_OBJECT_ID = 9 Исчерпание ObjectId. FORMA_DIAG_CAUSE_DEPTH = 10 Превышение глубины дерева. FORMA_DIAG_CAUSE_TREE_REJECTED = 11 Ядро дерева отклонило операцию (identity/depth/OOM — на уровне ядра).",
+    "kind": "Тип",
+    "url": "api-types.html#t-FormaDiagCause"
+  },
+  {
+    "title": "FormaDiagRecord value type",
+    "text": "FormaDiagRecord value type typedef struct { uint64_t seq; uint64_t op_id; uint64_t parent_op_id; uint64_t object_id; uint32_t value; uint32_t timestamp_ms; uint16_t reason; uint8_t kind; uint8_t category; uint8_t flags; uint8_t reserved; } FormaDiagRecord; Гарантии sizeof == 48 , alignof == 8 ; полей-указателей и строк нет — запись самодостаточна и переживает вытеснение соседей. Поля seq — монотонный process-global, не сбрасывается restart'ом; op_id — идентификатор логической операции (0 = вне операции); parent_op_id — op_id родителя для самостоятельной дочерней операции; object_id — ObjectId объекта-контекста (для WRONG_THREAD — поток-нарушитель); value — числовая деталь, смысл задан у reason; reason / kind / category — коды FormaDiagReason / FormaDiagKind / FormaDiagCategory ; flags — FORMA_DIAG_FLAG_WORKER (0x1, событие из не-owner потока), FORMA_DIAG_FLAG_FIRST_OF_OP (0x2, первая запись операции в журнале потока — без неё отчёт помечает TRUNCATED), FORMA_DIAG_FLAG_LATCHED (0x4, зарезервировано).",
+    "kind": "Тип",
+    "url": "api-types.html#t-FormaDiagRecord"
+  },
+  {
+    "title": "FormaDiagError value type",
+    "text": "FormaDiagError value type typedef struct { FormaDiagRecord record; bool detail_available; } FormaDiagError; Где встречается Выходной параметр forma_diag_error_last . Поля record — полная копия записи: данные гарантированы независимо от вытеснения в кольце; detail_available — запись ещё жива в кольце, полный контекст операции можно получить через forma_diag_op_report .",
+    "kind": "Тип",
+    "url": "api-types.html#t-FormaDiagError"
   },
   {
     "title": "FORMA_SIZE_AUTO",
@@ -2322,6 +2430,510 @@ window.FORMA_SEARCH_INDEX = [
     "url": "api-types.html#c-forma_tooltip_config"
   },
   {
+    "title": "FORMA_DIAG_OFF = 0",
+    "text": "Выработка отключена: записи не создаются, op_id не расходуются, счётчики не двигаются. error-cursor и чтение кольца продолжают обслуживать накопленное до OFF. FORMA_DIAG_ERRORS = 1 По умолчанию. Пишутся ERROR/CAUSE/SECONDARY. FOR",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_OFF"
+  },
+  {
+    "title": "FORMA_DIAG_ERRORS = 1",
+    "text": "По умолчанию. Пишутся ERROR/CAUSE/SECONDARY. FORMA_DIAG_FULL = 2 Все виды, включая STEP/INFO. <article class=\"type-entry\" id=\"t-FormaDiagKind\" data-search=\"FormaDiagKind FORMA_DIAG_KIND_STEP FORMA_DIAG_KIND_CAUSE FORMA_DIAG_",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_ERRORS"
+  },
+  {
+    "title": "FORMA_DIAG_FULL = 2",
+    "text": "Все виды, включая STEP/INFO. FormaDiagKind <",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_FULL"
+  },
+  {
+    "title": "FORMA_DIAG_KIND_STEP = 0",
+    "text": "Шаг операции; пишется только на FULL. FORMA_DIAG_KIND_CAUSE = 1 Вклад в отказ. FORMA_DIAG_KIND_ERROR = 2 Терминальный исход операции. FORMA_D",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_KIND_STEP"
+  },
+  {
+    "title": "FORMA_DIAG_KIND_CAUSE = 1",
+    "text": "Вклад в отказ. FORMA_DIAG_KIND_ERROR = 2 Терминальный исход операции. FORMA_DIAG_KIND_SECONDARY = 3 Отказ cleanup или побочного шага. FORMA_DI",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_KIND_CAUSE"
+  },
+  {
+    "title": "FORMA_DIAG_KIND_ERROR = 2",
+    "text": "Терминальный исход операции. FORMA_DIAG_KIND_SECONDARY = 3 Отказ cleanup или побочного шага. FORMA_DIAG_KIND_INFO = 4 Контекстное событие; пишется только на FULL.",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_KIND_ERROR"
+  },
+  {
+    "title": "FORMA_DIAG_KIND_SECONDARY = 3",
+    "text": "Отказ cleanup или побочного шага. FORMA_DIAG_KIND_INFO = 4 Контекстное событие; пишется только на FULL. <article class=\"type-entry\" id=\"t-FormaDiagCategory\" data-search=\"FormaDiagCategory FORMA_DIAG_CAT_LIFECYCLE FORMA_",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_KIND_SECONDARY"
+  },
+  {
+    "title": "FORMA_DIAG_KIND_INFO = 4",
+    "text": "Контекстное событие; пишется только на FULL. <article class=\"type-entry\" id=\"t-FormaDiagCategory\" data-search=\"FormaDiagCategory FORMA_DIAG_CAT_LIFECYCLE FORMA_DIAG_CAT_TREE FORMA_DIAG_CAT_EVENT FORMA_DIAG_CAT_RENDER FORMA_DIAG_CAT_RESOURCE FORMA_DIAG_CAT_THREAD FORMA_DIAG_CAT_TEST FORMA_DIAG_CAT_UI FORM",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_KIND_INFO"
+  },
+  {
+    "title": "FORMA_DIAG_CAT_LIFECYCLE = 0",
+    "text": "Создание окна, runtime, cross-thread post. FORMA_DIAG_CAT_TREE = 1 Структурные операции виджетов и дерева. FORMA_DIAG_CAT_EVENT = 2 События и ввод.",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAT_LIFECYCLE"
+  },
+  {
+    "title": "FORMA_DIAG_CAT_TREE = 1",
+    "text": "Структурные операции виджетов и дерева. FORMA_DIAG_CAT_EVENT = 2 События и ввод. FORMA_DIAG_CAT_RENDER = 3 Кадр и отрисовка. FORMA_DIAG_CAT_RESO",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAT_TREE"
+  },
+  {
+    "title": "FORMA_DIAG_CAT_EVENT = 2",
+    "text": "События и ввод. FORMA_DIAG_CAT_RENDER = 3 Кадр и отрисовка. FORMA_DIAG_CAT_RESOURCE = 4 Шрифты и изображения. FORMA_DIAG_CAT_THREAD = 5 <",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAT_EVENT"
+  },
+  {
+    "title": "FORMA_DIAG_CAT_RENDER = 3",
+    "text": "Кадр и отрисовка. FORMA_DIAG_CAT_RESOURCE = 4 Шрифты и изображения. FORMA_DIAG_CAT_THREAD = 5 Thread-affinity и потоки. FORMA_DIAG_CAT_TEST = 6</",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAT_RENDER"
+  },
+  {
+    "title": "FORMA_DIAG_CAT_RESOURCE = 4",
+    "text": "Шрифты и изображения. FORMA_DIAG_CAT_THREAD = 5 Thread-affinity и потоки. FORMA_DIAG_CAT_TEST = 6 Маркеры тестов; в production-кодах не используются. F",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAT_RESOURCE"
+  },
+  {
+    "title": "FORMA_DIAG_CAT_THREAD = 5",
+    "text": "Thread-affinity и потоки. FORMA_DIAG_CAT_TEST = 6 Маркеры тестов; в production-кодах не используются. FORMA_DIAG_CAT_UI = 7 Декларативная сборка. FORMA_",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAT_THREAD"
+  },
+  {
+    "title": "FORMA_DIAG_CAT_TEST = 6",
+    "text": "Маркеры тестов; в production-кодах не используются. FORMA_DIAG_CAT_UI = 7 Декларативная сборка. FORMA_DIAG_CAT_POPUP = 8 Popup и overlay.",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAT_TEST"
+  },
+  {
+    "title": "FORMA_DIAG_CAT_UI = 7",
+    "text": "Декларативная сборка. FORMA_DIAG_CAT_POPUP = 8 Popup и overlay. <article class=\"type-entry\" id=\"t-FormaDiagReason\" data-search=\"FormaDiagReason FORMA_DIAG_REASON_OOM FORMA_DIAG_REASON_WRONG_THREAD FORMA_DIAG_REASON_INVA",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAT_UI"
+  },
+  {
+    "title": "FORMA_DIAG_CAT_POPUP = 8",
+    "text": "Popup и overlay. <a href=\"",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAT_POPUP"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_NONE = 0",
+    "text": "Запись без причины (STEP/INFO). FORMA_DIAG_REASON_GENERIC_FAILED = 1 Отказ без специализированной причины. FORMA_DIAG_REASON_OOM = 2 Нехватка памяти. <dt id=\"v-FORMA_DIAG_RE",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_NONE"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_GENERIC_FAILED = 1",
+    "text": "Отказ без специализированной причины. FORMA_DIAG_REASON_OOM = 2 Нехватка памяти. FORMA_DIAG_REASON_WRONG_THREAD = 3 Нарушение thread-affinity (единый reject-guard потоков); object_id несёт иденти",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_GENERIC_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_OOM = 2",
+    "text": "Нехватка памяти. FORMA_DIAG_REASON_WRONG_THREAD = 3 Нарушение thread-affinity (единый reject-guard потоков); object_id несёт идентификатор потока-нарушителя. FORMA_DIAG_REASON_INVALID_ARG = 4 </dt",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_OOM"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WRONG_THREAD = 3",
+    "text": "Нарушение thread-affinity (единый reject-guard потоков); object_id несёт идентификатор потока-нарушителя. FORMA_DIAG_REASON_INVALID_ARG = 4 NULL или некорректные аргументы. FORMA_DIAG_REASON_WIND",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WRONG_THREAD"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_INVALID_ARG = 4",
+    "text": "NULL или некорректные аргументы. FORMA_DIAG_REASON_WINDOW_CREATE_BEGIN = 10 STEP: начало составной операции создания окна. FORMA_DIAG_REASON_WINDOW_CONFIG_INVALID = 11 ERROR: невалидн",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_INVALID_ARG"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WINDOW_CREATE_BEGIN = 10",
+    "text": "STEP: начало составной операции создания окна. FORMA_DIAG_REASON_WINDOW_CONFIG_INVALID = 11 ERROR: невалидная конфигурация окна. FORMA_DIAG_REASON_WINDOW_ALLOC_FAILED = 12 ERROR: OOM",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WINDOW_CREATE_BEGIN"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WINDOW_CONFIG_INVALID = 11",
+    "text": "ERROR: невалидная конфигурация окна. FORMA_DIAG_REASON_WINDOW_ALLOC_FAILED = 12 ERROR: OOM при calloc окна. FORMA_DIAG_REASON_WINDOW_RUNTIME_START_FAILED = 13 ERROR: runtime не",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WINDOW_CONFIG_INVALID"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WINDOW_ALLOC_FAILED = 12",
+    "text": "ERROR: OOM при calloc окна. FORMA_DIAG_REASON_WINDOW_RUNTIME_START_FAILED = 13 ERROR: runtime не поднялся. FORMA_DIAG_REASON_WINDOW_RUNTIME_ALREADY_ACTIVE = 14 ERROR:",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WINDOW_ALLOC_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WINDOW_RUNTIME_START_FAILED = 13",
+    "text": "ERROR: runtime не поднялся. FORMA_DIAG_REASON_WINDOW_RUNTIME_ALREADY_ACTIVE = 14 ERROR: runtime уже активен. FORMA_DIAG_REASON_WINDOW_LOCK_FAILED = 15 ERROR: OOM task-lock.</dd",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WINDOW_RUNTIME_START_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WINDOW_RUNTIME_ALREADY_ACTIVE = 14",
+    "text": "ERROR: runtime уже активен. FORMA_DIAG_REASON_WINDOW_LOCK_FAILED = 15 ERROR: OOM task-lock. FORMA_DIAG_REASON_WINDOW_TREE_INIT_FAILED = 16 ERROR: отказ forma_tree_init .<",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WINDOW_RUNTIME_ALREADY_ACTIVE"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WINDOW_LOCK_FAILED = 15",
+    "text": "ERROR: OOM task-lock. FORMA_DIAG_REASON_WINDOW_TREE_INIT_FAILED = 16 ERROR: отказ forma_tree_init . FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED = 17 ERROR: отказ платфор",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WINDOW_LOCK_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WINDOW_TREE_INIT_FAILED = 16",
+    "text": "ERROR: отказ forma_tree_init . FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED = 17 ERROR: отказ платформенного окна. FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY = 18 SECOND",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WINDOW_TREE_INIT_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED = 17",
+    "text": "ERROR: отказ платформенного окна. FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY = 18 SECONDARY: cleanup после частичного отказа. FORMA_DIAG_REASON_POPUP_OPEN_BEGIN = 20 STEP: начало откр",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY = 18",
+    "text": "SECONDARY: cleanup после частичного отказа. FORMA_DIAG_REASON_POPUP_OPEN_BEGIN = 20 STEP: начало открытия popup. FORMA_DIAG_REASON_POPUP_INVALID_ARGS = 21 ERROR: NULL или bounds не заданы.<",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POPUP_OPEN_BEGIN = 20",
+    "text": "STEP: начало открытия popup. FORMA_DIAG_REASON_POPUP_INVALID_ARGS = 21 ERROR: NULL или bounds не заданы. FORMA_DIAG_REASON_POPUP_OVERLAY_FAILED = 22 ERROR: отказ создания overlay.",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POPUP_OPEN_BEGIN"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POPUP_INVALID_ARGS = 21",
+    "text": "ERROR: NULL или bounds не заданы. FORMA_DIAG_REASON_POPUP_OVERLAY_FAILED = 22 ERROR: отказ создания overlay. FORMA_DIAG_REASON_POPUP_ANCHOR_SYNC_FAILED = 23 ERROR: отказ синхрониз",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POPUP_INVALID_ARGS"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POPUP_OVERLAY_FAILED = 22",
+    "text": "ERROR: отказ создания overlay. FORMA_DIAG_REASON_POPUP_ANCHOR_SYNC_FAILED = 23 ERROR: отказ синхронизации anchor. FORMA_DIAG_REASON_POPUP_AREA_SYNC_FAILED = 24 ERROR: отказ синх",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POPUP_OVERLAY_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POPUP_ANCHOR_SYNC_FAILED = 23",
+    "text": "ERROR: отказ синхронизации anchor. FORMA_DIAG_REASON_POPUP_AREA_SYNC_FAILED = 24 ERROR: отказ синхронизации area. FORMA_DIAG_REASON_POPUP_OPEN_FAILED = 25 ERROR: отказ overlay_se",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POPUP_ANCHOR_SYNC_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POPUP_AREA_SYNC_FAILED = 24",
+    "text": "ERROR: отказ синхронизации area. FORMA_DIAG_REASON_POPUP_OPEN_FAILED = 25 ERROR: отказ overlay_set_open . FORMA_DIAG_REASON_UI_BUILD_BEGIN = 30 STEP: начало декларативной сборки.</",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POPUP_AREA_SYNC_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POPUP_OPEN_FAILED = 25",
+    "text": "ERROR: отказ overlay_set_open . FORMA_DIAG_REASON_UI_BUILD_BEGIN = 30 STEP: начало декларативной сборки. FORMA_DIAG_REASON_UI_ERR_NULL = 31 ERROR: зеркало FORMA_UI_ERR_NULL .",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POPUP_OPEN_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_BUILD_BEGIN = 30",
+    "text": "STEP: начало декларативной сборки. FORMA_DIAG_REASON_UI_ERR_NULL = 31 ERROR: зеркало FORMA_UI_ERR_NULL . FORMA_DIAG_REASON_UI_ERR_KIND = 32 ERROR: зеркало FORMA_UI_ERR_KIND .</d",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_BUILD_BEGIN"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_NULL = 31",
+    "text": "ERROR: зеркало FORMA_UI_ERR_NULL . FORMA_DIAG_REASON_UI_ERR_KIND = 32 ERROR: зеркало FORMA_UI_ERR_KIND . FORMA_DIAG_REASON_UI_ERR_CONFIG_MISSING = 33 ERROR: зеркало <c",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_NULL"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_KIND = 32",
+    "text": "ERROR: зеркало FORMA_UI_ERR_KIND . FORMA_DIAG_REASON_UI_ERR_CONFIG_MISSING = 33 ERROR: зеркало FORMA_UI_ERR_CONFIG_MISSING . FORMA_DIAG_REASON_UI_ERR_PROPERTY = 34 <dd",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_KIND"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_CONFIG_MISSING = 33",
+    "text": "ERROR: зеркало FORMA_UI_ERR_CONFIG_MISSING . FORMA_DIAG_REASON_UI_ERR_PROPERTY = 34 ERROR: зеркало FORMA_UI_ERR_PROPERTY . FORMA_DIAG_REASON_UI_ERR_CREATE = 35 ERROR: зерк",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_CONFIG_MISSING"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_PROPERTY = 34",
+    "text": "ERROR: зеркало FORMA_UI_ERR_PROPERTY . FORMA_DIAG_REASON_UI_ERR_CREATE = 35 ERROR: зеркало FORMA_UI_ERR_CREATE . FORMA_DIAG_REASON_UI_ERR_ADD = 36 ERROR: зеркало FORMA_UI",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_PROPERTY"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_CREATE = 35",
+    "text": "ERROR: зеркало FORMA_UI_ERR_CREATE . FORMA_DIAG_REASON_UI_ERR_ADD = 36 ERROR: зеркало FORMA_UI_ERR_ADD . FORMA_DIAG_REASON_UI_ERR_EVENT = 37 ERROR: зеркало FORMA_UI_ERR_EV",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_CREATE"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_ADD = 36",
+    "text": "ERROR: зеркало FORMA_UI_ERR_ADD . FORMA_DIAG_REASON_UI_ERR_EVENT = 37 ERROR: зеркало FORMA_UI_ERR_EVENT . FORMA_DIAG_REASON_UI_ERR_DEPTH = 38 ERROR: зеркало FORMA_UI_ERR",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_ADD"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_EVENT = 37",
+    "text": "ERROR: зеркало FORMA_UI_ERR_EVENT . FORMA_DIAG_REASON_UI_ERR_DEPTH = 38 ERROR: зеркало FORMA_UI_ERR_DEPTH . FORMA_DIAG_REASON_UI_ERR_ROOT_KIND = 39 ERROR: зеркало FO",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_EVENT"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_DEPTH = 38",
+    "text": "ERROR: зеркало FORMA_UI_ERR_DEPTH . FORMA_DIAG_REASON_UI_ERR_ROOT_KIND = 39 ERROR: зеркало FORMA_UI_ERR_ROOT_KIND . FORMA_DIAG_REASON_UI_ERR_ROOT_INSTALL = 40 ERROR",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_DEPTH"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_ROOT_KIND = 39",
+    "text": "ERROR: зеркало FORMA_UI_ERR_ROOT_KIND . FORMA_DIAG_REASON_UI_ERR_ROOT_INSTALL = 40 ERROR: зеркало FORMA_UI_ERR_ROOT_INSTALL . FORMA_DIAG_REASON_UI_ERR_COMPONENT = 41 <d",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_ROOT_KIND"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_ROOT_INSTALL = 40",
+    "text": "ERROR: зеркало FORMA_UI_ERR_ROOT_INSTALL . FORMA_DIAG_REASON_UI_ERR_COMPONENT = 41 ERROR: зеркало FORMA_UI_ERR_COMPONENT . FORMA_DIAG_REASON_UI_ERR_THREAD = 42 ERROR: зер",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_ROOT_INSTALL"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_COMPONENT = 41",
+    "text": "ERROR: зеркало FORMA_UI_ERR_COMPONENT . FORMA_DIAG_REASON_UI_ERR_THREAD = 42 ERROR: зеркало FORMA_UI_ERR_THREAD . FORMA_DIAG_REASON_UI_ERR_META = 43 ERROR: зеркало FORMA",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_COMPONENT"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_THREAD = 42",
+    "text": "ERROR: зеркало FORMA_UI_ERR_THREAD . FORMA_DIAG_REASON_UI_ERR_META = 43 ERROR: зеркало FORMA_UI_ERR_META . FORMA_DIAG_REASON_UI_BUILD_ROLLBACK = 44 SECONDARY: выполнен отк",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_THREAD"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_ERR_META = 43",
+    "text": "ERROR: зеркало FORMA_UI_ERR_META . FORMA_DIAG_REASON_UI_BUILD_ROLLBACK = 44 SECONDARY: выполнен откат root. FORMA_DIAG_REASON_UI_BUILD_FAILED = 45 ERROR: итоговый отказ сборки; <c",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_ERR_META"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_BUILD_ROLLBACK = 44",
+    "text": "SECONDARY: выполнен откат root. FORMA_DIAG_REASON_UI_BUILD_FAILED = 45 ERROR: итоговый отказ сборки; value = первичный FormaUIError . FORMA_DIAG_REASON_WIDGET_INIT",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_BUILD_ROLLBACK"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_UI_BUILD_FAILED = 45",
+    "text": "ERROR: итоговый отказ сборки; value = первичный FormaUIError . FORMA_DIAG_REASON_WIDGET_INIT_FAILED = 50 ERROR: конструктор виджета; value = FormaDiagCause . <dt id=\"v-FO",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_UI_BUILD_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WIDGET_INIT_FAILED = 50",
+    "text": "ERROR: конструктор виджета; value = FormaDiagCause . FORMA_DIAG_REASON_WIDGET_ADD_FAILED = 51 ERROR: forma_widget_add . FORMA_DIAG_REASON_WIDGET_",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WIDGET_INIT_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WIDGET_ADD_FAILED = 51",
+    "text": "ERROR: forma_widget_add . FORMA_DIAG_REASON_WIDGET_DELETE_FAILED = 52 ERROR: forma_widget_delete . FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED = 53 ERROR: <code",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WIDGET_ADD_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WIDGET_DELETE_FAILED = 52",
+    "text": "ERROR: forma_widget_delete . FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED = 53 ERROR: forma_widget_reparent . FORMA_DIAG_REASON_WIDGET_DETACH_FAILED = 54 ERROR:",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WIDGET_DELETE_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED = 53",
+    "text": "ERROR: forma_widget_reparent . FORMA_DIAG_REASON_WIDGET_DETACH_FAILED = 54 ERROR: forma_widget_detach . FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED = 55 ERROR: <cod",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WIDGET_DETACH_FAILED = 54",
+    "text": "ERROR: forma_widget_detach . FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED = 55 ERROR: forma_widget_attach . FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED = 56 ERROR: <cod",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WIDGET_DETACH_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED = 55",
+    "text": "ERROR: forma_widget_attach . FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED = 56 ERROR: forma_widget_destroy . FORMA_DIAG_REASON_WIDGET_REORDER_FAILED = 57 ERROR: <",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED = 56",
+    "text": "ERROR: forma_widget_destroy . FORMA_DIAG_REASON_WIDGET_REORDER_FAILED = 57 ERROR: forma_widget_reorder . FORMA_DIAG_REASON_TREE_MUTATION_QUEUED = 58 STEP (FUL",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_WIDGET_REORDER_FAILED = 57",
+    "text": "ERROR: forma_widget_reorder . FORMA_DIAG_REASON_TREE_MUTATION_QUEUED = 58 STEP (FULL): отложенная мутация принята; value : 1=delete, 2=reparent, 3=detach, 4=attach. FORMA_DI",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_WIDGET_REORDER_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_TREE_MUTATION_QUEUED = 58",
+    "text": "STEP (FULL): отложенная мутация принята; value : 1=delete, 2=reparent, 3=detach, 4=attach. FORMA_DIAG_REASON_TREE_MUTATION_APPLIED = 59 STEP (FULL): применение мутации в commit. F",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_TREE_MUTATION_QUEUED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_TREE_MUTATION_APPLIED = 59",
+    "text": "STEP (FULL): применение мутации в commit. FORMA_DIAG_REASON_TREE_MUTATION_APPLY_FAILED = 60 ERROR: apply мутации в commit провалился (target жив, операция отклонена). FORMA_DIAG_REASON_POST_SUBMITTE",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_TREE_MUTATION_APPLIED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_TREE_MUTATION_APPLY_FAILED = 60",
+    "text": "ERROR: apply мутации в commit провалился (target жив, операция отклонена). FORMA_DIAG_REASON_POST_SUBMITTED = 70 STEP (FULL): задача поставлена в очередь. FORMA_DIAG_REASON_POST_SUBMIT_FAILED = 71 </d",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_TREE_MUTATION_APPLY_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POST_SUBMITTED = 70",
+    "text": "STEP (FULL): задача поставлена в очередь. FORMA_DIAG_REASON_POST_SUBMIT_FAILED = 71 ERROR: постановка отклонена; value = FormaDiagCause . FORMA_DIAG_REASON_",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POST_SUBMITTED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POST_SUBMIT_FAILED = 71",
+    "text": "ERROR: постановка отклонена; value = FormaDiagCause . FORMA_DIAG_REASON_POST_EXECUTION_BEGIN = 72 STEP (FULL): дочерняя op в UI-потоке; parent = op постановщика.",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POST_SUBMIT_FAILED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POST_EXECUTION_BEGIN = 72",
+    "text": "STEP (FULL): дочерняя op в UI-потоке; parent = op постановщика. FORMA_DIAG_REASON_POST_EXECUTION_END = 73 STEP (FULL): callback вернулся. FORMA_DIAG_REASON_POST_TASK_DROPPED = 74 STEP (FUL",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POST_EXECUTION_BEGIN"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POST_EXECUTION_END = 73",
+    "text": "STEP (FULL): callback вернулся. FORMA_DIAG_REASON_POST_TASK_DROPPED = 74 STEP (FULL): задача отменена без выполнения (drop очереди, destroy_pending). FORMA_DIAG_REASON_TEST_A = 100 Маркер тестов; в pr",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POST_EXECUTION_END"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_POST_TASK_DROPPED = 74",
+    "text": "STEP (FULL): задача отменена без выполнения (drop очереди, destroy_pending). FORMA_DIAG_REASON_TEST_A = 100 Маркер тестов; в production-кодах не используется. FORMA_DIAG_REASON_TEST_B = 101 Маркер тестов.",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_POST_TASK_DROPPED"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_TEST_A = 100",
+    "text": "Маркер тестов; в production-кодах не используется. FORMA_DIAG_REASON_TEST_B = 101 Маркер тестов. FORMA_DIAG_REASON_TEST_C = 102 Маркер тестов.",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_TEST_A"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_TEST_B = 101",
+    "text": "Маркер тестов. FORMA_DIAG_REASON_TEST_C = 102 Маркер тестов. <article class=\"type-entry\" id=\"t-FormaDiagCause\" data-search=\"FormaDiagCause FORMA_DIAG_CAUSE_INVALID_ARGS FORMA_DIAG_CAUSE_LIFECYCLE FORMA_DIAG_CAUSE_NO",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_TEST_B"
+  },
+  {
+    "title": "FORMA_DIAG_REASON_TEST_C = 102",
+    "text": "Маркер тестов.",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_REASON_TEST_C"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_NONE = 0",
+    "text": "Деталь не задана. FORMA_DIAG_CAUSE_INVALID_ARGS = 1 NULL или некорректные аргументы. FORMA_DIAG_CAUSE_LIFECYCLE = 2 Render-фаза, destroy_pending , состояние не допускает операцию.",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_NONE"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_INVALID_ARGS = 1",
+    "text": "NULL или некорректные аргументы. FORMA_DIAG_CAUSE_LIFECYCLE = 2 Render-фаза, destroy_pending , состояние не допускает операцию. FORMA_DIAG_CAUSE_PARENT_INVALID = 3 Родитель разрушен, чужое о",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_INVALID_ARGS"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_LIFECYCLE = 2",
+    "text": "Render-фаза, destroy_pending , состояние не допускает операцию. FORMA_DIAG_CAUSE_PARENT_INVALID = 3 Родитель разрушен, чужое окно, не принимает детей. FORMA_DIAG_CAUSE_NOT_IN_TREE = 4 Видж",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_LIFECYCLE"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_PARENT_INVALID = 3",
+    "text": "Родитель разрушен, чужое окно, не принимает детей. FORMA_DIAG_CAUSE_NOT_IN_TREE = 4 Виджет отсутствует в дереве (staged-верх вне active topology). FORMA_DIAG_CAUSE_PENDING_DELETE = 5 Сторона операции",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_PARENT_INVALID"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_NOT_IN_TREE = 4",
+    "text": "Виджет отсутствует в дереве (staged-верх вне active topology). FORMA_DIAG_CAUSE_PENDING_DELETE = 5 Сторона операции в pending-delete. FORMA_DIAG_CAUSE_ROOT_FORBIDDEN = 6 Root Window/ScreenManager н",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_NOT_IN_TREE"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_PENDING_DELETE = 5",
+    "text": "Сторона операции в pending-delete. FORMA_DIAG_CAUSE_ROOT_FORBIDDEN = 6 Root Window/ScreenManager не перемещается. FORMA_DIAG_CAUSE_CYCLE = 7 Новый родитель лежит в собственном поддереве виджета.",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_PENDING_DELETE"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_ROOT_FORBIDDEN = 6",
+    "text": "Root Window/ScreenManager не перемещается. FORMA_DIAG_CAUSE_CYCLE = 7 Новый родитель лежит в собственном поддереве виджета. FORMA_DIAG_CAUSE_OOM = 8 Нехватка памяти. <dt id=\"v-FORMA_DI",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_ROOT_FORBIDDEN"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_CYCLE = 7",
+    "text": "Новый родитель лежит в собственном поддереве виджета. FORMA_DIAG_CAUSE_OOM = 8 Нехватка памяти. FORMA_DIAG_CAUSE_OBJECT_ID = 9 Исчерпание ObjectId. <dt id=\"v-FORMA_DIAG_CAUSE_DEPTH",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_CYCLE"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_OOM = 8",
+    "text": "Нехватка памяти. FORMA_DIAG_CAUSE_OBJECT_ID = 9 Исчерпание ObjectId. FORMA_DIAG_CAUSE_DEPTH = 10 Превышение глубины дерева. FORMA_",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_OOM"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_OBJECT_ID = 9",
+    "text": "Исчерпание ObjectId. FORMA_DIAG_CAUSE_DEPTH = 10 Превышение глубины дерева. FORMA_DIAG_CAUSE_TREE_REJECTED = 11 Ядро дерева отклонило операцию (identity/depth/OOM — на уровне ядра).",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_OBJECT_ID"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_DEPTH = 10",
+    "text": "Превышение глубины дерева. FORMA_DIAG_CAUSE_TREE_REJECTED = 11 Ядро дерева отклонило операцию (identity/depth/OOM — на уровне ядра). <article class=\"type-entry\" id=\"t-FormaDiagRecord\" data-search=\"FormaDiagRec",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_DEPTH"
+  },
+  {
+    "title": "FORMA_DIAG_CAUSE_TREE_REJECTED = 11",
+    "text": "Ядро дерева отклонило операцию (identity/depth/OOM — на уровне ядра). <a href=\"#t-FormaDiagRe",
+    "kind": "Значение enum",
+    "url": "api-types.html#v-FORMA_DIAG_CAUSE_TREE_REJECTED"
+  },
+  {
     "title": "Типы, перечисления и их значения",
     "text": "Типы, перечисления и их значения",
     "kind": "Раздел",
@@ -2497,7 +3109,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "forma_widget_add",
-    "text": "forma_widget_add FORMA_API ⓘ bool forma_widget_add(FormaWidget *parent, FormaWidget *child); Что делает Добавляет виджет дочерним к контейнеру Box или Float. Для Box порядок добавления задаёт место в раскладке; для Float новый ребёнок оказывается в точке (0, 0) внутренней области, пока его координаты не заданы через forma_widget_set_position . Что передать parent — Контейнер, который станет непосредственным родителем. child — Ещё не прикреплённый виджет из того же окна. Что вернёт true , если виджет добавлен; false , если родитель не контейнер, виджет уже в дереве, окна разные или кадр идёт. Технические подробности Условия Родитель обязан быть присоединённым контейнером Box или Float, ребёнок — принадлежать тому же Window и не находиться в дереве. Добавление запрещено во время кадра ( render_depth ) и при destroy_pending . Владение при присоединении не переходит: ребёнок всё ещё принадлежит окну. Кто принимает детей Только Box и Float: проверка идёт по свойству класса accepts_children , поэтому Label и другие листовые виджеты вернут false . Позиция — отдельное свойство Координат в аргументах нет: forma_widget_add отвечает только за топологию. Размещение в Float задаёт forma_widget_set_position ребёнка; без hint'а FILL по обеим осям занимает всю внутреннюю область контейнера. См. также: forma_widget_set_position , forma_widget_detach , добавление, владение и удаление .",
+    "text": "forma_widget_add FORMA_API ⓘ bool forma_widget_add(FormaWidget *parent, FormaWidget *child); Что делает Добавляет виджет дочерним к контейнеру Box или Float. Для Box порядок добавления задаёт место в раскладке; для Float новый ребёнок оказывается в точке (0, 0) внутренней области, пока его координаты не заданы через forma_widget_set_position . Что передать parent — Контейнер, который станет непосредственным родителем. child — Ещё не прикреплённый виджет из того же окна. Что вернёт true , если виджет добавлен; false , если родитель не контейнер, виджет уже в дереве или окна разные; во время кадра — если родитель достижим из активной topology (add под staged-поддерево в кадре разрешён). Технические подробности Условия Родитель обязан быть присоединённым контейнером Box или Float, ребёнок — принадлежать тому же Window и не находиться в дереве. Добавление при destroy_pending запрещено. Во время кадра ( render_depth ) разрешено только под staged-поддерево (родитель linked, но не достижим из активной topology): составная сборка произвольной глубины topology не меняет. Add под активный родитель из обработчика отклоняется; исключение — fill-колбэк Recycler ( factory_depth > 0 ). Владение при присоединении не переходит: ребёнок всё ещё принадлежит окну. Кто принимает детей Только Box и Float: проверка идёт по свойству класса accepts_children , поэтому Label и другие листовые виджеты вернут false . Позиция — отдельное свойство Координат в аргументах нет: forma_widget_add отвечает только за топологию. Размещение в Float задаёт forma_widget_set_position ребёнка; без hint'а FILL по обеим осям занимает всю внутреннюю область контейнера. См. также: forma_widget_set_position , forma_widget_detach , добавление, владение и удаление .",
     "kind": "API",
     "url": "api-widget.html#forma_widget_add"
   },
@@ -2533,7 +3145,7 @@ window.FORMA_SEARCH_INDEX = [
   },
   {
     "title": "forma_widget_destroy",
-    "text": "forma_widget_destroy FORMA_API ⓘ bool forma_widget_destroy(FormaWidget *widget); Что делает Уничтожает виджет, который не назначен root Window и не находится в дереве. Что передать widget — Неприсоединённый виджет, память которого освобождается. Что вернёт true при успехе; false , если аргументы или состояние объекта не позволяют выполнить операцию. Технические подробности Кому отказ Виджет, назначенный root или находящийся в дереву, функция не трогает: для него предназначен forma_widget_delete . Во время кадра и при destroy_pending вызов тоже запрещён. Что освобождается Память самого виджета и ресурсы его класса; потомков у неприсоединённого виджета нет, поддерево он не уносит.",
+    "text": "forma_widget_destroy FORMA_API ⓘ bool forma_widget_destroy(FormaWidget *widget); Что делает Уничтожает виджет, который не назначен root Window и не находится в дереве. Что передать widget — Неприсоединённый виджет, память которого освобождается. Что вернёт true при успехе; false , если аргументы или состояние объекта не позволяют выполнить операцию. Технические подробности Кому отказ Виджет, назначенный root или находящийся в дереву, функция не трогает: для него предназначен forma_widget_delete . Во время кадра, активной декларативной сессии ( forma_ui_build / forma_ui_add / forma_ui_popup , включая component-колбэки), traversal и при destroy_pending вызов запрещён: операции удерживают сырые указатели на виджеты, nonrecursive-освобождение под ними рвёт ссылки. Повторный запрос после завершения операции штатен; отказ попадает в диагностический журнал. Что освобождается Память самого виджета и ресурсы его класса; потомков у неприсоединённого виджета нет, поддерево он не уносит.",
     "kind": "API",
     "url": "api-widget.html#forma_widget_destroy"
   },

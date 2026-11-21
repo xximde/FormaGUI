@@ -801,7 +801,146 @@
                         <dt id="c-forma_tray_config"><code>forma_tray_config(...)</code></dt><dd>Макрос, а не функция: раскрывается в адрес составного литерала <code>&amp;(FormaTrayConfig){__VA_ARGS__}</code> для <a href="api-system.html#forma_window_tray_create">forma_window_tray_create</a>. Временная жизнь литерала ограничена полным выражением: пункты (<code>FormaTrayEntryConfig</code>) удобно передавать массивом-литералом внутри того же вызова; строки SDL копирует при создании.</dd>
                         <dt id="c-forma_tooltip_config"><code>forma_tooltip_config(...)</code></dt><dd>Макрос, а не функция: раскрывается в адрес составного литерала <code>&amp;(FormaTooltipStyle){ .forma_reserved = false, __VA_ARGS__ }</code> для <a href="api-window.html#forma_window_set_tooltip_style">forma_window_set_tooltip_style</a>. Временная жизнь литерала ограничена полным выражением, поэтому макрос уместно передавать прямо в аргументы; поля значений копируются при вызове.</dd>
                     </dl>
-                <article class="declaration-group" id="decl-forma_api" data-search="forma_api.h types structures enum macros"><h3><code>forma_api.h</code></h3>
+                <article class="type-entry" id="t-FormaDiagLevel" data-search="FormaDiagLevel FORMA_DIAG_OFF FORMA_DIAG_ERRORS FORMA_DIAG_FULL уровень диагностики journal">
+                        <h4><a href="#t-FormaDiagLevel">FormaDiagLevel</a> <span class="badge">enum</span></h4>
+                        <dl class="api-details">
+                            <dt id="v-FORMA_DIAG_OFF"><code>FORMA_DIAG_OFF = 0</code></dt><dd>Выработка отключена: записи не создаются, <code>op_id</code> не расходуются, счётчики не двигаются. error-cursor и чтение кольца продолжают обслуживать накопленное до OFF.</dd>
+                            <dt id="v-FORMA_DIAG_ERRORS"><code>FORMA_DIAG_ERRORS = 1</code></dt><dd>По умолчанию. Пишутся ERROR/CAUSE/SECONDARY.</dd>
+                            <dt id="v-FORMA_DIAG_FULL"><code>FORMA_DIAG_FULL = 2</code></dt><dd>Все виды, включая STEP/INFO.</dd>
+                        </dl>
+                    </article>
+                    <article class="type-entry" id="t-FormaDiagKind" data-search="FormaDiagKind FORMA_DIAG_KIND_STEP FORMA_DIAG_KIND_CAUSE FORMA_DIAG_KIND_ERROR FORMA_DIAG_KIND_SECONDARY FORMA_DIAG_KIND_INFO вид события">
+                        <h4><a href="#t-FormaDiagKind">FormaDiagKind</a> <span class="badge">enum</span></h4>
+                        <dl class="api-details">
+                            <dt id="v-FORMA_DIAG_KIND_STEP"><code>FORMA_DIAG_KIND_STEP = 0</code></dt><dd>Шаг операции; пишется только на FULL.</dd>
+                            <dt id="v-FORMA_DIAG_KIND_CAUSE"><code>FORMA_DIAG_KIND_CAUSE = 1</code></dt><dd>Вклад в отказ.</dd>
+                            <dt id="v-FORMA_DIAG_KIND_ERROR"><code>FORMA_DIAG_KIND_ERROR = 2</code></dt><dd>Терминальный исход операции.</dd>
+                            <dt id="v-FORMA_DIAG_KIND_SECONDARY"><code>FORMA_DIAG_KIND_SECONDARY = 3</code></dt><dd>Отказ cleanup или побочного шага.</dd>
+                            <dt id="v-FORMA_DIAG_KIND_INFO"><code>FORMA_DIAG_KIND_INFO = 4</code></dt><dd>Контекстное событие; пишется только на FULL.</dd>
+                        </dl>
+                    </article>
+                    <article class="type-entry" id="t-FormaDiagCategory" data-search="FormaDiagCategory FORMA_DIAG_CAT_LIFECYCLE FORMA_DIAG_CAT_TREE FORMA_DIAG_CAT_EVENT FORMA_DIAG_CAT_RENDER FORMA_DIAG_CAT_RESOURCE FORMA_DIAG_CAT_THREAD FORMA_DIAG_CAT_TEST FORMA_DIAG_CAT_UI FORMA_DIAG_CAT_POPUP категория подсистема">
+                        <h4><a href="#t-FormaDiagCategory">FormaDiagCategory</a> <span class="badge">enum</span></h4>
+                        <dl class="api-details">
+                            <dt id="v-FORMA_DIAG_CAT_LIFECYCLE"><code>FORMA_DIAG_CAT_LIFECYCLE = 0</code></dt><dd>Создание окна, runtime, cross-thread post.</dd>
+                            <dt id="v-FORMA_DIAG_CAT_TREE"><code>FORMA_DIAG_CAT_TREE = 1</code></dt><dd>Структурные операции виджетов и дерева.</dd>
+                            <dt id="v-FORMA_DIAG_CAT_EVENT"><code>FORMA_DIAG_CAT_EVENT = 2</code></dt><dd>События и ввод.</dd>
+                            <dt id="v-FORMA_DIAG_CAT_RENDER"><code>FORMA_DIAG_CAT_RENDER = 3</code></dt><dd>Кадр и отрисовка.</dd>
+                            <dt id="v-FORMA_DIAG_CAT_RESOURCE"><code>FORMA_DIAG_CAT_RESOURCE = 4</code></dt><dd>Шрифты и изображения.</dd>
+                            <dt id="v-FORMA_DIAG_CAT_THREAD"><code>FORMA_DIAG_CAT_THREAD = 5</code></dt><dd>Thread-affinity и потоки.</dd>
+                            <dt id="v-FORMA_DIAG_CAT_TEST"><code>FORMA_DIAG_CAT_TEST = 6</code></dt><dd>Маркеры тестов; в production-кодах не используются.</dd>
+                            <dt id="v-FORMA_DIAG_CAT_UI"><code>FORMA_DIAG_CAT_UI = 7</code></dt><dd>Декларативная сборка.</dd>
+                            <dt id="v-FORMA_DIAG_CAT_POPUP"><code>FORMA_DIAG_CAT_POPUP = 8</code></dt><dd>Popup и overlay.</dd>
+                        </dl>
+                    </article>
+                    <article class="type-entry" id="t-FormaDiagReason" data-search="FormaDiagReason FORMA_DIAG_REASON_OOM FORMA_DIAG_REASON_WRONG_THREAD FORMA_DIAG_REASON_INVALID_ARG FORMA_DIAG_REASON_WIDGET_ADD_FAILED FORMA_DIAG_REASON_UI_BUILD_FAILED причина journal">
+                        <h4><a href="#t-FormaDiagReason">FormaDiagReason</a> <span class="badge">enum</span></h4>
+                        <p class="small-note">Значения не переиспользуются — расширение только новыми значениями. Имя в отчётах печатает <a href="api-diagnostics.html#forma_diag_error_describe">forma_diag_error_describe</a> / <a href="api-diagnostics.html#forma_diag_op_report">forma_diag_op_report</a>; полный список — в объявлении <code>forma_diag.h</code> на странице <a href="api-diagnostics.html">диагностики</a>.</p>
+                        <dl class="api-details">
+                            <dt id="v-FORMA_DIAG_REASON_NONE"><code>FORMA_DIAG_REASON_NONE = 0</code></dt><dd>Запись без причины (STEP/INFO).</dd>
+                            <dt id="v-FORMA_DIAG_REASON_GENERIC_FAILED"><code>FORMA_DIAG_REASON_GENERIC_FAILED = 1</code></dt><dd>Отказ без специализированной причины.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_OOM"><code>FORMA_DIAG_REASON_OOM = 2</code></dt><dd>Нехватка памяти.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WRONG_THREAD"><code>FORMA_DIAG_REASON_WRONG_THREAD = 3</code></dt><dd>Нарушение thread-affinity (единый reject-guard потоков); <code>object_id</code> несёт идентификатор потока-нарушителя.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_INVALID_ARG"><code>FORMA_DIAG_REASON_INVALID_ARG = 4</code></dt><dd>NULL или некорректные аргументы.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WINDOW_CREATE_BEGIN"><code>FORMA_DIAG_REASON_WINDOW_CREATE_BEGIN = 10</code></dt><dd>STEP: начало составной операции создания окна.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WINDOW_CONFIG_INVALID"><code>FORMA_DIAG_REASON_WINDOW_CONFIG_INVALID = 11</code></dt><dd>ERROR: невалидная конфигурация окна.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WINDOW_ALLOC_FAILED"><code>FORMA_DIAG_REASON_WINDOW_ALLOC_FAILED = 12</code></dt><dd>ERROR: OOM при calloc окна.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WINDOW_RUNTIME_START_FAILED"><code>FORMA_DIAG_REASON_WINDOW_RUNTIME_START_FAILED = 13</code></dt><dd>ERROR: runtime не поднялся.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WINDOW_RUNTIME_ALREADY_ACTIVE"><code>FORMA_DIAG_REASON_WINDOW_RUNTIME_ALREADY_ACTIVE = 14</code></dt><dd>ERROR: runtime уже активен.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WINDOW_LOCK_FAILED"><code>FORMA_DIAG_REASON_WINDOW_LOCK_FAILED = 15</code></dt><dd>ERROR: OOM task-lock.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WINDOW_TREE_INIT_FAILED"><code>FORMA_DIAG_REASON_WINDOW_TREE_INIT_FAILED = 16</code></dt><dd>ERROR: отказ <code>forma_tree_init</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED"><code>FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED = 17</code></dt><dd>ERROR: отказ платформенного окна.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY"><code>FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY = 18</code></dt><dd>SECONDARY: cleanup после частичного отказа.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POPUP_OPEN_BEGIN"><code>FORMA_DIAG_REASON_POPUP_OPEN_BEGIN = 20</code></dt><dd>STEP: начало открытия popup.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POPUP_INVALID_ARGS"><code>FORMA_DIAG_REASON_POPUP_INVALID_ARGS = 21</code></dt><dd>ERROR: NULL или bounds не заданы.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POPUP_OVERLAY_FAILED"><code>FORMA_DIAG_REASON_POPUP_OVERLAY_FAILED = 22</code></dt><dd>ERROR: отказ создания overlay.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POPUP_ANCHOR_SYNC_FAILED"><code>FORMA_DIAG_REASON_POPUP_ANCHOR_SYNC_FAILED = 23</code></dt><dd>ERROR: отказ синхронизации anchor.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POPUP_AREA_SYNC_FAILED"><code>FORMA_DIAG_REASON_POPUP_AREA_SYNC_FAILED = 24</code></dt><dd>ERROR: отказ синхронизации area.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POPUP_OPEN_FAILED"><code>FORMA_DIAG_REASON_POPUP_OPEN_FAILED = 25</code></dt><dd>ERROR: отказ <code>overlay_set_open</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_BUILD_BEGIN"><code>FORMA_DIAG_REASON_UI_BUILD_BEGIN = 30</code></dt><dd>STEP: начало декларативной сборки.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_NULL"><code>FORMA_DIAG_REASON_UI_ERR_NULL = 31</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_NULL</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_KIND"><code>FORMA_DIAG_REASON_UI_ERR_KIND = 32</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_KIND</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_CONFIG_MISSING"><code>FORMA_DIAG_REASON_UI_ERR_CONFIG_MISSING = 33</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_CONFIG_MISSING</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_PROPERTY"><code>FORMA_DIAG_REASON_UI_ERR_PROPERTY = 34</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_PROPERTY</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_CREATE"><code>FORMA_DIAG_REASON_UI_ERR_CREATE = 35</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_CREATE</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_ADD"><code>FORMA_DIAG_REASON_UI_ERR_ADD = 36</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_ADD</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_EVENT"><code>FORMA_DIAG_REASON_UI_ERR_EVENT = 37</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_EVENT</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_DEPTH"><code>FORMA_DIAG_REASON_UI_ERR_DEPTH = 38</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_DEPTH</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_ROOT_KIND"><code>FORMA_DIAG_REASON_UI_ERR_ROOT_KIND = 39</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_ROOT_KIND</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_ROOT_INSTALL"><code>FORMA_DIAG_REASON_UI_ERR_ROOT_INSTALL = 40</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_ROOT_INSTALL</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_COMPONENT"><code>FORMA_DIAG_REASON_UI_ERR_COMPONENT = 41</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_COMPONENT</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_THREAD"><code>FORMA_DIAG_REASON_UI_ERR_THREAD = 42</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_THREAD</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_ERR_META"><code>FORMA_DIAG_REASON_UI_ERR_META = 43</code></dt><dd>ERROR: зеркало <code>FORMA_UI_ERR_META</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_BUILD_ROLLBACK"><code>FORMA_DIAG_REASON_UI_BUILD_ROLLBACK = 44</code></dt><dd>SECONDARY: выполнен откат root.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_UI_BUILD_FAILED"><code>FORMA_DIAG_REASON_UI_BUILD_FAILED = 45</code></dt><dd>ERROR: итоговый отказ сборки; <code>value</code> = первичный <a href="#t-FormaUIError">FormaUIError</a>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WIDGET_INIT_FAILED"><code>FORMA_DIAG_REASON_WIDGET_INIT_FAILED = 50</code></dt><dd>ERROR: конструктор виджета; <code>value</code> = <a href="#t-FormaDiagCause">FormaDiagCause</a>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WIDGET_ADD_FAILED"><code>FORMA_DIAG_REASON_WIDGET_ADD_FAILED = 51</code></dt><dd>ERROR: <code>forma_widget_add</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WIDGET_DELETE_FAILED"><code>FORMA_DIAG_REASON_WIDGET_DELETE_FAILED = 52</code></dt><dd>ERROR: <code>forma_widget_delete</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED"><code>FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED = 53</code></dt><dd>ERROR: <code>forma_widget_reparent</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WIDGET_DETACH_FAILED"><code>FORMA_DIAG_REASON_WIDGET_DETACH_FAILED = 54</code></dt><dd>ERROR: <code>forma_widget_detach</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED"><code>FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED = 55</code></dt><dd>ERROR: <code>forma_widget_attach</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED"><code>FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED = 56</code></dt><dd>ERROR: <code>forma_widget_destroy</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_WIDGET_REORDER_FAILED"><code>FORMA_DIAG_REASON_WIDGET_REORDER_FAILED = 57</code></dt><dd>ERROR: <code>forma_widget_reorder</code>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_TREE_MUTATION_QUEUED"><code>FORMA_DIAG_REASON_TREE_MUTATION_QUEUED = 58</code></dt><dd>STEP (FULL): отложенная мутация принята; <code>value</code>: 1=delete, 2=reparent, 3=detach, 4=attach.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_TREE_MUTATION_APPLIED"><code>FORMA_DIAG_REASON_TREE_MUTATION_APPLIED = 59</code></dt><dd>STEP (FULL): применение мутации в commit.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_TREE_MUTATION_APPLY_FAILED"><code>FORMA_DIAG_REASON_TREE_MUTATION_APPLY_FAILED = 60</code></dt><dd>ERROR: apply мутации в commit провалился (target жив, операция отклонена).</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POST_SUBMITTED"><code>FORMA_DIAG_REASON_POST_SUBMITTED = 70</code></dt><dd>STEP (FULL): задача поставлена в очередь.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POST_SUBMIT_FAILED"><code>FORMA_DIAG_REASON_POST_SUBMIT_FAILED = 71</code></dt><dd>ERROR: постановка отклонена; <code>value</code> = <a href="#t-FormaDiagCause">FormaDiagCause</a>.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POST_EXECUTION_BEGIN"><code>FORMA_DIAG_REASON_POST_EXECUTION_BEGIN = 72</code></dt><dd>STEP (FULL): дочерняя op в UI-потоке; parent = op постановщика.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POST_EXECUTION_END"><code>FORMA_DIAG_REASON_POST_EXECUTION_END = 73</code></dt><dd>STEP (FULL): callback вернулся.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_POST_TASK_DROPPED"><code>FORMA_DIAG_REASON_POST_TASK_DROPPED = 74</code></dt><dd>STEP (FULL): задача отменена без выполнения (drop очереди, destroy_pending).</dd>
+                            <dt id="v-FORMA_DIAG_REASON_TEST_A"><code>FORMA_DIAG_REASON_TEST_A = 100</code></dt><dd>Маркер тестов; в production-кодах не используется.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_TEST_B"><code>FORMA_DIAG_REASON_TEST_B = 101</code></dt><dd>Маркер тестов.</dd>
+                            <dt id="v-FORMA_DIAG_REASON_TEST_C"><code>FORMA_DIAG_REASON_TEST_C = 102</code></dt><dd>Маркер тестов.</dd>
+                        </dl>
+                    </article>
+                    <article class="type-entry" id="t-FormaDiagCause" data-search="FormaDiagCause FORMA_DIAG_CAUSE_INVALID_ARGS FORMA_DIAG_CAUSE_LIFECYCLE FORMA_DIAG_CAUSE_NOT_IN_TREE FORMA_DIAG_CAUSE_CYCLE FORMA_DIAG_CAUSE_OOM FORMA_DIAG_CAUSE_DEPTH FORMA_DIAG_CAUSE_TREE_REJECTED причина отказа структурной">
+                        <h4><a href="#t-FormaDiagCause">FormaDiagCause</a> <span class="badge">enum</span></h4>
+                        <p class="small-note">Причина отказа структурной операции: значение <code>value</code> у <code>WIDGET_*_FAILED</code> и <code>POST_SUBMIT_FAILED</code>. Полная таблица — на странице <a href="api-diagnostics.html#diagnostics-codes">диагностики</a>.</p>
+                        <dl class="api-details">
+                            <dt id="v-FORMA_DIAG_CAUSE_NONE"><code>FORMA_DIAG_CAUSE_NONE = 0</code></dt><dd>Деталь не задана.</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_INVALID_ARGS"><code>FORMA_DIAG_CAUSE_INVALID_ARGS = 1</code></dt><dd>NULL или некорректные аргументы.</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_LIFECYCLE"><code>FORMA_DIAG_CAUSE_LIFECYCLE = 2</code></dt><dd>Render-фаза, <code>destroy_pending</code>, состояние не допускает операцию.</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_PARENT_INVALID"><code>FORMA_DIAG_CAUSE_PARENT_INVALID = 3</code></dt><dd>Родитель разрушен, чужое окно, не принимает детей.</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_NOT_IN_TREE"><code>FORMA_DIAG_CAUSE_NOT_IN_TREE = 4</code></dt><dd>Виджет отсутствует в дереве (staged-верх вне active topology).</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_PENDING_DELETE"><code>FORMA_DIAG_CAUSE_PENDING_DELETE = 5</code></dt><dd>Сторона операции в pending-delete.</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_ROOT_FORBIDDEN"><code>FORMA_DIAG_CAUSE_ROOT_FORBIDDEN = 6</code></dt><dd>Root Window/ScreenManager не перемещается.</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_CYCLE"><code>FORMA_DIAG_CAUSE_CYCLE = 7</code></dt><dd>Новый родитель лежит в собственном поддереве виджета.</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_OOM"><code>FORMA_DIAG_CAUSE_OOM = 8</code></dt><dd>Нехватка памяти.</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_OBJECT_ID"><code>FORMA_DIAG_CAUSE_OBJECT_ID = 9</code></dt><dd>Исчерпание ObjectId.</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_DEPTH"><code>FORMA_DIAG_CAUSE_DEPTH = 10</code></dt><dd>Превышение глубины дерева.</dd>
+                            <dt id="v-FORMA_DIAG_CAUSE_TREE_REJECTED"><code>FORMA_DIAG_CAUSE_TREE_REJECTED = 11</code></dt><dd>Ядро дерева отклонило операцию (identity/depth/OOM — на уровне ядра).</dd>
+                        </dl>
+                    </article>
+                    <article class="type-entry" id="t-FormaDiagRecord" data-search="FormaDiagRecord seq op_id parent_op_id object_id value timestamp_ms reason kind category flags запись журнала 48 байт">
+                        <h4><a href="#t-FormaDiagRecord">FormaDiagRecord</a> <span class="badge">value type</span></h4>
+                        <pre><code>typedef struct {
+	uint64_t seq;
+	uint64_t op_id;
+	uint64_t parent_op_id;
+	uint64_t object_id;
+	uint32_t value;
+	uint32_t timestamp_ms;
+	uint16_t reason;
+	uint8_t kind;
+	uint8_t category;
+	uint8_t flags;
+	uint8_t reserved;
+} FormaDiagRecord;</code></pre>
+                        <dl class="api-details">
+                            <dt>Гарантии</dt><dd><code>sizeof == 48</code>, <code>alignof == 8</code>; полей-указателей и строк нет — запись самодостаточна и переживает вытеснение соседей.</dd>
+                            <dt>Поля</dt><dd><code>seq</code> — монотонный process-global, не сбрасывается restart'ом; <code>op_id</code> — идентификатор логической операции (0 = вне операции); <code>parent_op_id</code> — op_id родителя для самостоятельной дочерней операции; <code>object_id</code> — ObjectId объекта-контекста (для <a href="#v-FORMA_DIAG_REASON_WRONG_THREAD">WRONG_THREAD</a> — поток-нарушитель); <code>value</code> — числовая деталь, смысл задан у reason; <code>reason</code>/<code>kind</code>/<code>category</code> — коды <a href="#t-FormaDiagReason">FormaDiagReason</a>/<a href="#t-FormaDiagKind">FormaDiagKind</a>/<a href="#t-FormaDiagCategory">FormaDiagCategory</a>; <code>flags</code> — <code>FORMA_DIAG_FLAG_WORKER</code> (0x1, событие из не-owner потока), <code>FORMA_DIAG_FLAG_FIRST_OF_OP</code> (0x2, первая запись операции в журнале потока — без неё отчёт помечает TRUNCATED), <code>FORMA_DIAG_FLAG_LATCHED</code> (0x4, зарезервировано).</dd>
+                        </dl>
+                    </article>
+                    <article class="type-entry" id="t-FormaDiagError" data-search="FormaDiagError detail_available последняя ошибка error cursor">
+                        <h4><a href="#t-FormaDiagError">FormaDiagError</a> <span class="badge">value type</span></h4>
+                        <pre><code>typedef struct { FormaDiagRecord record; bool detail_available; } FormaDiagError;</code></pre>
+                        <dl class="api-details">
+                            <dt>Где встречается</dt><dd>Выходной параметр <a href="api-diagnostics.html#forma_diag_error_last">forma_diag_error_last</a>.</dd>
+                            <dt>Поля</dt><dd><code>record</code> — полная копия записи: данные гарантированы независимо от вытеснения в кольце; <code>detail_available</code> — запись ещё жива в кольце, полный контекст операции можно получить через <a href="api-diagnostics.html#forma_diag_op_report">forma_diag_op_report</a>.</dd>
+                        </dl>
+                    </article>
+                    <article class="declaration-group" id="decl-forma_api" data-search="forma_api.h types structures enum macros"><h3><code>forma_api.h</code></h3>
 <pre><code>#define FORMA_COUNT_OF(array) (sizeof(array) / sizeof((array)[0]))</code></pre>
 </article>
 </section>

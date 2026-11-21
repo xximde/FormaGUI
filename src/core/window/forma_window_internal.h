@@ -35,6 +35,11 @@ typedef struct FormaWindowTask {
 	void (*dtor)(void *userdata);
 	void *userdata;
 	struct FormaWindowTask *next;
+	/* Диагностика (diag.h): ambient-контекст потока-постановщика, снятый в
+	 * момент enqueue. flush в UI-потоке открывает дочернюю операцию
+	 * (parent = diag_op) по этим значениям; указателей на чужой TLS нет. */
+	uint64_t diag_op;
+	uint64_t diag_parent;
 } FormaWindowTask;
 
 /*

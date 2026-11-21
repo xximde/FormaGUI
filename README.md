@@ -83,7 +83,7 @@ cmake --preset windows-release
 cmake --build --preset windows-release
 ctest --preset windows-release        # рекомендованная проверка перед упаковкой
 cd build/windows-release
-cpack                                 # -> FormaGUI-1.0.0-windows-AMD64.zip
+cpack                                 # -> FormaGUI-1.0.1-windows-AMD64.zip
 ```
 
 В архив входит только то, что ставит `cmake --install`: заголовки `include/forma` и `include/SDL3`, `bin/FormaGUI.dll`, `lib/libFormaGUI.dll.a`; при сборке по умолчанию (`FORMA_BUILD_STATIC=ON`) рядом устанавливаются `lib/libFormaGUIStatic.a`, `lib/libSDL3.a`, CMake-пакеты `lib/cmake/FormaGUI` и `lib/cmake/SDL3`, `lib/pkgconfig/sdl3.pc` и лицензия SDL3 в `share/licenses` (а при `FORMA_SDL_STATIC=OFF` ещё и `bin/SDL3.dll`). Исходников, тестов и демок в архиве нет (`libSDL3_test.a` не собирается и не устанавливается).

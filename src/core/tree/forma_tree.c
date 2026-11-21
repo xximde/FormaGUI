@@ -3,6 +3,7 @@
 #include <stdlib.h>
 
 #include "core/tree/forma_tree_internal.h"
+#include "core/diag/forma_diag_internal.h"
 
 /*
  * Резерв ёмкости типизированного массива дерева.
@@ -84,6 +85,97 @@ static void forma_tree_free_node(FormaTree *tree, FormaNodeIndex node) {
 	tree->free_head = node;
 }
 
+/* A1: регистрация живого виджета при forma_widget_init.
+ *
+ * Последовательность аллокаций зеркальна старому forma_tree_attach: сначала
+ * резерв index (после него put не аллоцирует), затем slot nodes; отказ
+ * put возвращает slot в free-list. Узел создаётся unlinked: виджет сразу
+ * существует в дереве как staged-верх, но topology не меняется.
+ */
+bool forma_tree_register_widget(FormaTree *tree, FormaWidget *widget, FormaNodeIndex *out_node) {
+	if (!tree || !widget || !out_node) return false;
+
+	FormaObjectId id = forma_object_id(&widget->object);
+	if (!id || forma_tree_find(tree, id) != FORMA_NODE_INVALID) return false;
+	if (!forma_idmap_reserve(&tree->index, 1)) return false;
+
+	FormaNodeIndex node = forma_tree_alloc_node(tree);
+	if (node == FORMA_NODE_INVALID) return FORMA_NODE_INVALID;
+
+	if (!forma_idmap_put(&tree->index, id, node)) {
+		forma_tree_free_node(tree, node);
+		return false;
+	}
+
+	tree->nodes[node].widget = widget;
+	tree->nodes[node].linked = false;
+	tree->count++;
+	*out_node = node;
+	return true;
+}
+
+/* A1: node-дисциплина уничтожения виджета.
+ *
+ * Линкованный узел вынимается из sibling chain (P01: снятие хвоста обновляет
+ * last_child). Дети переживают уничтожение parent: становятся самостоятельными
+ * staged-верхами. Затем освобождаются запись index и slot узла. Для узла вне
+ * валидного состояния (remove_subtree освободил его до destroy_unchecked,
+ * pool дерева уничтожен) функция no-op. */
+void forma_tree_release_node(FormaTree *tree, FormaNodeIndex node) {
+	if (!forma_tree_node_valid(tree, node)) return;
+
+	if (tree->nodes[node].linked) {
+		FormaNodeIndex parent = tree->nodes[node].parent;
+		FormaNodeIndex *first_child = parent == FORMA_NODE_INVALID ? &tree->first_child : &tree->nodes[parent].first_child;
+		FormaNodeIndex *last_child = parent == FORMA_NODE_INVALID ? &tree->last_child : &tree->nodes[parent].last_child;
+		bool was_tail = tree->nodes[node].next_sibling == FORMA_NODE_INVALID;
+
+		if (*first_child == node) {
+			*first_child = tree->nodes[node].next_sibling;
+			if (was_tail) *last_child = FORMA_NODE_INVALID;
+		} else {
+			FormaNodeIndex sibling = *first_child;
+			while (sibling != FORMA_NODE_INVALID && tree->nodes[sibling].next_sibling != node) sibling = tree->nodes[sibling].next_sibling;
+			/* Разрыв chain здесь невозможен (инвариант двусвязности), но
+			 * молчаливый пропуск unlink при повреждении лучше записи в чужую
+			 * память. */
+			if (sibling != FORMA_NODE_INVALID) {
+				tree->nodes[sibling].next_sibling = tree->nodes[node].next_sibling;
+				if (was_tail) *last_child = sibling;
+			}
+		}
+	}
+
+	FormaNodeIndex child = tree->nodes[node].first_child;
+	while (child != FORMA_NODE_INVALID) {
+		FormaNodeIndex next = tree->nodes[child].next_sibling;
+		tree->nodes[child].parent = FORMA_NODE_INVALID;
+		tree->nodes[child].next_sibling = FORMA_NODE_INVALID;
+		tree->nodes[child].linked = false;
+		child = next;
+	}
+
+	FormaWidget *widget = tree->nodes[node].widget;
+	FormaObjectId id = widget ? forma_object_id(&widget->object) : 0;
+	if (id) (void)forma_idmap_remove(&tree->index, id);
+	forma_tree_free_node(tree, node);
+	tree->count--;
+}
+
+bool forma_tree_node_linked(const FormaTree *tree, FormaNodeIndex node) {
+	return forma_tree_node_valid(tree, node) && tree->nodes[node].linked;
+}
+
+/* A1: достижимость из root forest — linked-цепочка от узла до верха. */
+bool forma_tree_node_active(const FormaTree *tree, FormaNodeIndex node) {
+	if (!forma_tree_node_valid(tree, node)) return false;
+	while (forma_tree_node_valid(tree, node)) {
+		if (!tree->nodes[node].linked) return false;
+		node = tree->nodes[node].parent;
+	}
+	return true;
+}
+
 /* Рекурсивно уничтожает subtree в post-order.
  *
  * Сначала уничтожаются все children, затем текущий widget. До вызова
@@ -144,6 +236,13 @@ static void forma_tree_remove_subtree(FormaTree *tree, FormaNodeIndex node) {
 static bool forma_tree_remove_now(FormaTree *tree, FormaNodeIndex node) {
 	if (!forma_tree_node_valid(tree, node)) return false;
 
+	/* A1: staged-верх (unlinked) не состоит ни в одной sibling chain —
+	 * unlink не нужен, subtree уничтожается напрямую. */
+	if (!tree->nodes[node].linked) {
+		forma_tree_remove_subtree(tree, node);
+		return true;
+	}
+
 	FormaNodeIndex parent = tree->nodes[node].parent;
 	FormaNodeIndex *first_child = parent == FORMA_NODE_INVALID ? &tree->first_child : &tree->nodes[parent].first_child;
 	FormaNodeIndex *last_child = parent == FORMA_NODE_INVALID ? &tree->last_child : &tree->nodes[parent].last_child;
@@ -184,6 +283,28 @@ static ptrdiff_t forma_tree_find_pending_mutation(const FormaTree *tree, FormaOb
 static bool forma_tree_id_pending_delete(const FormaTree *tree, FormaObjectId id) {
 	ptrdiff_t index=forma_tree_find_pending_mutation(tree,id);
 	return index>=0&&tree->pending_mutations[index].type==FORMA_TREE_MUTATION_DELETE;
+}
+
+/* Диагностика отложенных мутаций (STEP — только FULL). Коды value:
+ * 1=delete, 2=reparent, 3=detach, 4=attach. QUEUED пишется ambient-контекстом
+ * постановщика (op_id == 0); commit использует сохранённые в записи мутации
+ * diag_op/diag_parent — постановка и применение остаются одной операцией
+ * независимо от того, где и когда commit выполнен. */
+static void forma_tree_diag_queued(FormaObjectId id, uint32_t code) {
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_CAT_TREE,
+		FORMA_DIAG_REASON_TREE_MUTATION_QUEUED, (uint64_t)id, code);
+}
+
+static void forma_tree_diag_applied(const FormaTreeMutation *mutation, uint32_t code) {
+	forma_diag_record(mutation->diag_op, mutation->diag_parent, FORMA_DIAG_KIND_STEP,
+		FORMA_DIAG_CAT_TREE, FORMA_DIAG_REASON_TREE_MUTATION_APPLIED,
+		(uint64_t)mutation->target_id, code);
+}
+
+static void forma_tree_diag_apply_failed(const FormaTreeMutation *mutation) {
+	forma_diag_record(mutation->diag_op, mutation->diag_parent, FORMA_DIAG_KIND_ERROR,
+		FORMA_DIAG_CAT_TREE, FORMA_DIAG_REASON_TREE_MUTATION_APPLY_FAILED,
+		(uint64_t)mutation->target_id, 0);
 }
 
 bool forma_tree_is_pending_delete(const FormaTree *tree, FormaNodeIndex node) {
@@ -239,12 +360,6 @@ static uint32_t forma_tree_subtree_height(const FormaTree *tree, FormaNodeIndex 
 	return height;
 }
 
-/* S06: attach глубже границы отклоняется до изменения topology. */
-static bool forma_tree_depth_bound_ok(const FormaTree *tree, FormaNodeIndex parent) {
-	if (parent == FORMA_NODE_INVALID) return FORMA_TREE_MAX_DEPTH >= 1;
-	return forma_tree_depth_of(tree, parent) + 1 <= FORMA_TREE_MAX_DEPTH;
-}
-
 static bool forma_tree_queue_visibility(FormaTree *tree, FormaNodeIndex node, bool detached) {
 	if (!forma_tree_node_valid(tree,node)||forma_tree_is_pending_delete(tree,node)) return false;
 	FormaObjectId id=forma_object_id(&tree->nodes[node].widget->object);
@@ -254,7 +369,12 @@ static bool forma_tree_queue_visibility(FormaTree *tree, FormaNodeIndex node, bo
 		tree->pending_mutations[index].detached=detached;
 		return true;
 	}
-	return forma_tree_reserve_mutation(tree,(FormaTreeMutation){.target_id=id,.type=FORMA_TREE_MUTATION_VISIBILITY,.detached=detached});
+	FormaDiagOpCtx ctx=forma_diag_op_ctx();
+	bool queued=forma_tree_reserve_mutation(tree,(FormaTreeMutation){
+		.target_id=id,.type=FORMA_TREE_MUTATION_VISIBILITY,.detached=detached,
+		.diag_op=ctx.op,.diag_parent=ctx.parent});
+	if (queued) forma_tree_diag_queued(id,detached?3u:4u);
+	return queued;
 }
 
 static bool forma_tree_queue_delete(FormaTree *tree, FormaNodeIndex node) {
@@ -263,12 +383,22 @@ static bool forma_tree_queue_delete(FormaTree *tree, FormaNodeIndex node) {
 	FormaObjectId id=forma_object_id(&tree->nodes[node].widget->object);
 	ptrdiff_t index=forma_tree_find_pending_mutation(tree,id);
 	if (index>=0) {
+		FormaDiagOpCtx ctx=forma_diag_op_ctx();
 		tree->pending_mutations[index].type=FORMA_TREE_MUTATION_DELETE;
+		tree->pending_mutations[index].diag_op=ctx.op;
+		tree->pending_mutations[index].diag_parent=ctx.parent;
 		tree->deletes_pending++;
+		forma_tree_diag_queued(id,1u);
 		return true;
 	}
-	bool queued=forma_tree_reserve_mutation(tree,(FormaTreeMutation){.target_id=id,.type=FORMA_TREE_MUTATION_DELETE});
-	if (queued) tree->deletes_pending++;
+	FormaDiagOpCtx ctx=forma_diag_op_ctx();
+	bool queued=forma_tree_reserve_mutation(tree,(FormaTreeMutation){
+		.target_id=id,.type=FORMA_TREE_MUTATION_DELETE,
+		.diag_op=ctx.op,.diag_parent=ctx.parent});
+	if (queued) {
+		tree->deletes_pending++;
+		forma_tree_diag_queued(id,1u);
+	}
 	return queued;
 }
 
@@ -285,16 +415,24 @@ static bool forma_tree_queue_reparent(FormaTree *tree, FormaNodeIndex node, Form
 	ptrdiff_t index=forma_tree_find_pending_mutation(tree,id);
 	if (index>=0) {
 		if (tree->pending_mutations[index].type==FORMA_TREE_MUTATION_DELETE) return false;
+		FormaDiagOpCtx ctx=forma_diag_op_ctx();
 		tree->pending_mutations[index].type=FORMA_TREE_MUTATION_REPARENT;
 		tree->pending_mutations[index].parent_id=parent_id;
+		tree->pending_mutations[index].diag_op=ctx.op;
+		tree->pending_mutations[index].diag_parent=ctx.parent;
+		forma_tree_diag_queued(id,2u);
 		return true;
 	}
 	/* detached-снапшот: между очередью и commit собственный флаг node может
 	 * менять только эта же запись, поэтому применённое в commit значение
 	 * совпадает с текущим. */
-	return forma_tree_reserve_mutation(tree,(FormaTreeMutation){
+	FormaDiagOpCtx ctx=forma_diag_op_ctx();
+	bool queued=forma_tree_reserve_mutation(tree,(FormaTreeMutation){
 		.target_id=id,.type=FORMA_TREE_MUTATION_REPARENT,.parent_id=parent_id,
-		.detached=forma_tree_is_detached(tree,node)});
+		.detached=forma_tree_is_detached(tree,node),
+		.diag_op=ctx.op,.diag_parent=ctx.parent});
+	if (queued) forma_tree_diag_queued(id,2u);
+	return queued;
 }
 
 static void forma_tree_commit_mutations(FormaTree *tree) {
@@ -311,19 +449,30 @@ static void forma_tree_commit_mutations(FormaTree *tree) {
 			parent=forma_tree_find(tree,mutation.parent_id);
 			if (parent==FORMA_NODE_INVALID) continue;
 		}
-		if (forma_tree_reparent_now(tree,node,parent)) tree->nodes[node].detached=mutation.detached;
+		if (forma_tree_reparent_now(tree,node,parent)) {
+			tree->nodes[node].detached=mutation.detached;
+			forma_tree_diag_applied(&mutation,2u);
+		} else {
+			forma_tree_diag_apply_failed(&mutation);
+		}
 	}
 	for (ptrdiff_t i=0;i<(ptrdiff_t)tree->mutations_count;i++) {
 		FormaTreeMutation mutation=tree->pending_mutations[i];
 		if (mutation.type!=FORMA_TREE_MUTATION_DELETE) continue;
 		FormaNodeIndex node=forma_tree_find(tree,mutation.target_id);
-		if (node!=FORMA_NODE_INVALID) (void)forma_tree_remove_now(tree,node);
+		if (node!=FORMA_NODE_INVALID) {
+			if (forma_tree_remove_now(tree,node)) forma_tree_diag_applied(&mutation,1u);
+			else forma_tree_diag_apply_failed(&mutation);
+		}
 	}
 	for (ptrdiff_t i=0;i<(ptrdiff_t)tree->mutations_count;i++) {
 		FormaTreeMutation mutation=tree->pending_mutations[i];
 		if (mutation.type!=FORMA_TREE_MUTATION_VISIBILITY) continue;
 		FormaNodeIndex node=forma_tree_find(tree,mutation.target_id);
-		if (node!=FORMA_NODE_INVALID) tree->nodes[node].detached=mutation.detached;
+		if (node!=FORMA_NODE_INVALID) {
+			tree->nodes[node].detached=mutation.detached;
+			forma_tree_diag_applied(&mutation,mutation.detached?3u:4u);
+		}
 	}
 	/* Очистка очереди не освобождает память: ёмкость сохраняется, аллокаций
 	 * здесь нет, поэтому commit не может ни отказаться, ни что-либо испортить. */
@@ -429,10 +578,14 @@ bool forma_tree_init(FormaTree *tree) {
 	return true;
 }
 
-/* Уничтожает дерево и все принадлежащие ему widgets.
+/* Уничтожает дерево и все принадлежащие ему linked-поддеревья.
  *
- * Каждый root удаляется обычным immediate destruction path, поэтому
+ * Каждый root леса удаляется обычным immediate destruction path, поэтому
  * сохраняются post-order destruction и единая ownership-семантика.
+ *
+ * A1: staged-верхы (unlinked) не состоят в лесе — их узлы освобождаются
+ * вместе с пулом; сами виджеты подчищает sweep window-owned после
+ * forma_tree_destroy (destroy_unchecked → release no-op).
  *
  * Detached roots также уничтожаются: detached влияет только на участие
  * widget в layout/render, но не на его существование в tree.
@@ -461,34 +614,39 @@ void forma_tree_destroy(FormaTree *tree) {
  * оставляет дерево ровно таким, каким оно было: ни slots, ни sibling chain,
  * ни счётчики не меняются.
  *
- * Новый node создаётся attached. Последующий detach меняет только его
- * собственный detached-флаг и не изменяет topology.
+ * A1: линковка готового staged-верх; узел и весь его subtree существуют от
+ * init потомков, поэтому attach не аллоцирует и потомки не пересоздаются.
  */
 FormaNodeIndex forma_tree_attach(FormaTree *tree, FormaWidget *widget, FormaNodeIndex parent) {
 	if (!tree || !widget) return FORMA_NODE_INVALID;
 
 	FormaObjectId id = forma_object_id(&widget->object);
-	if (!id || forma_tree_find(tree, id) != FORMA_NODE_INVALID) return FORMA_NODE_INVALID;
-	if (parent != FORMA_NODE_INVALID && !forma_tree_node_valid(tree, parent)) return FORMA_NODE_INVALID;
-	if (!forma_tree_depth_bound_ok(tree, parent)) return FORMA_NODE_INVALID;
-
-	/* Резерв делается до выделения slot: после него put не аллоцирует, и
-	 * отказ не затрагивает ни вектор nodes, ни free-list. */
-	if (!forma_idmap_reserve(&tree->index, 1)) return FORMA_NODE_INVALID;
-
-	FormaNodeIndex node = forma_tree_alloc_node(tree);
+	FormaNodeIndex node = id ? forma_tree_find(tree, id) : FORMA_NODE_INVALID;
 	if (node == FORMA_NODE_INVALID) return FORMA_NODE_INVALID;
+	if (parent != FORMA_NODE_INVALID && !forma_tree_node_valid(tree, parent)) return FORMA_NODE_INVALID;
+	if (tree->nodes[node].linked) return FORMA_NODE_INVALID;
 
-	if (!forma_idmap_put(&tree->index, id, node)) {
-		forma_tree_free_node(tree, node);
-		return FORMA_NODE_INVALID;
+	/* Цикл отсекается подъёмом от нового parent: попадание в node означает,
+	 * что parent лежит в поддереве node. Существенно для staged-поддеревьев:
+	 * forma_widget_add разрешает линковать staged-верх под staged-потомка,
+	 * чья parent-цепочка проходит через attach-уемый узел. */
+	if (parent != FORMA_NODE_INVALID) {
+		for (FormaNodeIndex walk = parent; walk != FORMA_NODE_INVALID; walk = tree->nodes[walk].parent)
+			if (walk == node) return FORMA_NODE_INVALID;
 	}
 
-	tree->nodes[node] = (FormaTreeNode){
-		.parent = parent,
-		.widget = widget,
-		.detached = false
-	};
+	/* S06: глубочайший узел линкуемого subtree встаёт на глубину
+	 * depth(new parent) + height(subtree); граница та же, что и у reparent. */
+	{
+		uint32_t new_base = parent == FORMA_NODE_INVALID ? 0u : forma_tree_depth_of(tree, parent);
+		uint32_t height = forma_tree_subtree_height(tree, node);
+		if (height == UINT32_MAX || new_base + height > FORMA_TREE_MAX_DEPTH) return FORMA_NODE_INVALID;
+	}
+
+	tree->nodes[node].parent = parent;
+	tree->nodes[node].next_sibling = FORMA_NODE_INVALID;
+	tree->nodes[node].linked = true;
+	tree->nodes[node].detached = false;
 
 	FormaNodeIndex *first_child = parent == FORMA_NODE_INVALID ? &tree->first_child : &tree->nodes[parent].first_child;
 	FormaNodeIndex *last_child = parent == FORMA_NODE_INVALID ? &tree->last_child : &tree->nodes[parent].last_child;
@@ -500,7 +658,6 @@ FormaNodeIndex forma_tree_attach(FormaTree *tree, FormaWidget *widget, FormaNode
 	}
 	*last_child = node;
 
-	tree->count++;
 	return node;
 }
 
@@ -594,24 +751,29 @@ bool forma_tree_reparent_now(FormaTree *tree, FormaNodeIndex node, FormaNodeInde
 		if (height == UINT32_MAX || new_base + height > FORMA_TREE_MAX_DEPTH) return false;
 	}
 
-	FormaNodeIndex old_parent=tree->nodes[node].parent;
-	FormaNodeIndex *old_head=old_parent==FORMA_NODE_INVALID?&tree->first_child:&tree->nodes[old_parent].first_child;
-	FormaNodeIndex *old_last=old_parent==FORMA_NODE_INVALID?&tree->last_child:&tree->nodes[old_parent].last_child;
-	bool was_tail=tree->nodes[node].next_sibling==FORMA_NODE_INVALID;
+	/* A1: unlinked узел (staged-верх) не состоит в sibling chain — unlink
+	 * не нужен, линкуется напрямую; linked становится true. */
+	if (tree->nodes[node].linked) {
+		FormaNodeIndex old_parent=tree->nodes[node].parent;
+		FormaNodeIndex *old_head=old_parent==FORMA_NODE_INVALID?&tree->first_child:&tree->nodes[old_parent].first_child;
+		FormaNodeIndex *old_last=old_parent==FORMA_NODE_INVALID?&tree->last_child:&tree->nodes[old_parent].last_child;
+		bool was_tail=tree->nodes[node].next_sibling==FORMA_NODE_INVALID;
 
-	if (*old_head==node) {
-		*old_head=tree->nodes[node].next_sibling;
-		if (was_tail) *old_last=FORMA_NODE_INVALID;
-	} else {
-		FormaNodeIndex sibling=*old_head;
-		while (sibling!=FORMA_NODE_INVALID&&tree->nodes[sibling].next_sibling!=node) sibling=tree->nodes[sibling].next_sibling;
-		if (sibling==FORMA_NODE_INVALID) return false;
-		tree->nodes[sibling].next_sibling=tree->nodes[node].next_sibling;
-		if (was_tail) *old_last=sibling;
+		if (*old_head==node) {
+			*old_head=tree->nodes[node].next_sibling;
+			if (was_tail) *old_last=FORMA_NODE_INVALID;
+		} else {
+			FormaNodeIndex sibling=*old_head;
+			while (sibling!=FORMA_NODE_INVALID&&tree->nodes[sibling].next_sibling!=node) sibling=tree->nodes[sibling].next_sibling;
+			if (sibling==FORMA_NODE_INVALID) return false;
+			tree->nodes[sibling].next_sibling=tree->nodes[node].next_sibling;
+			if (was_tail) *old_last=sibling;
+		}
 	}
 
 	tree->nodes[node].parent=parent;
 	tree->nodes[node].next_sibling=FORMA_NODE_INVALID;
+	tree->nodes[node].linked=true;
 
 	FormaNodeIndex *new_head=parent==FORMA_NODE_INVALID?&tree->first_child:&tree->nodes[parent].first_child;
 	FormaNodeIndex *new_last=parent==FORMA_NODE_INVALID?&tree->last_child:&tree->nodes[parent].last_child;
@@ -677,14 +839,15 @@ bool forma_tree_is_detached(const FormaTree *tree, FormaNodeIndex node) {
 
 /* Проверяет фактическую видимость node с учётом всех ancestors.
  *
- * Node считается видимым только если собственный detached-флаг и
- * detached-флаги всей цепочки parents сброшены.
+ * A1: node видим только если он линкован в active topology (linked == true
+ * у него самого и всей цепочки parents) и detached-флаги всей цепочки
+ * сброшены. Staged-узлы (unlinked верх и его subtree) невидимы.
  */
 bool forma_tree_is_visible(const FormaTree *tree, FormaNodeIndex node) {
 	if (!forma_tree_node_valid(tree, node)) return false;
 
 	while (node != FORMA_NODE_INVALID) {
-		if (!forma_tree_node_valid(tree, node) || tree->nodes[node].detached) return false;
+		if (!forma_tree_node_valid(tree, node) || !tree->nodes[node].linked || tree->nodes[node].detached) return false;
 		node = tree->nodes[node].parent;
 	}
 

@@ -11,6 +11,7 @@
 #include <forma/forma_widget.h>
 
 #include "core/forma_internal.h"
+#include "core/diag/forma_diag_internal.h"
 #include "core/forma_namemap.h"
 #include "core/forma_validate_internal.h"
 #include "core/components/popup/forma_popup_internal.h"
@@ -67,9 +68,40 @@ static bool forma_widget_apply_font(FormaWidget *widget) {
 	return forma_platform_font_set(widget->window->platform, font ? font->platform : NULL);
 }
 
+/* Локальный record-хелпер структурных отказов: reason + FormaDiagCause в
+ * value, obj — виджет-контекст. Успешные операции не записываются (ERRORS). */
+static void forma_widget_diag_fail(FormaDiagReason reason, FormaDiagCause cause,
+	uint64_t object_id) {
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_TREE, reason,
+		object_id, (uint32_t)cause);
+}
+
 bool forma_widget_init(FormaWidget *widget, FormaWindow *window, const FormaWidgetClass *klass) {
-	if (!widget || !window || !klass || !klass->destroy || window->destroy_pending) return false;
-	if (!forma_object_init(&widget->object)) return false;
+	if (!widget || !window || !klass || !klass->destroy || window->destroy_pending) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_INIT_FAILED,
+			window && window->destroy_pending ? FORMA_DIAG_CAUSE_LIFECYCLE
+				: FORMA_DIAG_CAUSE_INVALID_ARGS, 0);
+		return false;
+	}
+	if (!forma_object_init(&widget->object)) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_INIT_FAILED,
+			FORMA_DIAG_CAUSE_OBJECT_ID, 0);
+		return false;
+	}
+
+	/* A1: узел дерева рождается вместе с виджетом и живёт ровно столько же.
+	 * Виджет сразу существует в дереве как staged-верх (unlinked); включение
+	 * в активную topology выполняет forma_tree_attach. OOM здесь оставляет
+	 * объект без частичной регистрации: idmap_reserve идёт до выделения
+	 * slot, отказ put возвращает slot в free-list. */
+	{
+		FormaNodeIndex registered;
+		if (!forma_tree_register_widget(&window->tree, widget, &registered)) {
+			forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_INIT_FAILED,
+				FORMA_DIAG_CAUSE_OOM, forma_object_id(&widget->object));
+			return false;
+		}
+	}
 
 	widget->window = window;
 	widget->klass = klass;
@@ -226,6 +258,13 @@ void forma_widget_destroy_unchecked(FormaWidget *widget) {
 	forma_tooltip_on_widget_destroy(window, id);
 	free(widget->tooltip);
 	widget->tooltip = NULL;
+
+	/* A1: узел умирает вместе с виджетом; дети становятся самостоятельными
+	 * staged-верхами. Как и в remove_subtree, к моменту concrete destructor
+	 * topology больше не содержит widget: в путях remove_subtree/sweep узел
+	 * уже освобождён вызывающим — release по невалидному node no-op. */
+	forma_tree_release_node(&window->tree, forma_tree_find(&window->tree, id));
+
 	widget->klass->destroy(widget);
 }
 
@@ -233,13 +272,41 @@ bool forma_widget_has_capability(const FormaWidget *widget, FormaWidgetCapabilit
 
 bool forma_widget_destroy(FormaWidget *widget) {
 	FORMA_THREAD_REJECT(false);
-	if (!widget || !widget->window) return false;
+	if (!widget || !widget->window) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED,
+			FORMA_DIAG_CAUSE_INVALID_ARGS, 0);
+		return false;
+	}
 
 	FormaWindow *window = widget->window;
-	if (window->render_depth || window->destroy_pending) return false;
+	uint64_t id = forma_object_id(&widget->object);
+	if (window->render_depth || window->destroy_pending) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED,
+			FORMA_DIAG_CAUSE_LIFECYCLE, id);
+		return false;
+	}
+
+	/* F1: декларативная сессия (walker forma_ui_build/add/popup) и traversal
+	 * удерживают сырые parent-указатели в своих фреймах и передают их
+	 * колбэкам. Освобождение staged-виджета под активной сессией рвёт эти
+	 * ссылки: nonrecursive-отката у walker'а нет, а deferred-очередь дерева
+	 * умеет только рекурсивное удаление. До конца сессии уничтожение
+	 * отклоняется; повторный запрос после её завершения штатен. */
+	if (window->ui_build_depth || window->tree.visit_depth) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED,
+			FORMA_DIAG_CAUSE_LIFECYCLE, id);
+		return false;
+	}
 
 	FormaTree *tree = &window->tree;
-	if (forma_tree_find(tree, forma_object_id(&widget->object)) != FORMA_NODE_INVALID) return false;
+	FormaNodeIndex node = forma_tree_find(tree, id);
+	if (node != FORMA_NODE_INVALID && forma_tree_node_active(tree, node)) {
+		/* A1: активный виджет (достижим из root forest) уничтожается через
+		 * FormaTree (forma_widget_delete); staged-верх уничтожается здесь. */
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED,
+			FORMA_DIAG_CAUSE_LIFECYCLE, id);
+		return false;
+	}
 
 	/* Единый lifetime-протокол: компонент с активной операцией (Recycler в
 	 * mutation-фазе) принимает запрос на себя — освобождение откладывается
@@ -253,12 +320,16 @@ bool forma_widget_destroy(FormaWidget *widget) {
 /* S05: отказ forma_widget_destroy в render-фазе оставлял свежесозданные
  * виджеты (create/attach упал внутри traversal) window-owned до закрытия
  * окна; повторные отказы накапливали их. Форма только для never-exposed:
- * не в дереве, значит не участвует в текущем traversal и не имеет ссылок
- * overlay/screen/focus по построению. */
+ * виджет вне active topology (staged-верх), значит не участвует в текущем
+ * traversal и не имеет ссылок overlay/screen/focus по построению. */
 bool forma_widget_discard_unattached(FormaWidget *widget) {
 	if (!widget || !widget->window || !widget->klass || !widget->klass->destroy) return false;
 	if (widget->window->destroy_pending) return false;
-	if (forma_tree_find(&widget->window->tree, forma_object_id(&widget->object)) != FORMA_NODE_INVALID) return false;
+	{
+		FormaTree *tree = &widget->window->tree;
+		FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&widget->object));
+		if (node != FORMA_NODE_INVALID && forma_tree_node_active(tree, node)) return false;
+	}
 	if (widget->klass->request_destroy && widget->klass->request_destroy(widget)) return true;
 	forma_widget_destroy_unchecked(widget);
 	return true;
@@ -266,22 +337,59 @@ bool forma_widget_discard_unattached(FormaWidget *widget) {
 
 bool forma_widget_add(FormaWidget *parent, FormaWidget *child) {
 	FORMA_THREAD_REJECT(false);
-	if (!parent || !child || parent == child) return false;
-	if (!parent->window || parent->window != child->window) return false;
-	if (!parent->klass || !parent->klass->accepts_children) return false;
+	if (!parent || !child || parent == child) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ADD_FAILED,
+			FORMA_DIAG_CAUSE_INVALID_ARGS, 0);
+		return false;
+	}
+	if (!parent->window || parent->window != child->window) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ADD_FAILED,
+			FORMA_DIAG_CAUSE_PARENT_INVALID, forma_object_id(&parent->object));
+		return false;
+	}
+	if (!parent->klass || !parent->klass->accepts_children) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ADD_FAILED,
+			FORMA_DIAG_CAUSE_PARENT_INVALID, forma_object_id(&parent->object));
+		return false;
+	}
 
 	FormaWindow *window = parent->window;
-	/* D02: внутри fill-колбэка Recycler (factory_depth > 0) attach в
-	 * render-фазе разрешён — RecyclerView вызывает fill сразу после attach
-	 * корня экземпляра, вне traversal-итерации этого поддерева. */
-	if (window->destroy_pending) return false;
-	if (window->render_depth && !window->factory_depth) return false;
+	uint64_t parent_id = forma_object_id(&parent->object);
+	if (window->destroy_pending) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ADD_FAILED,
+			FORMA_DIAG_CAUSE_LIFECYCLE, parent_id);
+		return false;
+	}
 
 	FormaTree *tree = &window->tree;
-	FormaNodeIndex parent_node = forma_tree_find(tree, forma_object_id(&parent->object));
-	if (parent_node == FORMA_NODE_INVALID) return false;
+	FormaNodeIndex parent_node = forma_tree_find(tree, parent_id);
+	if (parent_node == FORMA_NODE_INVALID) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ADD_FAILED,
+			FORMA_DIAG_CAUSE_NOT_IN_TREE, parent_id);
+		return false;
+	}
 
-	return forma_tree_attach(tree, child, parent_node) != FORMA_NODE_INVALID;
+	/* S2/R2/F2: в render-фазе запрещены только мутации active topology.
+	 * Add под staged-дерево (parent linked, но не active — собранное в кадре
+	 * staged-поддерево произвольной глубины) topology не меняет и в
+	 * traversal этого кадра не участвует — разрешён. D02: внутри
+	 * fill-колбэка Recycler (factory_depth > 0) attach разрешён и под
+	 * активный recycler — fill вызывается вне traversal-итерации его
+	 * поддерева. */
+	if (window->render_depth && !window->factory_depth &&
+		forma_tree_node_active(tree, parent_node)) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ADD_FAILED,
+			FORMA_DIAG_CAUSE_LIFECYCLE, parent_id);
+		return false;
+	}
+
+	if (forma_tree_attach(tree, child, parent_node) == FORMA_NODE_INVALID) {
+		/* attach отклоняет identity/depth/OOM — различение на уровне ядра. */
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ADD_FAILED,
+			FORMA_DIAG_CAUSE_TREE_REJECTED, forma_object_id(&child->object));
+		return false;
+	}
+	return true;
 }
 
 /*
@@ -295,26 +403,68 @@ bool forma_widget_add(FormaWidget *parent, FormaWidget *child) {
  */
 bool forma_widget_reparent(FormaWidget *widget, FormaWidget *new_parent) {
 	FORMA_THREAD_REJECT(false);
-	if (!widget || !new_parent || widget == new_parent) return false;
-	if (!widget->window || widget->window != new_parent->window) return false;
-	if (!new_parent->klass || !new_parent->klass->accepts_children) return false;
+	if (!widget || !new_parent || widget == new_parent) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED,
+			FORMA_DIAG_CAUSE_INVALID_ARGS, 0);
+		return false;
+	}
+	if (!widget->window || widget->window != new_parent->window) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED,
+			FORMA_DIAG_CAUSE_PARENT_INVALID, forma_object_id(&widget->object));
+		return false;
+	}
+	if (!new_parent->klass || !new_parent->klass->accepts_children) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED,
+			FORMA_DIAG_CAUSE_PARENT_INVALID, forma_object_id(&new_parent->object));
+		return false;
+	}
 
 	FormaWindow *window = widget->window;
-	if (window->destroy_pending) return false;
+	uint64_t id = forma_object_id(&widget->object);
+	if (window->destroy_pending) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED,
+			FORMA_DIAG_CAUSE_LIFECYCLE, id);
+		return false;
+	}
 
 	FormaTree *tree = &window->tree;
-	FormaObjectId id = forma_object_id(&widget->object);
-	if (window->root_id == id || forma_screen_manager_owns_root(window, id)) return false;
+	if (window->root_id == id || forma_screen_manager_owns_root(window, id)) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED,
+			FORMA_DIAG_CAUSE_ROOT_FORBIDDEN, id);
+		return false;
+	}
 
 	FormaNodeIndex node = forma_tree_find(tree, id);
 	FormaNodeIndex parent_node = forma_tree_find(tree, forma_object_id(&new_parent->object));
-	if (node == FORMA_NODE_INVALID || parent_node == FORMA_NODE_INVALID) return false;
-	if (forma_tree_is_pending_delete(tree, node) || forma_tree_is_pending_delete(tree, parent_node)) return false;
+	if (node == FORMA_NODE_INVALID) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED,
+			FORMA_DIAG_CAUSE_NOT_IN_TREE, id);
+		return false;
+	}
+	if (parent_node == FORMA_NODE_INVALID) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED,
+			FORMA_DIAG_CAUSE_NOT_IN_TREE, forma_object_id(&new_parent->object));
+		return false;
+	}
+	if (forma_tree_is_pending_delete(tree, node) || forma_tree_is_pending_delete(tree, parent_node)) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED,
+			FORMA_DIAG_CAUSE_PENDING_DELETE, id);
+		return false;
+	}
 
 	for (FormaNodeIndex walk = parent_node; walk != FORMA_NODE_INVALID; walk = forma_tree_parent(tree, walk))
-		if (walk == node) return false;
+		if (walk == node) {
+			forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED,
+				FORMA_DIAG_CAUSE_CYCLE, id);
+			return false;
+		}
 
-	if (!forma_tree_request_reparent(tree, node, parent_node)) return false;
+	if (!forma_tree_request_reparent(tree, node, parent_node)) {
+		/* request отклоняет глубину subtree/OOM резерва очереди. */
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REPARENT_FAILED,
+			FORMA_DIAG_CAUSE_TREE_REJECTED, id);
+		return false;
+	}
 
 	/* Сохранённый rect от предыдущего прохода относится к прежнему месту:
 	 * до следующего render getter вернёт false, как после add/detach. */
@@ -324,19 +474,41 @@ bool forma_widget_reparent(FormaWidget *widget, FormaWidget *new_parent) {
 
 bool forma_widget_detach(FormaWidget *widget) {
 	FORMA_THREAD_REJECT(false);
-	if (!widget || !widget->window) return false;
+	if (!widget || !widget->window) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DETACH_FAILED,
+			FORMA_DIAG_CAUSE_INVALID_ARGS, 0);
+		return false;
+	}
 
 	FormaWindow *window = widget->window;
-	if (window->destroy_pending) return false;
+	uint64_t id = forma_object_id(&widget->object);
+	if (window->destroy_pending) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DETACH_FAILED,
+			FORMA_DIAG_CAUSE_LIFECYCLE, id);
+		return false;
+	}
 
 	FormaTree *tree = &window->tree;
-	FormaObjectId id = forma_object_id(&widget->object);
-	if (window->root_id == id || forma_screen_manager_owns_root(window, id)) return false;
+	if (window->root_id == id || forma_screen_manager_owns_root(window, id)) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DETACH_FAILED,
+			FORMA_DIAG_CAUSE_ROOT_FORBIDDEN, id);
+		return false;
+	}
 
 	FormaNodeIndex node = forma_tree_find(tree, id);
-	if (node == FORMA_NODE_INVALID) return false;
+	if (node == FORMA_NODE_INVALID || !forma_tree_node_linked(tree, node)) {
+		/* A1: visibility-операции осмысленны только в active topology;
+		 * staged-верх не имеет собственного detached-состояния. */
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DETACH_FAILED,
+			FORMA_DIAG_CAUSE_NOT_IN_TREE, id);
+		return false;
+	}
 
-	if (!forma_tree_request_detach(tree, node)) return false;
+	if (!forma_tree_request_detach(tree, node)) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DETACH_FAILED,
+			FORMA_DIAG_CAUSE_PENDING_DELETE, id);
+		return false;
+	}
 
 	/* Сохранённый rect с этого момента не отражает фактическое состояние
 	 * layout: виджет покинул проход. До следующего render getter вернёт false. */
@@ -346,19 +518,40 @@ bool forma_widget_detach(FormaWidget *widget) {
 
 bool forma_widget_attach(FormaWidget *widget) {
 	FORMA_THREAD_REJECT(false);
-	if (!widget || !widget->window) return false;
+	if (!widget || !widget->window) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED,
+			FORMA_DIAG_CAUSE_INVALID_ARGS, 0);
+		return false;
+	}
 
 	FormaWindow *window = widget->window;
-	if (window->destroy_pending) return false;
+	uint64_t id = forma_object_id(&widget->object);
+	if (window->destroy_pending) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED,
+			FORMA_DIAG_CAUSE_LIFECYCLE, id);
+		return false;
+	}
 
 	FormaTree *tree = &window->tree;
-	FormaObjectId id = forma_object_id(&widget->object);
-	if (window->root_id == id || forma_screen_manager_owns_root(window, id)) return false;
+	if (window->root_id == id || forma_screen_manager_owns_root(window, id)) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED,
+			FORMA_DIAG_CAUSE_ROOT_FORBIDDEN, id);
+		return false;
+	}
 
 	FormaNodeIndex node = forma_tree_find(tree, id);
-	if (node == FORMA_NODE_INVALID) return false;
+	if (node == FORMA_NODE_INVALID || !forma_tree_node_linked(tree, node)) {
+		/* A1: staged-верх не участвует в visibility-состоянии active topology. */
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED,
+			FORMA_DIAG_CAUSE_NOT_IN_TREE, id);
+		return false;
+	}
 
-	if (!forma_tree_request_attach(tree, node)) return false;
+	if (!forma_tree_request_attach(tree, node)) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_ATTACH_FAILED,
+			FORMA_DIAG_CAUSE_PENDING_DELETE, id);
+		return false;
+	}
 
 	/* Снятие detach не меняет сохранённый rect, но он остался от прохода, в
 	 * котором виджет не участвовал (attach после detach). До следующего
@@ -378,14 +571,34 @@ bool forma_widget_is_detached(const FormaWidget *widget) {
 
 bool forma_widget_delete(FormaWidget *widget) {
 	FORMA_THREAD_REJECT(false);
-	if (!widget || !widget->window) return false;
+	if (!widget || !widget->window) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DELETE_FAILED,
+			FORMA_DIAG_CAUSE_INVALID_ARGS, 0);
+		return false;
+	}
 
 	FormaWindow *window = widget->window;
-	if (window->destroy_pending) return false;
+	uint64_t id = forma_object_id(&widget->object);
+	if (window->destroy_pending) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DELETE_FAILED,
+			FORMA_DIAG_CAUSE_LIFECYCLE, id);
+		return false;
+	}
 
 	FormaTree *tree = &window->tree;
-	FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&widget->object));
-	return node != FORMA_NODE_INVALID && forma_tree_remove(tree, node);
+	FormaNodeIndex node = forma_tree_find(tree, id);
+	if (node == FORMA_NODE_INVALID) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DELETE_FAILED,
+			FORMA_DIAG_CAUSE_NOT_IN_TREE, id);
+		return false;
+	}
+	if (!forma_tree_remove(tree, node)) {
+		/* remove отклоняет OOM резерва очереди (deferred-путь). */
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_DELETE_FAILED,
+			FORMA_DIAG_CAUSE_TREE_REJECTED, id);
+		return false;
+	}
+	return true;
 }
 
 FormaSize forma_widget_resolve_size(FormaSize size) { return forma_size_is_set(size) ? size : forma_size_auto(); }
@@ -466,10 +679,19 @@ bool forma_widget_get_pivot(const FormaWidget *widget, float *x, float *y) {
 
 bool forma_widget_reorder(FormaWidget *widget, FormaWidgetReorder order) {
 	FORMA_THREAD_REJECT(false);
-	if (!widget || !widget->window || widget->window->destroy_pending) return false;
+	if (!widget || !widget->window || widget->window->destroy_pending) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REORDER_FAILED,
+			widget && widget->window && widget->window->destroy_pending
+				? FORMA_DIAG_CAUSE_LIFECYCLE : FORMA_DIAG_CAUSE_INVALID_ARGS, 0);
+		return false;
+	}
 
 	FormaWindow *window = widget->window;
-	if (window->render_depth) return false;
+	if (window->render_depth) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REORDER_FAILED,
+			FORMA_DIAG_CAUSE_LIFECYCLE, forma_object_id(&widget->object));
+		return false;
+	}
 
 	FormaTreeSiblingPos pos;
 	switch (order) {
@@ -477,13 +699,26 @@ bool forma_widget_reorder(FormaWidget *widget, FormaWidgetReorder order) {
 		case FORMA_WIDGET_REORDER_TO_BACK: pos = FORMA_TREE_SIBLING_FIRST; break;
 		case FORMA_WIDGET_REORDER_FORWARD: pos = FORMA_TREE_SIBLING_NEXT; break;
 		case FORMA_WIDGET_REORDER_BACKWARD: pos = FORMA_TREE_SIBLING_PREV; break;
-		default: return false;
+		default:
+			forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REORDER_FAILED,
+				FORMA_DIAG_CAUSE_INVALID_ARGS, forma_object_id(&widget->object));
+			return false;
 	}
 
 	FormaTree *tree = &window->tree;
-	FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&widget->object));
-	if (node == FORMA_NODE_INVALID) return false;
-	return forma_tree_reorder(tree, node, pos);
+	uint64_t id = forma_object_id(&widget->object);
+	FormaNodeIndex node = forma_tree_find(tree, id);
+	if (node == FORMA_NODE_INVALID) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REORDER_FAILED,
+			FORMA_DIAG_CAUSE_NOT_IN_TREE, id);
+		return false;
+	}
+	if (!forma_tree_reorder(tree, node, pos)) {
+		forma_widget_diag_fail(FORMA_DIAG_REASON_WIDGET_REORDER_FAILED,
+			FORMA_DIAG_CAUSE_TREE_REJECTED, id);
+		return false;
+	}
+	return true;
 }
 
 bool forma_widget_get_bounds(const FormaWidget *widget, FormaRect *out_bounds) {

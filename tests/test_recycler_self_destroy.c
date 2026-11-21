@@ -265,13 +265,14 @@ static int test_out_of_tree_destroy_deferred(void) {
 	counters_reset();
 	CHECK(test_scene(), 1, "scene");
 
-	/* Создан, но не добавлен в корень: forma_tree_find == INVALID. */
+	/* Создан, но не добавлен в корень: staged-верх (A1 — узел существует
+	 * от create, unattached == unlinked). */
 	FormaWidget *rec = make_recycler(NULL, NULL);
 	CHECK(rec, 2, "recycler create");
 	CHECK(forma_recycler_set(rec, forma_recycler_config(
 		.height_fn = height_destroy_direct, .height_userdata = rec
 	)), 3, "set destroying height_fn");
-	CHECK(forma_tree_find(&g_window->tree, forma_object_id(&rec->object)) == FORMA_NODE_INVALID, 4, "recycler must be out of tree");
+	CHECK(!forma_tree_node_linked(&g_window->tree, forma_tree_find(&g_window->tree, forma_object_id(&rec->object))), 4, "recycler must be out of tree");
 
 	CHECK(forma_recycler_set_count(rec, 5), 5, "set_count on out-of-tree recycler");
 	CHECK(g_height_calls == 1, 6, "height_fn called after destroy request");

@@ -701,6 +701,171 @@ static int test_destroy_inside_build_deferred(void) {
 	return 0;
 }
 
+/* --- 8b. F1: уничтожение staged-виджета под активной сессией --------------- */
+
+/* F1: forma_widget_destroy staged-родителя из component-колбэка обязан
+ * отклоняться, пока сессия сборки удерживает его указатель (фреймы walker'а
+ * и колбэков). Немедленное освобождение рвало ссылки walker'а — UAF в
+ * forma_ui_parent_valid. */
+
+static FormaWidget *g_f1_staged;
+static FormaWidget *g_f1_scratch;
+static bool g_f1_destroy_ret;
+
+/* Компонент уничтожает своего staged-родителя и возвращает успех. */
+static FormaUIResult forma_test_staged_destroyer_ok(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	g_f1_destroy_ret = forma_widget_destroy(parent);
+	/* F1, blanket-контракт: любой staged-виджет уничтожается в сессии
+	 * одинаково — отклонением, независимо от того, удерживает ли его
+	 * walker. */
+	(void)forma_widget_destroy(g_f1_scratch);
+	return forma_ui_success();
+}
+
+/* Тот же сценарий с возвращением неудачи. */
+static FormaUIResult forma_test_staged_destroyer_fail(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	g_f1_destroy_ret = forma_widget_destroy(parent);
+	return (FormaUIResult){.error = FORMA_UI_ERR_COMPONENT};
+}
+
+/* Вложенные компоненты: внутренняя уничтожает staged-предка, удерживаемого
+ * фреймами обоих уровней walker'а. */
+static FormaUIResult forma_test_staged_destroyer_nested_inner(FormaWidget *parent, void *userdata) {
+	(void)parent;
+	(void)userdata;
+	g_f1_destroy_ret = forma_widget_destroy(g_f1_staged);
+	return forma_ui_success();
+}
+
+static FormaUIResult forma_test_staged_destroyer_nested_outer(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	FormaUIResult inner = forma_ui_add(parent, FUI_COMPONENT(
+		&(const FormaUIComponent){.build = forma_test_staged_destroyer_nested_inner}));
+	if (!forma_ui_ok(inner)) return inner;
+	/* Родитель внутреннего ui_add — тот же staged-верх: жив после колбэка. */
+	return parent->window ? forma_ui_success() : (FormaUIResult){.error = FORMA_UI_ERR_COMPONENT};
+}
+
+static int test_staged_destroy_in_session_ok(void) {
+	FormaWindow *window = forma_test_window("ui staged destroy ok");
+	CHECK(window != NULL, 350, "create window");
+
+	g_f1_staged = forma_box_create(window, forma_box_config(
+		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)));
+	g_f1_scratch = forma_box_create(window, forma_box_config(
+		.width = forma_size_fixed(5.0f), .height = forma_size_fixed(5.0f)));
+	CHECK(g_f1_staged && g_f1_scratch, 351, "staged tops");
+
+	FormaUIResult result = forma_ui_add(g_f1_staged, FUI_COMPONENT(
+		&(const FormaUIComponent){.build = forma_test_staged_destroyer_ok}));
+	CHECK(forma_ui_ok(result), 352, "сессия прошла: walker не потерял родителя");
+	CHECK(!g_f1_destroy_ret, 353, "destroy staged-родителя отклонён в сессии");
+	CHECK(g_f1_staged->window == window, 354, "родитель жив после колбэка");
+	CHECK(g_f1_scratch->window == window, 355, "второй staged-верх жив (blanket-отказ)");
+
+	/* Отказ в журнале: WIDGET_DESTROY_FAILED/LIFECYCLE по id цели. */
+	FormaDiagError err;
+	CHECK(forma_diag_error_last(&err), 356, "diag error recorded");
+	CHECK(err.record.reason == FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED, 357, "diag reason");
+	CHECK(err.record.value == (uint32_t)FORMA_DIAG_CAUSE_LIFECYCLE, 358, "diag cause");
+	CHECK(err.record.object_id == forma_object_id(&g_f1_scratch->object), 359, "diag object id (последний отказ)");
+
+	/* Дерево: оба узла живы, staged-верх не изменился. */
+	CHECK(forma_tree_find(&window->tree, forma_object_id(&g_f1_staged->object)) != FORMA_NODE_INVALID,
+		360, "node родителя жив");
+	CHECK(window->tree.count == 2, 361, "без остатков сессии");
+
+	/* После завершения сессии уничтожение обоих штатно. */
+	CHECK(forma_widget_destroy(g_f1_scratch), 362, "destroy после сессии");
+	CHECK(forma_widget_destroy(g_f1_staged), 363, "destroy родителя после сессии");
+	CHECK(window->tree.count == 0, 364, "дерево чисто");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_staged_destroy_in_session_failure(void) {
+	FormaWindow *window = forma_test_window("ui staged destroy fail");
+	CHECK(window != NULL, 370, "create window");
+
+	g_f1_staged = forma_box_create(window, forma_box_config(
+		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)));
+	CHECK(g_f1_staged != NULL, 371, "staged top");
+
+	FormaUIResult result = forma_ui_add(g_f1_staged, FUI_COMPONENT(
+		&(const FormaUIComponent){.build = forma_test_staged_destroyer_fail}));
+	CHECK(result.error == FORMA_UI_ERR_COMPONENT, 372, "ERR_COMPONENT проброшен");
+	CHECK(!g_f1_destroy_ret, 373, "destroy отклонён и при неудачном колбэке");
+	CHECK(g_f1_staged->window == window, 374, "родитель жив: откат без UAF");
+	CHECK(window->tree.count == 1, 375, "staged-верх остался");
+
+	CHECK(forma_widget_destroy(g_f1_staged), 376, "destroy после сессии");
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_nested_component_staged_destroy(void) {
+	FormaWindow *window = forma_test_window("ui nested staged destroy");
+	CHECK(window != NULL, 380, "create window");
+
+	g_f1_staged = forma_box_create(window, forma_box_config(
+		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)));
+	CHECK(g_f1_staged != NULL, 381, "staged top");
+
+	FormaUIResult result = forma_ui_add(g_f1_staged, FUI_COMPONENT(
+		&(const FormaUIComponent){.build = forma_test_staged_destroyer_nested_outer}));
+	CHECK(forma_ui_ok(result), 382, "оба уровня walker'а прошли без UAF");
+	CHECK(!g_f1_destroy_ret, 383, "destroy staged-предка отклонён на внутреннем уровне");
+	CHECK(g_f1_staged->window == window, 384, "staged-предок жив для обоих фреймов");
+	CHECK(window->tree.count == 1, 385, "вложенная сессия без остатков");
+
+	CHECK(forma_widget_destroy(g_f1_staged), 386, "destroy после сессии");
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* Существующее поведение вне сессий: destroy staged-верха нерекурсивен,
+ * дети становятся самостоятельными staged-верхами. */
+static int test_staged_destroy_promotes_children(void) {
+	FormaWindow *window = forma_test_window("ui staged destroy promote");
+	CHECK(window != NULL, 390, "create window");
+
+	FormaWidget *root = forma_test_root(window);
+	CHECK(root != NULL, 391, "root");
+
+	FormaWidget *parent = forma_box_create(window, forma_box_config(
+		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)));
+	FormaWidget *child_a = forma_label_create(window, forma_label_config(.text = "a"));
+	FormaWidget *child_b = forma_label_create(window, forma_label_config(.text = "b"));
+	CHECK(parent && child_a && child_b, 392, "staged subtree");
+	CHECK(forma_widget_add(parent, child_a) && forma_widget_add(parent, child_b),
+		393, "compose staged subtree");
+
+	FormaNodeIndex parent_node = forma_tree_find(&window->tree, forma_object_id(&parent->object));
+	FormaNodeIndex a_node = forma_tree_find(&window->tree, forma_object_id(&child_a->object));
+	CHECK(forma_tree_parent(&window->tree, a_node) == parent_node, 394, "children linked under staged parent");
+
+	CHECK(forma_widget_destroy(parent), 395, "staged destroy вне сессии");
+	CHECK(forma_tree_find(&window->tree, forma_object_id(&parent->object)) == FORMA_NODE_INVALID,
+		396, "parent node released");
+	CHECK(forma_tree_find(&window->tree, forma_object_id(&child_a->object)) != FORMA_NODE_INVALID &&
+		forma_tree_find(&window->tree, forma_object_id(&child_b->object)) != FORMA_NODE_INVALID,
+		397, "promoted children alive");
+	CHECK(forma_tree_parent(&window->tree, a_node) == FORMA_NODE_INVALID, 398, "child_a — новый staged-верх");
+
+	/* Продвиженные дети работоспособны: child_a линкуется в active topology
+	 * и виден после render, child_b уничтожается как staged-верх. */
+	CHECK(forma_widget_add(root, child_a), 399, "attach promoted child");
+	forma_window_render(window);
+	CHECK(forma_tree_is_visible(&window->tree, a_node), 400, "promoted child visible");
+	CHECK(forma_widget_destroy(child_b), 401, "second promoted child destroyable");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
 /* Рекурсивная цепь popup->component->popup ограничена тем же бюджетом;
  * popup'ы неудавшихся уровней уничтожаются, дерево и бюджет чисты. */
 static const FormaUIComponent forma_test_popup_recurse;
@@ -841,7 +1006,9 @@ static int test_oom_add(void) {
 		.text = "oom", .out = &out));
 	forma_tree_alloc_hook = NULL;
 
-	CHECK(result.error == FORMA_UI_ERR_ADD, 136, "ERR_ADD");
+	/* A1: рост nodes аллоцирует регистрация узла при forma_widget_init —
+	 * отказ OOM возникает в forma_ui_create (ERR_CREATE), а не в add. */
+	CHECK(result.error == FORMA_UI_ERR_CREATE, 136, "ERR_CREATE");
 	CHECK(out == NULL, 137, ".out очищен");
 	CHECK(window->tree.count == 1 + filler_count, 138, "без остатков");
 
@@ -1447,6 +1614,10 @@ int main(void) {
 		{"component_recursion_bounded", test_component_recursion_bounded},
 		{"build_inside_build_rejected", test_build_inside_build_rejected},
 		{"destroy_inside_build_deferred", test_destroy_inside_build_deferred},
+		{"staged_destroy_in_session_ok", test_staged_destroy_in_session_ok},
+		{"staged_destroy_in_session_failure", test_staged_destroy_in_session_failure},
+		{"nested_component_staged_destroy", test_nested_component_staged_destroy},
+		{"staged_destroy_promotes_children", test_staged_destroy_promotes_children},
 		{"popup_recursion_bounded", test_popup_recursion_bounded},
 		{"repeat_build", test_repeat_build},
 		{"oom_build_rollback", test_oom_build_rollback},

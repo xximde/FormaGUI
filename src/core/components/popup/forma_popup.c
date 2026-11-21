@@ -8,6 +8,7 @@
 #include <forma/forma_widget.h>
 
 #include "core/components/popup/forma_popup_internal.h"
+#include "core/diag/forma_diag_internal.h"
 #include "core/events/forma_event_internal.h"
 #include "core/focus/forma_focus_internal.h"
 #include "core/tree/forma_tree_internal.h"
@@ -327,15 +328,47 @@ bool forma_popup_set_placement_area(FormaPopup *popup, const FormaWidget *area) 
 	return forma_popup_sync_area(popup);
 }
 
+static bool forma_popup_open_impl(FormaPopup *popup);
+
 bool forma_popup_open(FormaPopup *popup) {
 	FORMA_THREAD_REJECT(false);
-	if (!popup || !popup->window || !popup->bounds_set) return false;
+	/* Op-контекст до impl, восстановление в единственной точке выхода:
+	 * ранние возвраты impl не оставляют ambient. */
+	FormaDiagOpCtx saved_op = forma_diag_op_ctx();
+	(void)forma_diag_op_begin();
+	bool result = forma_popup_open_impl(popup);
+	forma_diag_op_ctx_restore(saved_op);
+	return result;
+}
+
+/* Шаги операции независимы (rollback в forma_popup_open нет — Phase 0):
+ * каждый шаг при отказе пишет свою терминальную ERROR-запись. */
+static bool forma_popup_open_impl(FormaPopup *popup) {
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_CAT_POPUP,
+		FORMA_DIAG_REASON_POPUP_OPEN_BEGIN, 0, 0);
+	if (!popup || !popup->window || !popup->bounds_set) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_POPUP,
+			FORMA_DIAG_REASON_POPUP_INVALID_ARGS, 0, 0);
+		return false;
+	}
 	forma_popup_overlay_validate(popup);
-	if (!forma_popup_ensure_overlay(popup)) return false;
+	if (!forma_popup_ensure_overlay(popup)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_POPUP,
+			FORMA_DIAG_REASON_POPUP_OVERLAY_FAILED, popup->content_id, 0);
+		return false;
+	}
 
 	FormaWindow *window = popup->window;
-	if (!forma_popup_sync_anchor(popup)) return false;
-	if (!forma_popup_sync_area(popup)) return false;
+	if (!forma_popup_sync_anchor(popup)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_POPUP,
+			FORMA_DIAG_REASON_POPUP_ANCHOR_SYNC_FAILED, popup->content_id, 0);
+		return false;
+	}
+	if (!forma_popup_sync_area(popup)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_POPUP,
+			FORMA_DIAG_REASON_POPUP_AREA_SYNC_FAILED, popup->content_id, 0);
+		return false;
+	}
 
 	/* Фокус до открытия запоминается для восстановления при close
 	 * (F1); повторный open уже открытой панели его не перетирает. */
@@ -351,7 +384,12 @@ bool forma_popup_open(FormaPopup *popup) {
 		window->focus.order_count = 0;
 	}
 
-	return forma_overlay_set_open(&window->overlays, popup->overlay_id, true);
+	if (!forma_overlay_set_open(&window->overlays, popup->overlay_id, true)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_POPUP,
+			FORMA_DIAG_REASON_POPUP_OPEN_FAILED, popup->content_id, 0);
+		return false;
+	}
+	return true;
 }
 
 bool forma_popup_open_at(FormaPopup *popup, float x, float y) {

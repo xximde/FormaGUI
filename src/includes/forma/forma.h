@@ -29,5 +29,6 @@
 #include "forma_popup.h"
 #include "forma_tooltip.h"
 #include "forma_ui.h"
+#include "forma_diag.h"
 
 #endif

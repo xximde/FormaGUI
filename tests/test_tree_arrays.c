@@ -197,28 +197,29 @@ static int test_attach_growth_oom(void) {
 	hook_reset();
 	if (code) { free(kids); forma_window_destroy(window); return code; }
 
-	FormaWidget *extra = test_label(window);
-	CHECK(extra != NULL, 17, "create label");
-
-	/* Рост запрещён: attach отказывает, ничего не меняется. */
+	/* A1: рост nodes теперь аллоцирует регистрация узла при forma_widget_init,
+	 * а не attach. Отказ роста при create отклоняет создание целиком,
+	 * ничего не меняя (попытка аллокации ровно одна). */
 	hook_set(true, false);
 	size_t calls_before = g_alloc_calls;
-	CHECK(!forma_widget_add(root, extra), 18, "attach должен отказать");
+	FormaWidget *extra = test_label(window);
+	CHECK(extra == NULL, 18, "create под отказом роста должен отказать");
 	CHECK(g_alloc_calls == calls_before + 1, 19, "ровно одна попытка аллокации");
 	CHECK(tree->nodes == nodes_before, 20, "указатель storage не изменился");
 	CHECK(tree->nodes_capacity == capacity_before, 21, "ёмкость не изменилась");
 	CHECK(tree->nodes_count == count_before, 22, "длина не изменилась");
 	CHECK(tree->count == live_before, 23, "число узлов не изменилось");
-	CHECK(node_of(extra) == FORMA_NODE_INVALID, 24, "отказавший widget не в дереве");
 	hook_reset();
 	code = check_invariants(window, kids, kid_count, "после отказа роста");
-	if (code) { forma_widget_destroy(extra); free(kids); forma_window_destroy(window); return code; }
+	if (code) { free(kids); forma_window_destroy(window); return code; }
 
 	/* A5: память снова доступна - та же операция проходит. */
-	CHECK(forma_widget_add(root, extra), 25, "повторный attach после отказа");
+	extra = test_label(window);
+	CHECK(extra != NULL, 25, "create после отказа роста");
+	CHECK(forma_widget_add(root, extra), 26, "attach после отказа роста");
 	kids[kid_count++] = extra;
-	CHECK(tree->nodes_capacity > capacity_before, 26, "ёмкость выросла");
-	CHECK(node_of(extra) != FORMA_NODE_INVALID, 27, "widget найден");
+	CHECK(tree->nodes_capacity > capacity_before, 27, "ёмкость выросла");
+	CHECK(node_of(extra) != FORMA_NODE_INVALID, 28, "widget найден");
 	code = check_invariants(window, kids, kid_count, "после восстановления");
 	free(kids);
 	forma_window_destroy(window);
@@ -427,14 +428,15 @@ static int test_attach_index_oom(void) {
 	int code = check_invariants(window, kids, kid_count, "заполненный index");
 	if (code) { free(kids); forma_window_destroy(window); return code; }
 
-	FormaWidget *extra = test_label(window);
-	CHECK(extra != NULL, 137, "create label");
-
+	/* A1: регистрация узла происходит при init виджета — проба OOM переехала
+	 * с attach на create: idmap_reserve упирается в рост index, отказ
+	 * атомарен, состояние дерева не меняется. */
 	g_index_calls = 0;
 	g_alloc_calls = 0;
 	forma_idmap_alloc_hook = index_alloc_fail;
 
-	CHECK(!forma_widget_add(root, extra), 138, "attach должен отказать");
+	FormaWidget *extra = test_label(window);
+	CHECK(extra == NULL, 138, "create под отказом index должен отказать");
 	CHECK(g_index_calls == 1, 139, "ровно одна попытка аллокации index");
 	CHECK(g_alloc_calls == 0, 140, "векторы дерева не тронуты");
 	CHECK(tree->nodes == nodes_before, 141, "storage узлов не изменился");
@@ -444,15 +446,11 @@ static int test_attach_index_oom(void) {
 	CHECK(tree->count == live_before, 145, "число узлов не изменилось");
 	CHECK(tree->index.slots == slots_before, 146, "блок index не заменён");
 	CHECK(tree->index.capacity == index_capacity_before, 147, "ёмкость index не изменилась");
-	CHECK(node_of(extra) == FORMA_NODE_INVALID, 148, "отказавший widget не в дереве");
 
 	forma_idmap_alloc_hook = NULL;
 	hook_reset();
 	code = check_invariants(window, kids, kid_count, "после отказа index");
 	if (code) { free(kids); forma_window_destroy(window); return code; }
-
-	/* Widget по-прежнему принадлежит caller и удаляется обычным путём. */
-	CHECK(forma_widget_destroy(extra), 149, "уничтожение неприкреплённого widget");
 
 	FormaWidget *again = test_label(window);
 	CHECK(again != NULL, 150, "create label после отказа");

@@ -3,6 +3,7 @@
 #include <stdatomic.h>
 
 #include "core/forma_internal.h"
+#include "core/diag/forma_diag_internal.h"
 #include "core/object/forma_object_internal.h"
 #include "platform/platform.h"
 
@@ -75,6 +76,10 @@ bool forma_runtime_start(FormaWindow *window) {
 	}
 	runtime.root = window;
 	atomic_store(&runtime_owner_thread, owner);
+	/* Diagnostic Journal поднимается до публикации ACTIVE: к моменту, когда
+	 * публичный API пропускает вызовы, хранилище готово. Отказ инициализации
+	 * (OOM) не фатален: runtime продолжается, записи отклоняются с подсчётом. */
+	forma_diag_runtime_init();
 	atomic_store(&runtime_state, FORMA_RUNTIME_STATE_ACTIVE);
 	return true;
 }
@@ -92,6 +97,9 @@ void forma_runtime_stop(void) {
 	runtime.root = NULL;
 	atomic_store(&runtime_owner_thread, 0);
 	forma_platform_runtime_stop();
+	/* Journal освобождается после остановки platform backend: записи к этому
+	 * моменту невозможны (owner снят, guard отклоняет публичный API). */
+	forma_diag_runtime_shutdown();
 	atomic_store(&runtime_state, FORMA_RUNTIME_STATE_IDLE);
 }
 
@@ -107,9 +115,22 @@ bool forma_runtime_is_owner_thread(void) {
 	return owner != 0 && owner == (uintptr_t)forma_platform_current_thread_id();
 }
 
-#ifdef FORMA_THREAD_DIAG
 /*
- * Debug-диагностика wrong-thread вызова публичного UI API.
+ * true — runtime в состоянии ACTIVE (независимо от потока). Диагностике
+ * (forma_window_create) нужно различать «runtime уже активен» и «старт
+ * platform backend не удался»: оба возвращают false из forma_runtime_start.
+ */
+bool forma_runtime_is_active(void) {
+	return atomic_load(&runtime_state) == FORMA_RUNTIME_STATE_ACTIVE;
+}
+
+/*
+ * Отказ wrong-thread вызова публичного UI API: единая точка централизованного
+ * thread guard (FORMA_THREAD_REJECT). Всегда пишет ERROR WRONG_THREAD в
+ * Diagnostic Journal (запись попадает в курсор ВЫЗЫВАЮЩЕГО потока: per-thread
+ * семантика error_last сохраняется — UI-поток ошибку worker'а не видит);
+ * имя API в записях не хранится (записи без строк) — при FORMA_THREAD_DIAG
+ * оно дополнительно печатается в stderr.
  *
  * stderr fprintf потокобезопасен (блокировка потока внутри stdio), heap-аллокаций
  * нет, строка форматируется только на пути отказа (не hot path). Шторм гасится
@@ -118,14 +139,22 @@ bool forma_runtime_is_owner_thread(void) {
 void forma_runtime_report_wrong_thread(const char *api_name) {
 	static atomic_int reported = 0;
 	int previous = atomic_fetch_add(&reported, 1);
-	if (previous >= 32) return;
-	uintptr_t owner = atomic_load(&runtime_owner_thread);
-	fprintf(stderr, "FormaGUI: API '%s' rejected: caller thread %llu is not runtime owner %llu\n",
-		api_name,
-		(unsigned long long)forma_platform_current_thread_id(),
-		(unsigned long long)owner);
-}
+#ifdef FORMA_THREAD_DIAG
+	if (previous < 32) {
+		uintptr_t owner = atomic_load(&runtime_owner_thread);
+		fprintf(stderr, "FormaGUI: API '%s' rejected: caller thread %llu is not runtime owner %llu\n",
+			api_name,
+			(unsigned long long)forma_platform_current_thread_id(),
+			(unsigned long long)owner);
+	}
+#else
+	(void)api_name;
+	(void)previous;
 #endif
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_THREAD,
+		FORMA_DIAG_REASON_WRONG_THREAD,
+		(uint64_t)forma_platform_current_thread_id(), 0);
+}
 
 /*
  * Выдаёт следующий стабильный ObjectId.

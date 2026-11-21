@@ -344,10 +344,11 @@ static bool forma_recycler_try_complete_destroy(FormaRecycler *recycler) {
 		recycler->destroy_requested = false;
 		return true;
 	}
-	bool in_tree = forma_tree_find(&window->tree, forma_object_id(&widget->object)) != FORMA_NODE_INVALID;
-	if (!in_tree) {
-		/* forma_widget_destroy вне дерева освобождает память немедленно —
-		 * recycler после вызова не читается. */
+	/* A1: узел существует всегда; staged-верх (не в active topology)
+	 * освобождается немедленно через forma_widget_destroy — recycler после
+	 * вызова не читается; линкованный recycler удаляется через дерево. */
+	FormaNodeIndex node = forma_tree_find(&window->tree, forma_object_id(&widget->object));
+	if (!forma_tree_node_linked(&window->tree, node)) {
 		return forma_widget_destroy(widget);
 	}
 	recycler->destroy_requested = false;
@@ -726,7 +727,11 @@ static void forma_recycler_sync(FormaRecycler *recycler, uint64_t first, uint64_
 			(void)forma_widget_discard_unattached(root);
 			continue;
 		}
-		if (forma_tree_find(tree, forma_object_id(&root->object)) != FORMA_NODE_INVALID) continue;
+		/* A1: узел корня существует от create; пропускаются только корни,
+		 * уже линкованные в topology (self-attach). Staged-корень линкуется
+		 * attach'ем ниже. */
+		FormaNodeIndex root_node = forma_tree_find(tree, forma_object_id(&root->object));
+		if (forma_tree_node_linked(tree, root_node)) continue;
 		FormaNodeIndex node = forma_tree_attach(tree, root, viewport_node);
 		if (node == FORMA_NODE_INVALID) {
 			/* S05: forma_widget_destroy отказал бы в render-фазе и оставил
@@ -1601,6 +1606,9 @@ bool forma_recycler_destroy(FormaWidget *widget) {
 	}
 
 	FormaWindow *window = widget->window;
-	if (forma_tree_find(&window->tree, forma_object_id(&widget->object)) != FORMA_NODE_INVALID) return forma_widget_delete(widget);
+	/* A1: staged-верх уничтожается немедленно, линкованный recycler — через
+	 * forma_widget_delete (deferred-семантика дерева). */
+	FormaNodeIndex node = forma_tree_find(&window->tree, forma_object_id(&widget->object));
+	if (forma_tree_node_linked(&window->tree, node)) return forma_widget_delete(widget);
 	return forma_widget_destroy(widget);
 }

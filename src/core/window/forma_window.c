@@ -10,6 +10,7 @@
 #include "core/widgets/image/forma_image_internal.h"
 #include "core/components/recycler/forma_recycler_internal.h"
 #include "core/components/tooltip/forma_tooltip_internal.h"
+#include "core/diag/forma_diag_internal.h"
 #include "core/forma_internal.h"
 #include "core/scroll/forma_scroll_internal.h"
 #include "core/widgets/forma_nuklear_internal.h"
@@ -38,11 +39,15 @@ static void forma_window_destroy_remaining_widgets(FormaWindow *window) { while 
 
 /* T1: снятие очереди без выполнения — window уничтожается. D07: задачи,
  * владеющие userdata, освобождают его через dtor - тело задачи не
- * выполнится никогда. */
+ * выполнится никогда. Отброшенные задачи получают POST_TASK_DROPPED
+ * (STEP, FULL) с op-контекстом постановщика из узла; journal ещё активен —
+ * forma_runtime_stop выполняется позже в forma_window_cleanup. */
 static void forma_window_tasks_drop(FormaWindow *window) {
 	FormaWindowTask *task = window->task_head;
 	while (task) {
 		FormaWindowTask *next = task->next;
+		forma_diag_record(task->diag_op, task->diag_parent, FORMA_DIAG_KIND_STEP,
+			FORMA_DIAG_CAT_LIFECYCLE, FORMA_DIAG_REASON_POST_TASK_DROPPED, 0, 0);
 		if (task->dtor) task->dtor(task->userdata);
 		free(task);
 		task = next;
@@ -93,23 +98,77 @@ static void forma_window_cleanup(FormaWindow *window) {
 	free(window);
 }
 
+/* Точка входа runtime: единственный публичный вызов без FORMA_THREAD_REJECT.
+ * Op-контекст диагностики создаётся до impl и восстанавливается в
+ * единственной точке выхода — ранние возвраты impl гарантированно не
+ * оставляют ambient. */
+static FormaWindow *forma_window_create_impl(const FormaWindowConfig *config);
+
 FormaWindow *forma_window_create(const FormaWindowConfig *config) {
-	if (!forma_window_config_valid(config)) return NULL;
+	FormaDiagOpCtx saved_op = forma_diag_op_ctx();
+	(void)forma_diag_op_begin();
+	FormaWindow *window = forma_window_create_impl(config);
+	forma_diag_op_ctx_restore(saved_op);
+	return window;
+}
+
+static FormaWindow *forma_window_create_impl(const FormaWindowConfig *config) {
+	if (!forma_window_config_valid(config)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_WINDOW_CONFIG_INVALID, 0, 0);
+		return NULL;
+	}
 	FormaWindow *window = calloc(1, sizeof(*window));
-	if (!window) return NULL;
-	if (!forma_runtime_start(window)) { free(window); return NULL; }
+	if (!window) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_WINDOW_ALLOC_FAILED, 0, 0);
+		return NULL;
+	}
+	/* BEGIN пишется, когда журнал способен принять запись: на первом
+	 * запуске кольцо поднимается внутри forma_runtime_start, поэтому до
+	 * него BEGIN отклоняется (остаются курсоры ошибки); на ALREADY_ACTIVE
+	 * пути журнал уже жив и BEGIN предшествует терминальной ошибке. */
+	if (!forma_runtime_start(window)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_WINDOW_CREATE_BEGIN, 0, 0);
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			forma_runtime_is_active() ? FORMA_DIAG_REASON_WINDOW_RUNTIME_ALREADY_ACTIVE
+				: FORMA_DIAG_REASON_WINDOW_RUNTIME_START_FAILED, 0, 0);
+		free(window);
+		return NULL;
+	}
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_CAT_LIFECYCLE,
+		FORMA_DIAG_REASON_WINDOW_CREATE_BEGIN, 0, 0);
 	window->task_lock = forma_platform_lock_create();
-	if (!window->task_lock) { forma_runtime_stop(); free(window); return NULL; }
+	if (!window->task_lock) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_WINDOW_LOCK_FAILED, 0, 0);
+		forma_runtime_stop();
+		free(window);
+		return NULL;
+	}
 	forma_overlay_init(&window->overlays);
 	forma_event_core_init(&window->event_core);
 	forma_focus_init(&window->focus);
-	if (!forma_tree_init(&window->tree)) goto fail;
+	if (!forma_tree_init(&window->tree)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_WINDOW_TREE_INIT_FAILED, 0, 0);
+		goto fail;
+	}
 	window->root_color = forma_color_is_set(config->root_color) ? config->root_color : FORMA_WINDOW_DEFAULT_BACKGROUND;
 	window->platform = forma_platform_window_create(config);
-	if (!window->platform) goto fail;
+	if (!window->platform) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED, 0, 0);
+		goto fail;
+	}
 	window->open = true;
 	return window;
 fail:
+	/* SECONDARY до forma_window_cleanup: cleanup останавливает runtime и
+	 * journal — после него запись уже не принимается. */
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_SECONDARY, FORMA_DIAG_CAT_LIFECYCLE,
+		FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY, 0, 0);
 	forma_window_cleanup(window);
 	return NULL;
 }
@@ -356,13 +415,24 @@ void forma_window_invalidate(FormaWindow *window) {
 
 bool forma_window_post_with_dtor(FormaWindow *window, FormaWindowTaskFn task,
 	void (*dtor)(void *userdata), void *userdata) {
-	if (!window || !task || !window->task_lock) return false;
+	if (!window || !task || !window->task_lock) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_POST_SUBMIT_FAILED, 0, FORMA_DIAG_CAUSE_INVALID_ARGS);
+		return false;
+	}
 	FormaWindowTask *node = forma_window_task_alloc_hook ? forma_window_task_alloc_hook(sizeof(*node)) : malloc(sizeof(*node));
-	if (!node) return false;
+	if (!node) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_POST_SUBMIT_FAILED, 0, FORMA_DIAG_CAUSE_OOM);
+		return false;
+	}
 	node->fn = task;
 	node->dtor = dtor;
 	node->userdata = userdata;
 	node->next = NULL;
+	FormaDiagOpCtx diag_ctx = forma_diag_op_ctx();
+	node->diag_op = diag_ctx.op;
+	node->diag_parent = diag_ctx.parent;
 	forma_platform_lock_acquire(window->task_lock);
 	/* T2: destroy_pending пишется destroy() под тем же task_lock - проверка
 	 * под блокировкой синхронна с записью; пост в закрывающееся окно
@@ -370,12 +440,18 @@ bool forma_window_post_with_dtor(FormaWindow *window, FormaWindowTaskFn task,
 	if (window->destroy_pending) {
 		forma_platform_lock_release(window->task_lock);
 		free(node);
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_POST_SUBMIT_FAILED, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
 		return false;
 	}
 	if (window->task_tail) window->task_tail->next = node;
 	else window->task_head = node;
 	window->task_tail = node;
 	forma_platform_lock_release(window->task_lock);
+	/* POST_SUBMITTED: ambient-контекст постановщика (op_id == 0 разрешает
+	 * op/parent через per-thread состояние) — тот же, что сохранён в узле. */
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_CAT_LIFECYCLE,
+		FORMA_DIAG_REASON_POST_SUBMITTED, 0, 0);
 	/* E1: пробуждение блокирующего wait_event; push из worker-потока
 	 * потокобезопасен. Отказ push не теряет задачу: wait_event проверяет
 	 * очередь перед ожиданием. */
@@ -411,10 +487,25 @@ static void forma_window_flush_tasks(FormaWindow *window) {
 		FormaWindowTask *next = task->next;
 		if (window->destroy_pending) {
 			/* D07: отменённая задача освобождает userdata через dtor. */
+			forma_diag_record(task->diag_op, task->diag_parent, FORMA_DIAG_KIND_STEP,
+				FORMA_DIAG_CAT_LIFECYCLE, FORMA_DIAG_REASON_POST_TASK_DROPPED, 0, 0);
 			if (task->dtor) task->dtor(task->userdata);
 			free(task);
 		} else {
+			/* Корреляция post: дочерняя операция UI-потока с parent = op
+			 * постановщика (форма 2.3: POST_SUBMITTED op=120 →
+			 * POST_EXECUTION_BEGIN op=121 parent=120). Записи BEGIN/END
+			 * используют явные op/parent — корреляция не зависит от того,
+			 * удалось ли установить ambient; внутри callback'а ambient-записи
+			 * наследуют дочернюю op (вложенные post вплетаются в цепочку). */
+			FormaDiagOpCtx saved = forma_diag_op_ctx();
+			uint64_t op = forma_diag_op_begin_child(task->diag_op);
+			forma_diag_record(op, task->diag_op, FORMA_DIAG_KIND_STEP,
+				FORMA_DIAG_CAT_LIFECYCLE, FORMA_DIAG_REASON_POST_EXECUTION_BEGIN, 0, 0);
 			task->fn(window, task->userdata);
+			forma_diag_record(op, task->diag_op, FORMA_DIAG_KIND_STEP,
+				FORMA_DIAG_CAT_LIFECYCLE, FORMA_DIAG_REASON_POST_EXECUTION_END, 0, 0);
+			forma_diag_op_ctx_restore(saved);
 			free(task);
 		}
 		task = next;
@@ -492,8 +583,12 @@ bool forma_window_set_root(FormaWindow *window, FormaWidget *root) {
 		if (root->window != window) return false;
 		if (!forma_widget_has_capability(root, FORMA_WIDGET_CAP_LAYOUT_ROOT)) return false;
 
+		/* A1: узел root существует от init; новым корнем может стать только
+		 * staged-верх (unlinked). Виджет из активной topology отклоняется —
+		 * как и «уже в дереве» по старой семантике. */
 		FormaObjectId id = forma_object_id(&root->object);
-		if (!id || forma_tree_find(tree, id) != FORMA_NODE_INVALID) return false;
+		FormaNodeIndex node = id ? forma_tree_find(tree, id) : FORMA_NODE_INVALID;
+		if (node == FORMA_NODE_INVALID || forma_tree_node_linked(tree, node)) return false;
 	}
 
 	FormaObjectId old_id = window->root_id;

@@ -1265,6 +1265,70 @@ void forma_platform_lock_release(FormaPlatformLock *lock) {
 	if (lock) SDL_UnlockMutex(lock->mutex);
 }
 
+/* Диагностика: per-thread слот. Windows — FLS (деструктор срабатывает на
+ * любом потоке процесса); POSIX — pthread-key. Слот кодируется как index+1,
+ * чтобы 0 оставался маркером ошибки (FlsAlloc может вернуть индекс 0). */
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+FormaPlatformTlsSlot forma_platform_tls_alloc(FormaPlatformTlsDtor dtor) {
+	DWORD index = FlsAlloc((PFLS_CALLBACK_FUNCTION)dtor);
+	if (index == FLS_OUT_OF_INDEXES) return 0;
+	return (FormaPlatformTlsSlot)index + 1;
+}
+
+void *forma_platform_tls_get(FormaPlatformTlsSlot slot) {
+	if (!slot) return NULL;
+	return FlsGetValue((DWORD)(slot - 1));
+}
+
+bool forma_platform_tls_set(FormaPlatformTlsSlot slot, void *value) {
+	if (!slot) return false;
+	return FlsSetValue((DWORD)(slot - 1), value) != 0;
+}
+#else
+#include <pthread.h>
+
+static pthread_mutex_t tls_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_key_t *tls_keys;
+static size_t tls_key_count;
+static size_t tls_key_capacity;
+
+FormaPlatformTlsSlot forma_platform_tls_alloc(FormaPlatformTlsDtor dtor) {
+	pthread_mutex_lock(&tls_mutex);
+	if (tls_key_count == tls_key_capacity) {
+		size_t new_capacity = tls_key_capacity ? tls_key_capacity * 2 : 8;
+		pthread_key_t *grown = realloc(tls_keys, new_capacity * sizeof(*grown));
+		if (!grown) {
+			pthread_mutex_unlock(&tls_mutex);
+			return 0;
+		}
+		tls_keys = grown;
+		tls_key_capacity = new_capacity;
+	}
+	size_t index = tls_key_count;
+	if (pthread_key_create(&tls_keys[index], dtor) != 0) {
+		pthread_mutex_unlock(&tls_mutex);
+		return 0;
+	}
+	tls_key_count++;
+	pthread_mutex_unlock(&tls_mutex);
+	return index + 1;
+}
+
+void *forma_platform_tls_get(FormaPlatformTlsSlot slot) {
+	if (!slot || slot > tls_key_count) return NULL;
+	return pthread_getspecific(tls_keys[slot - 1]);
+}
+
+bool forma_platform_tls_set(FormaPlatformTlsSlot slot, void *value) {
+	if (!slot || slot > tls_key_count) return false;
+	return pthread_setspecific(tls_keys[slot - 1], value) == 0;
+}
+#endif
+
 void forma_platform_frame_end(FormaPlatformWindow *window) {
 	if (!window || !window->nk || !forma_platform_make_context_current(window)) return;
 

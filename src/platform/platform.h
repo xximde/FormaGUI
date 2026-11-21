@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include <forma/forma_window.h>
 #include <forma/forma_font.h>
@@ -135,6 +136,21 @@ FormaPlatformLock *forma_platform_lock_create(void);
 void forma_platform_lock_destroy(FormaPlatformLock *lock);
 void forma_platform_lock_acquire(FormaPlatformLock *lock);
 void forma_platform_lock_release(FormaPlatformLock *lock);
+
+/*
+ * Диагностика: per-thread слот с деструктором. На Windows это FLS
+ * (деструктор вызывается и на не-SDL потоках; _Thread_local на MinGW
+ * раскрывается в emutls, где контракт очистки не реализуем), на POSIX —
+ * pthread-key. Слот глобален по процессу; value устанавливается отдельно
+ * на каждом потоке. Слоты не освобождаются до конца процесса: их
+ * количество ограничено платформой (Windows FLS: 128), аллокация
+ * возвращает 0 только при исчерпании/ошибке.
+ */
+typedef void (*FormaPlatformTlsDtor)(void *value);
+typedef uintptr_t FormaPlatformTlsSlot; /* 0 — ошибка аллокации */
+FormaPlatformTlsSlot forma_platform_tls_alloc(FormaPlatformTlsDtor dtor);
+void *forma_platform_tls_get(FormaPlatformTlsSlot slot);
+bool forma_platform_tls_set(FormaPlatformTlsSlot slot, void *value);
 
 /*
  * Загружает image resource и создаёт backend texture.

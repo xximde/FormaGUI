@@ -12,12 +12,28 @@ typedef uint32_t FormaNodeIndex;
 
 #define FORMA_NODE_INVALID ((FormaNodeIndex)0)
 
+/*
+ * A1 (трёх-осевая модель): node существует с момента инициализации виджета
+ * и живёт ровно столько же. Топология выражается тремя независимыми осями:
+ *
+ *   - P: parent/first_child/next_sibling — принадлежность sibling chain;
+ *   - L: linked — членство в sibling chain (false = staged-верх: node
+ *     существует, но ни в одной chain не состоит, включая root forest);
+ *   - V: detached — visibility-флаг, осмыслен только при linked == true.
+ *
+ * Активная топология = поддеревья, достижимые из root forest (linked-цепочка
+ * от леса). Staged-деревья (linked == false у верха) не участвуют в render,
+ * hit-test и routing: traversal начинается с first_child forest, а
+ * forma_tree_is_visible отвергает unlinked узлы. Это отдельное понятие от
+ * visibility-detach (V-ось).
+ */
 typedef struct {
 	FormaNodeIndex parent;
 	FormaNodeIndex first_child;
 	FormaNodeIndex last_child;
 	FormaNodeIndex next_sibling;
 	FormaWidget *widget;
+	bool linked;
 	bool detached;
 } FormaTreeNode;
 
@@ -41,6 +57,11 @@ typedef struct {
 	FormaTreeMutationType type;
 	bool detached;
 	FormaObjectId parent_id;
+	/* Ambient-контекст постановщика, снятый в момент queue (diag.h op_id);
+	 * commit пишет записи с явными op/parent — одна корреляция на всю
+	 * мутацию независимо от глубины scope вложенности. */
+	uint64_t diag_op;
+	uint64_t diag_parent;
 } FormaTreeMutation;
 
 typedef FormaVisitResult (*FormaTreeEnterFn)(FormaWidget *widget, void *userdata);
@@ -145,6 +166,30 @@ extern void *(*forma_tree_alloc_hook)(void *ptr, size_t size);
 bool forma_tree_init(FormaTree *tree);
 void forma_tree_destroy(FormaTree *tree);
 
+/*
+ * A1: регистрирует живой виджет в дереве при forma_widget_init — узел
+ * создаётся unlinked (staged-верх), topology не изменяется. Отказ (OOM
+ * резерва index либо вектора nodes) оставляет дерево неизменным.
+ * Виджет обязан иметь валидный ObjectId (после forma_object_init).
+ */
+bool forma_tree_register_widget(FormaTree *tree, FormaWidget *widget, FormaNodeIndex *out_node);
+
+/*
+ * A1: освобождает узел при уничтожении виджета. Если узел линкован —
+ * вынимается из sibling chain; дети становятся самостоятельными staged-верхами
+ * (unlinked, parent = INVALID), память узла и запись index освобождаются.
+ * Для невалидного узла (уже освобождён пути remove_subtree/sweep) — no-op.
+ */
+void forma_tree_release_node(FormaTree *tree, FormaNodeIndex node);
+
+/*
+ * A1: линкует готовый staged-верх виджета в topology под parent
+ * (FORMA_NODE_INVALID - root forest). Узел уже существует, поэтому attach
+ * не аллоцирует. Subtree линкуется одним узлом: потомки уже состоят в
+ * chain под ним и не пересоздаются. ObjectId, NodeIndex и указатель виджета
+ * сохраняются. Отказ (уже линкован, невалидный parent, превышение глубины
+ * поддерева) оставляет topology неизменной.
+ */
 FormaNodeIndex forma_tree_attach(FormaTree *tree, FormaWidget *widget, FormaNodeIndex parent);
 
 /*
@@ -171,11 +216,21 @@ bool forma_tree_is_detached(const FormaTree *tree, FormaNodeIndex node);
 /*
  * Проверяет фактическую видимость node.
  *
- * Node видим только если ни он сам, ни один из его ancestors не detached.
- * Эта проверка предназначена в том числе для layout-кода, который может
- * перечислять topology напрямую вне обычного depth-first traversal.
+ * Node видим только если он линкован в active topology (linked == true у
+ * него самого и всех его ancestors) и ни он сам, ни один из ancestors не
+ * detached. Staged-узлы (вне active topology) невидимы. Эта проверка
+ * предназначена в том числе для layout-кода, который может перечислять
+ * topology напрямую вне обычного depth-first traversal.
  */
 bool forma_tree_is_visible(const FormaTree *tree, FormaNodeIndex node);
+
+/*
+ * A1: запросы оси L. node_linked — членство узла в sibling chain;
+ * node_active — достижимость из root forest (linked-цепочка до верха).
+ * Для невалидного узла обе возвращают false.
+ */
+bool forma_tree_node_linked(const FormaTree *tree, FormaNodeIndex node);
+bool forma_tree_node_active(const FormaTree *tree, FormaNodeIndex node);
 
 bool forma_tree_remove(FormaTree *tree, FormaNodeIndex node);
 FormaNodeIndex forma_tree_find(const FormaTree *tree, FormaObjectId id);

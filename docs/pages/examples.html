@@ -15,8 +15,9 @@ FormaWidget *make_form(FormaWindow *window) {
     ));
     if (!column) return NULL;
 
-    /* Box обязан оказаться в дереве до присоединения детей: forma_widget_add
-       требует родителя, который уже attached (forma_widget.c:259-260). */
+    /* Дети можно добавлять и до подключения: forma_widget_add разрешает
+       строить поддерево под staged-верхом (forma_widget.c:372-384).
+       Здесь корень подключается сразу, чтобы дальше работать с готовым деревом. */
     if (!forma_window_set_root(window, column)) { forma_widget_destroy(column); return NULL; }
 
     /* Заголовок: обе оси AUTO — размер равен ширине текста и высоте строки. */
@@ -144,7 +145,7 @@ bool build_layout(FormaWindow *window) {
     }
     return true;
 }</code></pre>
-            <p>Порядок вызовов здесь важен: <code>forma_widget_add(column, row)</code> допустим только когда <code>column</code> уже в дереве, то есть после <code>forma_window_set_root</code>.</p>
+            <p>Порядок вызовов здесь показан традиционный: с R2 поддерево можно собирать и до подключения — add под staged-верх разрешён (<code>forma_widget.c:372-384</code>); в примере <code>column</code> подключается первым, чтобы пример читался сверху вниз.</p>
 
             <h2 id="scrollable-box">Прокручиваемый контейнер</h2>
             <p>Прокрутка включается полем <code>scrollable</code> у Box и Float. Чтобы вертикальная полоса появилась, контейнер должен иметь конечную высоту: у AUTO-контейнера вместо прокрутки вырастет собственный размер.</p>

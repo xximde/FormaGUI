@@ -572,6 +572,7 @@ MODULE_GROUPS = (
     ("Widgets, layout-контейнеры и шрифты", ("src/core/widgets", "src/core/layouts", "src/core/resources"), ()),
     ("Components: RecyclerView и Popup", ("src/core/components",), ()),
     ("Declarative UI", ("src/core/ui",), ()),
+    ("Диагностика: журнал и error-cursor", ("src/core/diag",), ()),
     ("Tree, Window, Object, Runtime, Screen, Overlay",
      ("src/core/tree", "src/core/window", "src/core/object", "src/core/screen", "src/core/overlay"),
      ("src/core/forma.c", "src/core/forma_version.c")),

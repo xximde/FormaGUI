@@ -107,8 +107,15 @@ FORMA_API bool forma_widget_delete(FormaWidget *widget);
 /*
  * Уничтожает unattached widget.
  *
- * Для attached widget возвращает false, поскольку его destruction должен
- * проходить через FormaTree.
+ * Для attached (active — достижимого из root forest) widget возвращает false,
+ * поскольку его destruction должен проходить через FormaTree.
+ *
+ * Во время активного frame (render/traversal) и активной декларативной
+ * сессии (forma_ui_build/forma_ui_add/forma_ui_popup, включая component-
+ * колбэки) уничтожение отклоняется: защищённая операция удерживает сырые
+ * указатели на виджеты, а отложенного nonrecursive-освобождения у дерева
+ * нет. Повторный запрос после завершения операции штатен. Отказ попадает
+ * в диагностический журнал (WIDGET_DESTROY_FAILED/LIFECYCLE).
  */
 FORMA_API bool forma_widget_destroy(FormaWidget *widget);
 
