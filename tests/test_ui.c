@@ -845,10 +845,13 @@ static int test_staged_destroy_promotes_children(void) {
 
 	FormaNodeIndex parent_node = forma_tree_find(&window->tree, forma_object_id(&parent->object));
 	FormaNodeIndex a_node = forma_tree_find(&window->tree, forma_object_id(&child_a->object));
+	/* ObjectId захватывается до destroy: после free widget'а читать
+	 * forma_object_id(&parent->object) нельзя (UAF). */
+	FormaObjectId parent_id = forma_object_id(&parent->object);
 	CHECK(forma_tree_parent(&window->tree, a_node) == parent_node, 394, "children linked under staged parent");
 
 	CHECK(forma_widget_destroy(parent), 395, "staged destroy вне сессии");
-	CHECK(forma_tree_find(&window->tree, forma_object_id(&parent->object)) == FORMA_NODE_INVALID,
+	CHECK(forma_tree_find(&window->tree, parent_id) == FORMA_NODE_INVALID,
 		396, "parent node released");
 	CHECK(forma_tree_find(&window->tree, forma_object_id(&child_a->object)) != FORMA_NODE_INVALID &&
 		forma_tree_find(&window->tree, forma_object_id(&child_b->object)) != FORMA_NODE_INVALID,

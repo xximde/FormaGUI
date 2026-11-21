@@ -59,16 +59,121 @@ static float forma_recycler_default_height(const FormaRecycler *recycler) {
 	return value;
 }
 
+/* Тестовый хук OOM-инъекции (форма_tree_alloc_hook прецедент): NULL — realloc;
+ * реализация сохраняет исходный блок при отказе. */
+void *(*forma_recycler_alloc_hook)(void *ptr, size_t size) = NULL;
+
+static void *forma_recycler_realloc(void *ptr, size_t bytes) {
+	if (forma_recycler_alloc_hook) return forma_recycler_alloc_hook(ptr, bytes);
+	return realloc(ptr, bytes);
+}
+
+/* Двоичный поиск override'а записи index; NULL — override'а нет. */
+static const FormaRecyclerOverride *forma_recycler_override_find(const FormaRecycler *recycler, uint64_t index) {
+	uint64_t low = 0;
+	uint64_t high = recycler->override_count;
+	while (low < high) {
+		uint64_t mid = low + (high - low) / 2;
+		if (recycler->overrides[mid].index < index) low = mid + 1;
+		else high = mid;
+	}
+	if (low < recycler->override_count && recycler->overrides[low].index == index)
+		return &recycler->overrides[low];
+	return NULL;
+}
+
+/* Резерв массива override'ов под entries записей. */
+static bool forma_recycler_override_reserve(FormaRecycler *recycler, uint64_t entries) {
+	if (entries == 0 || entries == UINT64_MAX) return false;
+	if (recycler->overrides && entries <= recycler->override_capacity) return true;
+
+	size_t bytes = (size_t)entries * sizeof(FormaRecyclerOverride);
+	if (bytes / sizeof(FormaRecyclerOverride) != entries) return false;
+
+	FormaRecyclerOverride *grown = forma_recycler_realloc(recycler->overrides, bytes);
+	if (!grown) return false;
+	recycler->overrides = grown;
+	recycler->override_capacity = entries;
+	return true;
+}
+
+/* Вставка/обновление override'а; ёмкость зарезервирована заранее, отказов
+ * выделения внутри нет. */
+static void forma_recycler_override_put(FormaRecycler *recycler, uint64_t index, double height) {
+	uint64_t low = 0;
+	uint64_t high = recycler->override_count;
+	while (low < high) {
+		uint64_t mid = low + (high - low) / 2;
+		if (recycler->overrides[mid].index < index) low = mid + 1;
+		else high = mid;
+	}
+	if (low < recycler->override_count && recycler->overrides[low].index == index) {
+		recycler->overrides[low].height = height;
+		return;
+	}
+	memmove(recycler->overrides + low + 1, recycler->overrides + low,
+		(size_t)(recycler->override_count - low) * sizeof *recycler->overrides);
+	recycler->overrides[low].index = index;
+	recycler->overrides[low].height = height;
+	recycler->override_count++;
+}
+
+/* Высоты записей >= from сдвигаются на delta (содержимое записей переехало
+ * при notify_inserted/notify_removed — override следует за записью).
+ * Предусловие при delta < 0: override'ы диапазона [from+delta, from) уже
+ * удалены (forma_recycler_override_drop_range) — иначе сортировка нарушилась
+ * бы на границе сдвига. */
+static void forma_recycler_override_shift(FormaRecycler *recycler, uint64_t from, int64_t delta) {
+	for (uint64_t i = 0; i < recycler->override_count; i++) {
+		if (recycler->overrides[i].index >= from)
+			recycler->overrides[i].index = (uint64_t)((int64_t)recycler->overrides[i].index + delta);
+	}
+}
+
+/* Удаляет override'ы записей [from, to). */
+static void forma_recycler_override_drop_range(FormaRecycler *recycler, uint64_t from, uint64_t to) {
+	uint64_t low = 0;
+	uint64_t high = recycler->override_count;
+	while (low < high) {
+		uint64_t mid = low + (high - low) / 2;
+		if (recycler->overrides[mid].index < from) low = mid + 1;
+		else high = mid;
+	}
+	uint64_t start = low;
+	uint64_t end = start;
+	while (end < recycler->override_count && recycler->overrides[end].index < to) end++;
+	if (end == start) return;
+	memmove(recycler->overrides + start, recycler->overrides + end,
+		(size_t)(recycler->override_count - end) * sizeof *recycler->overrides);
+	recycler->override_count -= end - start;
+}
+
+/* Удаляет override'ы записей >= from (усечение set_count). */
+static void forma_recycler_override_drop_ge(FormaRecycler *recycler, uint64_t from) {
+	uint64_t low = 0;
+	uint64_t high = recycler->override_count;
+	while (low < high) {
+		uint64_t mid = low + (high - low) / 2;
+		if (recycler->overrides[mid].index < from) low = mid + 1;
+		else high = mid;
+	}
+	recycler->override_count = low;
+}
+
 /* Запрос уничтожения из колбэка: определения ниже, prefix-циклы объявлены
  * раньше (определение после begin_mutation). */
 static bool forma_recycler_gone(const FormaRecycler *recycler, FormaNodeIndex self);
+static FormaNodeIndex forma_recycler_self_index(const FormaRecycler *recycler);
 static bool forma_recycler_gone_prefix(const FormaRecycler *recycler, FormaNodeIndex self, uint32_t *deletes_snap);
 static bool forma_recycler_try_complete_destroy(FormaRecycler *recycler);
 
-/* Высота записи: height_fn, а для NaN/отрицательных/бесконечных значений —
- * default_item_height (недопустимый default — 0). Без height_fn все записи
- * имеют default_item_height. */
+/* Высота записи: явный override (forma_recycler_item_set_height), затем
+ * height_fn, а для NaN/отрицательных/бесконечных значений —
+ * default_item_height (недопустимый default — 0). Без height_fn и override
+ * все записи имеют default_item_height. */
 static float forma_recycler_height_of(const FormaRecycler *recycler, uint64_t index) {
+	const FormaRecyclerOverride *override = forma_recycler_override_find(recycler, index);
+	if (override) return (float)override->height;
 	if (!recycler->height_fn) return forma_recycler_default_height(recycler);
 	float height = recycler->height_fn(index, recycler->height_userdata);
 	if (!isfinite(height) || height < 0.0f) height = forma_recycler_default_height(recycler);
@@ -77,13 +182,15 @@ static float forma_recycler_height_of(const FormaRecycler *recycler, uint64_t in
 }
 
 /*
- * P05: без height_fn все записи имеют одну высоту — метаданные считаются
- * арифметически, prefix-массив не создаётся (у 1M записей это ~8 MB double
- * и O(N) на каждую мутацию счётчика). top/bottom — единые источники
- * геометрии записи; double сохраняет R05-точность на больших индексах.
+ * P05: без height_fn и явных override'ов все записи имеют одну высоту —
+ * метаданные считаются арифметически, prefix-массив не создаётся (у 1M
+ * записей это ~8 MB double и O(N) на каждую мутацию счётчика). Первый
+ * override материализует prefix+heights (см. forma_recycler_item_store).
+ * top/bottom — единые источники геометрии записи; double сохраняет
+ * R05-точность на больших индексах.
  */
 static bool forma_recycler_uniform_height(const FormaRecycler *recycler) {
-	return recycler->height_fn == NULL;
+	return recycler->height_fn == NULL && recycler->override_count == 0;
 }
 
 static double forma_recycler_uniform_h(const FormaRecycler *recycler) {
@@ -113,7 +220,7 @@ static bool forma_recycler_prefix_reserve(FormaRecycler *recycler, uint64_t entr
 	size_t bytes = (size_t)entries * sizeof(double);
 	if (bytes / sizeof(double) != entries) return false;
 
-	double *grown = realloc(recycler->prefix, bytes);
+	double *grown = forma_recycler_realloc(recycler->prefix, bytes);
 	if (!grown) return false;
 	recycler->prefix = grown;
 	recycler->prefix_capacity = entries;
@@ -128,18 +235,22 @@ static bool forma_recycler_heights_reserve(FormaRecycler *recycler, uint64_t ent
 	size_t bytes = (size_t)entries * sizeof(double);
 	if (bytes / sizeof(double) != entries) return false;
 
-	double *grown = realloc(recycler->heights, bytes);
+	double *grown = forma_recycler_realloc(recycler->heights, bytes);
 	if (!grown) return false;
 	recycler->heights = grown;
 	recycler->heights_capacity = entries;
 	return true;
 }
 
-/* OPT-03: heights-кэш соответствует текущим height_fn/height_userdata.
- * Смена fn/userdata (forma_recycler_set) инвалидирует кэш целиком. */
+/* OPT-03: heights-кэш соответствует текущим height_fn/height_userdata и
+ * default_item_height на момент заполнения. Смена fn/userdata (forma_recycler_set)
+ * либо default инвалидирует кэш целиком: при активной fn fallback-высоты
+ * зависят от default, при fn == NULL heights_fill в forma_recycler_set
+ * перечитывает кэш по новому default. */
 static bool forma_recycler_heights_valid(const FormaRecycler *recycler) {
 	return recycler->heights_fn == recycler->height_fn &&
-		recycler->heights_userdata == recycler->height_userdata;
+		recycler->heights_userdata == recycler->height_userdata &&
+		recycler->heights_default == forma_recycler_default_height(recycler);
 }
 
 /* OPT-03: арифметика префикса из heights-кэша, без вызовов height_fn.
@@ -169,6 +280,7 @@ static bool forma_recycler_heights_fill(FormaRecycler *recycler, uint64_t from, 
 	}
 	recycler->heights_fn = recycler->height_fn;
 	recycler->heights_userdata = recycler->height_userdata;
+	recycler->heights_default = forma_recycler_default_height(recycler);
 	return true;
 }
 
@@ -201,6 +313,7 @@ static bool forma_recycler_prefix_rebuild(FormaRecycler *recycler) {
 	if (cache) {
 		recycler->heights_fn = recycler->height_fn;
 		recycler->heights_userdata = recycler->height_userdata;
+		recycler->heights_default = forma_recycler_default_height(recycler);
 	}
 	return true;
 }
@@ -301,7 +414,7 @@ static bool forma_recycler_sync_scratch_reserve(FormaRecycler *recycler, size_t 
 	size_t bytes = entries * sizeof(uint32_t);
 	if (bytes / sizeof(uint32_t) != entries) return false;
 
-	uint32_t *grown = realloc(recycler->sync_scratch, bytes);
+	uint32_t *grown = forma_recycler_realloc(recycler->sync_scratch, bytes);
 	if (!grown) return false;
 	recycler->sync_scratch = grown;
 	recycler->sync_scratch_capacity = (uint32_t)entries;
@@ -359,10 +472,40 @@ static bool forma_recycler_try_complete_destroy(FormaRecycler *recycler) {
 	return false;
 }
 
-/* Выход из области мутации. Отложенный destroy_requested (запрос уничтожения
- * из колбэка) выполняется здесь: все обращения к recycler в мутаторе уже
- * завершились. */
+/* Выход из области мутации. Отложенная геометрия setter'а высоты (вызов
+ * forma_recycler_item_set_height из bind/height_fn внутри активной мутации)
+ * выполняется здесь ДО снятия in_mutation: height_fn внутри
+ * prefix_rebuild_from по-прежнему защищён S03-протоколом. Остаточный
+ * pending (setter из height_fn внутри самого применения) погашается
+ * end_mutation'ом следующей операции — sync выполняет begin/end_mutation
+ * каждый кадр, поэтому геометрия не зависает. Отложенный destroy_requested
+ * (запрос уничтожения из колбэка) выполняется после flush: все обращения к
+ * recycler в мутаторе и в flush уже завершились. */
+static void forma_recycler_reposition_from(FormaRecycler *recycler, uint64_t from);
+static void forma_recycler_sync_spacer(FormaRecycler *recycler);
+
+static void forma_recycler_item_height_flush(FormaRecycler *recycler) {
+	uint64_t index = recycler->pending_item_height_index;
+	recycler->pending_item_height = false;
+	if (index >= recycler->item_count) return;
+	if (forma_recycler_gone(recycler, forma_recycler_self_index(recycler))) return;
+	/* heights-кэш уже несёт override'ы (write-through в setter'е); suffix
+	 * префикса пересчитывается арифметикой кэша, при невалидном кэше —
+	 * перечитывается через height_of (override > height_fn > default).
+	 * Условие не привязано к height_fn: после сброса fn в NULL кэш
+	 * остаётся невалидным (heights_fn прежний), и расчёт из кэша дал бы
+	 * высоты уже удалённой fn. */
+	if (!forma_recycler_heights_valid(recycler)) {
+		if (!forma_recycler_prefix_rebuild_from(recycler, index)) return;
+	} else {
+		forma_recycler_prefix_from_cache(recycler, index);
+	}
+	forma_recycler_reposition_from(recycler, index);
+	forma_recycler_sync_spacer(recycler);
+}
+
 static void forma_recycler_end_mutation(FormaRecycler *recycler) {
+	if (recycler->pending_item_height) forma_recycler_item_height_flush(recycler);
 	recycler->in_mutation = false;
 	if (recycler->destroy_requested) (void)forma_recycler_try_complete_destroy(recycler);
 }
@@ -464,7 +607,9 @@ static void forma_recycler_unbind_instance(FormaRecycler *recycler, FormaRecycle
 	const FormaRecyclerTemplate *template_ = forma_recycler_template_lookup(recycler, template_id);
 	FormaWidget *root = forma_recycler_instance_resolve(recycler, instance);
 	if (template_ && template_->unbind && root) {
+		recycler->in_unbind = true;
 		template_->unbind(root, index, template_->userdata);
+		recycler->in_unbind = false;
 		/* unbind — пользовательский колбэк: мог удалить корень экземпляра
 		 * (публичный forma_widget_delete — отложенный, но commit мог пройти
 		 * между кадрами) или перестроить пул. Живость перечитывается по id. */
@@ -502,7 +647,9 @@ static void forma_recycler_rebind_instance(FormaRecycler *recycler, FormaRecycle
 	if (!template_ || !root) return;
 	if (forma_recycler_gone(recycler, forma_recycler_self_index(recycler))) return;
 
+	recycler->in_unbind = true;
 	if (template_->unbind) template_->unbind(root, index, template_->userdata);
+	recycler->in_unbind = false;
 	/* destroy-запрос из unbind прекращает перезапуск колбэков: bind после
 	 * принятого запроса не выполняется. */
 	if (forma_recycler_gone(recycler, forma_recycler_self_index(recycler))) return;
@@ -929,6 +1076,7 @@ static void forma_recycler_destroy_widget(FormaWidget *widget) {
 	free(recycler->instances);
 	free(recycler->prefix);
 	free(recycler->heights);
+	free(recycler->overrides);
 	free(recycler->sync_scratch);
 	free(recycler);
 }
@@ -1162,6 +1310,13 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 	 * пропускает. */
 	if (!recycler->height_fn && config->default_item_height.set &&
 		forma_recycler_uniform_h(recycler) != (double)uniform_default_before) {
+		if (recycler->override_count > 0) {
+			/* Массивный режим (материализован item_set_height): heights
+			 * перечитываются — override-высоты сохраняются через map,
+			 * остальные получают новый default. */
+			if (forma_recycler_heights_fill(recycler, 0, recycler->item_count))
+				forma_recycler_prefix_from_cache(recycler, 0);
+		}
 		forma_recycler_reposition_from(recycler, 0);
 		forma_recycler_sync_spacer(recycler);
 	}
@@ -1215,8 +1370,9 @@ bool forma_recycler_set_count(FormaWidget *widget, uint64_t count) {
 		forma_tree_mutation_scope_end(tree);
 		return false;
 	}
-	/* P05: uniform-список (height_fn == NULL) обходится без prefix-массива. */
-	if (recycler->height_fn) {
+	/* P05: uniform-список (height_fn == NULL, override'ов нет) обходится без
+	 * prefix-массива. */
+	if (recycler->height_fn || recycler->override_count > 0) {
 		if (!forma_recycler_prefix_reserve(recycler, count + 1) ||
 			(forma_recycler_heights_valid(recycler) && count > recycler->item_count &&
 				!forma_recycler_heights_reserve(recycler, count))) {
@@ -1228,13 +1384,15 @@ bool forma_recycler_set_count(FormaWidget *widget, uint64_t count) {
 
 	uint64_t old_count = recycler->item_count;
 	recycler->item_count = count;
+	/* Override'ы усечённых записей умирают вместе с записями. */
+	forma_recycler_override_drop_ge(recycler, count);
 	/* Прерванная перестройка (destroy-запрос из height_fn): неполный prefix
 	 * не читается, новые unbind-колбэки не запускаются.
 	 * OPT-03: при валидном heights-кэше рост перечитывает только новые
 	 * записи, усечение/равенство не вызывает height_fn вовсе — высоты
 	 * существующих индексов не меняются (set_count GEOMETRY-ONLY). */
 	bool geometry_ok = false;
-	if (recycler->height_fn) {
+	if (recycler->height_fn || recycler->override_count > 0) {
 		if (forma_recycler_heights_valid(recycler) && count > old_count) {
 			geometry_ok = forma_recycler_heights_fill(recycler, old_count, count);
 			if (geometry_ok) forma_recycler_prefix_from_cache(recycler, old_count);
@@ -1277,7 +1435,8 @@ bool forma_recycler_notify_inserted(FormaWidget *widget, uint64_t index, uint64_
 
 	uint64_t new_count = recycler->item_count + count;
 	uint64_t old_count = recycler->item_count;
-	if (recycler->height_fn && (!forma_recycler_prefix_reserve(recycler, new_count + 1) ||
+	if ((recycler->height_fn || recycler->override_count > 0) &&
+		(!forma_recycler_prefix_reserve(recycler, new_count + 1) ||
 		(forma_recycler_heights_valid(recycler) && !forma_recycler_heights_reserve(recycler, new_count)))) {
 		forma_recycler_end_mutation(recycler);
 		forma_tree_mutation_scope_end(tree);
@@ -1285,6 +1444,28 @@ bool forma_recycler_notify_inserted(FormaWidget *widget, uint64_t index, uint64_
 	}
 
 	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->widget.object));
+	recycler->item_count = new_count;
+	/* Override-ключи следуют за содержимым записей (как heights memmove):
+	 * сдвиг выполняется до перепривязки — setter'ы из bind-колбэков пишут
+	 * уже под новыми индексами. */
+	forma_recycler_override_shift(recycler, index, (int64_t)count);
+	/* Арифметика heights/prefix выполняется до перепривязки: write-through
+	 * setter'а из bind-колбэка должен остаться в heights (memmove после
+	 * цикла затёр бы запись). reposition остаётся после цикла — позициям
+	 * экземпляров нужны финальные индексы. */
+	bool geometry_ok = true;
+	if (recycler->height_fn || recycler->override_count > 0) {
+		if (forma_recycler_heights_valid(recycler)) {
+			memmove(recycler->heights + index + count, recycler->heights + index,
+				(size_t)(old_count - index) * sizeof(double));
+			geometry_ok = forma_recycler_heights_fill(recycler, index, index + count);
+			if (geometry_ok) forma_recycler_prefix_from_cache(recycler, index);
+		}
+		else {
+			geometry_ok = forma_recycler_prefix_rebuild(recycler);
+		}
+	}
+
 	/* Экземпляры записей >= index перепривязываются к сдвинутым записям:
 	 * содержимое прежней записи не должно остаться под новым индексом. */
 	for (uint32_t i = 0; i < recycler->instance_count; i++) {
@@ -1296,7 +1477,11 @@ bool forma_recycler_notify_inserted(FormaWidget *widget, uint64_t index, uint64_
 		uint64_t old_index = instance->index;
 		const FormaRecyclerTemplate *template_ = forma_recycler_template_lookup(recycler, template_id);
 		FormaWidget *root = forma_recycler_instance_resolve(recycler, instance);
-		if (template_ && template_->unbind && root) template_->unbind(root, old_index, template_->userdata);
+		if (template_ && template_->unbind && root) {
+			recycler->in_unbind = true;
+			template_->unbind(root, old_index, template_->userdata);
+			recycler->in_unbind = false;
+		}
 		/* destroy-запрос из unbind прекращает перезапуск колбэков. */
 		if (forma_recycler_gone(recycler, self)) break;
 		/* unbind — пользовательский колбэк: корень мог быть удалён, шаблон —
@@ -1322,30 +1507,10 @@ bool forma_recycler_notify_inserted(FormaWidget *widget, uint64_t index, uint64_
 		template_->bind(root, instance->index, template_->userdata);
 	}
 
-	recycler->item_count = new_count;
 	/* Геометрия привязанных экземпляров обновляется независимо от режима
 	 * высот: в uniform-режиме префикса нет, но индексы сдвинутых записей
-	 * меняют top/bottom.
-	 * OPT-03: при валидном heights-кэше высоты сдвинутых записей переносятся
-	 * memmove (записи [index+count, ...) — те же содержимые, что и до
-	 * вставки), перезапрос — только новые [index, index+count). */
-	if (recycler->height_fn) {
-		bool geometry_ok = false;
-		if (forma_recycler_heights_valid(recycler)) {
-			memmove(recycler->heights + index + count, recycler->heights + index,
-				(size_t)(old_count - index) * sizeof(double));
-			geometry_ok = forma_recycler_heights_fill(recycler, index, index + count);
-			if (geometry_ok) forma_recycler_prefix_from_cache(recycler, index);
-		}
-		else {
-			geometry_ok = forma_recycler_prefix_rebuild(recycler);
-		}
-		if (geometry_ok) {
-			forma_recycler_reposition_from(recycler, index);
-			forma_recycler_sync_spacer(recycler);
-		}
-	}
-	else {
+	 * меняют top/bottom. */
+	if (geometry_ok) {
 		forma_recycler_reposition_from(recycler, index);
 		forma_recycler_sync_spacer(recycler);
 	}
@@ -1369,6 +1534,27 @@ bool forma_recycler_notify_removed(FormaWidget *widget, uint64_t index, uint64_t
 	}
 
 	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->widget.object));
+	recycler->item_count -= count;
+	/* Override-ключи следуют за содержимым: высоты удалённого диапазона
+	 * отбрасываются, последующие сдвигаются вниз — до перепривязки, чтобы
+	 * setter'ы из bind-колбэков писали уже под новыми индексами. */
+	forma_recycler_override_drop_range(recycler, index, removed_end);
+	forma_recycler_override_shift(recycler, removed_end, -(int64_t)count);
+	/* Арифметика heights/prefix до перепривязки (см. notify_inserted):
+	 * memmove высот не должен затереть write-through setter'а из bind. */
+	bool geometry_ok = true;
+	if (recycler->height_fn || recycler->override_count > 0) {
+		if (forma_recycler_heights_valid(recycler)) {
+			memmove(recycler->heights + index, recycler->heights + removed_end,
+				(size_t)(recycler->item_count - index) * sizeof(double));
+			forma_recycler_prefix_from_cache(recycler, index);
+			geometry_ok = true;
+		}
+		else {
+			geometry_ok = forma_recycler_prefix_rebuild(recycler);
+		}
+	}
+
 	/* Экземпляры удалённого диапазона отвязываются; последующие
 	 * перепривязываются к сдвинутым записям. */
 	for (uint32_t i = 0; i < recycler->instance_count;) {
@@ -1399,7 +1585,11 @@ bool forma_recycler_notify_removed(FormaWidget *widget, uint64_t index, uint64_t
 		uint64_t old_index = instance->index;
 		const FormaRecyclerTemplate *template_ = forma_recycler_template_lookup(recycler, template_id);
 		FormaWidget *root = forma_recycler_instance_resolve(recycler, instance);
-		if (template_ && template_->unbind && root) template_->unbind(root, old_index, template_->userdata);
+		if (template_ && template_->unbind && root) {
+			recycler->in_unbind = true;
+			template_->unbind(root, old_index, template_->userdata);
+			recycler->in_unbind = false;
+		}
 		/* destroy-запрос из unbind прекращает перезапуск колбэков. */
 		if (forma_recycler_gone(recycler, self)) break;
 		root = forma_recycler_instance_resolve(recycler, instance);
@@ -1424,28 +1614,9 @@ bool forma_recycler_notify_removed(FormaWidget *widget, uint64_t index, uint64_t
 		i++;
 	}
 
-	recycler->item_count -= count;
-	/* Геометрия независимо от режима высот (см. notify_inserted).
-	 * OPT-03: при валидном heights-кэше высоты сдвинутых записей переносятся
-	 * memmove — записи [index, ...) после удаления — те же содержимые, что
-	 * и записи [index+count, ...) до него, height_fn не вызывается. */
-	if (recycler->height_fn) {
-		bool geometry_ok = false;
-		if (forma_recycler_heights_valid(recycler)) {
-			memmove(recycler->heights + index, recycler->heights + removed_end,
-				(size_t)(recycler->item_count - index) * sizeof(double));
-			forma_recycler_prefix_from_cache(recycler, index);
-			geometry_ok = true;
-		}
-		else {
-			geometry_ok = forma_recycler_prefix_rebuild(recycler);
-		}
-		if (geometry_ok) {
-			forma_recycler_reposition_from(recycler, index);
-			forma_recycler_sync_spacer(recycler);
-		}
-	}
-	else {
+	/* Геометрия привязанных экземпляров обновляется независимо от режима
+	 * высот (см. notify_inserted). */
+	if (geometry_ok) {
 		forma_recycler_reposition_from(recycler, index);
 		forma_recycler_sync_spacer(recycler);
 	}
@@ -1473,7 +1644,7 @@ bool forma_recycler_notify_changed(FormaWidget *widget, uint64_t index, uint64_t
 	 * перечитываются»; арифметика префикса за диапазоном — из кэша.
 	 * Невалидный кэш (смена height_fn) сохраняет прежнее поведение:
 	 * перечитываются высоты всех записей >= index. */
-	if (recycler->height_fn) {
+	if (recycler->height_fn || recycler->override_count > 0) {
 		bool geometry_ok = false;
 		if (forma_recycler_heights_valid(recycler)) {
 			geometry_ok = forma_recycler_heights_fill(recycler, index, changed_end);
@@ -1520,7 +1691,7 @@ bool forma_recycler_refresh(FormaWidget *widget) {
 
 	/* Геометрия независимо от режима высот: смена default_item_height в
 	 * uniform-режиме меняет top/bottom всех записей. */
-	if (recycler->height_fn) {
+	if (recycler->height_fn || recycler->override_count > 0) {
 		if (forma_recycler_prefix_rebuild(recycler))
 			forma_recycler_reposition_from(recycler, 0);
 	}
@@ -1611,4 +1782,138 @@ bool forma_recycler_destroy(FormaWidget *widget) {
 	FormaNodeIndex node = forma_tree_find(&window->tree, forma_object_id(&widget->object));
 	if (forma_tree_node_linked(&window->tree, node)) return forma_widget_delete(widget);
 	return forma_widget_destroy(widget);
+}
+
+/*
+ * forma_recycler_item_set_height / forma_recycler_item_get_height
+ *
+ * Явная высота логической записи (forma_recycler_override): setter принимает
+ * физический корень экземпляра (тот, что получен в bind()), определяет
+ * логическую запись по instance->index и пишет в map override'ов — высота
+ * принадлежит СОДЕРЖИМОМУ записи, переиспользование экземпляра для другой
+ * записи её не наследует. Приоритет высоты: override > height_fn >
+ * default_item_height. getter читает текущую высоту той же цепочкой
+ * приоритетов: успешный setter виден getter'ом немедленно (map пишется
+ * синхронно).
+ *
+ * Геометрия (prefix/позиции/spacer): map и heights (write-through)
+ * обновляются немедленно; prefix/reposition применяются в end_mutation от
+ * минимального затронутого индекса — внутри активной мутации (bind/height_fn)
+ * откладываются до её завершения (flush), вне мутации — в собственной
+ * операции begin/end_mutation. Остаточный pending погашается sync'ом
+ * следующего кадра.
+ */
+
+/* Отложенная геометрия: минимальный затронутый индекс. */
+static void forma_recycler_item_height_stage(FormaRecycler *recycler, uint64_t index) {
+	if (!recycler->pending_item_height || index < recycler->pending_item_height_index)
+		recycler->pending_item_height_index = index;
+	recycler->pending_item_height = true;
+}
+
+/* Материализация uniform -> массивный режим при первом override (height_fn
+ * == NULL, override'ов нет): prefix+heights заполняются default-высотой
+ * без пользовательских колбэков. Массивы могли остаться от прежних
+ * override'ов с устаревшим default — перезаполняются целиком. Отказ
+ * выделения состояние не меняет (резервы сохраняют исходный блок). */
+static bool forma_recycler_item_materialize(FormaRecycler *recycler) {
+	if (!forma_recycler_prefix_reserve(recycler, recycler->item_count + 1)) return false;
+	if (!forma_recycler_heights_reserve(recycler, recycler->item_count)) return false;
+	recycler->prefix[0] = 0.0;
+	for (uint64_t i = 0; i < recycler->item_count; i++) {
+		double height = (double)forma_recycler_default_height(recycler);
+		recycler->heights[i] = height;
+		recycler->prefix[i + 1] = recycler->prefix[i] + height;
+	}
+	recycler->heights_fn = recycler->height_fn;
+	recycler->heights_userdata = recycler->height_userdata;
+	recycler->heights_default = forma_recycler_default_height(recycler);
+	return true;
+}
+
+/* Записывает явную высоту записи: map (авторитет) и heights (write-through)
+ * немедленно, геометрия — отложенно до end_mutation (внутри мутации) либо
+ * в собственной операции begin/end_mutation. old == value: pin записывается
+ * (высота переживёт смену height_fn/refresh), prefix/reposition не
+ * выполняются — эффективная высота не изменилась. Отказ резерва/материализации
+ * до map-записи — состояние не изменилось. */
+static bool forma_recycler_item_store(FormaRecycler *recycler, uint64_t index, float height) {
+	const FormaRecyclerOverride *existing = forma_recycler_override_find(recycler, index);
+	if (!existing && !forma_recycler_override_reserve(recycler, recycler->override_count + 1)) return false;
+	if (recycler->height_fn == NULL && recycler->override_count == 0 &&
+		recycler->item_count > 0 && !forma_recycler_item_materialize(recycler)) return false;
+
+	bool cache_ok = forma_recycler_heights_valid(recycler) && index < recycler->item_count;
+	double value = (double)height;
+	double old = cache_ok ? recycler->heights[index] : (double)forma_recycler_height_of(recycler, index);
+	forma_recycler_override_put(recycler, index, value);
+	if (cache_ok) recycler->heights[index] = value;
+	if (old == value) return true;
+
+	if (recycler->in_mutation) {
+		forma_recycler_item_height_stage(recycler, index);
+		return true;
+	}
+	FormaTree *tree = &recycler->widget.window->tree;
+	forma_tree_mutation_scope_begin(tree);
+	(void)forma_recycler_begin_mutation(recycler);
+	forma_recycler_item_height_stage(recycler, index);
+	forma_recycler_end_mutation(recycler);
+	forma_tree_mutation_scope_end(tree);
+	return true;
+}
+
+/* Определяет (recycler, логическую запись) по физическому виджету: поднимается
+ * по дереву до recycler-класса, затем ищет экземпляр пула с root_id == id
+ * виджета. false — виджет не является корнем привязанного экземпляра (child,
+ * сам recycler, произвольный widget), экземпляр отвязан (pool) либо индекс
+ * вне диапазона. */
+static bool forma_recycler_item_resolve(const FormaWidget *item, const FormaRecycler **out_recycler, uint64_t *out_index) {
+	if (!item || !item->window || item->window->destroy_pending) return false;
+	FormaTree *tree = &item->window->tree;
+	FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&item->object));
+	if (node == FORMA_NODE_INVALID || forma_tree_is_pending_delete(tree, node)) return false;
+
+	FormaRecycler *recycler = NULL;
+	for (FormaNodeIndex n = forma_tree_parent(tree, node); n != FORMA_NODE_INVALID; n = forma_tree_parent(tree, n)) {
+		FormaWidget *widget = forma_tree_widget(tree, n);
+		if (widget && widget->klass == &forma_recycler_class) {
+			recycler = (FormaRecycler *)widget;
+			break;
+		}
+	}
+	if (!recycler) return false;
+
+	FormaObjectId item_id = forma_object_id(&item->object);
+	for (uint32_t i = 0; i < recycler->instance_count; i++) {
+		const FormaRecyclerInstance *instance = &recycler->instances[i];
+		if (instance->root_id != item_id) continue;
+		if (instance->index == FORMA_RECYCLER_UNBOUND_INDEX || instance->index >= recycler->item_count) return false;
+		*out_recycler = recycler;
+		*out_index = instance->index;
+		return true;
+	}
+	return false;
+}
+
+bool forma_recycler_item_set_height(FormaWidget *item, FormaMetric height) {
+	FORMA_THREAD_REJECT(false);
+	if (!item || !height.set || !isfinite(height.value) || height.value < 0.0f) return false;
+	const FormaRecycler *recycler = NULL;
+	uint64_t index = 0;
+	if (!forma_recycler_item_resolve(item, &recycler, &index)) return false;
+	if (recycler->in_unbind) return false;
+	if (forma_recycler_gone(recycler, forma_recycler_self_index(recycler))) return false;
+	return forma_recycler_item_store((FormaRecycler *)recycler, index, height.value);
+}
+
+bool forma_recycler_item_get_height(const FormaWidget *item, float *out_height) {
+	FORMA_THREAD_REJECT(false);
+	if (!item || !out_height) return false;
+	const FormaRecycler *recycler = NULL;
+	uint64_t index = 0;
+	if (!forma_recycler_item_resolve(item, &recycler, &index)) return false;
+	if (recycler->in_unbind) return false;
+	*out_height = forma_recycler_height_of(recycler, index);
+	return true;
 }

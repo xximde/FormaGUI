@@ -132,6 +132,7 @@ set(FORMA_TESTS_WHITEBOX
     test_recycler
     test_recycler_destruction_protocol
     test_recycler_height_cache
+    test_recycler_item_height
     test_recycler_refresh_hit
     test_recycler_scrollbar
     test_recycler_self_destroy

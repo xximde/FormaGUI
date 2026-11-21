@@ -221,6 +221,51 @@ FORMA_API bool forma_recycler_scroll_to(FormaWidget *recycler, uint64_t index);
  */
 FORMA_API bool forma_recycler_destroy(FormaWidget *recycler);
 
+/*
+ * Явная высота логической записи, отображаемой физическим экземпляром.
+ *
+ * item — корень физического экземпляра, как он получен в bind(): функция
+ * определяет логическую запись по привязке экземпляра и работает с ней, а
+ * не с widget'ом. Высота принадлежит ЛОГИЧЕСКОЙ ЗАПИСИ, а не физическому
+ * виджету: переиспользование экземпляра для другой записи явную высоту не
+ * наследует; новая запись (notify_inserted, рост set_count) её не получает.
+ *
+ * Эффективная высота записи определяется по цепочке приоритетов: явный
+ * override (этот setter) > height_fn > default_item_height. Override
+ * сохраняется при refresh(), notify_changed() и повторном bind
+ * (переиспользовании экземпляра той же записью) и отбрасывается вместе с
+ * записью (notify_removed, усечение set_count, уничтожение RecyclerView).
+ * Публичного механизма сброса override пока нет: он заменяется следующим
+ * set_height той же записи либо исчезает вместе с записью.
+ *
+ * Вызов разрешён в любой момент, включая колбэк bind() текущего кадра:
+ * изменение применяется сразу к данным высоты, геометрия (позиции записей,
+ * scroll extent, scrollbar) применяется после завершения колбэка
+ * автоматически — без refresh(), notify_changed() или повторного bind().
+ * В create(), fill() и unbind() setter возвращает false (запись ещё не
+ * привязана либо уже отвязана). Изменение высоты записи выше верхней
+ * границы viewport сохраняет числовое значение scroll offset: видимый
+ * контент может сместиться визуально (anchoring не выполняется).
+ *
+ * height обязана быть конечной и >= 0 (unset FormaMetric — отказ). Повторный
+ * вызов с той же высотой — no-op по геометрии; значение запоминается как
+ * явная высота записи. Возвращает false, если item — не корень привязанного
+ * экземпляра (child, сам RecyclerView, отвязанный pool-экземпляр), вызов из
+ * create/fill/unbind, RecyclerView погибает, значение недопустимо либо
+ * выделение памяти не удалось.
+ */
+FORMA_API bool forma_recycler_item_set_height(FormaWidget *item, FormaMetric height);
+
+/*
+ * Текущая высота логической записи, отображаемой экземпляром item (корень,
+ * полученный в bind()), — по цепочке приоритетов override > height_fn >
+ * default_item_height. Успешный forma_recycler_item_set_height виден здесь
+ * немедленно, включая вызов из bind() до завершения колбэка. Как и setter,
+ * разрешён внутри bind(); в create(), fill() и unbind() возвращает false.
+ * Возвращает false, если item — не корень привязанного экземпляра.
+ */
+FORMA_API bool forma_recycler_item_get_height(const FormaWidget *item, float *out_height);
+
 FORMA_EXTERN_C_END
 
 #endif

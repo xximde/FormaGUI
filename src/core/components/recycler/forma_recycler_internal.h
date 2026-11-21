@@ -21,6 +21,20 @@ typedef struct {
 	uint32_t next_free;
 } FormaRecyclerInstance;
 
+/*
+ * Явная высота логической записи (forma_recycler_item_set_height). Массив
+ * отсортирован по index; высота принадлежит СОДЕРЖИМОМУ записи — при
+ * notify_inserted/notify_removed ключи сдвигаются вместе с содержимым,
+ * как heights-кэш memmove'ом. Приоритет: override > height_fn >
+ * default_item_height. Сброса API нет: override заменяется следующим
+ * set, отбрасывается при удалении записи (notify_removed, усечение
+ * set_count) либо при уничтожении RecyclerView.
+ */
+typedef struct {
+	uint64_t index;
+	double height;
+} FormaRecyclerOverride;
+
 typedef struct {
 	FormaWidget widget;
 
@@ -58,6 +72,10 @@ typedef struct {
 	uint64_t heights_capacity;
 	FormaRecyclerHeightFn heights_fn;
 	void *heights_userdata;
+	/* Снимок default_item_height при заполнении кэша: смена default делает
+	 * кэш невалидным (fallback-высоты устарели), даже если fn/userdata
+	 * не менялись. */
+	float heights_default;
 
 	FormaMetric default_item_height;
 	FormaRecyclerHeightFn height_fn;
@@ -68,6 +86,25 @@ typedef struct {
 	FormaMetric overscan;
 	FormaColor background;
 	FormaMetric radius;
+
+	/* Явные высоты записей (forma_recycler_item_set_height); NULL/0 — нет. */
+	FormaRecyclerOverride *overrides;
+	uint64_t override_count;
+	uint64_t override_capacity;
+
+	/*
+	 * Отложенная геометрия setter'а, вызванного внутри активной мутации
+	 * (bind/height_fn): map и heights обновляются немедленно, prefix/
+	 * reposition/spacer применяются в end_mutation от минимального
+	 * затронутого индекса. Погашается также sync'ом следующего кадра.
+	 */
+	bool pending_item_height;
+	uint64_t pending_item_height_index;
+
+	/* true на время пользовательского unbind-колбэка: setter внутри unbind
+	 * отклоняется — индекс экземпляра в notify_inserted/notify_removed ещё
+	 * старый, а карта override'ов уже переведена на новые индексы. */
+	bool in_unbind;
 
 	uint64_t pending_scroll_index;
 	bool pending_scroll_valid;
@@ -94,5 +131,11 @@ typedef struct {
  * begin_mutation и переносится на следующий кадр.
  */
 void forma_recycler_font_metrics_changed(FormaWindow *window);
+
+/* Тестовый хук аллокатора резервов recycler (prefix/heights/overrides/
+ * sync_scratch; инъекция OOM); NULL — realloc. Реализация обязана
+ * сохранять исходный блок при отказе, как realloc: после false содержимое
+ * массива и его ёмкость не изменились. */
+extern void *(*forma_recycler_alloc_hook)(void *ptr, size_t size);
 
 #endif
