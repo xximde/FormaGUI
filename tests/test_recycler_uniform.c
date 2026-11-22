@@ -37,18 +37,23 @@ static float u_height_varied(uint64_t index, void *userdata) {
 	return (float)(10 + (index % 7) * 5);
 }
 
-/* Привязанные позиции y attached-экземпляров, отсортированные по индексу. */
+/* Привязанные позиции attached-экземпляров относительно начала Recycler:
+ * bounds захвачены последним кадром, позиции главной оси материализуются
+ * рендером (курсор Box), а не хранятся как hints. */
 static int u_collect_positions(FormaWidget *recycler, double *out_index, double *out_y, size_t max, size_t *out_count) {
 	FormaRecycler *rec = (FormaRecycler *)recycler;
+	FormaRect rec_rect;
+	if (!forma_widget_get_bounds(recycler, &rec_rect)) return 4;
 	*out_count = 0;
 	for (uint32_t i = 0; i < rec->instance_count; i++) {
 		const FormaRecyclerInstance *inst = &rec->instances[i];
 		if (!inst->attached) continue;
 		if (*out_count >= max) return 1;
-		FormaWidget *root = inst->root;
-		if (!root) return 2;
+		if (!inst->root) return 2;
+		FormaRect rect;
+		if (!forma_widget_get_bounds(inst->root, &rect)) return 3;
 		out_index[*out_count] = (double)inst->index;
-		out_y[*out_count] = root->position_y.set ? root->position_y.value : -1.0;
+		out_y[*out_count] = (double)rect.y - (double)rec_rect.y;
 		(*out_count)++;
 	}
 	return 0;
@@ -84,10 +89,12 @@ static int u_check_uniform(void) {
 	for (uint32_t i = 0; i < rec->instance_count; i++) {
 		const FormaRecyclerInstance *inst = &rec->instances[i];
 		if (!inst->attached || inst->index >= 5u) continue;
-		if (!inst->root || !inst->root->position_y.set) return 6;
+		if (!inst->root) return 6;
+		FormaRect rect;
+		if (!forma_widget_get_bounds(inst->root, &rect)) return 6;
 		double expected = (double)inst->index * 24.0;
-		if (fabs(inst->root->position_y.value - expected) > 0.01) {
-			fprintf(stderr, "uniform top %f expected %f\n", inst->root->position_y.value, expected);
+		if (fabs((double)rect.y - expected) > 0.01) {
+			fprintf(stderr, "uniform top %f expected %f\n", rect.y, expected);
 			return 7;
 		}
 	}
@@ -95,6 +102,7 @@ static int u_check_uniform(void) {
 	/* Прыжок в конец списка: арифметика больших индексов без prefix. */
 	if (!forma_recycler_scroll_to(recycler, 999990u)) return 8;
 	forma_window_render(g_window);
+	double jump_offset = (double)rec->box.scroll.offset.y;
 	for (uint32_t i = 0; i < rec->instance_count; i++) {
 		const FormaRecyclerInstance *inst = &rec->instances[i];
 		if (!inst->attached) continue;
@@ -102,9 +110,11 @@ static int u_check_uniform(void) {
 			fprintf(stderr, "jump end: bound stale index %llu\n", (unsigned long long)inst->index);
 			return 9;
 		}
-		double expected = (double)inst->index * 24.0;
-		if (!inst->root || !inst->root->position_y.set ||
-			fabs(inst->root->position_y.value - expected) > 0.01) return 10;
+		if (!inst->root) return 10;
+		FormaRect rect;
+		if (!forma_widget_get_bounds(inst->root, &rect)) return 10;
+		double expected = (double)inst->index * 24.0 - jump_offset;
+		if (fabs((double)rect.y - expected) > 0.01) return 10;
 	}
 
 	/* Spacer в конце виртуальной высоты 24M. */
@@ -182,10 +192,12 @@ static int u_check_transition(void) {
 	forma_window_render(g_window);
 	for (uint32_t i = 0; i < rec->instance_count; i++) {
 		const FormaRecyclerInstance *inst = &rec->instances[i];
-		if (!inst->attached || !inst->root || !inst->root->position_y.set) continue;
+		if (!inst->attached || !inst->root) continue;
+		FormaRect rect;
+		if (!forma_widget_get_bounds(inst->root, &rect)) continue;
 		double expected = 0.0;
 		for (uint64_t k = 0; k < inst->index; k++) expected += (double)u_height_varied(k, NULL);
-		if (fabs(inst->root->position_y.value - expected) > 0.01) return 7;
+		if (fabs((double)rect.y - expected) > 0.01) return 7;
 	}
 
 	/* Обратный сценарий не поддержан API (height_fn не сбрасывается) —
@@ -222,10 +234,12 @@ static int u_check_empty_transition(void) {
 	if (rec->instance_count == 0u) return 8;
 	for (uint32_t i = 0; i < rec->instance_count; i++) {
 		const FormaRecyclerInstance *inst = &rec->instances[i];
-		if (!inst->attached || !inst->root || !inst->root->position_y.set) continue;
+		if (!inst->attached || !inst->root) continue;
+		FormaRect rect;
+		if (!forma_widget_get_bounds(inst->root, &rect)) continue;
 		double expected = 0.0;
 		for (uint64_t k = 0; k < inst->index; k++) expected += (double)u_height_varied(k, NULL);
-		if (fabs(inst->root->position_y.value - expected) > 0.01) return 9;
+		if (fabs((double)rect.y - expected) > 0.01) return 9;
 	}
 	return 0;
 }
@@ -253,47 +267,59 @@ static int u_check_uniform_geometry(void) {
 	/* Insert в начало: все привязанные индексы сдвигаются, физические
 	 * позиции обязаны переехать (sync рендера их пропускает). */
 	if (!forma_recycler_notify_inserted(recycler, 0, 1)) return 5;
+	forma_window_render(g_window);
 	for (uint32_t i = 0; i < rec->instance_count; i++) {
 		const FormaRecyclerInstance *inst = &rec->instances[i];
 		if (!inst->attached || inst->index >= 100u) continue;
-		if (!inst->root || !inst->root->position_y.set) return 6;
+		if (!inst->root) return 6;
+		FormaRect rect;
+		if (!forma_widget_get_bounds(inst->root, &rect)) return 6;
 		double expected = (double)inst->index * 24.0;
-		if (fabs(inst->root->position_y.value - expected) > 0.01) {
+		if (fabs((double)rect.y - expected) > 0.01) {
 			fprintf(stderr, "insert: index %llu y %f expected %f\n",
-				(unsigned long long)inst->index, inst->root->position_y.value, expected);
+				(unsigned long long)inst->index, rect.y, expected);
 			return 7;
 		}
 	}
 
 	/* Remove из начала: обратный сдвиг. */
 	if (!forma_recycler_notify_removed(recycler, 0, 1)) return 8;
+	forma_window_render(g_window);
 	for (uint32_t i = 0; i < rec->instance_count; i++) {
 		const FormaRecyclerInstance *inst = &rec->instances[i];
 		if (!inst->attached || inst->index >= 99u) continue;
 		double expected = (double)inst->index * 24.0;
-		if (!inst->root || !inst->root->position_y.set ||
-			fabs(inst->root->position_y.value - expected) > 0.01) return 9;
+		if (!inst->root) return 9;
+		FormaRect rect;
+		if (!forma_widget_get_bounds(inst->root, &rect)) return 9;
+		if (fabs((double)rect.y - expected) > 0.01) return 9;
 	}
 
 	/* Смена default_item_height 24 -> 48: set перепозиционирует привязанные
 	 * экземпляры и высоты сам; refresh повторяет то же состояние. */
 	if (!forma_recycler_set(recycler, forma_recycler_config(
 			.default_item_height = forma_metric(48.0f)))) return 10;
+	forma_window_render(g_window);
 	for (uint32_t i = 0; i < rec->instance_count; i++) {
 		const FormaRecyclerInstance *inst = &rec->instances[i];
 		if (!inst->attached || inst->index >= 99u) continue;
 		double expected_y = (double)inst->index * 48.0;
-		if (!inst->root || !inst->root->position_y.set ||
-			fabs(inst->root->position_y.value - expected_y) > 0.01) return 11;
+		if (!inst->root) return 11;
+		FormaRect rect;
+		if (!forma_widget_get_bounds(inst->root, &rect)) return 11;
+		if (fabs((double)rect.y - expected_y) > 0.01) return 11;
 		if (fabs(inst->root->layout.height.value - 48.0f) > 0.01) return 12;
 	}
 	if (!forma_recycler_refresh(recycler)) return 13;
+	forma_window_render(g_window);
 	for (uint32_t i = 0; i < rec->instance_count; i++) {
 		const FormaRecyclerInstance *inst = &rec->instances[i];
 		if (!inst->attached || inst->index >= 99u) continue;
 		double expected_y = (double)inst->index * 48.0;
-		if (!inst->root || !inst->root->position_y.set ||
-			fabs(inst->root->position_y.value - expected_y) > 0.01) return 14;
+		if (!inst->root) return 14;
+		FormaRect rect;
+		if (!forma_widget_get_bounds(inst->root, &rect)) return 14;
+		if (fabs((double)rect.y - expected_y) > 0.01) return 14;
 		if (fabs(inst->root->layout.height.value - 48.0f) > 0.01) return 15;
 	}
 	return 0;

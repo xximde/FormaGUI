@@ -537,12 +537,20 @@ static FormaWidget *forma_ui_create_separator(FormaWindow *window, const FormaUI
 static FormaWidget *forma_ui_create_recycler(FormaWindow *window, const FormaUIRecyclerNode *n) {
 	FormaRecyclerConfig cfg = {0};
 	cfg.name = n->name;
+	cfg.direction = n->direction;
 	cfg.width = n->width;
 	cfg.height = n->height;
 	cfg.min_width = n->min_width;
 	cfg.max_width = n->max_width;
 	cfg.min_height = n->min_height;
 	cfg.max_height = n->max_height;
+	cfg.padding = n->padding;
+	cfg.spacing = n->spacing;
+	cfg.background = n->background;
+	cfg.radius = n->radius;
+	cfg.scrollable = n->scrollable;
+	cfg.effects = n->effects;
+	cfg.justify = n->justify;
 	cfg.default_item_height = n->default_item_height;
 	cfg.height_fn = n->height_fn;
 	cfg.height_userdata = n->height_userdata;
@@ -550,8 +558,6 @@ static FormaWidget *forma_ui_create_recycler(FormaWindow *window, const FormaUIR
 	cfg.template_userdata = n->template_userdata;
 	cfg.max_instances = n->max_instances;
 	cfg.overscan = n->overscan;
-	cfg.background = n->background;
-	cfg.radius = n->radius;
 	return forma_recycler_create(window, &cfg);
 }
 

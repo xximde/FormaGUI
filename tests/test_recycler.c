@@ -9,6 +9,7 @@
 #include <forma/forma.h>
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
+#include "core/components/recycler/forma_recycler_internal.h"
 #include "core/focus/forma_focus_internal.h"
 #include "core/object/forma_object_internal.h"
 #include "core/scroll/forma_scroll_internal.h"
@@ -21,12 +22,13 @@
  * шаблонов, insert/remove/changed, лимит экземпляров, подписки, scroll_to,
  * resize, уничтожение.
  *
- * Физический census читается из дерева: viewport RecyclerView — его единственный
- * FloatLayout-child; spacer определяется как child с FIXED 0 шириной. Привязки
- * отслеживаются в тестовом реестре: bind пишет "t<tid>#<index>" в кнопку-корень
- * экземпляра, что позволяет проверять и индекс, и фактическое содержимое через
- * forma_button_get. Геометрия — forma_widget_get_bounds в координатах окна:
- * y = prefix[index] - offset (STATIC_FREE применяет offset внутри placement).
+ * Физический census читается из instance-массива RecyclerView: physical — все
+ * экземпляры (attached + pool), attached — привязанные к видимой области.
+ * Привязки отслеживаются в тестовом реестре: bind пишет "t<tid>#<index>" в
+ * кнопку-корень экземпляра, что позволяет проверять и индекс, и фактическое
+ * содержимое через forma_button_get. Геометрия — forma_widget_get_bounds в
+ * координатах окна: y = prefix[index] - offset (STATIC_FREE применяет offset
+ * внутри placement).
  *
  * Ожидаемый видимый диапазон вычисляется тестом по тем же формулам бинарного
  * поиска, что и реализация, — расхождение caught как пропуск/дубль записи.
@@ -290,20 +292,9 @@ static void scene_destroy(Scene *s) {
 	g_scene = (Scene){0};
 }
 
-static FormaWidget *recycler_viewport(FormaWindow *window, FormaWidget *recycler) {
-	FormaTree *tree = &window->tree;
-	FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&recycler->object));
-	if (node == FORMA_NODE_INVALID) return NULL;
-	for (FormaNodeIndex child = forma_tree_first_child(tree, node); child != FORMA_NODE_INVALID; child = forma_tree_next_sibling(tree, child)) {
-		FormaWidget *widget = forma_tree_widget(tree, child);
-		if (widget && forma_float_scroll(widget)) return widget;
-	}
-	return NULL;
-}
-
 static FormaScrollState *recycler_scroll(Scene *s) {
-	FormaWidget *viewport = recycler_viewport(s->window, s->recycler);
-	return viewport ? forma_float_scroll(viewport) : NULL;
+	FormaRecycler *rc = (FormaRecycler *)(s->recycler);
+	return rc ? &rc->box.scroll : NULL;
 }
 
 typedef struct {
@@ -311,20 +302,16 @@ typedef struct {
 	int attached;
 } Census;
 
+/* physical — все экземпляры пула (attached + detached pool), attached —
+ * привязанные к записям. */
 static Census recycler_census(FormaWindow *window, FormaWidget *recycler) {
+	(void)window;
 	Census census = {0, 0};
-	FormaWidget *viewport = recycler_viewport(window, recycler);
-	if (!viewport) return census;
-	FormaTree *tree = &window->tree;
-	FormaNodeIndex viewport_node = forma_tree_find(tree, forma_object_id(&viewport->object));
-	if (viewport_node == FORMA_NODE_INVALID) return census;
-	for (FormaNodeIndex child = forma_tree_first_child(tree, viewport_node); child != FORMA_NODE_INVALID; child = forma_tree_next_sibling(tree, child)) {
-		FormaWidget *widget = forma_tree_widget(tree, child);
-		if (!widget) continue;
-		/* spacer: FIXED 0 ширины (экземпляры всегда FILL) */
-		if (widget->layout.width.mode == FORMA_SIZE_FIXED && widget->layout.width.value == 0.0f) continue;
+	FormaRecycler *rc = (FormaRecycler *)recycler;
+	if (!rc) return census;
+	for (uint32_t i = 0; i < rc->instance_count; i++) {
 		census.physical++;
-		if (!forma_tree_is_detached(tree, child)) census.attached++;
+		if (rc->instances[i].attached) census.attached++;
 	}
 	return census;
 }
@@ -413,7 +400,21 @@ static int verify_state(Scene *s, const double *prefix, uint64_t count, double o
 		if (expected_y >= -1.0 && expected_y <= 30000.0) {
 			FormaRect rect;
 			if (!forma_widget_get_bounds(t->root, &rect)) return 10;
-			if (fabs((double)rect.y - expected_y) > (double)EPS || fabs((double)rect.x) > (double)EPS) return 11;
+			if (fabs((double)rect.y - expected_y) > (double)EPS || fabs((double)rect.x) > (double)EPS) {
+				FormaRecycler *rc = (FormaRecycler *)s->recycler;
+				fprintf(stderr, "verify: idx=%llu rect=(%.2f,%.2f,%.2f,%.2f) exp_y=%.2f exp_x=0 off=%.2f vh=%.2f"
+					" smax=%.2f cont=%.2f vp=%.2f native=%u scrollable=%d"
+					" stamp=%llu lf=%llu lfd=%llu ptr=%p\n",
+					(unsigned long long)index, rect.x, rect.y, rect.width, rect.height,
+					expected_y, offset, viewport_height,
+					scroll->scroll_max.y, scroll->content.y, scroll->viewport.y,
+					rc->box.scroll.native_offset_y, (int)rc->box.scrollable,
+					(unsigned long long)t->root->bounds_frame,
+					(unsigned long long)s->window->layout_frame,
+					(unsigned long long)s->window->layout_frame_done,
+					(void *)t->root);
+				return 11;
+			}
 			double expected_width = total > viewport_height ? (double)(WINDOW_W - SCROLLBAR_THICKNESS) : (double)WINDOW_W;
 			if (fabs((double)rect.width - expected_width) > (double)EPS) return 12;
 			double expected_height = prefix[index + 1] - prefix[index];
@@ -454,8 +455,6 @@ static int test_zero_and_one_record(void) {
 		fprintf(stderr, "zero/one: physical=%d attached=%d bind=%ld unbind=%ld create_a=%ld count=%llu\n",
 			census.physical, census.attached, g_bind_calls, g_unbind_calls, g_create_calls_a,
 			(unsigned long long)forma_recycler_get_count(s.recycler));
-		FormaWidget *viewport = recycler_viewport(s.window, s.recycler);
-		fprintf(stderr, "zero/one: viewport=%p\n", (void *)viewport);
 		return 8;
 	}
 	Tracked *t = track_bound(0);

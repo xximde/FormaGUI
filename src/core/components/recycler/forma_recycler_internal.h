@@ -6,6 +6,7 @@
 
 #include <forma/forma_recycler.h>
 
+#include "core/layouts/forma_box_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 
 #define FORMA_RECYCLER_UNBOUND_INDEX UINT64_MAX
@@ -15,15 +16,16 @@ typedef struct {
 	FormaWidget *root;       /* кэш указателя, обновляется валидацией по root_id */
 	uint64_t index;          /* FORMA_RECYCLER_UNBOUND_INDEX — экземпляр в pool */
 	unsigned template_id;
-	bool attached;           /* видим в viewport (иначе detached pool) */
+	bool attached;           /* видим в списке (иначе detached pool) */
 	/* P04: головка next-free цепочки своего шаблона на время sync
-	 * (позиция в instance-массиве); вне sync значения не имеет. */
+	 * (позиция в instance-массиве); вне sync значения не имеет, в
+	 * fallback-пути sync используется как marker «уже переставлен». */
 	uint32_t next_free;
 } FormaRecyclerInstance;
 
 /*
- * Явная высота логической записи (forma_recycler_item_set_height). Массив
- * отсортирован по index; высота принадлежит СОДЕРЖИМОМУ записи — при
+ * Явный размер логической записи по главной оси (forma_recycler_item_set_height).
+ * Массив отсортирован по index; размер принадлежит СОДЕРЖИМОМУ записи — при
  * notify_inserted/notify_removed ключи сдвигаются вместе с содержимым,
  * как heights-кэш memmove'ом. Приоритет: override > height_fn >
  * default_item_height. Сброса API нет: override заменяется следующим
@@ -35,11 +37,16 @@ typedef struct {
 	double height;
 } FormaRecyclerOverride;
 
+/*
+ * RecyclerView — специализированный Box. FormaBox встроен первым полем:
+ * widget RecyclerView — &box.widget, traversal-протокол (enter/leave/
+ * before_child/scroll), свойства layout и состояние прокрутки наследуются.
+ * Специализированное состояние — шаблоны, пул экземпляров, префиксная
+ * геометрия записей (prefix хранит РАЗМЕРЫ записей по главной оси; позиции
+ * top/bottom добавляют index * spacing главной оси), отложенные операции.
+ */
 typedef struct {
-	FormaWidget widget;
-
-	FormaObjectId viewport_id;
-	FormaObjectId spacer_id;
+	FormaBox box;
 
 	FormaRecyclerTemplate *templates;
 	uint32_t template_count;
@@ -56,24 +63,25 @@ typedef struct {
 	uint32_t *sync_scratch;
 	uint32_t sync_scratch_capacity;
 
-	/* prefix[i] — верхняя граница записи i; prefix[item_count] — суммарная
-	 * виртуальная высота. double исключает накопление ошибки на 100k записей. */
+	/* prefix[i] — накопленный размер записей [0, i) по главной оси (без
+	 * spacing); prefix[item_count] — суммарный размер. double исключает
+	 * накопление ошибки на 100k записей. */
 	double *prefix;
 	uint64_t prefix_capacity;
 	uint64_t item_count;
 
-	/* OPT-03: heights[i] — кэш высоты записи i, сопровождающий prefix.
+	/* OPT-03: heights[i] — кэш размера записи i, сопровождающий prefix.
 	 * Валиден, когда heights_fn/heights_userdata совпадают с текущими
 	 * height_fn/height_userdata (смена fn инвалидирует кэш целиком и
 	 * локальные пути мутаций переключаются на полный перезапрос heights
 	 * прежней семантики). При валидном кэше локальные мутации перечитывают
-	 * высоты только затронутого диапазона, сдвиги переносятся memmove. */
+	 * размеры только затронутого диапазона, сдвиги переносятся memmove. */
 	double *heights;
 	uint64_t heights_capacity;
 	FormaRecyclerHeightFn heights_fn;
 	void *heights_userdata;
 	/* Снимок default_item_height при заполнении кэша: смена default делает
-	 * кэш невалидным (fallback-высоты устарели), даже если fn/userdata
+	 * кэш невалидным (fallback-размеры устарели), даже если fn/userdata
 	 * не менялись. */
 	float heights_default;
 
@@ -84,10 +92,8 @@ typedef struct {
 	void *template_userdata;
 	uint32_t max_instances;
 	FormaMetric overscan;
-	FormaColor background;
-	FormaMetric radius;
 
-	/* Явные высоты записей (forma_recycler_item_set_height); NULL/0 — нет. */
+	/* Явные размеры записей (forma_recycler_item_set_height); NULL/0 — нет. */
 	FormaRecyclerOverride *overrides;
 	uint64_t override_count;
 	uint64_t override_capacity;
@@ -95,8 +101,8 @@ typedef struct {
 	/*
 	 * Отложенная геометрия setter'а, вызванного внутри активной мутации
 	 * (bind/height_fn): map и heights обновляются немедленно, prefix/
-	 * reposition/spacer применяются в end_mutation от минимального
-	 * затронутого индекса. Погашается также sync'ом следующего кадра.
+	 * reposition применяются в end_mutation от минимального затронутого
+	 * индекса. Погашается также sync'ом следующего кадра.
 	 */
 	bool pending_item_height;
 	uint64_t pending_item_height_index;

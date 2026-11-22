@@ -4,7 +4,7 @@
  * bind()), определяет логическую запись по привязке экземпляра и пишет
  * явную высоту в map override'ов — высота принадлежит СОДЕРЖИМОМУ записи.
  * getter видит запись setter'а немедленно (map синхронный), в том числе
- * внутри bind(). Геометрия (prefix/reposition/spacer) применяется после
+ * внутри bind(). Геометрия (prefix/reposition) применяется после
  * завершения колбэка в end_mutation; вне колбэков — синхронно.
  *
  * Сценарии:
@@ -13,7 +13,7 @@
  *     для другой записи не наследует override, override переживает
  *     unbind/rebind и повторный bind, повторный set той же высоты — no-op
  *     по геометрии;
- *   прямой setter вне колбэков: prefix/spacer/layout немедленно;
+ *   прямой setter вне колбэков: prefix/layout немедленно;
  *   ошибки: NULL, сам recycler, child-виджет, unset/NaN/inf/отрицательная
  *     высота, pooled-экземпляр;
  *   notify_removed/notify_inserted/set_count: ключи override'ов следуют за
@@ -23,14 +23,14 @@
  *   D5 (height_fn с fallback-записями): смена default_item_height
  *     инвалидирует heights-кэш (heights_default); следующий mutator
  *     пересчитывает fallback-высоты по новому default, override'ы
- *     сохраняются, prefix/spacer согласованы после refresh;
+ *     сохраняются, prefix согласован после refresh;
  *   D1 (height_fn -> NULL при живых override'ах): flush при невалидном
  *     кэше уходит в prefix_rebuild_from (height_of), а не в арифметику
- *     протухшего heights; после refresh heights[]/prefix/spacer/layout
+ *     протухшего heights; после refresh heights[]/prefix/layout
  *     согласованы;
- *   10c/10d (spacer): изменение высот через height_fn + notify_changed/
- *     refresh — spacer согласован с prefix total на кадре (ensure_viewport
- *     пересинхронизирует его до потребителей позиции в том же проходе);
+ *   10c/10d (extent): изменение высот через height_fn + notify_changed/
+ *     refresh — scroll extent согласован с prefix total на кадре
+ *     (children_begin устанавливает его в том же проходе);
  *   OOM: отказ резерва override'ов и отказ материализации оставляют
  *     состояние неизменным (setter false).
  *
@@ -156,11 +156,14 @@ static FormaWidget *pooled_root(FormaRecycler *rc) {
 	return NULL;
 }
 
-static double spacer_y(FormaRecycler *rc) {
-	FormaTree *tree = &rc->widget.window->tree;
-	FormaNodeIndex node = forma_tree_find(tree, rc->spacer_id);
-	FormaWidget *spacer = forma_tree_widget(tree, node);
-	return spacer ? (double)spacer->position_y.value : -1.0;
+/* Суммарный размер записей — eager-значение prefix после мутаций (flush). */
+static double total_y(FormaRecycler *rc) {
+	return rc->prefix && rc->item_count ? rc->prefix[rc->item_count] : -1.0;
+}
+
+/* Позиция записи index по главной оси (prefix-геометрия; spacing = 0). */
+static double record_top_y(FormaRecycler *rc, uint64_t index) {
+	return rc->prefix ? rc->prefix[index] : -1.0;
 }
 
 static int g_oom_calls;
@@ -226,7 +229,7 @@ int main(void) {
 		CHECK(seen == 50.0f);
 		CHECK(root2->layout.height.mode == FORMA_SIZE_FIXED && root2->layout.height.value == 50.0f);
 
-		/* Фаза 2: прямой setter вне колбэков — prefix/spacer/layout
+		/* Фаза 2: прямой setter вне колбэков — prefix/layout
 		 * применяются немедленно (запись 10: fn 30 -> 90). */
 		FormaWidget *root10 = instance_root(g_rc1, 10);
 		CHECK(root10);
@@ -234,7 +237,7 @@ int main(void) {
 		CHECK(g_rc1->prefix[10] == 356.0);
 		CHECK(g_rc1->prefix[11] == 446.0);
 		CHECK(root10->layout.height.mode == FORMA_SIZE_FIXED && root10->layout.height.value == 90.0f);
-		CHECK(spacer_y(g_rc1) == 1776.0);
+		CHECK(total_y(g_rc1) == 1776.0);
 		seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(root10, &seen));
 		CHECK(seen == 90.0f);
@@ -296,7 +299,7 @@ int main(void) {
 		CHECK(g_rc1->overrides[1].index == 8 && g_rc1->overrides[1].height == 90.0);
 		CHECK(g_rc1->prefix[1] == 50.0);
 		CHECK(g_rc1->prefix[9] == 384.0);
-		CHECK(spacer_y(g_rc1) == 1714.0);
+		CHECK(total_y(g_rc1) == 1714.0);
 
 		/* Фаза 7: notify_inserted — ключи >= index сдвигаются вверх,
 		 * новые записи override не получают. */
@@ -306,7 +309,7 @@ int main(void) {
 		CHECK(g_rc1->overrides[1].index == 10 && g_rc1->overrides[1].height == 90.0);
 		CHECK(g_rc1->prefix[3] == 116.0);
 		CHECK(g_rc1->prefix[11] == 450.0);
-		CHECK(spacer_y(g_rc1) == 1780.0);
+		CHECK(total_y(g_rc1) == 1780.0);
 
 		/* Фаза 8: удаление записи с override убивает override
 		 * ({0:50,10:90} -> {9:90}). */
@@ -322,7 +325,7 @@ int main(void) {
 		CHECK(g_rc1->item_count == 5);
 		CHECK(g_rc1->override_count == 0);
 		CHECK(g_rc1->prefix[5] == 170.0);
-		CHECK(spacer_y(g_rc1) == 170.0);
+		CHECK(total_y(g_rc1) == 170.0);
 
 		/* Фаза 10: OOM — отказ резерва override'ов (третий override растит
 		 * массив): setter false, состояние не изменилось. После мутаций
@@ -393,13 +396,7 @@ int main(void) {
 		CHECK(forma_recycler_item_get_height(r2, &seen) && seen == 77.0f);
 		CHECK(forma_recycler_item_get_height(r3, &seen) && seen == 78.0f);
 
-		/* Полная согласованность после refresh: heights = [30,40,77,78,38].
-		 * Spacer при refresh/notify_changed не синхронизируется мутатором:
-		 * его позицию каждый кадр, до единственных потребителей (extent
-		 * FloatLayout, scroll core), пересинхронизирует ensure_viewport из
-		 * forma_recycler_total (prefix). Согласованность spacer на кадре
-		 * проверяется в фазах 10c/10d; здесь spacer ещё держит значение
-		 * прошлого flush — между мутацией и кадром его никто не читает. */
+		/* Полная согласованность после refresh: heights = [30,40,77,78,38]. */
 		CHECK(forma_recycler_refresh(g_recycler1));
 		CHECK(g_rc1->heights[1] == 40.0);
 		CHECK(g_rc1->prefix[3] == 147.0);
@@ -408,7 +405,7 @@ int main(void) {
 		CHECK(forma_recycler_item_get_height(r2, &seen) && seen == 77.0f);
 		CHECK(forma_recycler_item_get_height(r4, &seen) && seen == 38.0f);
 		CHECK(r4->layout.height.mode == FORMA_SIZE_FIXED && r4->layout.height.value == 38.0f);
-		CHECK(r4->position_y.value == 225.0f);
+		CHECK(record_top_y(g_rc1, 4) == 225.0);
 
 		/* Фаза 10b (D1): сброс height_fn в NULL при живых override'ах.
 		 * heights_fn остаётся прежним — кэш невалиден; flush setter'а
@@ -430,9 +427,9 @@ int main(void) {
 		CHECK(forma_recycler_item_set_height(r4, forma_metric(80.0f)));
 		CHECK(g_rc1->prefix[4] == 225.0);
 		CHECK(g_rc1->prefix[5] == 305.0);
-		CHECK(spacer_y(g_rc1) == 305.0);
+		CHECK(total_y(g_rc1) == 305.0);
 		CHECK(r4->layout.height.mode == FORMA_SIZE_FIXED && r4->layout.height.value == 80.0f);
-		CHECK(r4->position_y.value == 225.0f);
+		CHECK(record_top_y(g_rc1, 4) == 225.0);
 		seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(r4, &seen) && seen == 80.0f);
 		CHECK(forma_recycler_item_get_height(r2, &seen) && seen == 77.0f);
@@ -450,26 +447,25 @@ int main(void) {
 		CHECK(g_rc1->prefix[3] == 157.0);
 		CHECK(g_rc1->prefix[5] == 315.0);
 		CHECK(r4->layout.height.mode == FORMA_SIZE_FIXED && r4->layout.height.value == 80.0f);
-		CHECK(r4->position_y.value == 235.0f);
+		CHECK(record_top_y(g_rc1, 4) == 235.0);
 		seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(r2, &seen) && seen == 77.0f);
 
 		/* Фаза 10c: изменение высот через height_fn (A -> B) и последующий
 		 * notify_changed. Контракт: смена fn префикс не перестраивает;
 		 * notify_changed при невалидном кэше пересчитывает prefix через
-		 * height_of. Spacer мутатором не синхронизируется — согласованность
-		 * с prefix total проверяется на кадре: ensure_viewport пересчитывает
-		 * позицию spacer из forma_recycler_total до потребителей (extent
-		 * FloatLayout, scroll core) в том же проходе рендера. */
+		 * height_of. Scroll extent мутатором не пишется — согласованность
+		 * с prefix total проверяется на кадре: children_begin устанавливает
+		 * extent из forma_recycler_total в том же проходе рендера. */
 		FormaRecyclerConfig cfg_fn_a;
 		memset(&cfg_fn_a, 0, sizeof(cfg_fn_a));
 		cfg_fn_a.height_fn = fn_height_a;
 		CHECK(forma_recycler_set(g_recycler1, &cfg_fn_a));
-		/* uniform -> variable: prefix материализуется сразу, spacer
-		 * синхронизируется eagerly. Override'ы {2:77,3:78,4:80} на месте:
+		/* uniform -> variable: prefix материализуется сразу.
+		 * Override'ы {2:77,3:78,4:80} на месте:
 		 * 20 + 30 + 77 + 78 + 80 = 285. */
 		CHECK(g_rc1->prefix[5] == 285.0);
-		CHECK(spacer_y(g_rc1) == 285.0);
+		CHECK(total_y(g_rc1) == 285.0);
 
 		FormaRecyclerConfig cfg_fn_b;
 		memset(&cfg_fn_b, 0, sizeof(cfg_fn_b));
@@ -489,30 +485,31 @@ int main(void) {
 		CHECK(forma_recycler_item_get_height(r2, &seen) && seen == 77.0f);
 		CHECK(forma_recycler_item_get_height(r4, &seen) && seen == 80.0f);
 
-		/* Кадр — момент, когда геометрия актуальна по контракту. */
+		/* Кадр — момент, когда геометрия актуальна по контракту: extent
+		 * установлен children_begin из prefix total. */
 		forma_window_render(window);
 		CHECK(g_bind_fail == 0);
-		CHECK(spacer_y(g_rc1) == 290.0);
+		CHECK((double)g_rc1->box.scroll.content.y == 290.0);
 		CHECK(g_rc1->prefix[5] == 290.0);
 		{
 			FormaWidget *root0 = instance_root(g_rc1, 0);
 			CHECK(root0);
-			CHECK(root0->position_y.value == 0.0f);
+			CHECK(record_top_y(g_rc1, 0) == 0.0);
 			CHECK(root0->layout.height.mode == FORMA_SIZE_FIXED && root0->layout.height.value == 25.0f);
 			seen = -1.0f;
 			CHECK(forma_recycler_item_get_height(root0, &seen) && seen == 25.0f);
 		}
-		CHECK(r2->position_y.value == 55.0f);
+		CHECK(record_top_y(g_rc1, 2) == 55.0);
 		CHECK(r2->layout.height.mode == FORMA_SIZE_FIXED && r2->layout.height.value == 77.0f);
-		CHECK(r3->position_y.value == 132.0f);
+		CHECK(record_top_y(g_rc1, 3) == 132.0);
 		CHECK(r3->layout.height.mode == FORMA_SIZE_FIXED && r3->layout.height.value == 78.0f);
-		CHECK(r4->position_y.value == 210.0f);
+		CHECK(record_top_y(g_rc1, 4) == 210.0);
 		CHECK(r4->layout.height.mode == FORMA_SIZE_FIXED && r4->layout.height.value == 80.0f);
 		seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(r3, &seen) && seen == 78.0f);
 
 		/* Фаза 10d: изменение высот через height_fn (B -> A) и последующий
-		 * refresh — полный пересчёт heights/prefix; spacer согласован на
+		 * refresh — полный пересчёт heights/prefix; extent согласован на
 		 * кадре. */
 		CHECK(forma_recycler_set(g_recycler1, &cfg_fn_a));
 		CHECK(g_rc1->prefix[5] == 290.0);
@@ -524,14 +521,14 @@ int main(void) {
 		CHECK(g_rc1->heights[4] == 80.0);
 		CHECK(g_rc1->prefix[3] == 127.0);
 		CHECK(g_rc1->prefix[5] == 285.0);
-		CHECK(r2->position_y.value == 50.0f);
+		CHECK(record_top_y(g_rc1, 2) == 50.0);
 		CHECK(r2->layout.height.mode == FORMA_SIZE_FIXED && r2->layout.height.value == 77.0f);
-		CHECK(r4->position_y.value == 205.0f);
+		CHECK(record_top_y(g_rc1, 4) == 205.0);
 		CHECK(r4->layout.height.mode == FORMA_SIZE_FIXED && r4->layout.height.value == 80.0f);
 
 		forma_window_render(window);
 		CHECK(g_bind_fail == 0);
-		CHECK(spacer_y(g_rc1) == 285.0);
+		CHECK((double)g_rc1->box.scroll.content.y == 285.0);
 		CHECK(g_rc1->prefix[5] == 285.0);
 		seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(r2, &seen) && seen == 77.0f);

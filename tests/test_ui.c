@@ -1260,10 +1260,14 @@ static int test_recycler(void) {
 	CHECK(forma_ui_ok(result) && recycler != NULL, 211, "forma_ui_build recycler");
 	CHECK(window->tree.count == 2, 212, "tree.count 2");
 
-	static const FormaRecyclerTemplate template_ = {
+	/* userdata = window: create-колбэк строит label в окне recycler. До rebase
+	 * на Box проверка «tree.count > 2» выполнялась служебными viewport+spacer
+	 * старого recycler; без них она честно требует материализованных записей. */
+	FormaRecyclerTemplate template_ = {
 		.template_id = 1,
 		.create = forma_test_recycler_create,
-		.bind = forma_test_recycler_bind
+		.bind = forma_test_recycler_bind,
+		.userdata = window
 	};
 	CHECK(forma_recycler_add_template(recycler, &template_), 213, "add_template");
 	CHECK(forma_recycler_set_count(recycler, 20), 214, "set_count");

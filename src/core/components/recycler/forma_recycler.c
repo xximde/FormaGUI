@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,7 +8,6 @@
 #include <nuklear/nuklear.h>
 
 #include <forma/forma_recycler.h>
-#include <forma/forma_float.h>
 #include <forma/forma_widget.h>
 
 #include "core/components/recycler/forma_recycler_internal.h"
@@ -24,26 +24,28 @@
 #define FORMA_RECYCLER_DEFAULT_ITEM_HEIGHT 24.0f
 
 /*
- * RecyclerView — виртуализированный список поверх FloatLayout-viewport.
+ * RecyclerView — виртуализированный список на базе встроенного FormaBox.
  *
- * Recycler сам не открывает Nuklear group: его slot остаётся незанятым,
- * children_begin читает его через nk_widget_bounds() и синхронизирует
- * физические экземпляры, после чего before_child выталкивает viewport slot,
- * который consume'ит group внутреннего FloatLayout. Экземпляры — children
- * viewport с абсолютными позиционными hints; служебный spacer-ребёнок с
- * позицией y = суммарная виртуальная высота задаёт scroll extent viewport
- * (FloatLayout аккумулирует extent из нижних границ детей), поэтому прокрутка,
- * scrollbar и clipping достаются бесплатно из scroll core.
+ * FormaRecycler встраивает FormaBox первым полем: traversal-протокол Box
+ * (group, layout space, before_child/leave), свойства layout и механика
+ * прокрутки наследуются целиком (forma_box_enter/children_prepare/solve/
+ * before_child/leave). Экземпляры записей — прямые children узла recycler:
+ * Box размещает их курсором главной оси в порядке sibling-цепочки, поэтому
+ * sync после привязки выстраивает привязанные экземпляры в цепочке по
+ * возрастанию индексов. Extent виртуализации задаётся напрямую
+ * (scroll.content главной оси = total префикса) — Range/overscan/scrollbar
+ * считаются Box-механикой по главной оси. Spec-фаза (children_begin):
+ * forma_box_children_prepare → вычисление видимого диапазона → sync →
+ * forma_box_children_solve.
  *
  * Все изменения пула (attach/detach/создание/удаление экземпляров) выполняются
- * в children_begin recycler — до начала обхода детей viewport, поэтому
- * layout-фаза viewport этого же кадра видит итоговое множество. forma_tree_*
- * операции безопасны в этой точке: visit-цикл держит индексы (realloc nodes
- * безопасен), а viewport-обход ещё не начался.
+ * в children_begin recycler — до начала обхода детей, поэтому layout-фаза этого
+ * же кадра видит итоговое множество. forma_tree_* операции безопасны в этой
+ * точке: visit-цикл держит индексы (realloc nodes безопасен), а обход детей
+ * ещё не начался.
  */
 
 static const FormaWidgetClass forma_recycler_class;
-static const FormaWidgetClass forma_recycler_spacer_class;
 
 static FormaRecycler *forma_recycler_from_widget(FormaWidget *widget) {
 	return widget && widget->klass == &forma_recycler_class ? (FormaRecycler *)widget : NULL;
@@ -197,16 +199,35 @@ static double forma_recycler_uniform_h(const FormaRecycler *recycler) {
 	return (double)forma_recycler_default_height(recycler);
 }
 
+/* Зазор между соседними записями по главной оси: vertical — spacing.y,
+ * horizontal — spacing.x (семантика Box). */
+static double forma_recycler_spacing(const FormaRecycler *recycler) {
+	double value = recycler->box.direction == FORMA_BOX_VERTICAL
+		? (double)recycler->box.spacing.y
+		: (double)recycler->box.spacing.x;
+	if (!isfinite(value) || value < 0.0) value = 0.0;
+	return value;
+}
+
+/*
+ * Логическая геометрия записи: prefix хранит накопленные РАЗМЕРЫ записей
+ * (без spacing), позиционные функции добавляют index * spacing главной оси.
+ * top(i) — координата начала записи i в content-пространстве списка;
+ * bottom(i) — конец записи i. double сохраняет R05-точность на больших
+ * индексах.
+ */
 static double forma_recycler_top(const FormaRecycler *recycler, uint64_t index) {
-	return forma_recycler_uniform_height(recycler)
+	double prefix_top = forma_recycler_uniform_height(recycler)
 		? (double)index * forma_recycler_uniform_h(recycler)
 		: recycler->prefix[index];
+	return prefix_top + (double)index * forma_recycler_spacing(recycler);
 }
 
 static double forma_recycler_bottom(const FormaRecycler *recycler, uint64_t index) {
-	return forma_recycler_uniform_height(recycler)
+	double prefix_bottom = forma_recycler_uniform_height(recycler)
 		? (double)(index + 1) * forma_recycler_uniform_h(recycler)
 		: recycler->prefix[index + 1];
+	return prefix_bottom + (double)index * forma_recycler_spacing(recycler);
 }
 
 static double forma_recycler_total(const FormaRecycler *recycler) {
@@ -266,13 +287,13 @@ static void forma_recycler_prefix_from_cache(FormaRecycler *recycler, uint64_t f
  * либо на полном покрытии [0, item_count). Контроль gone-запросов из
  * height_fn — как в prefix_rebuild. */
 static bool forma_recycler_heights_fill(FormaRecycler *recycler, uint64_t from, uint64_t to) {
-	FormaNodeIndex self = recycler->widget.window
-		? forma_tree_find(&recycler->widget.window->tree, forma_object_id(&recycler->widget.object))
+	FormaNodeIndex self = recycler->box.widget.window
+		? forma_tree_find(&recycler->box.widget.window->tree, forma_object_id(&recycler->box.widget.object))
 		: FORMA_NODE_INVALID;
 	uint32_t deletes_snap = 0;
-	if (self != FORMA_NODE_INVALID && recycler->widget.window) {
-		deletes_snap = recycler->widget.window->tree.deletes_pending;
-		if (deletes_snap && forma_tree_is_pending_delete(&recycler->widget.window->tree, self)) return false;
+	if (self != FORMA_NODE_INVALID && recycler->box.widget.window) {
+		deletes_snap = recycler->box.widget.window->tree.deletes_pending;
+		if (deletes_snap && forma_tree_is_pending_delete(&recycler->box.widget.window->tree, self)) return false;
 	}
 	for (uint64_t i = from; i < to; i++) {
 		if (forma_recycler_gone_prefix(recycler, self, &deletes_snap)) return false;
@@ -289,18 +310,18 @@ static bool forma_recycler_heights_fill(FormaRecycler *recycler, uint64_t from, 
  * вызовы колбэка. Возврат: true — префикс полон; false — перестройка
  * прервана (recycler погибает), хвост prefix содержит устаревшие значения
  * и НЕ ДОЛЖЕН читаться: вызывающая сторона пропускает зависимые операции
- * (reposition/spacer) — recycler в этом состоянии умирает в конце мутации.
+ * (reposition) — recycler в этом состоянии умирает в конце мутации.
  * OPT-03: полный перезапрос также заполняет heights-кэш; при отказе
  * выделения heights кэш не заполняется (остаётся невалидным), префикс
  * строится как прежде. */
 static bool forma_recycler_prefix_rebuild(FormaRecycler *recycler) {
-	FormaNodeIndex self = recycler->widget.window
-		? forma_tree_find(&recycler->widget.window->tree, forma_object_id(&recycler->widget.object))
+	FormaNodeIndex self = recycler->box.widget.window
+		? forma_tree_find(&recycler->box.widget.window->tree, forma_object_id(&recycler->box.widget.object))
 		: FORMA_NODE_INVALID;
 	uint32_t deletes_snap = 0;
-	if (self != FORMA_NODE_INVALID && recycler->widget.window) {
-		deletes_snap = recycler->widget.window->tree.deletes_pending;
-		if (deletes_snap && forma_tree_is_pending_delete(&recycler->widget.window->tree, self)) return false;
+	if (self != FORMA_NODE_INVALID && recycler->box.widget.window) {
+		deletes_snap = recycler->box.widget.window->tree.deletes_pending;
+		if (deletes_snap && forma_tree_is_pending_delete(&recycler->box.widget.window->tree, self)) return false;
 	}
 	bool cache = recycler->item_count > 0 && forma_recycler_heights_reserve(recycler, recycler->item_count);
 	recycler->prefix[0] = 0.0;
@@ -322,13 +343,13 @@ static bool forma_recycler_prefix_rebuild(FormaRecycler *recycler) {
  * записей >= from перечитываются. Возврат — как у prefix_rebuild. */
 static bool forma_recycler_prefix_rebuild_from(FormaRecycler *recycler, uint64_t from) {
 	if (from > recycler->item_count) from = recycler->item_count;
-	FormaNodeIndex self = recycler->widget.window
-		? forma_tree_find(&recycler->widget.window->tree, forma_object_id(&recycler->widget.object))
+	FormaNodeIndex self = recycler->box.widget.window
+		? forma_tree_find(&recycler->box.widget.window->tree, forma_object_id(&recycler->box.widget.object))
 		: FORMA_NODE_INVALID;
 	uint32_t deletes_snap = 0;
-	if (self != FORMA_NODE_INVALID && recycler->widget.window) {
-		deletes_snap = recycler->widget.window->tree.deletes_pending;
-		if (deletes_snap && forma_tree_is_pending_delete(&recycler->widget.window->tree, self)) return false;
+	if (self != FORMA_NODE_INVALID && recycler->box.widget.window) {
+		deletes_snap = recycler->box.widget.window->tree.deletes_pending;
+		if (deletes_snap && forma_tree_is_pending_delete(&recycler->box.widget.window->tree, self)) return false;
 	}
 	for (uint64_t i = from; i < recycler->item_count; i++) {
 		if (forma_recycler_gone_prefix(recycler, self, &deletes_snap)) return false;
@@ -450,7 +471,7 @@ static bool forma_recycler_begin_mutation(FormaRecycler *recycler) {
  * либо делегирование teardown окна. Отказ (OOM очереди мутаций, отказ
  * render-фазы) сохраняет sticky-состояние — запрос не теряется. */
 static bool forma_recycler_try_complete_destroy(FormaRecycler *recycler) {
-	FormaWidget *widget = &recycler->widget;
+	FormaWidget *widget = &recycler->box.widget;
 	FormaWindow *window = widget->window;
 	if (!window || window->destroy_pending) {
 		/* Уничтожение делегировано teardown окна; live-состояния нет. */
@@ -482,7 +503,6 @@ static bool forma_recycler_try_complete_destroy(FormaRecycler *recycler) {
  * (запрос уничтожения из колбэка) выполняется после flush: все обращения к
  * recycler в мутаторе и в flush уже завершились. */
 static void forma_recycler_reposition_from(FormaRecycler *recycler, uint64_t from);
-static void forma_recycler_sync_spacer(FormaRecycler *recycler);
 
 static void forma_recycler_item_height_flush(FormaRecycler *recycler) {
 	uint64_t index = recycler->pending_item_height_index;
@@ -501,7 +521,6 @@ static void forma_recycler_item_height_flush(FormaRecycler *recycler) {
 		forma_recycler_prefix_from_cache(recycler, index);
 	}
 	forma_recycler_reposition_from(recycler, index);
-	forma_recycler_sync_spacer(recycler);
 }
 
 static void forma_recycler_end_mutation(FormaRecycler *recycler) {
@@ -518,16 +537,16 @@ static void forma_recycler_end_mutation(FormaRecycler *recycler) {
  * детектится флагом destroy_requested. */
 static bool forma_recycler_gone(const FormaRecycler *recycler, FormaNodeIndex self) {
 	if (recycler->destroy_requested) return true;
-	if (!recycler->widget.window) return true;
+	if (!recycler->box.widget.window) return true;
 	if (self != FORMA_NODE_INVALID)
-		return forma_tree_is_pending_delete(&recycler->widget.window->tree, self);
+		return forma_tree_is_pending_delete(&recycler->box.widget.window->tree, self);
 	return false;
 }
 
 /* Node recycler в дереве окна; один forma_tree_find на вызов. */
 static FormaNodeIndex forma_recycler_self_index(const FormaRecycler *recycler) {
-	return recycler->widget.window
-		? forma_tree_find(&recycler->widget.window->tree, forma_object_id(&recycler->widget.object))
+	return recycler->box.widget.window
+		? forma_tree_find(&recycler->box.widget.window->tree, forma_object_id(&recycler->box.widget.object))
 		: FORMA_NODE_INVALID;
 }
 
@@ -551,10 +570,10 @@ static bool forma_recycler_request_destroy(FormaWidget *widget) {
  * pending-delete — вызывающая сторона делает один точный check до цикла. */
 static bool forma_recycler_gone_prefix(const FormaRecycler *recycler, FormaNodeIndex self, uint32_t *deletes_snap) {
 	if (recycler->destroy_requested) return true;
-	if (!recycler->widget.window) return true;
-	if (recycler->widget.window->destroy_pending) return true;
+	if (!recycler->box.widget.window) return true;
+	if (recycler->box.widget.window->destroy_pending) return true;
 	if (self == FORMA_NODE_INVALID) return false;
-	FormaTree *tree = &recycler->widget.window->tree;
+	FormaTree *tree = &recycler->box.widget.window->tree;
 	if (tree->deletes_pending == *deletes_snap) return false;
 	*deletes_snap = tree->deletes_pending;
 	return forma_tree_is_pending_delete(tree, self);
@@ -587,7 +606,7 @@ static void forma_recycler_clear_focus(FormaWidget *widget, FormaWindow *window,
  * живой root и обновляет кэш instance->root; NULL — запись протухла
  * (виджет удалён или помечен pending-delete) и подлежит удалению из пула. */
 static FormaWidget *forma_recycler_instance_resolve(FormaRecycler *recycler, FormaRecyclerInstance *instance) {
-	FormaWindow *window = recycler->widget.window;
+	FormaWindow *window = recycler->box.widget.window;
 	if (!window) return NULL;
 	FormaTree *tree = &window->tree;
 	FormaNodeIndex node = forma_tree_find(tree, instance->root_id);
@@ -665,8 +684,12 @@ static void forma_recycler_rebind_instance(FormaRecycler *recycler, FormaRecycle
 	template_->bind(root, index, template_->userdata);
 }
 
-/* Привязывает экземпляр (pool либо свежесозданный) к записи: layout, позиция,
- * при необходимости attach, затем bind. */
+/* Привязывает экземпляр (pool либо свежесозданный) к записи: размер главной
+ * оси, при необходимости attach, затем bind. Поперечная ось и позиционные
+ * hints не трогаются: unset-размер (AUTO) трактуется как FILL — полная
+ * поперечная полоса (исторический контракт строк), заданный шаблоном размер
+ * разрешается правилами Box (выравнивание, pivot). Позицию главной оси
+ * вычисляет Box курсором — hints не нужны и не задаются. */
 static bool forma_recycler_apply_binding(FormaRecycler *recycler, FormaRecyclerInstance *instance, uint64_t index, unsigned template_id, const FormaRecyclerTemplate *template_) {
 	/* Колбэки (create/fill) до этого вызова могли принять destroy-запрос —
 	 * bind после него не запускается. */
@@ -678,18 +701,20 @@ static bool forma_recycler_apply_binding(FormaRecycler *recycler, FormaRecyclerI
 	FormaNodeIndex node = forma_tree_find(tree, instance->root_id);
 	if (node == FORMA_NODE_INVALID) return false;
 
-	/* R05: высота вычитается в double и сужается один раз - раздельные
+	/* R05: размер вычитается в double и сужается один раз - раздельные
 	 * (float)-преобразования top/bottom при больших офсетах (порядка 2^28)
-	 * дают нулевые/искажённые высоты строк. */
+	 * дают нулевые/искажённые размеры строк. */
 	double top_d = forma_recycler_top(recycler, index);
 	double bottom_d = forma_recycler_bottom(recycler, index);
-	float height = (float)(bottom_d > top_d && isfinite(bottom_d) ? bottom_d - top_d : 0.0);
-	float top = (float)top_d;
+	float main = (float)(bottom_d > top_d && isfinite(bottom_d) ? bottom_d - top_d : 0.0);
 
-	root->layout.width = forma_size_fill();
-	root->layout.height = forma_size_fixed(height);
-	root->position_x = forma_pos_px(0.0f);
-	root->position_y = forma_pos_px(top);
+	if (recycler->box.direction == FORMA_BOX_VERTICAL) {
+		root->layout.height = forma_size_fixed(main);
+		if (root->layout.width.mode == FORMA_SIZE_AUTO) root->layout.width = forma_size_fill();
+	} else {
+		root->layout.width = forma_size_fixed(main);
+		if (root->layout.height.mode == FORMA_SIZE_AUTO) root->layout.height = forma_size_fill();
+	}
 
 	if (!instance->attached) {
 		(void)forma_tree_attach_node(tree, node);
@@ -706,7 +731,7 @@ static bool forma_recycler_apply_binding(FormaRecycler *recycler, FormaRecyclerI
  * Порядок: валидация записей пула → отвязка вне диапазона → привязка/создание
  * → усечение pool до max_instances. */
 static void forma_recycler_sync(FormaRecycler *recycler, uint64_t first, uint64_t last) {
-	FormaWindow *window = recycler->widget.window;
+	FormaWindow *window = recycler->box.widget.window;
 	if (!window) return;
 	/* S03: bind/unbind-колбэки внутри sync не должны мутровать состояние —
 	 * идёт итерация по instance-массиву, prefix и дереву. */
@@ -716,8 +741,7 @@ static void forma_recycler_sync(FormaRecycler *recycler, uint64_t first, uint64_
 		return;
 	}
 	FormaTree *tree = &window->tree;
-	FormaNodeIndex viewport_node = forma_tree_find(tree, recycler->viewport_id);
-	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->widget.object));
+	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->box.widget.object));
 
 	/* Валидация: экземпляр, удалённый или перемещённый пользователем мимо
 	 * RecyclerView, покидает массив; отсоединённый пользователем переводится
@@ -728,7 +752,7 @@ static void forma_recycler_sync(FormaRecycler *recycler, uint64_t first, uint64_
 		FormaNodeIndex node = forma_tree_find(tree, instance->root_id);
 		FormaWidget *root = node != FORMA_NODE_INVALID ? forma_tree_widget(tree, node) : NULL;
 
-		if (!root || forma_tree_parent(tree, node) != viewport_node || forma_tree_is_pending_delete(tree, node)) {
+		if (!root || forma_tree_parent(tree, node) != self || forma_tree_is_pending_delete(tree, node)) {
 			*instance = recycler->instances[--recycler->instance_count];
 			continue;
 		}
@@ -844,7 +868,13 @@ static void forma_recycler_sync(FormaRecycler *recycler, uint64_t first, uint64_
 		}
 		if (bound) continue;
 
-		if (candidate && forma_recycler_apply_binding(recycler, candidate, index, template_id, template_)) continue;
+		if (candidate && forma_recycler_apply_binding(recycler, candidate, index, template_id, template_)) {
+			/* bound_slots построены до bind-цикла: без этой записи reorder-пасс
+			 * пропустит свежую привязку и она останется не на своём месте
+			 * sibling-цепочки. */
+			if (indexed) bound_slots[index - first] = (uint32_t)(candidate - recycler->instances) + 1;
+			continue;
+		}
 
 		/* Создание нового экземпляра. Предел экземпляров мягкий: видимая
 		 * область всегда получает физику, записи не теряются и порядок не
@@ -879,7 +909,7 @@ static void forma_recycler_sync(FormaRecycler *recycler, uint64_t first, uint64_
 		 * attach'ем ниже. */
 		FormaNodeIndex root_node = forma_tree_find(tree, forma_object_id(&root->object));
 		if (forma_tree_node_linked(tree, root_node)) continue;
-		FormaNodeIndex node = forma_tree_attach(tree, root, viewport_node);
+		FormaNodeIndex node = forma_tree_attach(tree, root, self);
 		if (node == FORMA_NODE_INVALID) {
 			/* S05: forma_widget_destroy отказал бы в render-фазе и оставил
 			 * виджет window-owned до закрытия окна; discard чистит сразу. */
@@ -917,6 +947,51 @@ static void forma_recycler_sync(FormaRecycler *recycler, uint64_t first, uint64_
 		if (!forma_recycler_apply_binding(recycler, instance, index, template_id, template_)) {
 			recycler->instance_count--;
 			(void)forma_tree_remove(tree, node);
+		} else if (indexed) {
+			bound_slots[index - first] = (uint32_t)(instance - recycler->instances) + 1;
+		}
+	}
+
+	/* Порядок sibling-цепочки: Box размещает детей курсором главной оси в
+	 * порядке цепочки, поэтому привязанные экземпляры обязаны стоять в ней
+	 * по возрастанию индексов — переиспользование pool ставит переиспянутый
+	 * корень в конец цепочки, порядок нарушается. Каждый bound-экземпляр
+	 * переносится хвостом в порядке возрастания индекса (O(цепочки) на
+	 * перенос; детачед-экземпляры traversal пропускает, их порядок не важен).
+	 * P04-слоты дают O(1) поиск; OOM-путь сортирует выбором по next_free-
+	 * маркеру. */
+	if (!forma_recycler_gone(recycler, self)) {
+		if (indexed) {
+			for (uint64_t index = first; index < last; index++) {
+				uint32_t marked = bound_slots[index - first];
+				if (!marked) continue;
+				FormaRecyclerInstance *instance = &recycler->instances[marked - 1];
+				/* bound_slots могли устареть от колбэков — сверяем привязку. */
+				if (!instance->attached || instance->index != index) continue;
+				FormaNodeIndex node = forma_tree_find(tree, instance->root_id);
+				if (node != FORMA_NODE_INVALID) (void)forma_tree_reorder(tree, node, FORMA_TREE_SIBLING_LAST);
+			}
+		} else {
+			for (uint32_t i = 0; i < recycler->instance_count; i++)
+				recycler->instances[i].next_free = 0;
+			for (;;) {
+				uint64_t best = UINT64_MAX;
+				uint32_t best_pos = 0;
+				for (uint32_t i = 0; i < recycler->instance_count; i++) {
+					FormaRecyclerInstance *instance = &recycler->instances[i];
+					if (instance->next_free || !instance->attached) continue;
+					if (instance->index == FORMA_RECYCLER_UNBOUND_INDEX) continue;
+					if (instance->index < first || instance->index >= last) continue;
+					if (instance->index < best) {
+						best = instance->index;
+						best_pos = i;
+					}
+				}
+				if (best == UINT64_MAX) break;
+				FormaNodeIndex node = forma_tree_find(tree, recycler->instances[best_pos].root_id);
+				if (node != FORMA_NODE_INVALID) (void)forma_tree_reorder(tree, node, FORMA_TREE_SIBLING_LAST);
+				recycler->instances[best_pos].next_free = 1;
+			}
 		}
 	}
 
@@ -945,92 +1020,65 @@ static void forma_recycler_sync(FormaRecycler *recycler, uint64_t first, uint64_
 }
 
 /*
- * Создаёт недостающие служебные widget'ы и обновляет spacer. Возвращает
- * false, если viewport создать не удалось: кадр отрисовывается без
- * экземпляров, состояние recycler не меняется.
+ * enter recycler: отложенный scroll_to применяется ДО forma_box_enter —
+ * offset записывается до forma_scroll_sync_native, поэтому native-ячейки
+ * этого же кадра несут целевую прокрутку. Размер viewport читается из slot
+ * recycler (nk_widget_bounds), кламп — по total префикса.
  */
-static bool forma_recycler_ensure_viewport(FormaRecycler *recycler) {
-	FormaWindow *window = recycler->widget.window;
-	FormaTree *tree = &window->tree;
-	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->widget.object));
-	if (self == FORMA_NODE_INVALID) return false;
+static FormaVisitResult forma_recycler_enter(FormaWidget *widget, void *context) {
+	FormaRecycler *recycler = forma_recycler_from_widget(widget);
+	struct nk_context *nk = context;
+	if (recycler && nk && recycler->pending_scroll_valid) {
+		recycler->pending_scroll_valid = false;
+		struct nk_rect bounds = nk_widget_bounds(nk);
+		float viewport_main = recycler->box.direction == FORMA_BOX_VERTICAL ? bounds.h : bounds.w;
+		if (!isfinite(viewport_main) || viewport_main < 0.0f) viewport_main = 0.0f;
 
-	FormaNodeIndex viewport_node = forma_tree_find(tree, recycler->viewport_id);
-	FormaWidget *viewport = viewport_node != FORMA_NODE_INVALID ? forma_tree_widget(tree, viewport_node) : NULL;
-	if (!viewport || !forma_float_scroll(viewport) || forma_tree_parent(tree, viewport_node) != self) {
-		viewport = forma_float_create(window, &(FormaFloatConfig){
-			.width = forma_size_fill(),
-			.height = forma_size_fill(),
-			.scrollable = forma_bool(true),
-			.background = recycler->background,
-			.radius = recycler->radius
-		});
-		if (!viewport) return false;
-		if (forma_tree_attach(tree, viewport, self) == FORMA_NODE_INVALID) {
-			(void)forma_widget_discard_unattached(viewport);
-			return false;
-		}
-		recycler->viewport_id = forma_object_id(&viewport->object);
-		viewport_node = forma_tree_find(tree, recycler->viewport_id);
+		double total = forma_recycler_total(recycler);
+		double target = recycler->pending_scroll_index < recycler->item_count
+			? forma_recycler_top(recycler, recycler->pending_scroll_index)
+			: total;
+		double max_offset = total - (double)viewport_main;
+		if (max_offset < 0.0) max_offset = 0.0;
+		if (target > max_offset) target = max_offset;
+		if (target < 0.0) target = 0.0;
+		if (recycler->box.direction == FORMA_BOX_VERTICAL)
+			recycler->box.scroll.offset.y = (float)target;
+		else
+			recycler->box.scroll.offset.x = (float)target;
 	}
-
-	FormaNodeIndex spacer_node = forma_tree_find(tree, recycler->spacer_id);
-	FormaWidget *spacer = spacer_node != FORMA_NODE_INVALID ? forma_tree_widget(tree, spacer_node) : NULL;
-	if (!spacer || forma_tree_parent(tree, spacer_node) != viewport_node) {
-		spacer = calloc(1, sizeof(FormaWidget));
-		if (!spacer) return false;
-		if (!forma_widget_init(spacer, window, &forma_recycler_spacer_class)) {
-			free(spacer);
-			return false;
-		}
-		if (forma_tree_attach(tree, spacer, viewport_node) == FORMA_NODE_INVALID) {
-			(void)forma_widget_discard_unattached(spacer);
-			return false;
-		}
-		spacer->position_x = forma_pos_px(0.0f);
-		spacer->layout.width = forma_size_fixed(0.0f);
-		spacer->layout.height = forma_size_fixed(0.0f);
-		recycler->spacer_id = forma_object_id(&spacer->object);
-	}
-	spacer->position_y = forma_pos_px((float)forma_recycler_total(recycler));
-	return true;
+	return forma_box_enter(widget, context);
 }
 
+/*
+ * Spec-фаза кадра: prepare Box (guards, content area, резервы полос) →
+ * видимый диапазон по offset/overscan главной оси → sync пула → solve Box
+ * (FILL/justify, открытие layout space). Extent виртуализации задаётся
+ * после solve: scroll.content главной оси = total префикса — авторитет
+ * префиксной геометрии вместо максимума нижних границ детей (Box-накопление
+ * в before_child остаётся консервативной надстройкой).
+ */
 static void forma_recycler_children_begin(FormaWidget *widget, void *context) {
 	FormaRecycler *recycler = forma_recycler_from_widget(widget);
 	struct nk_context *nk = context;
 	if (!recycler || !nk || !widget->window) return;
 
-	if (!forma_recycler_ensure_viewport(recycler)) return;
+	if (!forma_box_children_prepare(widget, context)) return;
 
-	FormaTree *tree = &widget->window->tree;
-	FormaWidget *viewport = forma_tree_widget(tree, forma_tree_find(tree, recycler->viewport_id));
-	FormaScrollState *scroll = viewport ? forma_float_scroll(viewport) : NULL;
-	if (!scroll) return;
+	float viewport_main = recycler->box.main_available;
+	if (!isfinite(viewport_main) || viewport_main < 0.0f) viewport_main = 0.0f;
 
-	struct nk_rect bounds = nk_widget_bounds(nk);
-	float viewport_height = bounds.h > 0.0f && isfinite(bounds.h) ? bounds.h : 0.0f;
-
-	float overscan = recycler->overscan.set ? recycler->overscan.value : 0.25f * viewport_height;
-	if (!isfinite(overscan) || overscan < 0.0f) overscan = 0.25f * viewport_height;
+	float overscan = recycler->overscan.set ? recycler->overscan.value : 0.25f * viewport_main;
+	if (!isfinite(overscan) || overscan < 0.0f) overscan = 0.25f * viewport_main;
 	if (!isfinite(overscan) || overscan < 0.0f) overscan = 0.0f;
 
-	/* Отложенный scroll_to: запись в offset до enter viewport — native
-	 * представление синхронизируется в enter этого же кадра. */
-	if (recycler->pending_scroll_valid) {
-		recycler->pending_scroll_valid = false;
-		double total = forma_recycler_total(recycler);
-		double target = recycler->pending_scroll_index < recycler->item_count ? forma_recycler_top(recycler, recycler->pending_scroll_index) : total;
-		double max_offset = total - (double)viewport_height;
-		if (max_offset < 0.0) max_offset = 0.0;
-		if (target > max_offset) target = max_offset;
-		if (target < 0.0) target = 0.0;
-		scroll->offset.y = (float)target;
-	}
+	double offset = recycler->box.direction == FORMA_BOX_VERTICAL
+		? (double)recycler->box.scroll.offset.y
+		: (double)recycler->box.scroll.offset.x;
 
-	double start = (double)scroll->offset.y - (double)overscan;
+	double start = offset - (double)overscan;
 	if (start < 0.0) start = 0.0;
-	double end = (double)scroll->offset.y + (double)viewport_height + (double)overscan;
+	double end = offset + (double)viewport_main + (double)overscan;
 
 	uint64_t first = forma_recycler_range_first(recycler, start);
 	uint64_t last = forma_recycler_range_end(recycler, end);
@@ -1038,27 +1086,20 @@ static void forma_recycler_children_begin(FormaWidget *widget, void *context) {
 	if (first > last) first = last;
 
 	forma_recycler_sync(recycler, first, last);
-}
 
-/* Выталкивает viewport slot: полный slot recycler. Сам slot recycler никем
- * не consume'ится — это pass-through компонент.
- *
- * nk_widget_bounds возвращает slot в координатах окна, а
- * nk_layout_space_push ожидает layout space текущей панели
- * (screen = at + item - offset). Без конвертации origin родителя
- * удваивается: viewport смещается, scrollbar уходит за clip. */
-static void forma_recycler_before_child(FormaWidget *widget, FormaWidget *child, void *context) {
-	(void)widget;
-	(void)child;
-	struct nk_context *nk = context;
-	if (!nk) return;
+	/* Курсор Box — единственный источник позиции главной оси: seed = top(first)
+	 * ставит первый видимый экземпляр на его prefix-координату, шаг курсора
+	 * (размер + spacing) даёт top(i) для остальных автоматически. */
+	double seed = forma_recycler_top(recycler, first);
+	recycler->box.main_cursor = isfinite(seed) && seed > 0.0 ? (float)seed : 0.0f;
 
-	struct nk_rect bounds = nk_widget_bounds(nk);
-	struct nk_panel *panel = nk_window_get_panel(nk);
-	if (!panel) return;
-	float item_x = bounds.x - panel->at_x + (float)*panel->offset_x;
-	float item_y = bounds.y - panel->at_y + (float)*panel->offset_y;
-	nk_layout_space_push(nk, nk_rect(item_x, item_y, bounds.w, bounds.h));
+	forma_box_children_solve(widget, context);
+
+	double total = forma_recycler_total(recycler);
+	if (recycler->box.direction == FORMA_BOX_VERTICAL)
+		recycler->box.scroll.content.y = (float)total;
+	else
+		recycler->box.scroll.content.x = (float)total;
 }
 
 /* RecyclerView не имеет intrinsic-размера: записи виртуальные. Размещайте
@@ -1081,22 +1122,20 @@ static void forma_recycler_destroy_widget(FormaWidget *widget) {
 	free(recycler);
 }
 
-static void forma_recycler_spacer_destroy(FormaWidget *widget) {
-	free(widget);
+static FormaScrollState *forma_recycler_scroll_state(FormaWidget *widget) {
+	FormaRecycler *recycler = forma_recycler_from_widget(widget);
+	return recycler && recycler->box.scrollable ? &recycler->box.scroll : NULL;
 }
-
-static const FormaWidgetClass forma_recycler_spacer_class = {
-	.accepts_children = false,
-	.measure = forma_recycler_measure,
-	.destroy = forma_recycler_spacer_destroy
-};
 
 static const FormaWidgetClass forma_recycler_class = {
 	.accepts_children = false,
 	.capabilities = FORMA_WIDGET_CAP_LAYOUT_ROOT,
+	.enter = forma_recycler_enter,
 	.children_begin = forma_recycler_children_begin,
-	.before_child = forma_recycler_before_child,
+	.before_child = forma_box_before_child,
+	.leave = forma_box_leave,
 	.measure = forma_recycler_measure,
+	.scroll_state = forma_recycler_scroll_state,
 	.request_destroy = forma_recycler_request_destroy,
 	.destroy = forma_recycler_destroy_widget
 };
@@ -1104,7 +1143,6 @@ static const FormaWidgetClass forma_recycler_class = {
 static bool forma_recycler_state_valid(const FormaRecyclerConfig *config) {
 	if (config->default_item_height.set && (!isfinite(config->default_item_height.value) || config->default_item_height.value < 0.0f)) return false;
 	if (config->overscan.set && (!isfinite(config->overscan.value) || config->overscan.value < 0.0f)) return false;
-	if (config->radius.set && (!isfinite(config->radius.value) || config->radius.value < 0.0f)) return false;
 	return true;
 }
 
@@ -1112,29 +1150,34 @@ FormaWidget *forma_recycler_create(FormaWindow *window, const FormaRecyclerConfi
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
 	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
-	if (config && (!forma_optional_size_valid(config->width) || !forma_optional_size_valid(config->height))) return NULL;
-
-	FormaConstraints constraints = {0};
-	if (config) {
-		constraints.min_width = config->min_width;
-		constraints.max_width = config->max_width;
-		constraints.min_height = config->min_height;
-		constraints.max_height = config->max_height;
-		if (!forma_widget_constraints_state_valid(constraints)) return NULL;
-	}
 
 	FormaRecycler *recycler = calloc(1, sizeof(*recycler));
 	if (!recycler) return NULL;
-
-	if (!forma_widget_init(&recycler->widget, window, &forma_recycler_class)) {
+	if (!forma_widget_init(&recycler->box.widget, window, &forma_recycler_class)) {
 		free(recycler);
 		return NULL;
 	}
 
 	if (config) {
-		recycler->widget.layout.width = forma_size_is_set(config->width) ? config->width : forma_size_auto();
-		recycler->widget.layout.height = forma_size_is_set(config->height) ? config->height : forma_size_auto();
-		forma_widget_constraints_apply(&recycler->widget, &constraints);
+		/* Box-поля маппятся 1:1 (имена/типы совпадают); scrollable по
+		 * умолчанию true — список прокручиваем. Валидация direction/размеров/
+		 * padding/spacing/radius/effects/justify выполняется forma_box_state_init. */
+		FormaBoxConfig box_config = {0};
+		box_config.direction = config->direction;
+		box_config.width = config->width;
+		box_config.height = config->height;
+		box_config.min_width = config->min_width;
+		box_config.max_width = config->max_width;
+		box_config.min_height = config->min_height;
+		box_config.max_height = config->max_height;
+		box_config.padding = config->padding;
+		box_config.spacing = config->spacing;
+		box_config.background = config->background;
+		box_config.radius = config->radius;
+		box_config.scrollable = config->scrollable.set ? config->scrollable : forma_bool(true);
+		box_config.effects = config->effects;
+		box_config.justify = config->justify;
+		if (!forma_box_state_init(&recycler->box, &box_config)) goto failure;
 
 		recycler->default_item_height = config->default_item_height;
 		recycler->height_fn = config->height_fn;
@@ -1143,8 +1186,6 @@ FormaWidget *forma_recycler_create(FormaWindow *window, const FormaRecyclerConfi
 		recycler->template_userdata = config->template_userdata;
 		recycler->max_instances = config->max_instances ? config->max_instances : FORMA_RECYCLER_DEFAULT_MAX_INSTANCES;
 		recycler->overscan = config->overscan;
-		recycler->background = config->background;
-		recycler->radius = config->radius;
 	}
 	else {
 		recycler->max_instances = FORMA_RECYCLER_DEFAULT_MAX_INSTANCES;
@@ -1155,22 +1196,25 @@ FormaWidget *forma_recycler_create(FormaWindow *window, const FormaRecyclerConfi
 		recycler->prefix[0] = 0.0;
 	}
 
-	if (config && config->name && !forma_widget_name_register(&recycler->widget, config->name)) goto failure;
-	return &recycler->widget;
+	snprintf(recycler->box.name, sizeof(recycler->box.name), "FormaRecycler:%llu",
+		(unsigned long long)forma_object_id(&recycler->box.widget.object));
+
+	if (config && config->name && !forma_widget_name_register(&recycler->box.widget, config->name)) goto failure;
+	return &recycler->box.widget;
 
 failure:
-	forma_widget_destroy_unchecked(&recycler->widget);
+	forma_widget_destroy_unchecked(&recycler->box.widget);
 	return NULL;
 }
 
-/* Обновляет layout/позицию attached-экземпляров с индексом >= from по
+/* Обновляет размер главной оси attached-экземпляров с индексом >= from по
  * текущему префиксу (вызывается после перестроения префикса). S02: записи
  * валидируются по root_id, протухшие покидают пул; индексы за пределами
  * item_count (рассинхрон пула) отвязываются вместо чтения префикса. */
 static void forma_recycler_reposition_from(FormaRecycler *recycler, uint64_t from) {
-	FormaWindow *window = recycler->widget.window;
+	FormaWindow *window = recycler->box.widget.window;
 	if (!window) return;
-	FormaNodeIndex self = forma_tree_find(&window->tree, forma_object_id(&recycler->widget.object));
+	FormaNodeIndex self = forma_tree_find(&window->tree, forma_object_id(&recycler->box.widget.object));
 
 	for (uint32_t i = 0; i < recycler->instance_count;) {
 		if (forma_recycler_gone(recycler, self)) return;
@@ -1193,16 +1237,19 @@ static void forma_recycler_reposition_from(FormaRecycler *recycler, uint64_t fro
 		/* R05: вычитание в double, сужение один раз (как в apply_binding). */
 		double top_d = forma_recycler_top(recycler, instance->index);
 		double bottom_d = forma_recycler_bottom(recycler, instance->index);
-		root->layout.height = forma_size_fixed((float)(bottom_d > top_d && isfinite(bottom_d) ? bottom_d - top_d : 0.0));
-		root->position_y = forma_pos_px((float)top_d);
+		float main = (float)(bottom_d > top_d && isfinite(bottom_d) ? bottom_d - top_d : 0.0);
+		if (recycler->box.direction == FORMA_BOX_VERTICAL)
+			root->layout.height = forma_size_fixed(main);
+		else
+			root->layout.width = forma_size_fixed(main);
 		i++;
 	}
 }
 
 static void forma_recycler_detach_out_of_count(FormaRecycler *recycler) {
-	FormaWindow *window = recycler->widget.window;
+	FormaWindow *window = recycler->box.widget.window;
 	FormaNodeIndex self = window
-		? forma_tree_find(&window->tree, forma_object_id(&recycler->widget.object))
+		? forma_tree_find(&window->tree, forma_object_id(&recycler->box.widget.object))
 		: FORMA_NODE_INVALID;
 	for (uint32_t i = 0; i < recycler->instance_count; i++) {
 		if (forma_recycler_gone(recycler, self)) return;
@@ -1214,11 +1261,35 @@ static void forma_recycler_detach_out_of_count(FormaRecycler *recycler) {
 	}
 }
 
-static void forma_recycler_sync_spacer(FormaRecycler *recycler) {
-	if (!recycler->widget.window) return;
-	FormaTree *tree = &recycler->widget.window->tree;
-	FormaWidget *spacer = forma_tree_widget(tree, forma_tree_find(tree, recycler->spacer_id));
-	if (spacer) spacer->position_y = forma_pos_px((float)forma_recycler_total(recycler));
+/* Смена direction: список начинается с начала (offset обеих осей в 0 —
+ * прежняя главная ось стала поперечной, её offset смысла не имеет),
+ * отложенный scroll_to сбрасывается; прежняя главная ось экземпляров стала
+ * поперечной — размер сбрасывается в FILL (unset-семантика строк),
+ * позиционный hint снимается; размеры новой главной оси применяются
+ * reposition_from по новому направлению. */
+static void forma_recycler_on_direction_changed(FormaRecycler *recycler, FormaBoxDirection old_direction) {
+	FormaWindow *window = recycler->box.widget.window;
+	if (!window) return;
+	FormaTree *tree = &window->tree;
+	forma_scroll_set_offset(&recycler->box.scroll, FORMA_SCROLL_X, 0.0f);
+	forma_scroll_set_offset(&recycler->box.scroll, FORMA_SCROLL_Y, 0.0f);
+	recycler->pending_scroll_valid = false;
+
+	bool old_vertical = old_direction == FORMA_BOX_VERTICAL;
+	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->box.widget.object));
+	for (uint32_t i = 0; i < recycler->instance_count; i++) {
+		if (forma_recycler_gone(recycler, self)) return;
+		FormaWidget *root = forma_recycler_instance_resolve(recycler, &recycler->instances[i]);
+		if (!root) continue;
+		if (old_vertical) {
+			root->layout.height = forma_size_fill();
+			root->position_y = (FormaPos){0};
+		} else {
+			root->layout.width = forma_size_fill();
+			root->position_x = (FormaPos){0};
+		}
+	}
+	forma_recycler_reposition_from(recycler, 0);
 }
 
 bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) {
@@ -1226,7 +1297,6 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 	FormaRecycler *recycler = forma_recycler_from_widget(widget);
 	if (!recycler || !config || !widget->window) return false;
 	if (!forma_recycler_state_valid(config)) return false;
-	if (!forma_optional_size_valid(config->width) || !forma_optional_size_valid(config->height)) return false;
 
 	/* S03: set вызывает height_fn при переходе uniform -> variable; как и
 	 * остальные мутаторы, отклоняет реентерабельный вызов и держит дерево
@@ -1245,15 +1315,29 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 		return false;
 	}
 
-	if (forma_size_is_set(config->width)) widget->layout.width = config->width;
-	if (forma_size_is_set(config->height)) widget->layout.height = config->height;
-	if (config->min_width.set || config->max_width.set || config->min_height.set || config->max_height.set) {
-		FormaConstraints constraints = forma_widget_stored_constraints(widget);
-		if (config->min_width.set) constraints.min_width = config->min_width;
-		if (config->max_width.set) constraints.max_width = config->max_width;
-		if (config->min_height.set) constraints.min_height = config->min_height;
-		if (config->max_height.set) constraints.max_height = config->max_height;
-		if (!forma_widget_constraints_state_valid(constraints)) {
+	/* Box-состояние: partial config из set-полей; unset-поля сохраняют
+	 * прежние значения (state_apply стартует от current_state). Валидация —
+	 * forma_box_state_apply; отказ откатывает всё Box-состояние целиком. */
+	FormaBoxConfig box_config = {0};
+	bool has_box_state = false;
+	if (forma_box_direction_is_set(config->direction)) { box_config.direction = config->direction; has_box_state = true; }
+	if (forma_size_is_set(config->width)) { box_config.width = config->width; has_box_state = true; }
+	if (forma_size_is_set(config->height)) { box_config.height = config->height; has_box_state = true; }
+	if (config->min_width.set) { box_config.min_width = config->min_width; has_box_state = true; }
+	if (config->max_width.set) { box_config.max_width = config->max_width; has_box_state = true; }
+	if (config->min_height.set) { box_config.min_height = config->min_height; has_box_state = true; }
+	if (config->max_height.set) { box_config.max_height = config->max_height; has_box_state = true; }
+	if (forma_padding_is_set(config->padding)) { box_config.padding = config->padding; has_box_state = true; }
+	if (forma_spacing_is_set(config->spacing)) { box_config.spacing = config->spacing; has_box_state = true; }
+	if (forma_color_is_set(config->background)) { box_config.background = config->background; has_box_state = true; }
+	if (config->radius.set) { box_config.radius = config->radius; has_box_state = true; }
+	if (forma_bool_is_set(config->scrollable)) { box_config.scrollable = config->scrollable; has_box_state = true; }
+	if (config->effects.set) { box_config.effects = config->effects; has_box_state = true; }
+	if (forma_box_justify_is_set(config->justify)) { box_config.justify = config->justify; has_box_state = true; }
+
+	if (has_box_state) {
+		FormaBoxDirection old_direction = recycler->box.direction;
+		if (!forma_box_state_apply(&recycler->box, &box_config)) {
 			/* Отказ после begin_mutation: баланс scope/mutation обязателен,
 			 * иначе recycler навсегда теряет работоспособность (S03). */
 			free(staged_name);
@@ -1261,7 +1345,8 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 			forma_tree_mutation_scope_end(tree);
 			return false;
 		}
-		forma_widget_constraints_apply(widget, &constraints);
+		if (old_direction != recycler->box.direction)
+			forma_recycler_on_direction_changed(recycler, old_direction);
 	}
 	float uniform_default_before = forma_recycler_default_height(recycler);
 	if (config->default_item_height.set) recycler->default_item_height = config->default_item_height;
@@ -1286,18 +1371,17 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 		if (config->height_fn && was_uniform && recycler->prefix &&
 			recycler->prefix_capacity >= recycler->item_count + 1) {
 			/* Прерванная перестройка (destroy-запрос из height_fn): неполный
-			 * prefix не читается — reposition/spacer пропускаются. */
+			 * prefix не читается — reposition пропускается. */
 			if (forma_recycler_prefix_rebuild(recycler)) {
 				/* sync пропускает уже привязанные экземпляры, позиции применяются
 				 * только при bind — после материализации префикса tops всех записей
 				 * меняются, привязанные экземпляры перепозиционируются здесь. */
 				forma_recycler_reposition_from(recycler, 0);
-				forma_recycler_sync_spacer(recycler);
 			}
 		}
 		/* height_fn уничтожил recycler: оставшиеся записи конфига и name
 		 * не применяются — операции над уничтоженным объектом запрещены. */
-		if (forma_recycler_gone(recycler, forma_tree_find(tree, forma_object_id(&recycler->widget.object)))) {
+		if (forma_recycler_gone(recycler, forma_tree_find(tree, forma_object_id(&recycler->box.widget.object)))) {
 			free(staged_name);
 			forma_recycler_end_mutation(recycler);
 			forma_tree_mutation_scope_end(tree);
@@ -1305,7 +1389,7 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 		}
 	}
 	/* Смена default_item_height в uniform-режиме (без перехода на variable)
-	 * меняет top/bottom всех записей: привязанные экземпляры и spacer
+	 * меняет top/bottom всех записей: привязанные экземпляры
 	 * перепозиционируются сразу — sync рендера привязанные экземпляры
 	 * пропускает. */
 	if (!recycler->height_fn && config->default_item_height.set &&
@@ -1318,7 +1402,6 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 				forma_recycler_prefix_from_cache(recycler, 0);
 		}
 		forma_recycler_reposition_from(recycler, 0);
-		forma_recycler_sync_spacer(recycler);
 	}
 	if (config->template_fn || config->template_userdata) {
 		recycler->template_fn = config->template_fn;
@@ -1326,8 +1409,6 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 	}
 	if (config->max_instances) recycler->max_instances = config->max_instances;
 	if (config->overscan.set) recycler->overscan = config->overscan;
-	if (forma_color_is_set(config->background)) recycler->background = config->background;
-	if (config->radius.set) recycler->radius = config->radius;
 
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
 	forma_recycler_end_mutation(recycler);
@@ -1406,7 +1487,6 @@ bool forma_recycler_set_count(FormaWidget *widget, uint64_t count) {
 		}
 		if (geometry_ok) {
 			forma_recycler_detach_out_of_count(recycler);
-			forma_recycler_sync_spacer(recycler);
 		}
 	}
 	forma_recycler_end_mutation(recycler);
@@ -1443,7 +1523,7 @@ bool forma_recycler_notify_inserted(FormaWidget *widget, uint64_t index, uint64_
 		return false;
 	}
 
-	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->widget.object));
+	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->box.widget.object));
 	recycler->item_count = new_count;
 	/* Override-ключи следуют за содержимым записей (как heights memmove):
 	 * сдвиг выполняется до перепривязки — setter'ы из bind-колбэков пишут
@@ -1512,7 +1592,6 @@ bool forma_recycler_notify_inserted(FormaWidget *widget, uint64_t index, uint64_
 	 * меняют top/bottom. */
 	if (geometry_ok) {
 		forma_recycler_reposition_from(recycler, index);
-		forma_recycler_sync_spacer(recycler);
 	}
 	forma_recycler_end_mutation(recycler);
 	forma_tree_mutation_scope_end(tree);
@@ -1533,7 +1612,7 @@ bool forma_recycler_notify_removed(FormaWidget *widget, uint64_t index, uint64_t
 		return false;
 	}
 
-	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->widget.object));
+	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->box.widget.object));
 	recycler->item_count -= count;
 	/* Override-ключи следуют за содержимым: высоты удалённого диапазона
 	 * отбрасываются, последующие сдвигаются вниз — до перепривязки, чтобы
@@ -1618,7 +1697,6 @@ bool forma_recycler_notify_removed(FormaWidget *widget, uint64_t index, uint64_t
 	 * высот (см. notify_inserted). */
 	if (geometry_ok) {
 		forma_recycler_reposition_from(recycler, index);
-		forma_recycler_sync_spacer(recycler);
 	}
 	forma_recycler_end_mutation(recycler);
 	forma_tree_mutation_scope_end(tree);
@@ -1656,7 +1734,7 @@ bool forma_recycler_notify_changed(FormaWidget *widget, uint64_t index, uint64_t
 		if (geometry_ok) forma_recycler_reposition_from(recycler, index);
 	}
 
-	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->widget.object));
+	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->box.widget.object));
 	for (uint32_t i = 0; i < recycler->instance_count;) {
 		if (forma_recycler_gone(recycler, self)) break;
 		FormaRecyclerInstance *instance = &recycler->instances[i];
@@ -1699,7 +1777,7 @@ bool forma_recycler_refresh(FormaWidget *widget) {
 		forma_recycler_reposition_from(recycler, 0);
 	}
 
-	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->widget.object));
+	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->box.widget.object));
 	for (uint32_t i = 0; i < recycler->instance_count;) {
 		if (forma_recycler_gone(recycler, self)) break;
 		FormaRecyclerInstance *instance = &recycler->instances[i];
@@ -1744,7 +1822,6 @@ void forma_recycler_font_metrics_changed(FormaWindow *window) {
 		if (recycler->height_fn) {
 			if (forma_recycler_prefix_rebuild(recycler)) {
 				forma_recycler_reposition_from(recycler, 0);
-				forma_recycler_sync_spacer(recycler);
 			}
 		}
 		forma_recycler_end_mutation(recycler);
@@ -1796,7 +1873,7 @@ bool forma_recycler_destroy(FormaWidget *widget) {
  * приоритетов: успешный setter виден getter'ом немедленно (map пишется
  * синхронно).
  *
- * Геометрия (prefix/позиции/spacer): map и heights (write-through)
+ * Геометрия (prefix/позиции): map и heights (write-through)
  * обновляются немедленно; prefix/reposition применяются в end_mutation от
  * минимального затронутого индекса — внутри активной мутации (bind/height_fn)
  * откладываются до её завершения (flush), вне мутации — в собственной
@@ -1854,7 +1931,7 @@ static bool forma_recycler_item_store(FormaRecycler *recycler, uint64_t index, f
 		forma_recycler_item_height_stage(recycler, index);
 		return true;
 	}
-	FormaTree *tree = &recycler->widget.window->tree;
+	FormaTree *tree = &recycler->box.widget.window->tree;
 	forma_tree_mutation_scope_begin(tree);
 	(void)forma_recycler_begin_mutation(recycler);
 	forma_recycler_item_height_stage(recycler, index);

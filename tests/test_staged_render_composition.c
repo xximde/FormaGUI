@@ -456,35 +456,30 @@ static int test_recycler_composite_staged(void) {
 	CHECK(g_f2_create_level2_ok, 7, "staged add under linked node rejected in create (F2)");
 	CHECK(g_f2_fill_ui_ok, 8, "declarative add under active root rejected in fill");
 
-	/* Экземпляр прикреплён к viewport; составное поддерево достижимо.
-	 * Физические строки — дети viewport с ненулевой шириной; zero-size
-	 * placeholder-строки (physical sizing пула) экземплярами не считаются —
-	 * как в recycler_census из test_recycler_template.c. */
+	/* Экземпляр прикреплён к узлу recycler; составное поддерево достижимо.
+	 * После rebase на Box внутреннего viewport нет: физические строки — дети
+	 * узла recycler; detached pool и zero-size placeholder-строки экземплярами
+	 * не считаются — как в recycler_census из test_recycler.c. */
 	FormaTree *tree = &g_f2_recycler_window->tree;
 	FormaNodeIndex recycler_node = forma_tree_find(tree, forma_object_id(&recycler->object));
 	CHECK(recycler_node != FORMA_NODE_INVALID, 9, "recycler node");
 	unsigned instance_roots = 0;
-	for (FormaNodeIndex section = forma_tree_first_child(tree, recycler_node);
-		section != FORMA_NODE_INVALID;
-		section = forma_tree_next_sibling(tree, section)) {
-		FormaWidget *section_widget = forma_tree_widget(tree, section);
-		if (!section_widget || !forma_float_scroll(section_widget)) continue;
-		for (FormaNodeIndex item = forma_tree_first_child(tree, section);
-			item != FORMA_NODE_INVALID;
-			item = forma_tree_next_sibling(tree, item)) {
-			FormaWidget *item_widget = forma_tree_widget(tree, item);
-			if (!item_widget) continue;
-			if (item_widget->layout.width.mode == FORMA_SIZE_FIXED && item_widget->layout.width.value == 0.0f) continue;
-			instance_roots++;
-			CHECK(item_widget == g_f2_created_root, 10, "attached instance is create root");
-			FormaNodeIndex sub = forma_tree_first_child(tree, item);
-			CHECK(sub != FORMA_NODE_INVALID && forma_tree_widget(tree, sub) == g_f2_created_child,
-				11, "composite child under instance root");
-			FormaNodeIndex grand = sub != FORMA_NODE_INVALID ? forma_tree_first_child(tree, sub) : FORMA_NODE_INVALID;
-			CHECK(grand != FORMA_NODE_INVALID && forma_tree_widget(tree, grand) == g_f2_created_grand,
-				12, "composed two-level subtree under instance root");
-			CHECK(forma_tree_is_visible(tree, grand), 13, "composite subtree visible");
-		}
+	for (FormaNodeIndex item = forma_tree_first_child(tree, recycler_node);
+		item != FORMA_NODE_INVALID;
+		item = forma_tree_next_sibling(tree, item)) {
+		FormaWidget *item_widget = forma_tree_widget(tree, item);
+		if (!item_widget) continue;
+		if (forma_tree_is_detached(tree, item)) continue;
+		if (item_widget->layout.width.mode == FORMA_SIZE_FIXED && item_widget->layout.width.value == 0.0f) continue;
+		instance_roots++;
+		CHECK(item_widget == g_f2_created_root, 10, "attached instance is create root");
+		FormaNodeIndex sub = forma_tree_first_child(tree, item);
+		CHECK(sub != FORMA_NODE_INVALID && forma_tree_widget(tree, sub) == g_f2_created_child,
+			11, "composite child under instance root");
+		FormaNodeIndex grand = sub != FORMA_NODE_INVALID ? forma_tree_first_child(tree, sub) : FORMA_NODE_INVALID;
+		CHECK(grand != FORMA_NODE_INVALID && forma_tree_widget(tree, grand) == g_f2_created_grand,
+			12, "composed two-level subtree under instance root");
+		CHECK(forma_tree_is_visible(tree, grand), 13, "composite subtree visible");
 	}
 	CHECK(instance_roots == 1, 14, "one instance attached");
 

@@ -8,6 +8,7 @@
 #include <forma/forma.h>
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
+#include "core/components/recycler/forma_recycler_internal.h"
 #include "core/object/forma_object_internal.h"
 #include "core/scroll/forma_scroll_internal.h"
 #include "core/tree/forma_tree_internal.h"
@@ -274,30 +275,15 @@ static const FormaLabelConfig *sweep_label_cfg(void) {
 
 /* ---------- census-хелперы (зеркало test_recycler.c) ---------- */
 
-static FormaWidget *recycler_viewport(FormaWindow *window, FormaWidget *recycler) {
-	FormaTree *tree = &window->tree;
-	FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&recycler->object));
-	if (node == FORMA_NODE_INVALID) return NULL;
-	for (FormaNodeIndex child = forma_tree_first_child(tree, node); child != FORMA_NODE_INVALID; child = forma_tree_next_sibling(tree, child)) {
-		FormaWidget *widget = forma_tree_widget(tree, child);
-		if (widget && forma_float_scroll(widget)) return widget;
-	}
-	return NULL;
-}
-
+/* Экземпляры после rebase на Box живут в пуле recycler и прикреплены к его
+ * узлу напрямую: внутреннего FormaFloat-viewport больше нет. */
 static int recycler_attached(FormaWindow *window, FormaWidget *recycler) {
-	FormaWidget *viewport = recycler_viewport(window, recycler);
-	if (!viewport) return -1;
-	FormaTree *tree = &window->tree;
-	FormaNodeIndex viewport_node = forma_tree_find(tree, forma_object_id(&viewport->object));
-	if (viewport_node == FORMA_NODE_INVALID) return -1;
+	(void)window;
+	FormaRecycler *rc = (FormaRecycler *)recycler;
+	if (!rc) return -1;
 	int attached = 0;
-	for (FormaNodeIndex child = forma_tree_first_child(tree, viewport_node); child != FORMA_NODE_INVALID; child = forma_tree_next_sibling(tree, child)) {
-		FormaWidget *widget = forma_tree_widget(tree, child);
-		if (!widget) continue;
-		if (widget->layout.width.mode == FORMA_SIZE_FIXED && widget->layout.width.value == 0.0f) continue;
-		if (!forma_tree_is_detached(tree, child)) attached++;
-	}
+	for (uint32_t i = 0; i < rc->instance_count; i++)
+		if (rc->instances[i].attached) attached++;
 	return attached;
 }
 

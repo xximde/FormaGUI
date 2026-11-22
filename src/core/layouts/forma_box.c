@@ -22,57 +22,6 @@
 
 void *(*forma_box_alloc_hook)(size_t size) = NULL;
 
-/*
- * Режим распределения main-axis остатка между FILL-children, выбранный в
- * children_begin по суммарным ограничениям. Значения существуют только на
- * время одного кадра и сбрасываются в enter().
- */
-typedef enum {
-	FORMA_BOX_FILL_NONE,
-	FORMA_BOX_FILL_MIN_FLOOR,
-	FORMA_BOX_FILL_MAX_CAP,
-	/* Единственный FILL-child: весь остаток его целиком, решается точно. */
-	FORMA_BOX_FILL_SINGLE,
-	FORMA_BOX_FILL_LEVEL
-} FormaBoxFillMode;
-
-typedef struct {
-	FormaWidget widget;
-	FormaBoxDirection direction;
-	FormaPadding padding;
-	FormaSpacing spacing;
-	bool scrollable;
-	FormaEffectState effects;
-	FormaBoxJustify justify;
-	/*
-	 * Хранилище подсистемы прокрутки FormaGUI. Offset — источник истины,
-	 * native-ячейки — представление для placement; прокрутка всегда
-	 * NO_SCROLLBAR со стороны Nuklear. Обнуляется calloc'ом при создании.
-	 */
-	FormaScrollState scroll;
-	/* Сдвиг детей в layout space по X: left - min(left, right) >= 0;
-	 * Nuklear запекает group_padding.x = min(left, right), поэтому
-	 * асимметрия left/right компенсируется координатами children. */
-	float pad_offset_x;
-	/* SONUS B3: уровень и остаток FILL-распределения в double — float-сумма
-	 * конечных весов переполняется в inf (уровень 0), разность даёт NaN;
-	 * subnormal-веса дают уровень > FLT_MAX (children получают FLT_MAX). */
-	double fill_main_size;
-	double fill_residual;
-	uint32_t fill_mid_count;
-	FormaBoxFillMode fill_mode;
-	float cross_size;
-	float main_cursor;
-	/* Content-box размер главной оси кадра: база PERCENT-размеров children. */
-	float main_available;
-	/* Justify-состояние кадра: сдвиг перед первым child и дополнительный
-	 * зазор после каждого child. Обнуляются в enter(). */
-	float justify_shift;
-	float justify_gap;
-	bool layout_space_open;
-	char name[64];
-} FormaBox;
-
 typedef struct {
 	FormaBoxDirection direction;
 	FormaLayout layout;
@@ -186,6 +135,23 @@ static void forma_box_commit_state(FormaBox *box, const FormaBoxState *state) {
 		forma_scroll_set_offset(&box->scroll, FORMA_SCROLL_X, 0.0f);
 		forma_scroll_set_offset(&box->scroll, FORMA_SCROLL_Y, 0.0f);
 	}
+}
+
+bool forma_box_state_init(FormaBox *box, const FormaBoxConfig *config) {
+	if (!box) return false;
+	FormaBoxState state = forma_box_default_state();
+	if (config && !forma_box_prepare_state(&state, config)) return false;
+	forma_box_commit_state(box, &state);
+	return true;
+}
+
+bool forma_box_state_apply(FormaBox *box, const FormaBoxConfig *config) {
+	if (!box || !config) return false;
+	FormaBoxState state = forma_box_current_state(box);
+	if (!forma_box_prepare_state(&state, config)) return false;
+	forma_box_commit_state(box, &state);
+	forma_widget_measure_cache_invalidate();
+	return true;
 }
 
 static FormaNodeIndex forma_box_node(FormaBox *box) {
@@ -545,7 +511,7 @@ static FormaWidgetSize forma_box_measure_constrained(FormaWidget *widget, void *
  * Group сначала занимает slot родителя с родительским spacing. Только после
  * этого текущий Box начинает собственный layout непосредственных children.
  */
-static FormaVisitResult forma_box_enter(FormaWidget *widget, void *context) {
+FormaVisitResult forma_box_enter(FormaWidget *widget, void *context) {
 	FormaBox *box = (FormaBox *)widget;
 	struct nk_context *nk = context;
 
@@ -613,13 +579,21 @@ static FormaVisitResult forma_box_enter(FormaWidget *widget, void *context) {
  * spacing.y).
  */
 static void forma_box_children_begin(FormaWidget *widget, void *context) {
+	if (forma_box_children_prepare(widget, context))
+		forma_box_children_solve(widget, context);
+}
+
+/* Фаза 1 children_begin: guards, pad-математика, content_rect, резервы полос,
+ * cross/main available. Итерации по children нет; false означает, что solve
+ * выполнять нельзя (нет node/panel — layout space не открыт). */
+bool forma_box_children_prepare(FormaWidget *widget, void *context) {
 	FormaBox *box = (FormaBox *)widget;
 	struct nk_context *nk = context;
 	FormaNodeIndex node = forma_box_node(box);
-	if (node == FORMA_NODE_INVALID) return;
+	if (node == FORMA_NODE_INVALID) return false;
 
 	struct nk_panel *panel = nk_window_get_panel(nk);
-	if (!panel) return;
+	if (!panel) return false;
 
 	float pad_nk_x = fminf(box->padding.left, box->padding.right);
 	box->pad_offset_x = box->padding.left - pad_nk_x;
@@ -641,11 +615,25 @@ static void forma_box_children_begin(FormaWidget *widget, void *context) {
 	if (available_width < 0.0f) available_width = 0.0f;
 	if (available_height < 0.0f) available_height = 0.0f;
 
+	box->cross_size = box->direction == FORMA_BOX_VERTICAL ? available_width : available_height;
+	box->main_available = box->direction == FORMA_BOX_VERTICAL ? available_height : available_width;
+	return true;
+}
+
+/* Фаза 2 children_begin: FILL-solver, justify, extent-кламп и открытие
+ * layout space. Вызывается после успешной prepare. */
+void forma_box_children_solve(FormaWidget *widget, void *context) {
+	FormaBox *box = (FormaBox *)widget;
+	struct nk_context *nk = context;
+	FormaNodeIndex node = forma_box_node(box);
+	if (node == FORMA_NODE_INVALID) return;
+	/* Подготовка гарантирует валидный panel; повторное чтение без guard. */
+	struct nk_panel *panel = nk_window_get_panel(nk);
+
 	FormaTree *tree = &widget->window->tree;
 	FormaWidgetAxis main_axis = forma_box_main_axis(box);
-	float available_main = box->direction == FORMA_BOX_VERTICAL ? available_height : available_width;
-	box->cross_size = box->direction == FORMA_BOX_VERTICAL ? available_width : available_height;
-	box->main_available = available_main;
+	float available_main = box->main_available;
+	float available_width = box->direction == FORMA_BOX_VERTICAL ? box->cross_size : available_main;
 
 	uint32_t visible_count = 0;
 	float fill_mins_sum = 0.0f;
@@ -710,7 +698,7 @@ static void forma_box_children_begin(FormaWidget *widget, void *context) {
  * content-box; FILL/PERCENT занимают её долю. Заданный position-hint
  * разрешается с pivot child внутри content-box.
  */
-static void forma_box_before_child(FormaWidget *widget, FormaWidget *child, void *context) {
+void forma_box_before_child(FormaWidget *widget, FormaWidget *child, void *context) {
 	FormaBox *box = (FormaBox *)widget;
 	struct nk_context *nk = context;
 	if (!box->layout_space_open) return;
@@ -790,7 +778,7 @@ static void forma_box_before_child(FormaWidget *widget, FormaWidget *child, void
  * изменении viewport/content виден в следующем кадре — native-представление
  * синхронизируется в enter().
  */
-static void forma_box_leave(FormaWidget *widget, void *context) {
+void forma_box_leave(FormaWidget *widget, void *context) {
 	FormaBox *box = (FormaBox *)widget;
 	struct nk_context *nk = context;
 
@@ -833,9 +821,6 @@ FormaWidget *forma_box_create(FormaWindow *window, const FormaBoxConfig *config)
 	if (!window) return NULL;
 	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
 
-	FormaBoxState state = forma_box_default_state();
-	if (config && !forma_box_prepare_state(&state, config)) return NULL;
-
 	FormaBox *box = forma_box_alloc_hook ? forma_box_alloc_hook(sizeof(*box)) : calloc(1, sizeof(*box));
 	if (!box) return NULL;
 	if (!forma_widget_init(&box->widget, window, &forma_box_class)) {
@@ -843,7 +828,10 @@ FormaWidget *forma_box_create(FormaWindow *window, const FormaBoxConfig *config)
 		return NULL;
 	}
 
-	forma_box_commit_state(box, &state);
+	if (!forma_box_state_init(box, config)) {
+		forma_widget_destroy_unchecked(&box->widget);
+		return NULL;
+	}
 	snprintf(box->name, sizeof(box->name), "FormaBox:%llu", (unsigned long long)forma_object_id(&box->widget.object));
 
 	if (config && !forma_widget_name_register(&box->widget, config->name)) {
@@ -861,15 +849,11 @@ bool forma_box_set(FormaWidget *widget, const FormaBoxConfig *config) {
 	char *staged_name = NULL;
 	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
 
-	FormaBoxState state = forma_box_current_state(box);
-	if (!forma_box_prepare_state(&state, config)) {
+	if (!forma_box_state_apply(box, config)) {
 		free(staged_name);
 		return false;
 	}
-
-	forma_box_commit_state(box, &state);
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
-	forma_widget_measure_cache_invalidate();
 	return true;
 }
 

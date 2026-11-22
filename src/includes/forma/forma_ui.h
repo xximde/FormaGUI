@@ -674,12 +674,20 @@ typedef struct {
 typedef struct {
 	/* Зеркало FormaRecyclerConfig. */
 	const char *name;
+	FormaBoxDirectionValue direction;
 	FormaSize width;
 	FormaSize height;
 	FormaMetric min_width;
 	FormaMetric max_width;
 	FormaMetric min_height;
 	FormaMetric max_height;
+	FormaPadding padding;
+	FormaSpacing spacing;
+	FormaColor background;
+	FormaMetric radius;
+	FormaBool scrollable;
+	FormaEffects effects;
+	FormaBoxJustifyValue justify;
 	FormaMetric default_item_height;
 	FormaRecyclerHeightFn height_fn;
 	void *height_userdata;
@@ -687,8 +695,6 @@ typedef struct {
 	void *template_userdata;
 	uint32_t max_instances;
 	FormaMetric overscan;
-	FormaColor background;
-	FormaMetric radius;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;

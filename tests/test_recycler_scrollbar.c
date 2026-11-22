@@ -8,6 +8,7 @@
 #include <forma/forma.h>
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
+#include "core/components/recycler/forma_recycler_internal.h"
 #include "core/object/forma_object_internal.h"
 #include "core/scroll/forma_scroll_internal.h"
 #include "core/tree/forma_tree_internal.h"
@@ -125,34 +126,17 @@ static void scene_destroy(Scene *s) {
 	memset(s, 0, sizeof(*s));
 }
 
-static FormaWidget *recycler_viewport(Scene *s) {
-	FormaTree *tree = &s->window->tree;
-	FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&s->recycler->object));
-	if (node == FORMA_NODE_INVALID) return NULL;
-	for (FormaNodeIndex child = forma_tree_first_child(tree, node); child != FORMA_NODE_INVALID; child = forma_tree_next_sibling(tree, child)) {
-		FormaWidget *widget = forma_tree_widget(tree, child);
-		if (widget && forma_float_scroll(widget)) return widget;
-	}
-	return NULL;
+/* Scroll state RecyclerView: встроенный FormaBox несёт состояние прокрутки. */
+static FormaScrollState *recycler_scroll_state(Scene *s) {
+	FormaRecycler *rc = (FormaRecycler *)s->recycler;
+	return rc ? &rc->box.scroll : NULL;
 }
 
-/* Число физических экземпляров viewport: все его дети, кроме spacer
- * (у spacer'а ширина и высота 0). */
+/* Число физических экземпляров: children RecyclerView = его экземпляры
+ * (spacer'а больше нет, pool-экземпляры detached, но в дереве). */
 static int instance_count(Scene *s) {
-	FormaWidget *viewport = recycler_viewport(s);
-	if (!viewport) return -1;
-	FormaTree *tree = &s->window->tree;
-	FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&viewport->object));
-	if (node == FORMA_NODE_INVALID) return -1;
-	int count = 0;
-	for (FormaNodeIndex child = forma_tree_first_child(tree, node); child != FORMA_NODE_INVALID; child = forma_tree_next_sibling(tree, child)) {
-		FormaWidget *widget = forma_tree_widget(tree, child);
-		if (!widget) continue;
-		FormaRect bounds;
-		if (forma_widget_get_bounds(widget, &bounds) && bounds.width == 0.0f && bounds.height == 0.0f) continue;
-		count++;
-	}
-	return count;
+	FormaRecycler *rc = (FormaRecycler *)s->recycler;
+	return rc ? (int)rc->instance_count : -1;
 }
 
 /* ---------- 1. Регрессия смещения: slot совпадает с recycler, track в clip ---------- */
@@ -170,9 +154,7 @@ static int test_track_inside_clip(void) {
 	if (!forma_widget_get_bounds(s.recycler, &rec)) { scene_destroy(&s); return 4; }
 	if (rec.width <= 0.0f || rec.height <= 0.0f) { scene_destroy(&s); return 5; }
 
-	FormaWidget *viewport = recycler_viewport(&s);
-	if (!viewport) { scene_destroy(&s); return 6; }
-	FormaScrollState *st = forma_float_scroll(viewport);
+	FormaScrollState *st = recycler_scroll_state(&s);
 	if (!st) { scene_destroy(&s); return 7; }
 
 	/* Без регрессии viewport slot = slot recycler точно (group padding
@@ -236,9 +218,7 @@ static int test_no_overflow_no_bar(void) {
 	if (!forma_recycler_set_count(s.recycler, 3)) { scene_destroy(&s); return 2; }
 	render_warmup(&s);
 
-	FormaWidget *viewport = recycler_viewport(&s);
-	if (!viewport) { scene_destroy(&s); return 3; }
-	FormaScrollState *st = forma_float_scroll(viewport);
+	FormaScrollState *st = recycler_scroll_state(&s);
 	if (!st) { scene_destroy(&s); return 4; }
 
 	if (st->bar_v || st->thumb_v.visible || st->scroll_max.y != 0.0f) {
@@ -258,9 +238,7 @@ static int test_wheel_and_scroll_to(void) {
 	if (!forma_recycler_set_count(s.recycler, 1000)) { scene_destroy(&s); return 2; }
 	render_warmup(&s);
 
-	FormaWidget *viewport = recycler_viewport(&s);
-	if (!viewport) { scene_destroy(&s); return 3; }
-	FormaScrollState *st = forma_float_scroll(viewport);
+	FormaScrollState *st = recycler_scroll_state(&s);
 	if (!st) { scene_destroy(&s); return 4; }
 
 	FormaRect rec;
@@ -304,9 +282,7 @@ static int test_logical_content_100k(void) {
 	if (!forma_recycler_set_count(s.recycler, 100000)) { scene_destroy(&s); return 2; }
 	render_warmup(&s);
 
-	FormaWidget *viewport = recycler_viewport(&s);
-	if (!viewport) { scene_destroy(&s); return 3; }
-	FormaScrollState *st = forma_float_scroll(viewport);
+	FormaScrollState *st = recycler_scroll_state(&s);
 	if (!st) { scene_destroy(&s); return 4; }
 
 	/* Scrollbar от полной виртуальной высоты, не от физических виджетов. */
@@ -342,9 +318,7 @@ static int test_notify_updates_geometry(void) {
 	if (!forma_recycler_set_count(s.recycler, 1000)) { scene_destroy(&s); return 2; }
 	render_warmup(&s);
 
-	FormaWidget *viewport = recycler_viewport(&s);
-	if (!viewport) { scene_destroy(&s); return 3; }
-	FormaScrollState *st = forma_float_scroll(viewport);
+	FormaScrollState *st = recycler_scroll_state(&s);
 	if (!st) { scene_destroy(&s); return 4; }
 
 	float base_max = st->scroll_max.y;

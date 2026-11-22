@@ -8,6 +8,7 @@
 #include <forma/forma.h>
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
+#include "core/components/recycler/forma_recycler_internal.h"
 #include "core/object/forma_object_internal.h"
 #include "core/scroll/forma_scroll_internal.h"
 #include "core/widgets/forma_widget_internal.h"
@@ -254,36 +255,20 @@ typedef struct {
 	int attached;
 } Census;
 
-static FormaWidget *recycler_viewport(FormaWindow *window, FormaWidget *recycler) {
-	FormaTree *tree = &window->tree;
-	FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&recycler->object));
-	if (node == FORMA_NODE_INVALID) return NULL;
-	for (FormaNodeIndex child = forma_tree_first_child(tree, node); child != FORMA_NODE_INVALID; child = forma_tree_next_sibling(tree, child)) {
-		FormaWidget *widget = forma_tree_widget(tree, child);
-		if (widget && forma_float_scroll(widget)) return widget;
-	}
-	return NULL;
-}
-
 static FormaScrollState *recycler_scroll(void) {
-	FormaWidget *viewport = recycler_viewport(g_window, g_recycler);
-	return viewport ? forma_float_scroll(viewport) : NULL;
+	FormaRecycler *rc = (FormaRecycler *)g_recycler;
+	return rc ? &rc->box.scroll : NULL;
 }
 
+/* physical — все экземпляры пула (attached + detached pool), attached —
+ * привязанные к записям. */
 static Census recycler_census(void) {
 	Census census = {0, 0};
-	FormaWidget *viewport = recycler_viewport(g_window, g_recycler);
-	if (!viewport) return census;
-	FormaTree *tree = &g_window->tree;
-	FormaNodeIndex viewport_node = forma_tree_find(tree, forma_object_id(&viewport->object));
-	if (viewport_node == FORMA_NODE_INVALID) return census;
-	for (FormaNodeIndex child = forma_tree_first_child(tree, viewport_node); child != FORMA_NODE_INVALID; child = forma_tree_next_sibling(tree, child)) {
-		FormaWidget *widget = forma_tree_widget(tree, child);
-		if (!widget) continue;
-		/* spacer: FIXED 0 ширины (корни экземпляров всегда FILL) */
-		if (widget->layout.width.mode == FORMA_SIZE_FIXED && widget->layout.width.value == 0.0f) continue;
+	FormaRecycler *rc = (FormaRecycler *)g_recycler;
+	if (!rc) return census;
+	for (uint32_t i = 0; i < rc->instance_count; i++) {
 		census.physical++;
-		if (!forma_tree_is_detached(tree, child)) census.attached++;
+		if (rc->instances[i].attached) census.attached++;
 	}
 	return census;
 }
@@ -377,9 +362,8 @@ static int test_same_count_refresh(void) {
 
 	Census census = recycler_census();
 	if (census.physical < 15 || census.attached != census.physical) {
-		fprintf(stderr, "census: physical=%d attached=%d viewport=%p\n",
-			census.physical, census.attached,
-			(void *)recycler_viewport(g_window, g_recycler));
+		fprintf(stderr, "census: physical=%d attached=%d\n",
+			census.physical, census.attached);
 		return 2;
 	}
 

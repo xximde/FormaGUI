@@ -131,6 +131,7 @@ set(FORMA_TESTS_WHITEBOX
     test_post_structural
     test_raw_events
     test_recycler
+    test_recycler_box_props
     test_recycler_destruction_protocol
     test_recycler_height_cache
     test_recycler_item_height
