@@ -72,7 +72,7 @@ find_package(FormaGUI CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE FormaGUI::Static)
 ```
 
-Публичные заголовки самодостаточны: типов Nuklear/GLAD/SDL в них нет, поэтому устанавливается только `include/forma`. Работает и `add_subdirectory` с корнем репозитория (и `FetchContent`): при подключении как подпроекта демо и тесты FormaGUI в сборку потребителя не попадают. Если один из вариантов отключён (`FORMA_BUILD_SHARED=OFF` / `FORMA_BUILD_STATIC=OFF`), экспорт содержит только реально собранные targets. Обновление существующего проекта до новой версии — submodule, FetchContent, SDK и DLL — описано в разделе «Обновление» документации (`docs/pages/getting-started.html`).
+Публичные заголовки самодостаточны: типов Nuklear/GLAD/SDL в них нет, поэтому устанавливается только `include/forma`. Работает и `add_subdirectory` с корнем репозитория (и `FetchContent`): при подключении как подпроекта демо и тесты FormaGUI в сборку потребителя не попадают. Если один из вариантов отключён (`FORMA_BUILD_SHARED=OFF` / `FORMA_BUILD_STATIC=OFF`), экспорт содержит только реально собранные targets. Обновление существующего проекта до новой версии — submodule, FetchContent, SDK и DLL — описано в разделе «Обновление» документации (https://docs.xximde.tech/forma/getting-started.html).
 
 ## Дистрибутив SDK
 
@@ -121,7 +121,7 @@ gcc -std=c17 -DFORMA_STATIC -I<sdk>/include app.c \
 
 ## Документация
 
-Точка входа — `docs/index.html` (офлайн-сайт, без JS-генерации). `docs/validate_docs.py` сверяет документацию с заголовками `src/includes/forma` (покрытие API, сигнатуры, якоря enum, таблицы конфигураций, инвентарь, цитаты исходников) и компилирует C-примеры GCC. Запуск: `python docs/validate_docs.py` из корня.
+Документация живёт в отдельном репозитории [DOCS-Web](https://git.xximde.tech/xximde/DOCS-Web) и публикуется на https://docs.xximde.tech — версии Development и 1.0.0 с собственными поисковыми индексами и снимками исходников. Репозиторий FormaGUI документацию не содержит; корректность страниц (покрытие API, сигнатуры, якоря enum, компиляция C-примеров, цитаты исходников) проверяется CI DOCS-Web против дерева источников, закреплённого за версией (commit/tag).
 
 ## Сторонние компоненты
 

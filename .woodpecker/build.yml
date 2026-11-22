@@ -83,7 +83,7 @@ steps:
 
         # 3) .gitignore покрывает типовые артефакты: новый файл не уйдёт в git.
         for probe in build/x.o out.log app.exe libfoo.a libfoo.so foo.obj \
-                     foo.pdb __pycache__/m.pyc core.1234 docs/.publish-target; do
+                     foo.pdb __pycache__/m.pyc core.1234; do
           git check-ignore -q "$probe" || {
             echo "ERROR: .gitignore does not cover: $probe"
             exit 1

@@ -46,10 +46,6 @@ opencode.json
 # Диагностические логи инструментов (git/GCM/ctest/ASan) — вне build/ тоже
 *.log
 
-# SDK publish-бридж: локальный путь к DOCS-Web конкретной машины
-# (publish_docsweb.py принимает явный --to, файл нужен только локально)
-docs/.publish-target
-
 # Результаты компиляции вне build/ (in-tree сборки, распакованные SDK)
 *.a
 *.lib
