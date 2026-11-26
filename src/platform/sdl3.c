@@ -380,15 +380,13 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 
 	SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 	if (config->resizable) flags |= SDL_WINDOW_RESIZABLE;
-	/* Тестовая ручка (2.0.0): FORMA_WINDOW_HIDDEN=1 создаёт окно сразу
-	 * скрытым — GUI-батареи не всплывают и не крадут фокус. Рендер и
-	 * GL-захват в скрытом окне бит-в-бит совпадают с видимым
-	 * (валидация vqlab 2026-11-26). */
-	{
-		const char *hidden_raw = SDL_getenv("FORMA_WINDOW_HIDDEN");
-		if (hidden_raw && *hidden_raw && *hidden_raw != '0')
-			flags |= SDL_WINDOW_HIDDEN;
-	}
+#ifdef FORMA_TEST_WINDOWS_HIDDEN
+	/* Только инструментированная сборка (tests/CMakeLists.txt): окна
+	 * создаются скрытыми — без вспышки и перехвата фокуса. Production-
+	 * сборки макрос не задают; рендер и GL-захват скрытого окна бит-в-бит
+	 * совпадают с видимым (валидация vqlab 2026-11-26). */
+	flags |= SDL_WINDOW_HIDDEN;
+#endif
 
 	if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) ||
 		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) ||

@@ -567,7 +567,7 @@ bool vqlab_scene_prof(const char *scene, const VqlabArgs *args) {
         fclose(m);
         return false;
     }
-    if (!g_vqlab_visible) vqlab_hide_lab_windows();
+    if (g_vqlab_visible) vqlab_show_lab_windows();
     fprintf(m, "INIT window_create_ms=%.4f\n", prof_ms_between(init0, init1));
     fprintf(m, "INIT gl_renderer=%s gl_version=%s\n",
             (const char *)glGetString(GL_RENDERER),

@@ -20,18 +20,44 @@
 # заголовков src/, ни SDL3/SDL.h — только <forma/forma.h> и libc.
 # Требуют SHARED-вариант; без него эти тесты пропускаются.
 
-set(FORMA_TESTS_BLACKBOX
+#    Тесты с окнами; test_version не создаёт окон и остаётся на
+#    FormaGUI::Shared — прямое покрытие production-DLL.
+set(FORMA_TESTS_BLACKBOX_WINDOWED
     test_diag_dll_consumer
     test_font_atlas_cost
     test_forma_deep_nesting
     test_ui_bench
-    test_version
 )
 
 if(FORMA_BUILD_SHARED)
-foreach(t IN LISTS FORMA_TESTS_BLACKBOX)
+#    Тестовая SHARED-копия библиотеки (те же источники) собирается с
+#    FORMA_TEST_WINDOWS_HIDDEN, поэтому окна тестов создаются скрытыми.
+#    Production-DLL (FormaGUI.dll) остаётся без тестовых определений.
+add_library(forma_test_shared SHARED ${FORMA_LIBRARY_SOURCES_ABS})
+target_include_directories(forma_test_shared
+    PUBLIC
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src/includes>
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src)
+target_compile_definitions(forma_test_shared PRIVATE
+    FORMA_BUILD FORMA_TEST_WINDOWS_HIDDEN)
+target_link_libraries(forma_test_shared PRIVATE
+    ${FORMA_SDL_TARGET}
+    $<$<PLATFORM_ID:Windows>:opengl32>
+    $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+forma_target_flags(forma_test_shared)
+forma_link_sanitizers(forma_test_shared)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_link_options(forma_test_shared PRIVATE -static-libgcc)
+endif()
+if(WIN32)
+    set_target_properties(forma_test_shared PROPERTIES PREFIX "")
+endif()
+set_target_properties(forma_test_shared PROPERTIES C_VISIBILITY_PRESET hidden)
+
+foreach(t IN LISTS FORMA_TESTS_BLACKBOX_WINDOWED)
     add_executable(${t} ${t}.c)
-    target_link_libraries(${t} PRIVATE FormaGUI::Shared)
+    target_link_libraries(${t} PRIVATE forma_test_shared)
     forma_target_flags(${t})
     forma_link_sanitizers(${t})
     forma_copy_runtime_dlls(${t})
@@ -39,11 +65,20 @@ foreach(t IN LISTS FORMA_TESTS_BLACKBOX)
     set_tests_properties(${t} PROPERTIES TIMEOUT 300)
 endforeach()
 
-# Статический двойник потребителя diag: та же линковка через SDK-таргет
-# FormaGUI::Static (FORMA_STATIC приходит через INTERFACE-определения).
+add_executable(test_version test_version.c)
+target_link_libraries(test_version PRIVATE FormaGUI::Shared)
+forma_target_flags(test_version)
+forma_link_sanitizers(test_version)
+forma_copy_runtime_dlls(test_version)
+add_test(NAME test_version COMMAND test_version
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_version PROPERTIES TIMEOUT 300)
+
+# Статический двойник потребителя diag: линкуется с инструментированной
+# статической сборкой (скрытые окна; FORMA_BUILD приходит через INTERFACE).
 if(FORMA_BUILD_STATIC)
     add_executable(test_diag_dll_consumer_static test_diag_dll_consumer.c)
-    target_link_libraries(test_diag_dll_consumer_static PRIVATE FormaGUI::Static)
+    target_link_libraries(test_diag_dll_consumer_static PRIVATE forma_test_instrumented)
     forma_target_flags(test_diag_dll_consumer_static)
     forma_link_sanitizers(test_diag_dll_consumer_static)
     forma_copy_runtime_dlls(test_diag_dll_consumer_static)
@@ -62,7 +97,11 @@ target_include_directories(forma_test_instrumented PUBLIC
     "${PROJECT_SOURCE_DIR}/src")
 # FORMA_BUILD нужен и тестовым TU: публичный API тогда вызывается напрямую,
 # а не через dllimport-транспортиры, которых у статической сборки нет.
-target_compile_definitions(forma_test_instrumented PUBLIC FORMA_BUILD)
+# FORMA_TEST_WINDOWS_HIDDEN: окна тестов создаются сразу скрытыми
+# (SDL_WINDOW_HIDDEN в forma_platform_window_create) — без вспышки и
+# перехвата фокуса; production-сборки макрос никогда не задают.
+target_compile_definitions(forma_test_instrumented PUBLIC
+    FORMA_BUILD FORMA_TEST_WINDOWS_HIDDEN)
 target_link_libraries(forma_test_instrumented PUBLIC
     ${FORMA_SDL_TARGET}
     $<$<PLATFORM_ID:Windows>:opengl32>
@@ -84,7 +123,8 @@ add_library(forma_test_instrumented_oom STATIC ${FORMA_LIBRARY_SOURCES_ABS})
 target_include_directories(forma_test_instrumented_oom PUBLIC
     "${PROJECT_SOURCE_DIR}/src/includes"
     "${PROJECT_SOURCE_DIR}/src")
-target_compile_definitions(forma_test_instrumented_oom PUBLIC FORMA_BUILD FORMA_TEST_ALLOC_SHIM)
+target_compile_definitions(forma_test_instrumented_oom PUBLIC
+    FORMA_BUILD FORMA_TEST_ALLOC_SHIM FORMA_TEST_WINDOWS_HIDDEN)
 target_compile_options(forma_test_instrumented_oom PRIVATE
     $<$<C_COMPILER_ID:GNU,Clang>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/forma_alloc_shim.h>
     $<$<C_COMPILER_ID:MSVC>:/FI${CMAKE_CURRENT_SOURCE_DIR}/forma_alloc_shim.h>)
@@ -459,7 +499,8 @@ function(forma_add_measure_cache_bench name)
     target_include_directories(${lib} PUBLIC
         "${PROJECT_SOURCE_DIR}/src/includes"
         "${PROJECT_SOURCE_DIR}/src")
-    target_compile_definitions(${lib} PUBLIC FORMA_BUILD ${ARGN})
+    target_compile_definitions(${lib} PUBLIC
+        FORMA_BUILD FORMA_TEST_WINDOWS_HIDDEN ${ARGN})
     target_link_libraries(${lib} PUBLIC
         ${FORMA_SDL_TARGET}
         $<$<PLATFORM_ID:Windows>:opengl32>
@@ -661,11 +702,14 @@ endif()
 
 # --- Интеграционный smoke-тест STATIC-варианта -----------------------------
 # Полный цикл публичного API со статической библиотекой: без FormaGUI.dll,
-# зависимости SDL3 приходят транзитивно через INTERFACE FormaGUIStatic.
+# зависимости SDL3 приходят транзитивно через INTERFACE-библиотеку. Линкуется
+# с инструментированной копией (FORMA_TEST_WINDOWS_HIDDEN): static_smoke
+# создаёт окно, и оно должно быть скрытым. Потребительский паттерн
+# FormaGUI::Static (FORMA_STATIC через INTERFACE) покрывает sdk_consumer_static.
 
 if(FORMA_BUILD_STATIC)
     add_executable(static_smoke static_smoke.c)
-    target_link_libraries(static_smoke PRIVATE FormaGUI::Static)
+    target_link_libraries(static_smoke PRIVATE forma_test_instrumented)
     forma_target_flags(static_smoke)
     forma_link_sanitizers(static_smoke)
     add_test(NAME static_smoke

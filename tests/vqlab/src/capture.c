@@ -17,12 +17,15 @@
 
 int g_vqlab_visible = 0;
 
-void vqlab_hide_lab_windows(void) {
+/* Manual visible regime (VQLAB_VISIBLE=1): windows are created hidden by
+ * the test build (FORMA_TEST_WINDOWS_HIDDEN); the escape shows them after
+ * create. Automated runs never call this — no flash, no focus steal. */
+void vqlab_show_lab_windows(void) {
     int count = 0;
     SDL_Window **wins = SDL_GetWindows(&count);
     for (int i = 0; i < count; i++) {
         const char *t = SDL_GetWindowTitle(wins[i]);
-        if (t && strncmp(t, "vqlab-", 6) == 0) SDL_HideWindow(wins[i]);
+        if (t && strncmp(t, "vqlab-", 6) == 0) SDL_ShowWindow(wins[i]);
     }
 }
 

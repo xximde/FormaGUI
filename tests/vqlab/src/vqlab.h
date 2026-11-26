@@ -15,15 +15,17 @@ typedef struct {
     int frames;
 } VqlabArgs;
 
-/* Hidden-window regime (default): lab windows never take foreground focus
- * and the cursor is not moved. VQLAB_VISIBLE=1 restores the visible regime
- * (widgets_hover and visible-vs-hidden validation runs need it). */
+/* Hidden-window regime (default): the test build creates every forma-path
+ * window with SDL_WINDOW_HIDDEN (FORMA_TEST_WINDOWS_HIDDEN on the test
+ * libraries), so automated runs never take foreground focus and the cursor
+ * is not moved. VQLAB_VISIBLE=1 restores the visible regime (widgets_hover
+ * and visible-vs-hidden validation runs need it). */
 extern int g_vqlab_visible;
 
-/* Hides every lab-owned SDL window (title prefix "vqlab-"). Call right
- * after forma_window_create: the production create path is always visible,
- * so the flash is one create-moment frame. */
-void vqlab_hide_lab_windows(void);
+/* Shows every lab-owned SDL window (title prefix "vqlab-"). Only for the
+ * manual visible regime — windows are created hidden, nothing is ever
+ * hidden after create. */
+void vqlab_show_lab_windows(void);
 
 /* FormaGUI public-API widget scenes (static BMP goldens, layout probes). */
 bool vqlab_scene_forma(const char *scene, const VqlabArgs *args);

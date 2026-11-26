@@ -21,6 +21,18 @@ python tests/vqlab/tools/regress.py selftest    # детектор: флип о�
 
 Python-раннер — чистый stdlib (без numpy/PIL).
 
+## Скрытые окна
+
+Тестовая сборка (`forma_test_instrumented`, `forma_test_instrumented_oom`,
+`forma_test_shared`, measure-cache-библиотеки) компилируется с
+`FORMA_TEST_WINDOWS_HIDDEN`: все окна — и лаборатории, и whitebox/blackbox
+тестов, и бенчмарков — создаются сразу скрытыми (`SDL_WINDOW_HIDDEN` в
+production-пути создания, макрос задаёт только тестовая сборка). Автоматические
+прогоны не всплывают, не крадут фокус и не двигают курсор; рендер и GL-захват
+скрытого окна бит-в-бит совпадают с видимым. Ручной видимый режим:
+`VQLAB_VISIBLE=1` показывает окна после создания (`vqlab_show_lab_windows`);
+скрытие после создания не используется никогда.
+
 ## Сцены
 
 | Сьют | Сцены | Артефакт | Сравнение |
@@ -59,14 +71,16 @@ DWM/PrintWindow/композитор в тестировании не участ
 
 ## Покрытие относительно research-лаборатории (25 сцен)
 
-Перенесены 20: 13 static + raw_metrics + layout_probe + 9 temporal
+Перенесены 23 (P2 добавил raw_thin_lines/raw_fractional_grid/raw_nested_clip):
+16 static + raw_metrics + layout_probe + 9 temporal
 (dyn_popups/dyn_recycler/dyn_states/dyn_font/dyn_tree/dyn_resize/
 dyn_move/dyn_overlap/dyn_screen) + 8 prof-сцен. Исключения (каждое — по
 причине, §5): `exp_alpha` — требует lab-only `nk_sdl3_set_global_alpha`;
 `exp_analytic`/`exp_analytic_snap` — экспериментальные алгоритмы,
 запрещены в production (§11); `hidpi_*` — требуют lab-only
 `nk_sdl3_render_fbo`. Тематическое покрытие тонких линий/дробных
-координат сохранено в raw_curves/raw_rects/text_fractional.
+координат усилено в P2 новыми raw-сценами (тонкие линии 1/1.5/2/3 px,
+дробная сетка, вложенный scissor).
 
 ## Ограничения
 

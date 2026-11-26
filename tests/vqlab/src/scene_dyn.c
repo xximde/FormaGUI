@@ -1179,7 +1179,7 @@ bool vqlab_scene_dyn(const char *scene, const VqlabArgs *args) {
         fprintf(stderr, "dyn: forma_window_create failed\n");
         return false;
     }
-    if (!g_vqlab_visible) vqlab_hide_lab_windows();
+    if (g_vqlab_visible) vqlab_show_lab_windows();
 
     FILE *m = fopen(mpath, "w");
     if (!m) {
