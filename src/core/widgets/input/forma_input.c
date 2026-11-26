@@ -248,6 +248,13 @@ static FormaVisitResult forma_input_enter(FormaWidget *widget, void *context) {
 		nk->input.mouse.buttons[NK_BUTTON_LEFT] = left_save;
 		nk->input.mouse.buttons[NK_BUTTON_RIGHT] = right_save;
 	}
+	/* Текст — measure-вход, редактируемый внутри traversal (edit-буфер);
+	 * активный редактор может изменить буфер после кэширования measure
+	 * этого кадра. Touch повышает revision widget и ancestors
+	 * (persistent-вариант measure cache); pass-варианты игнорируют
+	 * per-widget хук. */
+	if (result & NK_EDIT_ACTIVE)
+		forma_widget_measure_cache_touch(widget);
 
 	nk->style.edit.caret_line = caret_line_prev;
 
@@ -524,7 +531,7 @@ bool forma_input_set(FormaWidget *widget, const FormaInputConfig *config) {
 
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
 	forma_widget_constraints_apply(widget, &constraints);
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 
 	return true;
 }

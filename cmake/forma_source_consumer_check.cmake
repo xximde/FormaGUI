@@ -13,8 +13,10 @@
 # Аргументы: MODE, SOURCE_ROOT, CONSUMER_DIR, CONSUMER_BINARY_DIR,
 # GENERATOR, MAKE_PROGRAM, C_COMPILER, EXPECT_CONSUMERS (опционально),
 # CXX_COMPILER (опционально — тот же тулчейн, что у родительской сборки),
-# TOOLCHAIN_FILE (опционально — пробрасывается в consumer configure: без файла
-# cross-тулчейн теряет target/sysroot/flags).
+# C_COMPILER_TARGET / CXX_COMPILER_TARGET (опционально — target компилятора,
+# как в родительской сборке: clang на Windows без target берёт MSVC-flavor
+# с lld-link), TOOLCHAIN_FILE (опционально — пробрасывается в consumer
+# configure: без файла cross-тулчейн теряет target/sysroot/flags).
 
 if(NOT DEFINED MODE OR NOT MODE MATCHES "^(subdir|fetchcontent)$")
     message(FATAL_ERROR "forma_source_consumer: MODE=${MODE} — ожидается subdir|fetchcontent")
@@ -29,6 +31,13 @@ endforeach()
 set(forma_sc_cxx "")
 if(CXX_COMPILER)
     list(APPEND forma_sc_cxx -DCMAKE_CXX_COMPILER=${CXX_COMPILER})
+endif()
+if(CXX_COMPILER_TARGET)
+    list(APPEND forma_sc_cxx -DCMAKE_CXX_COMPILER_TARGET=${CXX_COMPILER_TARGET})
+endif()
+set(forma_sc_ctarget "")
+if(C_COMPILER_TARGET)
+    list(APPEND forma_sc_ctarget -DCMAKE_C_COMPILER_TARGET=${C_COMPILER_TARGET})
 endif()
 set(forma_sc_toolchain "")
 if(TOOLCHAIN_FILE)
@@ -57,6 +66,7 @@ execute_process(
         -G "${GENERATOR}"
         -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}
         -DCMAKE_C_COMPILER=${C_COMPILER}
+        ${forma_sc_ctarget}
         ${forma_sc_cxx}
         ${forma_sc_toolchain}
         -DCMAKE_BUILD_TYPE=Debug

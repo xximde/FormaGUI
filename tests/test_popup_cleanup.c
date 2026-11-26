@@ -17,15 +17,13 @@
  * все popup-компоненты реестра popups_head (структуру popup, content-хост
  * с поддеревом, overlay, mouse-observer, window-подписку).
  *
- * Протокол: живой счётчик аллокаций процесса через обёртки
- * -Wl,--wrap=malloc/calloc/realloc/free (та же переносимая механика GNU
- * ld/lld, что у test_alloc_sweep). Сценарий чист, если счётчик вернулся к
- * значению до цикла create/destroy. Ленивые кэши SDL (рост очереди
- * событий) прогреваются до измерений отдельным циклом с пачкой push.
- * События перечисления raw-input HID (SDL3 win32) и одноразовые ленивые
- * роста буферов SDL дают двунаправленный шум счётчика: повтор с событиями
- * устройств или ненулевой дельтой переносится (watch + до 4 попыток),
- * чистый повтор обязан совпасть точно.
+ * Протокол: живой счётчик аллокаций библиотеки через shim-хуки
+ * forma_test_instrumented_oom (см. forma_alloc_shim.h). Сценарий чист, если
+ * счётчик вернулся к значению до цикла create/destroy. Аллокации SDL в счёт
+ * не попадают (SDL собирается без шима), поэтому шум от device events SDL
+ * исчезает; одноразовые ленивые кэши библиотеки прогреваются до измерений
+ * отдельным циклом с пачкой push. Повтор с ненулевой дельтой переносится
+ * (watch + до 4 попыток), чистый повтор обязан совпасть точно.
  *
  * Сценарии: окно без popup (базовая балансировка); popup без bounds и
  * открытый popup без явного destroy; несколько popup (plain/modal/anchor);
@@ -38,35 +36,32 @@
 
 /* ---------- обёртки аллокатора ---------- */
 
-void *__real_malloc(size_t size);
-void *__real_calloc(size_t nmemb, size_t size);
-void *__real_realloc(void *ptr, size_t size);
-void __real_free(void *ptr);
+#include "forma_alloc_hooks.h"
 
 static long g_live;
 
-void *__wrap_malloc(size_t size) {
-	void *ptr = __real_malloc(size);
+void *forma_test_malloc(size_t size) {
+	void *ptr = malloc(size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *__wrap_calloc(size_t nmemb, size_t size) {
-	void *ptr = __real_calloc(nmemb, size);
+void *forma_test_calloc(size_t nmemb, size_t size) {
+	void *ptr = calloc(nmemb, size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *__wrap_realloc(void *ptr, size_t size) {
+void *forma_test_realloc(void *ptr, size_t size) {
 	if (ptr) g_live--;
-	void *out = __real_realloc(ptr, size);
+	void *out = realloc(ptr, size);
 	if (out) g_live++;
 	return out;
 }
 
-void __wrap_free(void *ptr) {
+void forma_test_free(void *ptr) {
 	if (ptr) g_live--;
-	__real_free(ptr);
+	free(ptr);
 }
 
 /* ---------- каркас ---------- */
@@ -393,7 +388,7 @@ static int g_defer_fail;
 static void *forma_test_defer_alloc(void *ptr, size_t size) {
 	g_defer_growth_attempts++;
 	if (g_defer_fail) return NULL;
-	return __wrap_realloc(ptr, size);
+	return forma_test_realloc(ptr, size);
 }
 
 static int scenario_deferred_oom(void) {

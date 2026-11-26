@@ -31,6 +31,18 @@ static inline struct nk_style_item forma_nuklear_background(FormaColor backgroun
 }
 
 /*
+ * AL-09: единая политика disabled-визуала — RGB умножается на
+ * NK_WIDGET_DISABLED_FACTOR (0.5), alpha сохраняется. Тот же фактор
+ * применяет nk_widget_disable_begin в пути button, поэтому все виджеты
+ * FormaGUI приглушаются одинаково и не зависят от фона под полупрозрачным
+ * элементом.
+ */
+static inline struct nk_color forma_nuklear_disabled(struct nk_color color, bool disabled) {
+	if (!disabled) return color;
+	return nk_rgb_factor(color, NK_WIDGET_DISABLED_FACTOR);
+}
+
+/*
  * Максимальная виртуальная высота layout space, которую Nuklear ещё может
  * безопасно преобразовать в int: внутренние вычисления Nuklear приводят
  * накопленные высоты к int. Ограничение относится только к extent

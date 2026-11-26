@@ -481,9 +481,18 @@ static void forma_spinner_draw_trigger(FormaSpinner *spinner, struct nk_context 
 	}
 
 	float radius = fminf(spinner->widget.radius, bounds.h * 0.5f);
-	struct nk_color background = forma_spinner_nk_color(background_color);
+	struct nk_color background = forma_nuklear_disabled(forma_spinner_nk_color(background_color), spinner->disabled);
 	nk_fill_rect(canvas, bounds, radius, background);
-	if (spinner->border_width > 0.0f) nk_stroke_rect(canvas, bounds, radius, spinner->border_width, forma_spinner_nk_color(spinner->border_color));
+	if (spinner->border_width > 0.0f) {
+		/* VQ-06: stroke центрируется на пути — без инсетта внешняя половина
+		 * толщины рисовалась за пределами bounds widget'а и упиралась в
+		 * соседнюю ячейку. */
+		float border_inset = spinner->border_width * 0.5f;
+		struct nk_rect border = nk_rect(bounds.x + border_inset, bounds.y + border_inset,
+			fmaxf(0.0f, bounds.w - border_inset * 2.0f), fmaxf(0.0f, bounds.h - border_inset * 2.0f));
+		float border_radius = fminf(radius, border.h * 0.5f);
+		if (border.w > 0.0f && border.h > 0.0f) nk_stroke_rect(canvas, border, border_radius, spinner->border_width, forma_nuklear_disabled(forma_spinner_nk_color(spinner->border_color), spinner->disabled));
+	}
 
 	float inset = spinner->border_width + spinner->padding_x;
 	float available_height = fmaxf(0.0f, bounds.h - 2.0f * (spinner->border_width + spinner->padding_y));
@@ -497,7 +506,7 @@ static void forma_spinner_draw_trigger(FormaSpinner *spinner, struct nk_context 
 
 	if (size > 0.0f) {
 		float thickness = fmaxf(1.0f, size / 7.0f);
-		struct nk_color color = forma_spinner_nk_color(spinner->indicator_color);
+		struct nk_color color = forma_nuklear_disabled(forma_spinner_nk_color(spinner->indicator_color), spinner->disabled);
 		nk_stroke_line(canvas, center_x - half_width, center_y - direction * half_height, center_x, center_y + direction * half_height, thickness, color);
 		nk_stroke_line(canvas, center_x, center_y + direction * half_height, center_x + half_width, center_y - direction * half_height, thickness, color);
 	}
@@ -519,7 +528,7 @@ static void forma_spinner_draw_trigger(FormaSpinner *spinner, struct nk_context 
 
 	struct nk_rect text_bounds = nk_rect(text_x, text_y, text_width - (text_x - text_left), font_height);
 	FormaColor text_color = placeholder ? spinner->placeholder_color : spinner->text_color;
-	nk_draw_text(canvas, text_bounds, text, text_length, nk->style.font, background, forma_spinner_nk_color(text_color));
+	nk_draw_text(canvas, text_bounds, text, text_length, nk->style.font, background, forma_nuklear_disabled(forma_spinner_nk_color(text_color), spinner->disabled));
 }
 
 static float forma_spinner_content_height(const FormaSpinner *spinner, size_t count) {
@@ -694,6 +703,7 @@ static void forma_spinner_overlay_render(FormaWindow *window, struct nk_context 
 		} else clicked = nk_button_label(nk, spinner->values[i]);
 		if (!clicked) continue;
 		spinner->selected = i;
+		forma_widget_measure_cache_touch(&spinner->widget);
 		FormaSpinnerSelectFn callback = spinner->on_select;
 		void *callback_userdata = spinner->userdata;
 		FormaWidget *widget = &spinner->widget;
@@ -746,6 +756,7 @@ static bool forma_spinner_key(FormaWidget *widget, uint32_t keycode, uint32_t mo
 			return true;
 		}
 		spinner->selected = selected;
+		forma_widget_measure_cache_touch(&spinner->widget);
 		if (open) spinner->scroll_to_selected = true;
 		FormaSpinnerSelectFn callback = spinner->on_select;
 		void *callback_userdata = spinner->userdata;
@@ -933,7 +944,7 @@ bool forma_spinner_set(FormaWidget *widget, const FormaSpinnerConfig *config) {
 	if (config->values.set) forma_spinner_free_values(old_values, old_value_count);
 	if (config->placeholder) free(old_placeholder);
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 
 fail:

@@ -73,3 +73,11 @@ Thumbs.db
 # Временные файлы редакторов
 *~
 build-demo-verify/
+
+# Visual Quality Lab (tests/vqlab): захваты, эталоны, отчёты — машинно-
+# локальные артефакты, в репозиторий не попадают
+tests/vqlab/golden/
+tests/vqlab/results/
+
+# env-tag — машинно-локальный (GPU/драйвер); CI использует "default"
+tests/vqlab/tools/env-tag.txt

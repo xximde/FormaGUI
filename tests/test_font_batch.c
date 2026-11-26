@@ -143,8 +143,12 @@ static int test_batch_rollback(void) {
 	return 0;
 }
 
-/* ---------- 3. Уничтожение активного font: поколения обновляются ---------- */
-
+/* ---------- 3. Уничтожение активного font: поколения обновляются ----------
+ *
+ * Destroy не печёт атлас синхронно: перестроение откладывается до ближайшего
+ * кадра, поэтому до render прежнее поколение atlas (включая запись удалённого
+ * font) остаётся применимым, после render handles прежнего поколения
+ * отклоняются проверкой поколения. */
 static int test_destroy_active_font(void) {
 	FormaWindow *window = test_window("P11 destroy active");
 	if (!window) return 1;
@@ -159,13 +163,18 @@ static int test_destroy_active_font(void) {
 	if (!forma_font_load_many(window, descs, 2, fonts)) { forma_window_destroy(window); return 3; }
 	if (!forma_window_set_font(window, fonts[1])) { forma_window_destroy(window); return 4; }
 
-	/* Handle до перестроения: после уничтожения второго font отклоняется. */
+	/* Handle до перестроения: после кадра с отложенным rebuild отклоняется. */
 	FormaPlatformFont *stale_a = fonts[0]->platform;
 	FormaPlatformFont *stale_b = fonts[1]->platform;
 
 	if (!forma_font_destroy(fonts[1])) { forma_window_destroy(window); return 5; }
 	if (forma_window_get_font(window)) { forma_window_destroy(window); return 6; }
 	if (font_count(window) != 2) { forma_window_destroy(window); return 7; }
+
+	/* До кадра атлас не менялся: живые записи прежнего поколения принимаются. */
+	if (!forma_platform_font_set(window->platform, stale_a)) { forma_window_destroy(window); return 8; }
+	if (!forma_platform_font_set(window->platform, NULL)) { forma_window_destroy(window); return 8; }
+	forma_window_render(window); /* отложенный rebuild: 2 -> 1 font в атласе */
 
 	if (forma_platform_font_set(window->platform, stale_a)) { forma_window_destroy(window); return 8; }
 	if (forma_platform_font_set(window->platform, stale_b)) { forma_window_destroy(window); return 8; }

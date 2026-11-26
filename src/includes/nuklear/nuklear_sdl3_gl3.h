@@ -20,10 +20,43 @@ NK_API void nk_sdl3_handle_grab(void);
 NK_API void nk_sdl3_set_ui_scale(float scale);
 
 /*
+ * Расширение бэкенда без обратных зависимостей (2.0.0 P0 §3).
+ *
+ * Бэкенд самодостаточен: вместо прямых вызовов внешнего кода он предлагает
+ * hooks — точки перехвата draw-цикла. NULL-хуки
+ * (по умолчанию, после nk_sdl3_init и после set_hooks(NULL)) дают чистое
+ * поведение Nuklear. Порядок вызовов фиксирован контрактом:
+ *   - command_intercept: для каждой draw-команды (elem_count > 0) ДО
+ *     обычного рендера; возврат true означает «команда перехвачена», бэкенд
+ *     пропускает её обычный путь и сдвигает index offset;
+ *   - regular_draw_begin: перед каждым обычным draw (после command_intercept
+ *     с false) и один раз после draw-цикла (перед восстановлением GL-состояния);
+ *   - frame_end: в точке очистки кадра (в т.ч. при отказе nk_convert);
+ *   - device_destroy_begin: в начале удаления GL-устройства, до разрушения
+ *     шейдеров/буферов.
+ * Все хуки получают userdata, заданный вместе с таблицей. Хуки могут менять
+ * GL-состояние — бэкенд сохраняет/восстанавливает своё состояние кадра
+ * независимо.
+ */
+struct nk_sdl3_hooks {
+    void *userdata;
+    bool (*command_intercept)(void *userdata, const struct nk_draw_command *cmd,
+                              float scale_x, float scale_y,
+                              int framebuffer_w, int framebuffer_h);
+    void (*regular_draw_begin)(void *userdata);
+    void (*frame_end)(void *userdata);
+    void (*device_destroy_begin)(void *userdata);
+};
+/* Устанавливает таблицу хуков (копируется) или снимает все хуки (NULL).
+ * Реинициализация бэкенда обнуляет хуки: nk_sdl3_init сбрасывает всё
+ * состояние синглтона. */
+NK_API void nk_sdl3_set_hooks(const struct nk_sdl3_hooks *hooks);
+
+/*
  * Единая таблица соответствия SDL-клавиш ключам Nuklear (0.9.1 §1).
- * Бэкенд кормит nk_input_key по ней; маска prevent_default в core берёт
- * тот же набор через forma_platform_key_nk_mask для обнуления кадровой
- * активности ключа. Возвращает число пар (0..2); effective down повторяет
+ * Бэкенд кормит nk_input_key по ней; потребители, которым нужен тот же
+ * набор для обнуления кадровой активности ключа, используют эту функцию
+ * напрямую. Возвращает число пар (0..2); effective down повторяет
  * семантику бэкенда (down && ctrl/shift), набор ключей от down не зависит.
  * R03: таблица задаёт отображение только для KEY-DOWN; KEY-UP освобождает
  * записанное в key_track бэкенда отображение.
@@ -41,9 +74,62 @@ int nk_sdl3_key_map(int keycode, unsigned int mod, int down,
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
-#include "../../platform/forma_gl_unpack_internal.h"
-#include "../../rendering/forma_nuklear_effect_bridge_internal.h"
-#include "../../rendering/forma_coord_narrow_internal.h"
+
+/* Сатурация float→int при конверсии координат клипа (анти-UB). C17 6.3.1.4p2:
+ * конверсия float вне диапазона int не определена, а валидная геометрия
+ * (fixed-размеры, popup bounds, метрики) даёт координаты до ~1e38 до отсечения
+ * framebuffer. Все потребители дальше клампят в [0, framebuffer_*] и отбрасывают
+ * пустые интервалы, поэтому сатурация за пределами ±1e8 (на порядки больше
+ * координат любого кадрового буфера) сохраняет решение рисовать/пропустить и
+ * делает конверсию определённой. NaN уходит в нижнюю границу. */
+static int nk_sdl3_coord_narrow(float value) {
+	if (!(value > -1.0e8f)) return -100000000;
+	if (value > 1.0e8f) return 100000000;
+	return (int)value;
+}
+
+/* OpenGL 3.3 pixel unpack state вокруг texture uploads (атласы шрифтов).
+ * Сохраняет 10 полей pixel-unpack состояния и устанавливает нейтральные
+ * значения на время загрузки, восстанавливая их после. */
+struct nk_sdl3_unpack_state {
+	GLint buffer, alignment, row_length, image_height;
+	GLint skip_pixels, skip_rows, skip_images;
+	GLint swap_bytes, lsb_first;
+};
+
+static void nk_sdl3_unpack_begin(struct nk_sdl3_unpack_state *state) {
+	glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &state->buffer);
+	glGetIntegerv(GL_UNPACK_ALIGNMENT, &state->alignment);
+	glGetIntegerv(GL_UNPACK_ROW_LENGTH, &state->row_length);
+	glGetIntegerv(GL_UNPACK_IMAGE_HEIGHT, &state->image_height);
+	glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &state->skip_pixels);
+	glGetIntegerv(GL_UNPACK_SKIP_ROWS, &state->skip_rows);
+	glGetIntegerv(GL_UNPACK_SKIP_IMAGES, &state->skip_images);
+	glGetIntegerv(GL_UNPACK_SWAP_BYTES, &state->swap_bytes);
+	glGetIntegerv(GL_UNPACK_LSB_FIRST, &state->lsb_first);
+
+	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, 0);
+	glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+	glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+	glPixelStorei(GL_UNPACK_SKIP_IMAGES, 0);
+	glPixelStorei(GL_UNPACK_SWAP_BYTES, GL_FALSE);
+	glPixelStorei(GL_UNPACK_LSB_FIRST, GL_FALSE);
+}
+
+static void nk_sdl3_unpack_end(const struct nk_sdl3_unpack_state *state) {
+	glPixelStorei(GL_UNPACK_ALIGNMENT, state->alignment);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, state->row_length);
+	glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, state->image_height);
+	glPixelStorei(GL_UNPACK_SKIP_PIXELS, state->skip_pixels);
+	glPixelStorei(GL_UNPACK_SKIP_ROWS, state->skip_rows);
+	glPixelStorei(GL_UNPACK_SKIP_IMAGES, state->skip_images);
+	glPixelStorei(GL_UNPACK_SWAP_BYTES, state->swap_bytes);
+	glPixelStorei(GL_UNPACK_LSB_FIRST, state->lsb_first);
+	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)state->buffer);
+}
 
 /* OpenGL-ресурсы renderer backend. */
 struct nk_sdl3_device {
@@ -104,6 +190,7 @@ static struct nk_sdl {
      * 0->1, up - только при возврате в 0, чтобы второй down не удваивал
      * clicked и первый key-up не отпускал ещё удерживаемый ключ. */
     int key_down_count[NK_KEY_MAX];
+    struct nk_sdl3_hooks hooks;
 } sdl;
 
 #define NK_SHADER_VERSION "#version 330 core\n"
@@ -112,7 +199,8 @@ static struct nk_sdl {
 NK_API void nk_sdl3_device_destroy(void) {
     struct nk_sdl3_device *dev = &sdl.ogl;
 
-    forma_nuklear_effect_bridge_destroy();
+    if (sdl.hooks.device_destroy_begin)
+        sdl.hooks.device_destroy_begin(sdl.hooks.userdata);
     if (dev->prog && dev->vert_shdr) glDetachShader(dev->prog, dev->vert_shdr);
     if (dev->prog && dev->frag_shdr) glDetachShader(dev->prog, dev->frag_shdr);
     if (dev->vert_shdr) glDeleteShader(dev->vert_shdr);
@@ -122,7 +210,8 @@ NK_API void nk_sdl3_device_destroy(void) {
     if (dev->ebo) glDeleteBuffers(1, &dev->ebo);
     if (dev->vao) glDeleteVertexArrays(1, &dev->vao);
 
-    forma_nuklear_effect_bridge_clear();
+    if (sdl.hooks.frame_end)
+        sdl.hooks.frame_end(sdl.hooks.userdata);
     nk_buffer_free(&dev->cmds);
     nk_buffer_free(&dev->vertices);
     nk_buffer_free(&dev->elements);
@@ -244,11 +333,11 @@ NK_INTERN GLuint nk_sdl3_device_create_atlas_texture(const void *image, int widt
     if (max_texture_size <= 0 || width > max_texture_size || height > max_texture_size) return 0;
 
     GLint old_active_texture = 0, old_texture = 0;
-    FormaGLUnpackState unpack;
+    struct nk_sdl3_unpack_state unpack;
     glGetIntegerv(GL_ACTIVE_TEXTURE, &old_active_texture);
     glActiveTexture(GL_TEXTURE0);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture);
-    forma_gl_unpack_begin(&unpack);
+    nk_sdl3_unpack_begin(&unpack);
 
     GLuint texture = 0;
     glGenTextures(1, &texture);
@@ -268,7 +357,7 @@ NK_INTERN GLuint nk_sdl3_device_create_atlas_texture(const void *image, int widt
         success = glGetError() == GL_NO_ERROR;
     }
 
-    forma_gl_unpack_end(&unpack);
+    nk_sdl3_unpack_end(&unpack);
     glBindTexture(GL_TEXTURE_2D, (GLuint)old_texture);
     glActiveTexture((GLenum)old_active_texture);
     if (!success) { if (texture) glDeleteTextures(1, &texture); return 0; }
@@ -401,7 +490,9 @@ NK_API void nk_sdl3_render(enum nk_anti_aliasing AA, int max_vertex_buffer, int 
 
     nk_draw_foreach(cmd, &sdl.ctx, &dev->cmds) {
         if (!cmd->elem_count) continue;
-        if (forma_nuklear_effect_bridge_draw(cmd, scale.x, scale.y, display_width, display_height)) {
+        if (sdl.hooks.command_intercept &&
+            sdl.hooks.command_intercept(sdl.hooks.userdata, cmd, scale.x, scale.y,
+                                        display_width, display_height)) {
             offset += (size_t)cmd->elem_count * sizeof(nk_draw_index);
             continue;
         }
@@ -412,11 +503,12 @@ NK_API void nk_sdl3_render(enum nk_anti_aliasing AA, int max_vertex_buffer, int 
         float y1f = (cmd->clip_rect.y + cmd->clip_rect.h) * scale.y;
 
         /* H02: clip_rect команды повторяет bounds валидной экстремальной
-         * геометрии; конверсия через forma_coord_narrow. */
-        int left = forma_coord_narrow(floorf(x0f));
-        int top = forma_coord_narrow(floorf(y0f));
-        int right = forma_coord_narrow(ceilf(x1f));
-        int bottom = forma_coord_narrow(ceilf(y1f));
+         * геометрии; конверсия через nk_sdl3_coord_narrow (сатурация вне
+         * диапазона int). */
+        int left = nk_sdl3_coord_narrow(floorf(x0f));
+        int top = nk_sdl3_coord_narrow(floorf(y0f));
+        int right = nk_sdl3_coord_narrow(ceilf(x1f));
+        int bottom = nk_sdl3_coord_narrow(ceilf(y1f));
 
         if (left < 0) left = 0;
         if (top < 0) top = 0;
@@ -428,11 +520,19 @@ NK_API void nk_sdl3_render(enum nk_anti_aliasing AA, int max_vertex_buffer, int 
             continue;
         }
 
+        /* B2: перед первой обычной draw после серии эффектов вернуть
+         * GL-состояние (save/restore выполняются один раз на серию). */
+        if (sdl.hooks.regular_draw_begin)
+            sdl.hooks.regular_draw_begin(sdl.hooks.userdata);
         glBindTexture(GL_TEXTURE_2D, (GLuint)cmd->texture.id);
         glScissor(left, display_height - bottom, right - left, bottom - top);
         glDrawElements(GL_TRIANGLES, (GLsizei)cmd->elem_count, sizeof(nk_draw_index) == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, (const void *)(uintptr_t)offset);
         offset += (size_t)cmd->elem_count * sizeof(nk_draw_index);
     }
+
+    /* B2: кадр может закончиться серией эффектов - закрыть её до cleanup. */
+    if (sdl.hooks.regular_draw_begin)
+        sdl.hooks.regular_draw_begin(sdl.hooks.userdata);
 
 cleanup:
     glUseProgram((GLuint)old_program);
@@ -452,11 +552,17 @@ cleanup:
     if (old_scissor_test) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
 
 clear:
-    forma_nuklear_effect_bridge_clear();
+    if (sdl.hooks.frame_end)
+        sdl.hooks.frame_end(sdl.hooks.userdata);
     nk_clear(&sdl.ctx);
     nk_buffer_clear(&dev->cmds);
     nk_buffer_clear(&dev->vertices);
     nk_buffer_clear(&dev->elements);
+}
+
+NK_API void nk_sdl3_set_hooks(const struct nk_sdl3_hooks *hooks) {
+    if (hooks) sdl.hooks = *hooks;
+    else memset(&sdl.hooks, 0, sizeof(sdl.hooks));
 }
 
 /* Системный clipboard -> Nuklear editor. */

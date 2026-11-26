@@ -12,9 +12,11 @@
 # Аргументы: SOURCE_DIR, BINARY_DIR, PREFIX_OLD, PREFIX_NEW, CONSUMER_DIR,
 # CONSUMER_BINARY_DIR (база: рядом создаются <base>-old и <base>-new),
 # GENERATOR, MAKE_PROGRAM, C_COMPILER, CXX_COMPILER (опционально — тот же
-# тулчейн, что у родительской сборки), TOOLCHAIN_FILE (опционально —
-# пробрасывается в consumer configure: без файла cross-тулчейн теряет
-# target/sysroot/flags).
+# тулчейн, что у родительской сборки), C_COMPILER_TARGET /
+# CXX_COMPILER_TARGET (опционально — target компилятора, как в родительской
+# сборке: clang на Windows без target берёт MSVC-flavor с lld-link),
+# TOOLCHAIN_FILE (опционально — пробрасывается в consumer configure: без файла
+# cross-тулчейн теряет target/sysroot/flags).
 
 foreach(v IN ITEMS SOURCE_DIR BINARY_DIR PREFIX_OLD PREFIX_NEW CONSUMER_DIR
         CONSUMER_BINARY_DIR GENERATOR MAKE_PROGRAM C_COMPILER)
@@ -26,6 +28,13 @@ endforeach()
 set(forma_rf_cxx "")
 if(CXX_COMPILER)
     list(APPEND forma_rf_cxx -DCMAKE_CXX_COMPILER=${CXX_COMPILER})
+endif()
+if(CXX_COMPILER_TARGET)
+    list(APPEND forma_rf_cxx -DCMAKE_CXX_COMPILER_TARGET=${CXX_COMPILER_TARGET})
+endif()
+set(forma_rf_ctarget "")
+if(C_COMPILER_TARGET)
+    list(APPEND forma_rf_ctarget -DCMAKE_C_COMPILER_TARGET=${C_COMPILER_TARGET})
 endif()
 set(forma_rf_toolchain "")
 if(TOOLCHAIN_FILE)
@@ -56,6 +65,7 @@ function(forma_refresh_consumer prefix bin_dir)
             -G "${GENERATOR}"
             -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}
             -DCMAKE_C_COMPILER=${C_COMPILER}
+            ${forma_rf_ctarget}
             ${forma_rf_cxx}
             ${forma_rf_toolchain}
             -DCMAKE_PREFIX_PATH=${prefix}

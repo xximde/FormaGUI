@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 
 #include <forma/forma.h>
+#include "forma_alloc_hooks.h"
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
 #include "core/components/recycler/forma_recycler_internal.h"
@@ -18,11 +19,15 @@
 /*
  * B02: переносимое покрытие отказов аллокатора на уровне всей библиотеки.
  *
- * Исполняемый файл линкуется с -Wl,--wrap=malloc/calloc/realloc/free, поэтому
- * все аллокации forma_test_instrumented (статическая линковка исходников
- * библиотеки) и статической SDL проходят через обёртки ниже. Это переносимая
- * механика GNU ld/lld (MinGW, Linux) — в отличие от Windows-only guard-page
- * раннеров oom_hardening она не зависит от VEH.
+ * Библиотека линкуется инструментированной копией forma_test_instrumented_
+ * oom, собранной с FORMA_TEST_ALLOC_SHIM (см. forma_alloc_shim.h): все
+ * malloc/calloc/realloc/free библиотеки перенаправлены в хуки ниже. Хуки
+ * ведут учёт, вводят отказ и вызывают реальный аллокатор, поэтому механика
+ * совместима с ASan-интерцептором и не зависит от линкера. Аллокации SDL
+ * в учёт не попадают (SDL собирается отдельной целью без шима) — регион
+ * отказов детерминирован и посторонние SDL device events не сдвигают
+ * нумерацию аллокаций. Это переносимая механика — в отличие от Windows-only
+ * guard-page раннеров oom_hardening она не зависит от VEH.
  *
  * Протокол сценария: окно с шрифтом живёт весь сценарий (churn от пересоздания
  * окон и повторной загрузки шрифта исключён — именно он давал ложные «утечки»
@@ -46,12 +51,7 @@
 
 /* ---------- обёртки аллокатора ---------- */
 
-void *__real_malloc(size_t size);
-void *__real_calloc(size_t nmemb, size_t size);
-void *__real_realloc(void *ptr, size_t size);
-void __real_free(void *ptr);
-
-static size_t g_seq;        /* все аллокации процесса через обёртки */
+static size_t g_seq;        /* все аллокации библиотеки через хуки */
 static size_t g_region_at;  /* g_seq на входе в регион отказа */
 static size_t g_fail_at;    /* 0 = без отказов; иначе N-я аллокация региона */
 static size_t g_live;       /* живые блоки */
@@ -151,15 +151,15 @@ static void region_end(void) {
 	g_fail_at = 0;
 }
 
-void *__wrap_malloc(size_t size) {
-	void *p = __real_malloc(size);
+void *forma_test_malloc(size_t size) {
+	void *p = malloc(size);
 	g_seq++;
 	if (p) {
 		g_live++;
 		live_track(p, size, __builtin_return_address(0));
 	}
 	if (g_counting && g_fail_at && region_index() == g_fail_at) {
-		__real_free(p);
+		free(p);
 		g_live--;
 		live_untrack(p);
 		return NULL;
@@ -167,15 +167,15 @@ void *__wrap_malloc(size_t size) {
 	return p;
 }
 
-void *__wrap_calloc(size_t nmemb, size_t size) {
-	void *p = __real_calloc(nmemb, size);
+void *forma_test_calloc(size_t nmemb, size_t size) {
+	void *p = calloc(nmemb, size);
 	g_seq++;
 	if (p) {
 		g_live++;
 		live_track(p, nmemb * size, __builtin_return_address(0));
 	}
 	if (g_counting && g_fail_at && region_index() == g_fail_at) {
-		__real_free(p);
+		free(p);
 		g_live--;
 		live_untrack(p);
 		return NULL;
@@ -183,8 +183,8 @@ void *__wrap_calloc(size_t nmemb, size_t size) {
 	return p;
 }
 
-void *__wrap_realloc(void *ptr, size_t size) {
-	void *p = __real_realloc(ptr, size);
+void *forma_test_realloc(void *ptr, size_t size) {
+	void *p = realloc(ptr, size);
 	g_seq++;
 	if (p && !ptr) {
 		g_live++;
@@ -197,7 +197,7 @@ void *__wrap_realloc(void *ptr, size_t size) {
 	}
 	if (g_counting && g_fail_at && region_index() == g_fail_at) {
 		if (p && !ptr) { /* новый блок: отказ моделируем честно */
-			__real_free(p);
+			free(p);
 			g_live--;
 			live_untrack(p);
 			return NULL;
@@ -207,12 +207,12 @@ void *__wrap_realloc(void *ptr, size_t size) {
 	return p;
 }
 
-void __wrap_free(void *ptr) {
+void forma_test_free(void *ptr) {
 	if (ptr) {
 		g_live--;
 		live_untrack(ptr);
 	}
-	__real_free(ptr);
+	free(ptr);
 }
 
 /* ---------- общая часть сценариев ---------- */
@@ -552,7 +552,7 @@ static int sweep_run(const SweepScenario *sc, size_t *out_total) {
 }
 
 int main(void) {
-	printf("test_alloc_sweep: portable --wrap allocator-failure sweep\n");
+	printf("test_alloc_sweep: portable allocator-failure sweep (FORMA_TEST_ALLOC_SHIM)\n");
 
 	size_t total = 0;
 	int rc;
@@ -565,7 +565,7 @@ int main(void) {
 	for (size_t i = 0; i < sizeof(scenarios) / sizeof(scenarios[0]); i++) {
 		rc = sweep_run(&scenarios[i], &total);
 		if (rc == 77) {
-			printf("SKIP %s: --wrap перехват не активен\n", scenarios[i].name);
+			printf("SKIP %s: shim аллокатора не активен\n", scenarios[i].name);
 			return 77;
 		}
 		if (rc) {

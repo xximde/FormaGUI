@@ -101,6 +101,26 @@ bool check_fui_macros() {
 	return true;
 }
 
+bool check_fui_children_single_evaluation() {
+	/* A5: C++20-ветка FUI_CHILDREN передаёт __VA_ARGS__ в FormaTempArray
+	 * ровно один раз (sizeof-повтора в этой ветке нет вовсе). Проба со
+	 * счётчиком фиксирует контракт: двойное вычисление дало бы 2 на аргумент.
+	 * FormaUIChildren и её items живут до конца полного выражения (см.
+	 * forma_ui.h), поэтому содержимое читается тем же выражением, которое
+	 * строит узел: временные-аргументы вызова живут до конца вызова. */
+	static const FormaUILabelNode k_probe_label = {.text = "probe"};
+	static const FormaUINode k_probe_node = {.kind = FORMA_UI_LABEL, .label = &k_probe_label};
+	int calls = 0;
+	const auto probe = [&calls] { ++calls; return &k_probe_node; };
+	const auto read_children = [](const FormaUINode *n, const FormaUINode *expect) {
+		const FormaUIChildren *ch = n->box->children;
+		return ch->count == 2 && ch->items[0] == expect && ch->items[1] == expect;
+	};
+	const bool items_ok = read_children(
+		FUI_BOX(.children = FUI_CHILDREN(probe(), probe())), &k_probe_node);
+	return calls == 2 && items_ok;
+}
+
 }  // namespace
 
 int main() {
@@ -109,5 +129,6 @@ int main() {
 	if (!check_config_macros()) return 3;
 	if (!check_effects_macro()) return 4;
 	if (!check_fui_macros()) return 5;
+	if (!check_fui_children_single_evaluation()) return 6;
 	return 0;
 }

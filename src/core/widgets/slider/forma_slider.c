@@ -11,6 +11,7 @@
 #include "core/forma_validate_internal.h"
 #include "core/focus/forma_focus_internal.h"
 #include "core/widgets/forma_primitives.h"
+#include "core/widgets/forma_nuklear_internal.h"
 #include "core/overlay/forma_overlay_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/widgets/forma_measure_cache_internal.h"
@@ -26,7 +27,6 @@
 #define FORMA_SLIDER_DEFAULT_THUMB_HEIGHT 16.0f
 #define FORMA_SLIDER_DEFAULT_THUMB_RADIUS 8.0f
 #define FORMA_SLIDER_DEFAULT_THUMB_BORDER_WIDTH 0.0f
-#define FORMA_SLIDER_DISABLED_FACTOR 0.5f
 
 typedef enum {
 	FORMA_SLIDER_STATE_NORMAL,
@@ -277,13 +277,6 @@ static bool forma_slider_commit(FormaSlider *slider, const FormaSliderState *sta
 	return true;
 }
 
-static struct nk_color forma_slider_dim_color(struct nk_color color) {
-	color.r = (nk_byte)((float)color.r * FORMA_SLIDER_DISABLED_FACTOR);
-	color.g = (nk_byte)((float)color.g * FORMA_SLIDER_DISABLED_FACTOR);
-	color.b = (nk_byte)((float)color.b * FORMA_SLIDER_DISABLED_FACTOR);
-	return color;
-}
-
 static bool forma_slider_rect_intersection(struct nk_rect a, struct nk_rect b, struct nk_rect *result) {
 	float x1 = a.x > b.x ? a.x : b.x;
 	float y1 = a.y > b.y ? a.y : b.y;
@@ -412,17 +405,19 @@ static void forma_slider_draw(const FormaSlider *slider, struct nk_context *nk, 
 	struct nk_color border_color = nk_rgba(slider->thumb_border_color.r, slider->thumb_border_color.g, slider->thumb_border_color.b, slider->thumb_border_color.a);
 
 	if (slider->disabled) {
-		track_color = forma_slider_dim_color(track_color);
-		fill_color = forma_slider_dim_color(fill_color);
-		thumb_color = forma_slider_dim_color(thumb_color);
-		border_color = forma_slider_dim_color(border_color);
+		track_color = forma_nuklear_disabled(track_color, true);
+		fill_color = forma_nuklear_disabled(fill_color, true);
+		thumb_color = forma_nuklear_disabled(thumb_color, true);
+		border_color = forma_nuklear_disabled(border_color, true);
 	}
 
 	FormaTrackGeometry geometry = forma_track_geometry(start, track_width, bounds.y, bounds.h, slider->track_height, slider->widget.radius, ratio);
 	forma_track_draw(canvas, &geometry, track_color, fill_color);
 	if (thumb_width <= 0.0f || thumb_height <= 0.0f) return;
 
-	struct nk_rect thumb_rect = nk_rect(thumb_x - thumb_width * 0.5f, floorf(bounds.y + (bounds.h - thumb_height) * 0.5f), thumb_width, thumb_height);
+	/* VQ-05: floorf смещал thumb по Y до 1 px вниз от центра при
+	 * дробном (bounds.h - thumb_height); roundf даёт ближайший пиксель. */
+	struct nk_rect thumb_rect = nk_rect(thumb_x - thumb_width * 0.5f, roundf(bounds.y + (bounds.h - thumb_height) * 0.5f), thumb_width, thumb_height);
 	float radius = slider->thumb_radius;
 	float max_radius = (thumb_width < thumb_height ? thumb_width : thumb_height) * 0.5f;
 	if (radius > max_radius) radius = max_radius;
@@ -530,7 +525,7 @@ bool forma_slider_set(FormaWidget *widget, const FormaSliderConfig *config) {
 		return false;
 	}
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 

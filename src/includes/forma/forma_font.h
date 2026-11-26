@@ -89,10 +89,13 @@ FORMA_API FormaFont *forma_font_load_glyphs(FormaWindow *window, const char *pat
 FORMA_API FormaFont *forma_font_load_ranges(FormaWindow *window, const char *path, float size, unsigned ranges);
 /* Load с пользовательским набором span'ов (копируется). Возвращает NULL при ошибке. */
 FORMA_API FormaFont *forma_font_load_spans(FormaWindow *window, const char *path, float size, const FormaFontRangeSpan *spans, size_t count);
-/* Удаляет font и пересобирает atlas. Отказ перестроения (например, файл
- * font'а недоступен) не удерживает font: он удаляется логически, текущее
- * поколение atlas остаётся без изменений до следующего успешного
- * перестроения. */
+/* Удаляет font: ссылки (окно, виджеты, кэш вариантов) снимаются немедленно,
+ * перестроение atlas откладывается до ближайшего кадра либо следующей
+ * шрифтовой операции окна — одно перестроение на партию удалений, а не одно
+ * на удаление. До перестроения текущее поколение atlas живо: глифы удалённого
+ * font остаются в атласе, рендер идентичен. Отказ будущего перестроения
+ * (например, файл font'а недоступен) не удерживает font: он уже удалён
+ * логически, попытка повторится со следующим кадром. */
 FORMA_API bool forma_font_destroy(FormaFont *font);
 
 /*

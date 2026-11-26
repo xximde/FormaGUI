@@ -18,7 +18,6 @@
 
 #define FORMA_CHECKBOX_DEFAULT_SIZE 18.0f
 #define FORMA_CHECKBOX_DEFAULT_MARK_INSET 4.0f
-#define FORMA_CHECKBOX_DISABLED_ALPHA 0.5f
 
 typedef struct {
 	FormaWidget widget;
@@ -59,12 +58,6 @@ static FormaCheckbox *forma_checkbox_from_widget(FormaWidget *widget) {
 
 static const FormaCheckbox *forma_checkbox_from_widget_const(const FormaWidget *widget) {
 	return widget && widget->klass == &forma_checkbox_class ? (const FormaCheckbox *)widget : NULL;
-}
-
-static struct nk_color forma_checkbox_dim(struct nk_color color, bool disabled) {
-	if (!disabled) return color;
-	color.a = (nk_byte)((float)color.a * FORMA_CHECKBOX_DISABLED_ALPHA);
-	return color;
 }
 
 static void forma_checkbox_destroy(FormaWidget *widget) {
@@ -165,7 +158,7 @@ static struct nk_color forma_checkbox_background(const FormaCheckbox *checkbox, 
 		if (active) color = checkbox->active_background;
 		else if (hovered) color = checkbox->hover_background;
 	}
-	return forma_checkbox_dim(forma_nuklear_color(color), checkbox->disabled);
+	return forma_nuklear_disabled(forma_nuklear_color(color), checkbox->disabled);
 }
 
 static void forma_checkbox_draw(
@@ -212,7 +205,7 @@ static void forma_checkbox_draw(
 			float mark_radius = radius * 0.5f;
 			float max_mark_radius = (mark.w < mark.h ? mark.w : mark.h) * 0.5f;
 			if (mark_radius > max_mark_radius) mark_radius = max_mark_radius;
-			nk_fill_rect(canvas, mark, mark_radius, forma_checkbox_dim(forma_nuklear_color(checkbox->mark_color), checkbox->disabled));
+			nk_fill_rect(canvas, mark, mark_radius, forma_nuklear_disabled(forma_nuklear_color(checkbox->mark_color), checkbox->disabled));
 		}
 	}
 }
@@ -355,7 +348,7 @@ bool forma_checkbox_set(FormaWidget *widget, const FormaCheckboxConfig *config) 
 	}
 
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 

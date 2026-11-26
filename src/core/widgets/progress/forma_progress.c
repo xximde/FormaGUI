@@ -215,7 +215,7 @@ bool forma_progress_set(FormaWidget *widget, const FormaProgressConfig *config) 
 		return false;
 	}
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 

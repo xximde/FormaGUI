@@ -17,14 +17,12 @@
  * Формат вывода: "BENCH <workload> <mode> <param> <metrics...>" — по строке на
  * каждую конфигурацию, пригоден для diff между запусками.
  *
- * Счётчики аллокаций на секцию измерения получены через -Wl,--wrap (GNU ld/lld);
- * вне секций счётчики не пишутся, отказы не вводятся — только наблюдение.
+ * Счётчики аллокаций библиотеки на секцию измерения получены через shim-хуки
+ * forma_test_instrumented_oom (см. forma_alloc_shim.h); вне секций счётчики
+ * не пишутся, отказы не вводятся — только наблюдение.
  */
 
-void *__real_malloc(size_t size);
-void *__real_calloc(size_t nmemb, size_t size);
-void *__real_realloc(void *ptr, size_t size);
-void __real_free(void *ptr);
+#include "forma_alloc_hooks.h"
 
 static bool g_counting;
 static size_t g_allocs, g_bytes, g_frees;
@@ -40,8 +38,8 @@ static void allocs_end(void) {
 	g_counting = false;
 }
 
-void *__wrap_malloc(size_t size) {
-	void *p = __real_malloc(size);
+void *forma_test_malloc(size_t size) {
+	void *p = malloc(size);
 	if (g_counting && p) {
 		g_allocs++;
 		g_bytes += size;
@@ -49,8 +47,8 @@ void *__wrap_malloc(size_t size) {
 	return p;
 }
 
-void *__wrap_calloc(size_t nmemb, size_t size) {
-	void *p = __real_calloc(nmemb, size);
+void *forma_test_calloc(size_t nmemb, size_t size) {
+	void *p = calloc(nmemb, size);
 	if (g_counting && p) {
 		g_allocs++;
 		g_bytes += nmemb * size;
@@ -58,8 +56,8 @@ void *__wrap_calloc(size_t nmemb, size_t size) {
 	return p;
 }
 
-void *__wrap_realloc(void *ptr, size_t size) {
-	void *p = __real_realloc(ptr, size);
+void *forma_test_realloc(void *ptr, size_t size) {
+	void *p = realloc(ptr, size);
 	if (!g_counting) return p;
 	if (p && !ptr) {
 		g_allocs++;
@@ -72,9 +70,9 @@ void *__wrap_realloc(void *ptr, size_t size) {
 	return p;
 }
 
-void __wrap_free(void *ptr) {
+void forma_test_free(void *ptr) {
 	if (g_counting && ptr) g_frees++;
-	__real_free(ptr);
+	free(ptr);
 }
 
 /* ---------- измерение ---------- */

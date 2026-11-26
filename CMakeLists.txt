@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(FormaGUI
-    VERSION 1.0.1
+    VERSION 2.0.0
     DESCRIPTION "Immediate-mode C GUI framework with a retained widget tree (Nuklear fork + SDL3 + OpenGL 3.3)"
     LANGUAGES C)
 

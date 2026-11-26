@@ -21,13 +21,71 @@
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
 #include "core/widgets/forma_measure_cache_internal.h"
+#include "core/widgets/forma_widget_internal.h"
+#include "core/window/forma_window_internal.h"
+#include "core/tree/forma_tree_internal.h"
+#include "core/object/forma_object_internal.h"
 #include "platform/platform.h"
 
 #define DEPTH 96
 
+/* Шаг 3 (ABA) требует немедленного переиспользования освобождённого
+ * адреса: под ASan quarantine удерживает блоки и reuse не наступает -
+ * сценарий там невоспроизводим, покрытие даёт несанитизированный прогон. */
+#if defined(__SANITIZE_ADDRESS__)
+#define FORMA_TEST_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define FORMA_TEST_ASAN 1
+#else
+#define FORMA_TEST_ASAN 0
+#endif
+#else
+#define FORMA_TEST_ASAN 0
+#endif
+
 static int step_failed(int code, const char *what) {
 	printf("opt02: step FAILED (%d): %s\n", code, what);
 	return code;
+}
+
+/* ---- OOM-шим: точечный отказ calloc роста таблицы ----
+ *
+ * Тест линкуется с forma_test_instrumented_oom: аллокации библиотеки
+ * (включая calloc роста measure-кэша в begin) идут через эти хуки.
+ * Без активного флага поведение прозрачно; флаг + размер дают отказ
+ * ровно одной попытки роста. */
+
+#include <stdlib.h>
+
+static int g_fail_growth_calloc;
+static size_t g_growth_calloc_size;
+static size_t g_hook_allocs;
+
+void *forma_test_malloc(size_t size) {
+	void *p = malloc(size);
+	g_hook_allocs++;
+	return p;
+}
+
+void *forma_test_calloc(size_t nmemb, size_t size) {
+	void *p = calloc(nmemb, size);
+	g_hook_allocs++;
+	if (g_fail_growth_calloc && p && nmemb * size == g_growth_calloc_size) {
+		free(p);
+		g_fail_growth_calloc = 0;
+		return NULL;
+	}
+	return p;
+}
+
+void *forma_test_realloc(void *ptr, size_t size) {
+	g_hook_allocs++;
+	return realloc(ptr, size);
+}
+
+void forma_test_free(void *ptr) {
+	free(ptr);
 }
 
 /* ---- 1. Выживание кэша через enter: O(depth) промахов ---- */
@@ -75,12 +133,16 @@ static int test_cache_survives_enter(void) {
 	size_t misses = forma_measure_cache_stats.misses;
 	size_t hits = forma_measure_cache_stats.hits;
 
-	/* Ровно один кадр: суммарные промахи ~ 2 ключа на узел (AUTO-высота
-	 * constrained + intrinsic unconstrained). Прежняя blanket-политика на
-	 * этом дереве давала промах порядка depth^2 (~2*DEPTH^2/2 = 9216).
-	 * Граница 4*DEPTH допускает реализационные детали, но исключает
-	 * квадратичный возврат. */
-	if (misses == 0 || misses > (size_t)4 * DEPTH) {
+	/* Ровно один установившийся кадр без мутаций (persistent-семантика MC5):
+	 * записи выживают enter и кадры — hits не меньше двух ключей на узел
+	 * (constrained + intrinsic); blanket-инвалидация и квадратичный возврат
+	 * прежней blanket-политики (промах порядка depth^2, ~2*DEPTH^2/2 = 9216)
+	 * исключены. Промахи допускаются только от вытеснения при 3+ коллизии
+	 * ключей в одном слоте 2-way таблицы (единицы, зависят от раскладки
+	 * heap); их верхняя граница 4*DEPTH одновременно исключает пересборку
+	 * кэша за кадр pass-вариантов. Однокадровое устаревание значения ловит
+	 * дифференциальный тест (test_measure_differential) — здесь статистика. */
+	if (misses > (size_t)4 * DEPTH || hits < (size_t)2 * DEPTH) {
 		printf("opt02 cache: FAIL misses=%zu (hits=%zu, bound=%d)\n",
 			misses, hits, 4 * DEPTH);
 		goto out;
@@ -227,10 +289,404 @@ out:
 	return code;
 }
 
+/* ---- 3. A4: address reuse в одном кадре не даёт stale hit ---- */
+
+/*
+ * Виджеты — heap-calloc; destroy освобождает блок, немедленный create того
+ * же размера возвращает тот же адрес. Запись кэша валидируется адресом
+ * виджета, поэтому измерение A, destroy A и create B по тому же адресу в
+ * ОДНОМ кадровом окне кэша — без идентификатора объекта — даёт measure(B)
+ * stale-размер A. Достижимо в продукте: destroy staged/unattached виджета
+ * освобождает немедленно (forma_widget_destroy_unchecked), а create Box
+ * НЕ инвалидирует кэш (forma_box_state_init коммитит layout напрямую,
+ * в отличие от классов-виджетов, чей create идёт через forma_widget_set_
+ * layout → invalidate — та защита случайна и не покрывает Box/FloatLayout).
+ * Регрессия фиксируется ObjectId: идентификатор процесса монотонен,
+ * адрес+ObjectId однозначно идентифицируют живой виджет.
+ */
+static int test_address_reuse_no_stale_hit(void) {
+	int code = 200;
+#if FORMA_TEST_ASAN
+	(void)code;
+	printf("opt02 reuse: SKIP under ASan (quarantine prevents same-address reuse; covered by unsanitized runs)\n");
+	return 0;
+#endif
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = "FormaGUI opt02 address reuse", .width = 800, .height = 600
+	));
+	if (!window) return step_failed(code + 0, "window_create");
+	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
+	if (!font) { forma_window_destroy(window); return step_failed(code + 1, "font_load"); }
+	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 2, "set_font"); }
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
+	if (!root || !forma_window_set_root(window, root)) {
+		forma_window_destroy(window);
+		return step_failed(code + 3, "root");
+	}
+	forma_window_render(window);
+
+	FormaWidgetSize size_a = {0}, size_b = {0}, fresh = {0};
+	FormaWidget *b = NULL;
+	uintptr_t addr_a = 0;
+
+	/* Реальный nk_context: measure применяет шрифт через nk-стиль. */
+	struct nk_context *nk = forma_platform_frame_begin(window->platform);
+	if (!nk) {
+		forma_window_destroy(window);
+		return step_failed(code + 4, "frame_begin");
+	}
+
+	/* Кадровое окно кэша: measure A -> destroy A -> create B -> measure B.
+	 * A и B — Box разного padding (разные intrinsic-ширины, сценарий
+	 * дискриминативен). */
+	forma_widget_measure_cache_begin();
+	FormaWidget *a = forma_box_create(window, forma_box_config(
+		.padding = forma_padding(40.0f), .spacing = forma_spacing(0.0f)));
+	if (!a) {
+		forma_widget_measure_cache_end();
+		forma_platform_frame_end(window->platform);
+		forma_window_destroy(window);
+		return step_failed(code + 4, "box a");
+	}
+	size_a = forma_widget_measure(a, nk);
+	addr_a = (uintptr_t)a;
+	/* Staged/unattached виджет: destroy освобождает немедленно, без
+	 * инвалидации кэша и без отложенной очереди (не в дереве). */
+	forma_widget_destroy(a);
+	for (int attempt = 0; attempt < 64 && !b; attempt++) {
+		FormaWidget *probe = forma_box_create(window, forma_box_config(
+			.padding = forma_padding(2.0f), .spacing = forma_spacing(0.0f)));
+		if (!probe) break;
+		if ((uintptr_t)probe == addr_a) {
+			b = probe;
+		} else {
+			forma_widget_destroy(probe);
+		}
+	}
+	if (b) size_b = forma_widget_measure(b, nk);
+	forma_widget_measure_cache_end();
+	forma_platform_frame_end(window->platform);
+
+	if (!b) {
+		forma_window_destroy(window);
+		return step_failed(code + 5, "address reuse not observed");
+	}
+
+	/* Свежее измерение B вне кадра A: entry не валидна (begin бампнул
+	 * generation), получаем истинный размер узкого box. */
+	nk = forma_platform_frame_begin(window->platform);
+	if (!nk) {
+		forma_window_destroy(window);
+		return step_failed(code + 4, "frame_begin fresh");
+	}
+	forma_widget_measure_cache_begin();
+	fresh = forma_widget_measure(b, nk);
+	forma_widget_measure_cache_end();
+	forma_platform_frame_end(window->platform);
+
+	if (size_a.width == fresh.width) {
+		printf("opt02 reuse: FAIL boxes measure identically (%.3f) - scenario not discriminating\n",
+			fresh.width);
+		goto out;
+	}
+	if (size_b.width != fresh.width) {
+		printf("opt02 reuse: FAIL stale hit: B measured %.3f, fresh %.3f (A was %.3f)\n",
+			size_b.width, fresh.width, size_a.width);
+		goto out;
+	}
+	printf("opt02 reuse: ok B@reused-addr measured %.3f == fresh %.3f (A was %.3f)\n",
+		size_b.width, fresh.width, size_a.width);
+	code = 0;
+out:
+	forma_window_destroy(window);
+	return code;
+}
+
+/* ---- 4. Teardown освобождает хранилище; повторный runtime начинается чистым ----
+ *
+ * Хранилище persistent-кэша (MC5) привязано к окну: forma_window_destroy
+ * вызывает forma_widget_measure_cache_reset, память возвращается, повторный
+ * create начинает с базовой ёмкости.
+ */
+static int test_teardown_release_and_reinit(void) {
+	int code = 300;
+	float width_a = 0.0f, height_a = 0.0f;
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = "FormaGUI opt02 teardown", .width = 800, .height = 600
+	));
+	if (!window) return step_failed(code + 0, "window_create");
+	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
+	if (!font) { forma_window_destroy(window); return step_failed(code + 1, "font_load"); }
+	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 2, "set_font"); }
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
+	FormaWidget *label = root ? forma_label_create(window, forma_label_config(
+		.text = "teardown probe")) : NULL;
+	if (!root || !label || !forma_widget_add(root, label) ||
+		!forma_window_set_root(window, root)) {
+		forma_window_destroy(window);
+		return step_failed(code + 3, "tree");
+	}
+	forma_window_render(window);
+	forma_window_render(window);
+	width_a = label->bounds_w;
+	height_a = label->bounds_h;
+	if (width_a <= 0.0f || height_a <= 0.0f) {
+		forma_window_destroy(window);
+		return step_failed(code + 4, "label not measured");
+	}
+	if (forma_measure_cache_memory_bytes() == 0) {
+		forma_window_destroy(window);
+		return step_failed(code + 5, "cache storage not allocated after render");
+	}
+	forma_window_destroy(window);
+	if (forma_measure_cache_memory_bytes() != 0) {
+		return step_failed(code + 6, "cache storage not released after teardown");
+	}
+
+	/* Повторный runtime: свежая таблица, метрики детерминированы. */
+	window = forma_window_create(forma_window_config(
+		.title = "FormaGUI opt02 reinit", .width = 800, .height = 600
+	));
+	if (!window) return step_failed(code + 7, "window_create reinit");
+	font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
+	if (!font) { forma_window_destroy(window); return step_failed(code + 8, "font_load reinit"); }
+	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 9, "set_font reinit"); }
+	root = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
+	label = root ? forma_label_create(window, forma_label_config(
+		.text = "teardown probe")) : NULL;
+	if (!root || !label || !forma_widget_add(root, label) ||
+		!forma_window_set_root(window, root)) {
+		forma_window_destroy(window);
+		return step_failed(code + 10, "tree reinit");
+	}
+	forma_window_render(window);
+	if (label->bounds_w != width_a || label->bounds_h != height_a) {
+		printf("opt02 teardown: FAIL reinit bounds %.3fx%.3f != first runtime %.3fx%.3f\n",
+			label->bounds_w, label->bounds_h, width_a, height_a);
+		forma_window_destroy(window);
+		return step_failed(code + 11, "stale measure after reinit");
+	}
+	forma_window_destroy(window);
+	if (forma_measure_cache_memory_bytes() != 0) {
+		return step_failed(code + 12, "cache storage not released after reinit teardown");
+	}
+	printf("opt02 teardown: ok storage released, reinit measures identical (%.3fx%.3f)\n",
+		width_a, height_a);
+	return 0;
+}
+
+/* ---- 5. Отказ calloc роста: кэш продолжает работать на прежней ёмкости ----
+ *
+ * Давление создаётся одним виджетом: (widget, available_width) — различные
+ * ключи на каждую ширину, 8000 ширин дают ~8000 вытеснений живых записей
+ * при базовой ёмкости 4096 слотов (порог роста 3/4 = 3072). Отказ ровно
+ * одной попытки роста обязан оставить прежнюю таблицу рабочей; следующий
+ * проход растит таблицу штатно.
+ */
+static int pressure_pass(FormaWindow *window, FormaWidget *probe) {
+	struct nk_context *nk = forma_platform_frame_begin(window->platform);
+	if (!nk) return 1;
+	forma_widget_measure_cache_begin();
+	for (float w = 100.0f; w < 8100.0f; w += 1.0f)
+		(void)forma_widget_measure_constrained(probe, nk, w);
+	forma_widget_measure_cache_end();
+	forma_platform_frame_end(window->platform);
+	return 0;
+}
+
+static int test_oom_growth_keeps_working(void) {
+	int code = 400;
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = "FormaGUI opt02 oom growth", .width = 800, .height = 600
+	));
+	if (!window) return step_failed(code + 0, "window_create");
+	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
+	if (!font) { forma_window_destroy(window); return step_failed(code + 1, "font_load"); }
+	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 2, "set_font"); }
+	FormaWidget *probe = forma_box_create(window, forma_box_config(
+		.padding = forma_padding(40.0f), .spacing = forma_spacing(0.0f)));
+	if (!probe) { forma_window_destroy(window); return step_failed(code + 3, "probe box"); }
+
+	/* Базовая ёмкость: таблицаcalloc-ится на первом begin. */
+	struct nk_context *nk = forma_platform_frame_begin(window->platform);
+	if (!nk) { forma_window_destroy(window); return step_failed(code + 4, "frame_begin"); }
+	forma_widget_measure_cache_begin();
+	FormaWidgetSize base_size = forma_widget_measure(probe, nk);
+	forma_widget_measure_cache_end();
+	forma_platform_frame_end(window->platform);
+	size_t base_bytes = forma_measure_cache_memory_bytes();
+	if (base_bytes == 0) {
+		forma_window_destroy(window);
+		return step_failed(code + 5, "adaptive cache not allocated (static build?)");
+	}
+
+	/* Давление вытеснений: порог роста превышен, begin обязан попытаться
+	 * удвоить таблицу. */
+	if (pressure_pass(window, probe)) { forma_window_destroy(window); return step_failed(code + 4, "frame_begin pressure"); }
+
+	/* Отказ ровно одной попытки роста. */
+	g_growth_calloc_size = base_bytes * 2;
+	g_fail_growth_calloc = 1;
+	forma_widget_measure_cache_begin();
+	forma_widget_measure_cache_end();
+	g_growth_calloc_size = 0;
+	if (g_fail_growth_calloc) {
+		forma_window_destroy(window);
+		return step_failed(code + 6, "growth not attempted (pressure below threshold)");
+	}
+	if (forma_measure_cache_memory_bytes() != base_bytes) {
+		forma_window_destroy(window);
+		return step_failed(code + 7, "storage changed after failed growth");
+	}
+
+	/* Кэш жив на прежней ёмкости: измерение работает и совпадает с базой. */
+	nk = forma_platform_frame_begin(window->platform);
+	if (!nk) { forma_window_destroy(window); return step_failed(code + 4, "frame_begin after oom"); }
+	forma_widget_measure_cache_begin();
+	FormaWidgetSize post_oom = forma_widget_measure(probe, nk);
+	forma_widget_measure_cache_end();
+	forma_platform_frame_end(window->platform);
+	if (post_oom.width != base_size.width || post_oom.height != base_size.height) {
+		forma_window_destroy(window);
+		return step_failed(code + 8, "measure broken after failed growth");
+	}
+
+	/* Повторное давление: рост проходит штатно. */
+	if (pressure_pass(window, probe)) { forma_window_destroy(window); return step_failed(code + 4, "frame_begin regrow"); }
+	forma_widget_measure_cache_begin();
+	size_t grown_bytes = forma_measure_cache_memory_bytes();
+	forma_widget_measure_cache_end();
+	if (grown_bytes != base_bytes * 2) {
+		forma_window_destroy(window);
+		return step_failed(code + 9, "growth did not double storage on retry");
+	}
+
+	printf("opt02 oom-growth: ok base=%zu bytes kept under calloc failure, grew to %zu on retry\n",
+		base_bytes, grown_bytes);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* ---- 6. Значимое уменьшение дерева ----
+ *
+ * Ёмкость только растёт (упажащения нет — таблица сошлась к пиковому
+ * рабочему набору), записи при этом мрут каждый проход: после удаления
+ * 99% дерева измерения оставшихся виджетов обязаны быть корректными,
+ * хранилище остаётся на достигнутом уровне.
+ */
+static int test_tree_shrink_keeps_correct(void) {
+	int code = 500;
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = "FormaGUI opt02 shrink", .width = 800, .height = 600
+	));
+	if (!window) return step_failed(code + 0, "window_create");
+	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
+	if (!font) { forma_window_destroy(window); return step_failed(code + 1, "font_load"); }
+	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 2, "set_font"); }
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
+	if (!root || !forma_window_set_root(window, root)) {
+		forma_window_destroy(window);
+		return step_failed(code + 3, "root");
+	}
+	FormaWidget *keep = forma_label_create(window, forma_label_config(
+		.text = "kept after shrink"));
+	if (!keep || !forma_widget_add(root, keep)) {
+		forma_window_destroy(window);
+		return step_failed(code + 4, "kept label");
+	}
+	for (size_t i = 0; i < 2000; i++) {
+		FormaWidget *row = forma_box_create(window, forma_box_config(
+			.height = forma_size_fixed(20.0f),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
+		if (!row) break;
+		FormaWidget *label = forma_label_create(window, forma_label_config(
+			.text = "row"));
+		if (label && forma_widget_add(row, label)) {
+			(void)forma_widget_add(root, row);
+		} else {
+			(void)forma_widget_destroy(row);
+		}
+	}
+	forma_window_render(window);
+	forma_window_render(window);
+	size_t peak_bytes = forma_measure_cache_memory_bytes();
+	if (peak_bytes == 0) {
+		forma_window_destroy(window);
+		return step_failed(code + 5, "cache not allocated");
+	}
+
+	/* Срез: keep (первый child root) остаётся, все последующие удаляются
+	 * через forma_widget_delete (attached-путь, синхронно вне кадра). */
+	for (int i = 0; i < 2010; i++) {
+		FormaTree *tree = &window->tree;
+		FormaNodeIndex root_node = forma_tree_find(tree, forma_object_id(&root->object));
+		if (root_node == FORMA_NODE_INVALID) break;
+		FormaNodeIndex victim = forma_tree_next_sibling(
+			tree, forma_tree_first_child(tree, root_node));
+		if (victim == FORMA_NODE_INVALID) break;
+		if (!forma_widget_delete(tree->nodes[victim].widget)) break;
+	}
+	forma_window_render(window);
+	forma_window_render(window);
+	if (forma_measure_cache_memory_bytes() != peak_bytes) {
+		printf("opt02 shrink: note storage %zu -> %zu (no shrink by design)\n",
+			peak_bytes, forma_measure_cache_memory_bytes());
+	}
+	if (keep->bounds_w <= 0.0f || keep->bounds_h <= 0.0f) {
+		forma_window_destroy(window);
+		return step_failed(code + 6, "kept label lost bounds after shrink");
+	}
+	/* Контроль эталоном: та же конфигурация в чистом проходе после полного
+	 * сброса даёт тот же размер. */
+	float keep_w = keep->bounds_w;
+	float keep_h = keep->bounds_h;
+	forma_window_destroy(window);
+	window = forma_window_create(forma_window_config(
+		.title = "FormaGUI opt02 shrink ref", .width = 800, .height = 600
+	));
+	if (!window) return step_failed(code + 7, "window_create ref");
+	font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
+	if (!font) { forma_window_destroy(window); return step_failed(code + 8, "font_load ref"); }
+	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 9, "set_font ref"); }
+	root = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
+	FormaWidget *ref = root ? forma_label_create(window, forma_label_config(
+		.text = "kept after shrink")) : NULL;
+	if (!root || !ref || !forma_widget_add(root, ref) ||
+		!forma_window_set_root(window, root)) {
+		forma_window_destroy(window);
+		return step_failed(code + 10, "ref tree");
+	}
+	forma_window_render(window);
+	if (ref->bounds_w != keep_w || ref->bounds_h != keep_h) {
+		printf("opt02 shrink: FAIL kept %.3fx%.3f != fresh %.3fx%.3f\n",
+			keep_w, keep_h, ref->bounds_w, ref->bounds_h);
+		forma_window_destroy(window);
+		return step_failed(code + 11, "stale measure after shrink");
+	}
+	forma_window_destroy(window);
+	printf("opt02 shrink: ok kept label measures identically after 99%% removal (%.3fx%.3f)\n",
+		keep_w, keep_h);
+	return 0;
+}
+
 int main(void) {
 	int fails = 0;
 	fails += test_cache_survives_enter();
 	fails += test_callback_mutation_visible_same_frame();
+	fails += test_address_reuse_no_stale_hit();
+	fails += test_teardown_release_and_reinit();
+	fails += test_oom_growth_keeps_working();
+	fails += test_tree_shrink_keeps_correct();
 	if (fails) {
 		printf("test_measure_cache_invalidation: FAILED\n");
 		return fails;

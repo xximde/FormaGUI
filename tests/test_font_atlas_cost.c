@@ -1,8 +1,7 @@
-/* HIGH-3 measurement harness: wall-clock cost of forma_font_load/destroy
- * (each triggers a full platform atlas rebuild over all registered fonts)
- * for both glyph sets.
- *
- * Prints milliseconds per operation. Not a pass/fail test.
+/* HIGH-3 measurement harness: wall-clock cost of forma_font_load/destroy.
+ * Load печёт atlas немедленно; destroy снимает ссылки и откладывает rebuild
+ * до ближайшего кадра (одно перестроение на партию удалений), поэтому
+ * измеряется и следующий render с отложенным bake. Not a pass/fail test.
  */
 #include <forma/forma.h>
 
@@ -38,10 +37,13 @@ int main(int argc, char **argv) {
 	{
 		clock_t t = clock();
 		if (!forma_font_destroy(fonts[2])) return 5;
-		printf("destroy one text font (rebuild of 2): %.0f ms\n", ms_since(t));
+		printf("destroy one text font (deferred): %.0f ms\n", ms_since(t));
 		t = clock();
 		if (!forma_font_destroy(fonts[1]) || !forma_font_destroy(fonts[0])) return 5;
-		printf("destroy remaining text fonts: %.0f ms\n", ms_since(t));
+		printf("destroy remaining text fonts (deferred): %.0f ms\n", ms_since(t));
+		t = clock();
+		forma_window_render(window);
+		printf("next render (deferred rebuild, empty atlas): %.0f ms\n", ms_since(t));
 	}
 
 	printf("--- FORMA_FONT_GLYPHS_ICONS ---\n");
@@ -58,8 +60,11 @@ int main(int argc, char **argv) {
 
 		t = clock();
 		if (!forma_font_destroy(fonts[2])) return 5;
-		printf("destroy one icon font (rebuild of 2): %.0f ms\n", ms_since(t));
+		printf("destroy one icon font (deferred): %.0f ms\n", ms_since(t));
 		if (!forma_font_destroy(fonts[1]) || !forma_font_destroy(fonts[0])) return 5;
+		t = clock();
+		forma_window_render(window);
+		printf("next render (deferred rebuild, empty atlas): %.0f ms\n", ms_since(t));
 	}
 
 	forma_window_destroy(window);

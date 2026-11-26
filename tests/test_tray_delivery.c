@@ -13,13 +13,12 @@
  * FormaTrayDelivery выделяется в platform callback и освобождается только
  * телом задачи; до фикса отмена доставки (drop очереди при destroy окна,
  * остаток flush с destroy_pending) текла структурой доставки и task-ref
- * tray. Протокол: живой счётчик аллокаций через обёртки
- * -Wl,--wrap=malloc/calloc/realloc/free (как в test_popup_cleanup),
- * сценарий чист, если повтор вернул счётчик к значению первого прогона.
- * События перечисления raw-input HID (SDL3 win32) и одноразовые ленивые
- * роста буферов SDL дают двунаправленный шум счётчика: повтор с событиями
- * устройств или ненулевой дельтой переносится (watch + до 4 попыток),
- * чистый повтор обязан совпасть точно.
+ * tray. Протокол: живой счётчик аллокаций библиотеки через shim-хуки
+ * forma_test_instrumented_oom (см. forma_alloc_shim.h), сценарий чист,
+ * если повтор вернул счётчик к значению первого прогона. Аллокации SDL в
+ * счёт не попадают (SDL собирается без шима), поэтому шум от device events
+ * SDL исчезает. Повтор с ненулевой дельтой переносится (watch + до 4
+ * попыток), чистый повтор обязан совпасть точно.
  *
  * Сценарии: доставка выполнена flush до destroy; pending-доставка при
  * destroy без flush; два pending; forma_tray_destroy с pending без flush
@@ -29,35 +28,32 @@
 
 /* ---------- обёртки аллокатора ---------- */
 
-void *__real_malloc(size_t size);
-void *__real_calloc(size_t nmemb, size_t size);
-void *__real_realloc(void *ptr, size_t size);
-void __real_free(void *ptr);
+#include "forma_alloc_hooks.h"
 
 static long g_live;
 
-void *__wrap_malloc(size_t size) {
-	void *ptr = __real_malloc(size);
+void *forma_test_malloc(size_t size) {
+	void *ptr = malloc(size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *__wrap_calloc(size_t nmemb, size_t size) {
-	void *ptr = __real_calloc(nmemb, size);
+void *forma_test_calloc(size_t nmemb, size_t size) {
+	void *ptr = calloc(nmemb, size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *__wrap_realloc(void *ptr, size_t size) {
+void *forma_test_realloc(void *ptr, size_t size) {
 	if (ptr) g_live--;
-	void *out = __real_realloc(ptr, size);
+	void *out = realloc(ptr, size);
 	if (out) g_live++;
 	return out;
 }
 
-void __wrap_free(void *ptr) {
+void forma_test_free(void *ptr) {
 	if (ptr) g_live--;
-	__real_free(ptr);
+	free(ptr);
 }
 
 /* ---------- каркас ---------- */

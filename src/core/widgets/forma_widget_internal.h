@@ -191,6 +191,14 @@ struct FormaWidget {
 	 * сравнением stamp'ов.
 	 */
 	bool bounds_valid;
+	/*
+	 * Revision measure-входов виджета (measure cache, см. forma_widget.c).
+	 * Повышается touch()-мутаторами свойств и topology-хуками дерева;
+	 * кэшированная запись measure валидна, пока revision совпадает.
+	 * Поле встраивается в хвостовой padding bounds_valid/bounds_frame,
+	 * sizeof(FormaWidget) не меняется.
+	 */
+	uint32_t measure_revision;
 	uint64_t bounds_frame;
 	float bounds_x;
 	float bounds_y;

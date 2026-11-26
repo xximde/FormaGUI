@@ -47,7 +47,8 @@ static int forma_effect_marker_addr_cmp(const void *left, const void *right) {
     return (ia > ib) - (ia < ib);
 }
 
-void forma_nuklear_effect_bridge_clear(void) {
+void forma_nuklear_effect_bridge_clear(void *userdata) {
+    (void)userdata;
     for (struct forma_effect_marker_chunk *chunk = forma_effect_chunks; chunk; chunk = chunk->next)
         chunk->used = 0;
     forma_effect_index_count = 0;
@@ -122,7 +123,8 @@ bool forma_effect_marker_gauss(struct nk_context *nk, struct nk_rect bounds, flo
     return true;
 }
 
-bool forma_nuklear_effect_bridge_draw(const struct nk_draw_command *cmd, float scale_x, float scale_y, int framebuffer_w, int framebuffer_h) {
+bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_command *cmd, float scale_x, float scale_y, int framebuffer_w, int framebuffer_h) {
+    (void)userdata;
     if (!cmd) return false;
     const struct forma_effect_marker *marker = forma_effect_marker_lookup(cmd->userdata);
     if (!marker) return false;
@@ -134,11 +136,22 @@ bool forma_nuklear_effect_bridge_draw(const struct nk_draw_command *cmd, float s
     };
     FormaGaussianRect clip = {cmd->clip_rect.x, cmd->clip_rect.y, cmd->clip_rect.w, cmd->clip_rect.h};
     FormaGaussianScale scale = {scale_x, scale_y};
-    forma_gaussian_gl_render(&forma_effect_gaussian, &bounds, clip, scale, framebuffer_w, framebuffer_h);
+    /* B2: render_in_run лениво открывает серию (save/restore состояния —
+     * один раз на серию подряд идущих эффектов, не на каждый эффект);
+     * эффект, отсеянный геометрией, GL не вызывает вовсе. */
+    forma_gaussian_gl_render_in_run(&forma_effect_gaussian, &bounds, clip, scale, framebuffer_w, framebuffer_h);
     return true;
 }
 
-void forma_nuklear_effect_bridge_destroy(void) {
+/* B2: закрывает открытую серию эффектов перед первой обычной draw-командой
+ * (и в конце draw-цикла). Без открытой серии run_end - no-op. */
+void forma_nuklear_effect_bridge_before_regular(void *userdata) {
+    (void)userdata;
+    forma_gaussian_gl_run_end(&forma_effect_gaussian);
+}
+
+void forma_nuklear_effect_bridge_destroy(void *userdata) {
+    (void)userdata;
     forma_gaussian_gl_destroy(&forma_effect_gaussian);
     while (forma_effect_chunks) {
         struct forma_effect_marker_chunk *next = forma_effect_chunks->next;

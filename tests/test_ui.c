@@ -1584,7 +1584,57 @@ static int test_font_size_property(void) {
 	return 0;
 }
 
-/* --- 19. forma_ui_error_name ----------------------------------------------- */
+/* --- 19. FUI_CHILDREN: аргументы вычисляются ровно один раз ---------------- */
+
+/* A5: sizeof-операнд в FUI_CHILDREN не вычисляется — массив не VLA (размер
+ * задан числом инициализаторов), поэтому материализация {__VA_ARGS__}
+ * единственная (в .items), а второй повтор в sizeof определяет только тип
+ * (C17 6.5.3.4). Side-effect-хелперы возвращают static-узлы (валидны всю
+ * сессию сборки — compound literal в FUI_LABEL жил бы только до выхода из
+ * хелпера) и считают вызовы; двойное вычисление аргументов дало бы 2. */
+static const FormaUILabelNode forma_test_eval_label = {.text = "probe"};
+static const FormaUINode forma_test_eval_node = {.kind = FORMA_UI_LABEL, .label = &forma_test_eval_label};
+static int g_eval_calls;
+
+static const FormaUINode *forma_test_eval_probe(void) {
+	g_eval_calls++;
+	return &forma_test_eval_node;
+}
+
+static int test_children_single_evaluation(void) {
+	FormaWindow *window = forma_test_window("ui children eval");
+	CHECK(window != NULL, 300, "create window");
+
+	FormaWidget *root = NULL;
+	FormaWidget *label = NULL;
+	g_eval_calls = 0;
+	FormaUIResult result = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+		.out = &root,
+		.children = FUI_CHILDREN(
+			forma_test_eval_probe(),
+			forma_test_eval_probe(),
+			FUI_LABEL(.text = "real", .out = &label))));
+	CHECK(forma_ui_ok(result), 301, "forma_ui_build");
+	CHECK(root != NULL && label != NULL, 302, ".out заполнены");
+	CHECK(g_eval_calls == 2, 303, "каждый аргумент вычислен ровно один раз");
+
+	/* Проба-узлы материализовались как настоящие children root (2 probe + label). */
+	FormaNodeIndex root_idx = forma_tree_find(&window->tree, root->object.id);
+	CHECK(root_idx != FORMA_NODE_INVALID, 304, "find root");
+	size_t child_count = 0;
+	for (FormaNodeIndex child = forma_tree_first_child(&window->tree, root_idx);
+		child != FORMA_NODE_INVALID;
+		child = forma_tree_next_sibling(&window->tree, child)) child_count++;
+	CHECK(child_count == 3, 305, "3 materialized children");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 20. forma_ui_error_name ----------------------------------------------- */
 
 static int test_error_name(void) {
 	static const FormaUIError codes[] = {
@@ -1638,6 +1688,7 @@ int main(void) {
 		{"font_property", test_font_property},
 		{"defaults_and_explicit_zeros", test_defaults_and_explicit_zeros},
 		{"font_size_property", test_font_size_property},
+		{"children_single_evaluation", test_children_single_evaluation},
 		{"error_name", test_error_name}
 	};
 

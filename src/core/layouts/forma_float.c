@@ -464,7 +464,7 @@ bool forma_float_set(FormaWidget *widget, const FormaFloatConfig *config) {
 
 	forma_float_commit_state(floating, &state);
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 

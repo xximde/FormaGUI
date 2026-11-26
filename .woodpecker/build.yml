@@ -142,7 +142,10 @@ steps:
       # reproduce-канарейка переопределяет LSAN_OPTIONS в дочернем
       # процессе, а test_lsan_control доказывает, что утечки приложения
       # продолжают обнаруживаться при активном файле.
-      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime LSAN_OPTIONS="suppressions=$PWD/tests/sanitizers/lsan_mesa.supp" xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure"
+      # vqlab_temporal_regression исключён: тяжёлые динамические сцены
+      # (recycler 3000+) под llvmpipe+ASan имеют недоказанное время;
+      # temporal-проверки выполняются в gcc-debug/gcc-release.
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime LSAN_OPTIONS="suppressions=$PWD/tests/sanitizers/lsan_mesa.supp" xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure --exclude-regex vqlab_temporal_regression"
       # Сборка и тесты не должны менять отслеживаемые файлы.
       - |
         if [ -n "$(git status --porcelain --untracked-files=no)" ]; then

@@ -105,6 +105,7 @@ bool forma_widget_init(FormaWidget *widget, FormaWindow *window, const FormaWidg
 
 	widget->window = window;
 	widget->klass = klass;
+	widget->measure_revision = 1;
 	widget->layout = (FormaLayout){
 		.width = forma_size_auto(),
 		.height = forma_size_auto()
@@ -608,7 +609,7 @@ bool forma_widget_set_layout(FormaWidget *widget, FormaLayout layout) {
 	if (!widget || !forma_required_size_valid(layout.width) || !forma_required_size_valid(layout.height)) return false;
 
 	widget->layout = layout;
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 
@@ -801,7 +802,7 @@ bool forma_widget_set_constraints(FormaWidget *widget, const FormaConstraints *c
 	FORMA_THREAD_REJECT(false);
 	if (!widget || !widget->window || widget->window->destroy_pending) return false;
 	if (!forma_widget_apply_config_constraints(widget, constraints)) return false;
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 
@@ -826,7 +827,7 @@ bool forma_widget_clear_constraints(FormaWidget *widget) {
 	widget->max_width = (FormaMetric){0};
 	widget->min_height = (FormaMetric){0};
 	widget->max_height = (FormaMetric){0};
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 
@@ -870,7 +871,7 @@ bool forma_widget_set_font(FormaWidget *widget, FormaFont *font) {
 	 * (создание во время render запрещено). FUI применяет .font раньше
 	 * .font_size. */
 	widget->font_size = 0.0f;
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 
@@ -904,7 +905,7 @@ bool forma_widget_set_font_size(FormaWidget *widget, float size) {
 	FormaWindow *window = widget->window;
 	if (size == 0.0f) {
 		widget->font_size = 0.0f;
-		forma_widget_measure_cache_invalidate();
+		forma_widget_measure_cache_touch(widget);
 		return true;
 	}
 	FormaFont *base = widget->font ? widget->font : window->font;
@@ -916,7 +917,7 @@ bool forma_widget_set_font_size(FormaWidget *widget, float size) {
 		return false;
 	}
 	widget->font_size = size;
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 
@@ -1005,80 +1006,368 @@ const char *forma_widget_get_name(const FormaWidget *widget) {
 	return widget ? widget->name : NULL;
 }
 
-/* Single-window, single-threaded runtime: a bounded memo table avoids allocations
- * and keeps measurements from escaping the current render pass. */
+/*
+ * Measure-кэш: set-associative таблица с persistent-валидностью. Записи
+ * переживают кадры; валидность — (widget->measure_revision,
+ * forma_measure_font_revision, font, object_id, width). Модель — per-node
+ * storage + leaf-to-root dirty propagation (Taffy/Yoga): каждый mutator
+ * measure-входов повышает revision виджета и его ancestors, структурные
+ * коммиты дерева — ancestors изменённого узла, font-события — глобальный
+ * font_revision. Выбор по измерениям bench_measure_matrix (MC4, 18
+ * сценариев × N=10..100000, варианты dm4096/adaptive/sidecar/persistent):
+ * persistent доминирует по времени кадра (steady 20-35x, мутации 3-20x,
+ * worst-case churn_50pct 1.9x) при той же памяти — per-pass варианты платят
+ * полную пере-меру дерева каждый кадр. object_id входит в каждый ключ —
+ * ABA-защита A4 сохранена; аллокации только на росте таблицы.
+ */
+static bool forma_measure_cache_active;
+FormaMeasureCacheStats forma_measure_cache_stats;
+
+
+/*
+ * PERSISTENT-вариант: записи переживают кадры; валидность —
+ * (widget->measure_revision, forma_measure_font_revision, font, object_id,
+ * width). Все точки изменения measure-входов обязаны повышать revision
+ * (touch: свойство виджета + ancestors; topology-хук: ancestors node;
+ * font-события: глобальный font_revision) — закрытый список хуков из
+ * MC1-аудита: property-мутаторы (set_layout/constraints/font/font_size,
+ * set_* всех классов), traversal-внутренние (edit Input, select Spinner),
+ * font-события (set_font Window, apply_descriptions, destroy/load font),
+ * структурные коммиты дерева. Хранение — растущая 2-way set-associative
+ * таблица: давление роста считают все вытеснения (записи не умирают по
+ * эпохе, каждая — реальная коллизия текущей загрузки). Запись 48B.
+ */
+#ifndef FORMA_MEASURE_CACHE_CAPACITY
 #define FORMA_MEASURE_CACHE_CAPACITY 4096u
+#endif
+/* WAYS — степень двойки ≥1: деление sets=slots/WAYS остаётся точным при
+ * удвоении slots. */
+#ifndef FORMA_MEASURE_CACHE_WAYS
+#define FORMA_MEASURE_CACHE_WAYS 2
+#endif
+#if FORMA_MEASURE_CACHE_WAYS < 1 || (FORMA_MEASURE_CACHE_WAYS & (FORMA_MEASURE_CACHE_WAYS - 1)) != 0
+#error "FORMA_MEASURE_CACHE_WAYS must be a power of two"
+#endif
 
 typedef struct {
-	unsigned generation;
 	FormaWidget *widget;
-	void *context;
+	/* A4: object_id различает старый и новый объект по одному адресу. */
+	FormaObjectId object_id;
 	FormaFont *font;
 	bool constrained;
 	float available_width;
 	FormaWidgetSize size;
+	uint32_t revision;
+	uint32_t font_revision;
 } FormaMeasureCacheEntry;
 
-static FormaMeasureCacheEntry forma_measure_cache[FORMA_MEASURE_CACHE_CAPACITY];
-static bool forma_measure_cache_active;
-static unsigned forma_measure_cache_generation = 1;
-FormaMeasureCacheStats forma_measure_cache_stats;
+static FormaMeasureCacheEntry *forma_measure_cache_table;
+static size_t forma_measure_cache_slots;
+#define FORMA_MEASURE_CACHE_MAX_SLOTS (1u << 18)
+static uint32_t forma_measure_font_revision = 1;
+static size_t forma_measure_cache_evictions;
+/* MC5: уникальный спрос прошлого окна (различные ключи, запрошенные между
+ * begin/end) — триггер роста. Спрос — то, что таблица обязана вместить:
+ * рабочий набор кадра. Перекупscription-каскад (ключей дерева больше слотов)
+ * держит уникальный спрос порядка всего дерева — рост срабатывает в холодных
+ * кадрах и каскад не застревает ниже пер-кадровых порогов вытеснений. Потоки
+ * с повторными lookups одних и тех же ключей (пере-меры в layout) и широкие
+ * популяции редко запрашиваемых ключей (варианты ширины) спрос не поднимают:
+ * попадание по ключу считается один раз за окно, промахи — всегда. Ёмкость
+ * следует за рабочим набором, не за популяцией ключей. */
+static size_t forma_measure_cache_demand;
+static uint8_t forma_measure_cache_window_seq;
+/* MC5: тег окна per-way, вне записей таблицы. Запись тега в саму entry
+ * делала каждую затронутую строку таблицы грязной — в горячем пути кадра
+ * это давало постоянные writeback'и на всех уровнях кэша (steady +15-20%).
+ * Плотный массив байт (байт на way) держит грязные строки в компактной
+ * области, а строки таблицы остаются чистыми. Перестройка при росте
+ * пере-копирует теги (см. forma_measure_cache_migrate); uint8 seq
+ * заворачивается через 256 окон — разовый ограниченный недо/пересчёт
+ * спроса, направление безопасно. */
+static uint8_t forma_measure_cache_way_epoch[FORMA_MEASURE_CACHE_MAX_SLOTS];
+static void forma_measure_cache_migrate(FormaMeasureCacheEntry *dst, size_t dst_slots);
+
+size_t forma_measure_cache_memory_bytes(void) {
+	return forma_measure_cache_slots * sizeof(FormaMeasureCacheEntry);
+}
+
+static void forma_measure_cache_kill_all(void) {
+	if (forma_measure_cache_table)
+		memset(forma_measure_cache_table, 0, forma_measure_cache_slots * sizeof(FormaMeasureCacheEntry));
+}
 
 void forma_widget_measure_cache_invalidate(void) {
-	forma_measure_cache_generation++;
-	if (!forma_measure_cache_generation) {
-		memset(forma_measure_cache, 0, sizeof(forma_measure_cache));
-		forma_measure_cache_generation = 1;
+	/* Глобальное font-событие: сброс всех записей через обёртку font_revision. */
+	forma_measure_font_revision++;
+	if (!forma_measure_font_revision) {
+		forma_measure_cache_kill_all();
+		forma_measure_font_revision = 1;
 	}
 }
 
 void forma_widget_measure_cache_begin(void) {
-	forma_widget_measure_cache_invalidate();
+	if (forma_measure_cache_slots == 0) {
+		forma_measure_cache_slots = FORMA_MEASURE_CACHE_CAPACITY;
+		forma_measure_cache_table = calloc(forma_measure_cache_slots, sizeof(FormaMeasureCacheEntry));
+		if (!forma_measure_cache_table) forma_measure_cache_slots = 0;
+	} else if (forma_measure_cache_demand * 4u > forma_measure_cache_slots * 3u &&
+		forma_measure_cache_slots < FORMA_MEASURE_CACHE_MAX_SLOTS) {
+		/* MC5: рост по уникальному спросу прошлого окна. Рабочий набор кадра
+		 * занимает больше 3/4 ёмкости — инвариант: после роста загрузка
+		 * (demand/slots) не превышает 0.75. Запас нужен 2-way наборам: при
+		 * загрузке ~1.0 коллизии внутри набора дают вытеснения и каскады
+		 * повторных промахов (per_row_lookup), при 0.75 вытеснения единичны.
+		 * Холодный прогрев, смена ширины/шрифта, перекупscription-каскад
+		 * поднимают спрос выше порога. OOM при росте сохраняет прежнюю
+		 * таблицу; успешный рост переносит записи (см.
+		 * forma_measure_cache_migrate) — рост больше не стирает кэш. */
+		size_t grown = forma_measure_cache_slots * 2u;
+		FormaMeasureCacheEntry *table = calloc(grown, sizeof(FormaMeasureCacheEntry));
+		if (table) {
+			forma_measure_cache_migrate(table, grown);
+			free(forma_measure_cache_table);
+			forma_measure_cache_table = table;
+			forma_measure_cache_slots = grown;
+		}
+	}
+	forma_measure_cache_demand = 0;
+	forma_measure_cache_evictions = 0;
+	forma_measure_cache_window_seq++;
 	forma_measure_cache_active = true;
 }
 
 void forma_widget_measure_cache_end(void) {
 	forma_measure_cache_active = false;
-	forma_widget_measure_cache_invalidate();
 }
 
-static size_t forma_measure_cache_index(const FormaWidget *widget, bool constrained, float available_width) {
-	uintptr_t key = (uintptr_t)widget;
+/* Teardown runtime: хранилище освобождается, счётчики сбрасываются;
+ * повторный create начинает с базовой ёмкости и revision=1. */
+void forma_widget_measure_cache_reset(void) {
+	free(forma_measure_cache_table);
+	forma_measure_cache_table = NULL;
+	forma_measure_cache_slots = 0;
+	forma_measure_cache_evictions = 0;
+	forma_measure_cache_demand = 0;
+	forma_measure_font_revision = 1;
+	forma_measure_cache_active = false;
+}
+
+void forma_widget_measure_cache_touch(struct FormaWidget *widget) {
+	if (!widget || !widget->window) return;
+	if (widget->measure_revision == UINT32_MAX) {
+		/* uint32-исчерпание revisions одного виджета — практическая
+		 * недостижимость; страховка — полный сброс валидности. */
+		forma_measure_cache_kill_all();
+		forma_measure_font_revision++;
+		widget->measure_revision = 1;
+		return;
+	}
+	widget->measure_revision++;
+	FormaTree *tree = &widget->window->tree;
+	FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&widget->object));
+	/* Родительская цепочка состоит только из живых узлов; граница — count. */
+	for (FormaNodeIndex parent = node != FORMA_NODE_INVALID ? tree->nodes[node].parent : FORMA_NODE_INVALID;
+		parent != FORMA_NODE_INVALID && parent < tree->nodes_count;
+		parent = tree->nodes[parent].parent) {
+		FormaWidget *ancestor = tree->nodes[parent].widget;
+		if (ancestor && ancestor->measure_revision != UINT32_MAX)
+			ancestor->measure_revision++;
+	}
+}
+
+void forma_measure_cache_topology_changed(struct FormaTree *tree, uint32_t node) {
+	if (!tree || node == FORMA_NODE_INVALID || node >= tree->nodes_count) return;
+	/* Сам узел: его measure зависит от собственного detached-состояния
+	 * (дети пропускаются по цепочке видимости предков) и от набора детей.
+	 * Предки: их cached measure агрегирует набор/видимость детей. */
+	FormaWidget *self = tree->nodes[node].widget;
+	if (self && self->measure_revision != UINT32_MAX)
+		self->measure_revision++;
+	for (FormaNodeIndex parent = tree->nodes[node].parent;
+		parent != FORMA_NODE_INVALID && parent < tree->nodes_count;
+		parent = tree->nodes[parent].parent) {
+		FormaWidget *ancestor = tree->nodes[parent].widget;
+		if (ancestor && ancestor->measure_revision != UINT32_MAX)
+			ancestor->measure_revision++;
+	}
+}
+
+/* Итеративный preorder по поддереву node: bump revision каждого widget.
+ * Стек хранит цепочку предков текущего узла строго ниже root-узла —
+ * глубина ограничена инвариантом дерева FORMA_TREE_MAX_DEPTH, рекурсия и
+ * аллокации не нужны. Backtrack идёт через sibling ЗАВЕРШЁННОГО узла и
+ * только потом поднимается; sibling'ы root-узла не посещаются (walk не
+ * покидает поддерево). */
+static void forma_measure_cache_subtree_touch(struct FormaTree *tree, FormaNodeIndex node) {
+	FormaNodeIndex stack[FORMA_TREE_MAX_DEPTH];
+	uint32_t depth = 0;
+	FormaNodeIndex current = node;
+	for (;;) {
+		FormaWidget *widget = tree->nodes[current].widget;
+		if (widget && widget->measure_revision != UINT32_MAX)
+			widget->measure_revision++;
+		FormaNodeIndex child = tree->nodes[current].first_child;
+		if (child != FORMA_NODE_INVALID && depth < FORMA_TREE_MAX_DEPTH) {
+			stack[depth++] = current;
+			current = child;
+			continue;
+		}
+		for (;;) {
+			if (depth == 0) return;
+			FormaNodeIndex parent = stack[--depth];
+			FormaNodeIndex sibling = tree->nodes[current].next_sibling;
+			if (sibling != FORMA_NODE_INVALID) {
+				stack[depth++] = parent;
+				current = sibling;
+				break;
+			}
+			current = parent;
+		}
+	}
+}
+
+void forma_measure_cache_visibility_changed(struct FormaTree *tree, uint32_t node) {
+	if (!tree || node == FORMA_NODE_INVALID || node >= tree->nodes_count) return;
+	/* Поддерево: пока узел скрыт, прямой measure скрытых потомков складывает
+	 * в кэш нулевые записи (Box пропускает невидимых детей по цепочке
+	 * предков); после возврата видимости такие записи запрещены. Каждый
+	 * widget поддерева получает собственный bump — достаточно для
+	 * инвалидации записей: предки потомков лежат внутри поддерева. */
+	forma_measure_cache_subtree_touch(tree, (FormaNodeIndex)node);
+	/* Предки: агрегируют набор видимых children. */
+	for (FormaNodeIndex parent = tree->nodes[node].parent;
+		parent != FORMA_NODE_INVALID && parent < tree->nodes_count;
+		parent = tree->nodes[parent].parent) {
+		FormaWidget *ancestor = tree->nodes[parent].widget;
+		if (ancestor && ancestor->measure_revision != UINT32_MAX)
+			ancestor->measure_revision++;
+	}
+}
+
+/* P02: хеширование содержимого ключа (адрес + флаг + ширина); остаток
+ * берётся маской по степени двойки (slots/WAYS). L1: ширина примешивается
+ * к ключу — constrained- и unconstrained-записи одного виджета не
+ * вытесняют друг друга. MC5: финализатор — fmix64 (murmur3): прежний
+ * хвост с 32-битными константами на 64-битных указателях оставлял
+ * старшие байты адреса почти без влияния на младшие биты, и аллокации
+ * идущих подряд виджетов кластеризовались в одних наборах — на части
+ * размеров таблиц это давало устойчивые циклы вытеснений в наборах
+ * (per_row_lookup: сотни рядов пере-мерялись каждый кадр при загрузке
+ * 0.5). */
+static size_t forma_measure_cache_hash(const FormaWidget *widget, bool constrained, float available_width) {
+	uint64_t key = (uint64_t)(uintptr_t)widget;
 	key ^= key >> 17;
-	key *= (uintptr_t)0xed5ad4bbU;
+	key *= 0xed5ad4bbULL;
 	if (constrained) {
-		/* L1: ширина примешивается к ключу — constrained- и unconstrained-
-		 * записи одного виджета не вытесняют друг друга; NaN в сравнении
-		 * никогда не совпадает, поэтому явный флаг constrained различает
-		 * режимы даже при одинаковых битах. */
+		/* NaN в сравнении никогда не совпадает, поэтому явный флаг
+		 * constrained различает режимы даже при одинаковых битах. */
 		uint32_t bits;
 		memcpy(&bits, &available_width, sizeof(bits));
-		key ^= (uintptr_t)bits << 13;
-		key *= (uintptr_t)0x85ebca6bU;
+		key ^= (uint64_t)bits << 13;
+		key *= 0x85ebca6bULL;
 	}
-	key ^= key >> 11;
-	return (size_t)key & (FORMA_MEASURE_CACHE_CAPACITY - 1u);
+	key ^= key >> 33;
+	key *= 0xff51afd7ed558ccdULL;
+	key ^= key >> 33;
+	key *= 0xc4ceb9fe1a85ec53ULL;
+	key ^= key >> 33;
+	return (size_t)key;
 }
 
-/* P02: кэш прямого отображения — ровно один slot на ключ. Прежнее линейное
- * пробирование при заполнении таблицы живыми ключами вырождалось в полный
- * скан 4096 записей на каждый lookup и store дважды за измерение (клiff в
- * 11x на деревьях с >4096 измеряемыми узлами). Коллизия живого чужого ключа
- * вытесняет запись: memo оппортунистический, ограничение стоимости важнее
- * доли попаданий. */
-static FormaMeasureCacheEntry *forma_measure_cache_entry(const FormaWidget *widget, bool constrained, float available_width) {
-	return &forma_measure_cache[forma_measure_cache_index(widget, constrained, available_width)];
+/* MC5: перенос записей в удвоенную таблицу вместо обнуления. Рост без
+ * миграции стирал весь кэш — каждый рост стоил один холодный кадр
+ * (полная пересборка), а последовательность удвоений на растущем дереве
+ * выжигала кэш многократно. Перенос пере-хеширует каждую запись в новую
+ * маску наборов; порядок LRU внутри набора не сохраняется (обход
+ * произволен), потеря допускается только при переполнении набора приёмника
+ * (загрузка приёмника ≤0.5 — единицы записей, каждая лишь пере-меряется).
+ * Теги окна per-way пере-копируются в индексацию приёмника — иначе первое
+ * окно после роста пересчитало бы спрос по всем найденным ключам (ложный
+ * пик — лишняя ступень роста). O(alive). */
+static void forma_measure_cache_migrate(FormaMeasureCacheEntry *dst, size_t dst_slots) {
+	for (size_t i = 0; i < forma_measure_cache_slots; i++) {
+		FormaMeasureCacheEntry entry = forma_measure_cache_table[i];
+		if (!entry.widget) continue;
+		uint8_t epoch = forma_measure_cache_way_epoch[i];
+		size_t set = forma_measure_cache_hash(entry.widget, entry.constrained,
+			entry.available_width) & (dst_slots / FORMA_MEASURE_CACHE_WAYS - 1u);
+		FormaMeasureCacheEntry *slot = &dst[set * FORMA_MEASURE_CACHE_WAYS];
+		for (unsigned way = 0; way < FORMA_MEASURE_CACHE_WAYS; ++way, ++slot) {
+			if (!slot->widget) {
+				*slot = entry;
+				forma_measure_cache_way_epoch[set * FORMA_MEASURE_CACHE_WAYS + way] = epoch;
+				break;
+			}
+		}
+	}
 }
+
+static FormaMeasureCacheEntry *forma_measure_cache_lookup(FormaWidget *widget, FormaFont *font,
+	bool constrained, float available_width) {
+	if (!forma_measure_cache_table) return NULL;
+	size_t set = forma_measure_cache_hash(widget, constrained, available_width) &
+		(forma_measure_cache_slots / FORMA_MEASURE_CACHE_WAYS - 1u);
+	FormaMeasureCacheEntry *entry = &forma_measure_cache_table[set * FORMA_MEASURE_CACHE_WAYS];
+	for (unsigned way = 0; way < FORMA_MEASURE_CACHE_WAYS; ++way, ++entry) {
+		if (entry->widget == widget && entry->object_id == forma_object_id(&widget->object) &&
+			entry->font == font &&
+			entry->constrained == constrained &&
+			(!constrained || entry->available_width == available_width) &&
+			entry->revision == widget->measure_revision &&
+			entry->font_revision == forma_measure_font_revision) {
+			/* MC5: попадание считается в спросе окна один раз — по тегу
+			 * окна way'а в плотном массиве. Повторные lookups того же ключа
+			 * (пере-меры в layout) спрос не поднимают. Запись таблицы не
+			 * трогаем — строки горячего пути остаются чистыми. */
+			uint8_t *epoch = &forma_measure_cache_way_epoch[set * FORMA_MEASURE_CACHE_WAYS + way];
+			if (*epoch != forma_measure_cache_window_seq) {
+				forma_measure_cache_demand++;
+				*epoch = forma_measure_cache_window_seq;
+			}
+			return entry;
+		}
+	}
+	forma_measure_cache_demand++;
+	return NULL;
+}
+
+/* Новая запись занимает way 0, остальные сдвигаются к старшему way (стек
+ * LRU): при высокой загрузке наборов запись выживает, пока в её set не
+ * пришли WAYS более свежих ключей. Давление роста — все вытеснения: записи
+ * persistent-варианта не умирают по эпохе, каждое вытеснение — коллизия
+ * живой загрузки. */
+static void forma_measure_cache_store(FormaWidget *widget, FormaFont *font,
+	bool constrained, float available_width, FormaWidgetSize result) {
+	if (!forma_measure_cache_table) return;
+	size_t set = forma_measure_cache_hash(widget, constrained, available_width) &
+		(forma_measure_cache_slots / FORMA_MEASURE_CACHE_WAYS - 1u);
+	FormaMeasureCacheEntry *slot = &forma_measure_cache_table[set * FORMA_MEASURE_CACHE_WAYS];
+	if (slot[FORMA_MEASURE_CACHE_WAYS - 1u].widget)
+		forma_measure_cache_evictions++;
+	for (unsigned way = FORMA_MEASURE_CACHE_WAYS - 1u; way > 0u; --way)
+		slot[way] = slot[way - 1];
+	slot[0] = (FormaMeasureCacheEntry){
+		.widget = widget,
+		.object_id = forma_object_id(&widget->object),
+		.font = font,
+		.constrained = constrained,
+		.available_width = available_width,
+		.size = result,
+		.revision = widget->measure_revision,
+		.font_revision = forma_measure_font_revision
+	};
+}
+
+
 
 FormaWidgetSize forma_widget_measure(FormaWidget *widget, void *context) {
 	if (!widget || !widget->klass || !widget->klass->measure) return (FormaWidgetSize){0};
 	FormaFont *font = forma_widget_effective_font(widget);
 	bool cached = forma_measure_cache_active;
 	if (cached) {
-		FormaMeasureCacheEntry *entry = forma_measure_cache_entry(widget, false, 0.0f);
-		if (entry->generation == forma_measure_cache_generation &&
-			entry->widget == widget && entry->context == context && entry->font == font &&
-			!entry->constrained) {
+		FormaMeasureCacheEntry *entry = forma_measure_cache_lookup(widget, font, false, 0.0f);
+		if (entry) {
 			forma_measure_cache_stats.hits++;
 			forma_widget_apply_font(widget);
 			return entry->size;
@@ -1089,8 +1378,8 @@ FormaWidgetSize forma_widget_measure(FormaWidget *widget, void *context) {
 	FormaWidgetSize result = widget->klass->measure(widget, context);
 	if (cached) {
 		/* Последний писатель wins: вложенное измерение чужого ключа с тем же
-		 * индексом перезаписывается результатом внешнего ключа. */
-		*forma_measure_cache_entry(widget, false, 0.0f) = (FormaMeasureCacheEntry){.generation = forma_measure_cache_generation, .widget = widget, .context = context, .font = font, .constrained = false, .size = result};
+		 * набором перезаписывается результатом внешнего ключа. */
+		forma_measure_cache_store(widget, font, false, 0.0f, result);
 	}
 	return result;
 }
@@ -1103,10 +1392,8 @@ FormaWidgetSize forma_widget_measure_constrained(FormaWidget *widget, void *cont
 	FormaFont *font = forma_widget_effective_font(widget);
 	bool cached = forma_measure_cache_active;
 	if (cached) {
-		FormaMeasureCacheEntry *entry = forma_measure_cache_entry(widget, true, available_width);
-		if (entry->generation == forma_measure_cache_generation &&
-			entry->widget == widget && entry->context == context && entry->font == font &&
-			entry->constrained && entry->available_width == available_width) {
+		FormaMeasureCacheEntry *entry = forma_measure_cache_lookup(widget, font, true, available_width);
+		if (entry) {
 			forma_measure_cache_stats.hits++;
 			forma_widget_apply_font(widget);
 			return entry->size;
@@ -1116,7 +1403,7 @@ FormaWidgetSize forma_widget_measure_constrained(FormaWidget *widget, void *cont
 	forma_widget_apply_font(widget);
 	FormaWidgetSize result = widget->klass->measure_constrained(widget, context, available_width);
 	if (cached) {
-		*forma_measure_cache_entry(widget, true, available_width) = (FormaMeasureCacheEntry){.generation = forma_measure_cache_generation, .widget = widget, .context = context, .font = font, .constrained = true, .available_width = available_width, .size = result};
+		forma_measure_cache_store(widget, font, true, available_width, result);
 	}
 	return result;
 }

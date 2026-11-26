@@ -452,26 +452,27 @@ static int test_measure_cache_stability(void) {
 	if (!state) { forma_window_destroy(window); return 3; }
 	for (int i = 0; i < 12; i++) forma_window_render(window);
 
+	/* Persistent-семантика measure cache (MC5): установившийся кадр без
+	 * мутаций обслуживается кэшем — промахи только от редких коллизий
+	 * 2-way таблицы, не от пересборки за кадр. Живость канала инвалидации
+	 * проверяется прямо: touch AUTO-метки обязан вызвать её re-measure в
+	 * следующем кадре. */
 	forma_measure_cache_stats.hits = 0;
 	forma_measure_cache_stats.misses = 0;
-	size_t total[6];
-	total[0] = 0;
-	size_t miss[5];
 	for (int i = 0; i < 5; i++) {
 		forma_window_render(window);
-		total[i + 1] = forma_measure_cache_stats.misses;
-		miss[i] = total[i + 1] - total[i];
-	}
-	for (int i = 1; i < 5; i++) {
-		if (miss[i] != miss[0]) {
-			fprintf(stderr, "measure misses not stable: %zu %zu %zu %zu %zu\n",
-				miss[0], miss[1], miss[2], miss[3], miss[4]);
+		if (forma_measure_cache_stats.misses > 4) {
+			fprintf(stderr, "measure misses not cached steady: frame %d misses=%zu\n",
+				i, forma_measure_cache_stats.misses);
 			forma_window_destroy(window);
 			return 4;
 		}
 	}
-	if (miss[0] == 0) {
-		fprintf(stderr, "measure misses zero: AUTO-метка не измеряется, счётчик мёртв\n");
+	forma_widget_measure_cache_touch(label);
+	forma_measure_cache_stats.misses = 0;
+	forma_window_render(window);
+	if (forma_measure_cache_stats.misses == 0) {
+		fprintf(stderr, "measure misses zero after touch: инвалидация не дошла до re-measure\n");
 		forma_window_destroy(window);
 		return 5;
 	}

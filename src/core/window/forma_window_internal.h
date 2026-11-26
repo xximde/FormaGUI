@@ -83,6 +83,11 @@ struct FormaWindow {
 	FormaFont *fonts_head;
 	FormaImage *images_head;
 	FormaFont *font;
+	/* Отложенное перестроение atlas после forma_font_destroy: destroy не
+	 * печёт атлас синхронно (иначе N удалений = N полных bake, O(N²)),
+	 * rebuild выполняется один раз в начале ближайшего кадра либо при
+	 * следующей шрифтовой операции окна. */
+	bool fonts_stale;
 	/* Кэш size-вариантов шрифтов (forma_widget_set_font_size); записи
 	 * window-owned, освобождаются forma_font_destroy_all. */
 	FormaFontVariantEntry *font_variants;

@@ -150,7 +150,7 @@ bool forma_box_state_apply(FormaBox *box, const FormaBoxConfig *config) {
 	FormaBoxState state = forma_box_current_state(box);
 	if (!forma_box_prepare_state(&state, config)) return false;
 	forma_box_commit_state(box, &state);
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(&box->widget);
 	return true;
 }
 

@@ -1,0 +1,77 @@
+# Visual Quality Lab (production)
+
+Лаборатория визуальных регрессионных проверок FormaGUI (P0 §5/§6). Каждая
+сцена исполняется против **реального production-кода** — статической копии
+`FORMA_LIBRARY_SOURCES_ABS` (`forma_test_instrumented`, см.
+tests/CMakeLists.txt); экспериментальные реализации из research-дерева
+не используются.
+
+## Запуск
+
+```sh
+cmake --preset windows-debug && cmake --build --preset windows-debug
+# все конфигурации собирают tests/forma_vqlab
+# сцена (артефакт = BMP-захват / CSV / манифест):
+build/windows-debug/tests/forma_vqlab --scene raw_rects --out out.bmp --font-dir fonts
+# регресс-сьют (инициализация эталонов + самопроверка детерминизма):
+python tests/vqlab/tools/regress.py init static --exe build/windows-debug/tests/forma_vqlab.exe --env-tag <gpu-driver-scale>
+python tests/vqlab/tools/regress.py run   static --exe ... --env-tag ...
+python tests/vqlab/tools/regress.py selftest    # детектор: флип одного пикселя
+```
+
+Python-раннер — чистый stdlib (без numpy/PIL).
+
+## Сцены
+
+| Сьют | Сцены | Артефакт | Сравнение |
+|---|---|---|---|
+| static | raw_rects/raw_rounded/raw_circles/raw_curves/raw_text, widgets_grid/widgets_disabled/widgets_hover, text_sweep/text_fractional, effects_backdrop/effects_nested, scroll, images | BMP | побитово |
+| metrics | raw_metrics | CSV (метрики глифов 0x20–0x7E, 0x400–0x45F) | побайтово |
+| geometry | layout_probe | PROBE-строки (границы виджетов, float) | atol 1e-3 |
+| temporal | dyn_popups/dyn_recycler/dyn_states/dyn_font/dyn_tree/dyn_resize/dyn_move/dyn_overlap/dyn_screen | манифест FRAME-hash | хэш-последовательность |
+| prof | prof_small … prof_rebuild | манифест CPU/RAM/VRAM/alloc | ручной A/B (в CTest не участвует) |
+
+`widgets_hover` — живая мышь (Windows warp); в CTest-вызов сьюта не
+входит, годен только для ручных локальных прогонов.
+
+## Уровни инвариантов (§6)
+
+1. **GPU-специфичные побитовые эталоны** (static, metrics, temporal) —
+   привязаны к env-tag (GPU/драйвер/масштаб), золотые артефакты
+   `tests/vqlab/golden/<env-tag>/<suite>/` (в git не попадают). Хост без
+   эталонов получает NO-GOLDEN → ctest SKIP (код 2), а не FAIL.
+2. **Портируемые числовые/геометрические инварианты** (geometry =
+   CPU-side layout math, metrics = CPU-side glyph metrics) — работают на
+   любом рендере, включая llvmpipe CI.
+3. **Временные инварианты** (temporal) — самосогласованность
+   последовательности хэшей кадров (init-прогон = запись + повтор).
+
+CI (Linux/llvmpipe) выполняет уровни 2–3 всегда; уровень 1 остаётся
+локальным (NVIDIA). Ограничение: CI не проверяет побитовые эталоны —
+это задокументированное, а не скрытое ограничение.
+
+## Захват кадров
+
+Только GL-readback (`capture.c`): pre-swap `glReadPixels` для raw-сцен,
+post-swap readback контекста FormaGUI для forma/dyn-сцен. GL_READ_FRAMEBUFFER/
+GL_READ_BUFFER сохраняются и восстанавливаются; GL_PACK_ALIGNMENT=1.
+DWM/PrintWindow/композитор в тестировании не участвуют.
+
+## Покрытие относительно research-лаборатории (25 сцен)
+
+Перенесены 20: 13 static + raw_metrics + layout_probe + 9 temporal
+(dyn_popups/dyn_recycler/dyn_states/dyn_font/dyn_tree/dyn_resize/
+dyn_move/dyn_overlap/dyn_screen) + 8 prof-сцен. Исключения (каждое — по
+причине, §5): `exp_alpha` — требует lab-only `nk_sdl3_set_global_alpha`;
+`exp_analytic`/`exp_analytic_snap` — экспериментальные алгоритмы,
+запрещены в production (§11); `hidpi_*` — требуют lab-only
+`nk_sdl3_render_fbo`. Тематическое покрытие тонких линий/дробных
+координат сохранено в raw_curves/raw_rects/text_fractional.
+
+## Ограничения
+
+- GPU-время и счётчики draw calls/вершин на кадр недоступны через
+  production API (labfork-инструментация запрещена §1) — perf-сьют
+  ограничен CPU-процентилями, RAM/VRAM и счётчиками аллокаций.
+- Битовая точность статических эталонов валидна только на одной
+  GPU-класс-машине; сравнение между env-tag'ами не выполняется.

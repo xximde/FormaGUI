@@ -4,12 +4,22 @@
 #
 # Аргументы: SOURCE_DIR, BINARY_DIR, PREFIX, GENERATOR, MAKE_PROGRAM, C_COMPILER,
 # CXX_COMPILER (опционально — тот же тулчейн, что у родительской сборки),
+# C_COMPILER_TARGET / CXX_COMPILER_TARGET (опционально — target компилятора,
+# как в родительской сборке: clang на Windows без target берёт MSVC-flavor
+# с lld-link и требует Windows SDK; GNU/MinGW target обязан наследоваться),
 # TOOLCHAIN_FILE (опционально — пробрасывается в consumer configure: без файла
 # cross-тулчейн теряет target/sysroot/flags).
 
 set(forma_fp_cxx "")
 if(CXX_COMPILER)
     list(APPEND forma_fp_cxx -DCMAKE_CXX_COMPILER=${CXX_COMPILER})
+endif()
+if(CXX_COMPILER_TARGET)
+    list(APPEND forma_fp_cxx -DCMAKE_CXX_COMPILER_TARGET=${CXX_COMPILER_TARGET})
+endif()
+set(forma_fp_ctarget "")
+if(C_COMPILER_TARGET)
+    list(APPEND forma_fp_ctarget -DCMAKE_C_COMPILER_TARGET=${C_COMPILER_TARGET})
 endif()
 set(forma_fp_toolchain "")
 if(TOOLCHAIN_FILE)
@@ -30,6 +40,7 @@ execute_process(
         -G ${GENERATOR}
         -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}
         -DCMAKE_C_COMPILER=${C_COMPILER}
+        ${forma_fp_ctarget}
         ${forma_fp_cxx}
         ${forma_fp_toolchain}
         -DCMAKE_PREFIX_PATH=${PREFIX}

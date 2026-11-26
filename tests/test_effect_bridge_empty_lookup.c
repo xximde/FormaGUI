@@ -35,11 +35,11 @@ int main(void) {
 
 	/* Первый lookup: sorted == false, count == 0 - старый код вызывал
 	 * qsort с NULL-базой. */
-	if (forma_nuklear_effect_bridge_draw(&cmd, 1.0f, 1.0f, 100, 100)) return 1;
+	if (forma_nuklear_effect_bridge_draw(NULL, &cmd, 1.0f, 1.0f, 100, 100)) return 1;
 	/* Повторный lookup: sorted уже true, путь сортировки не проходит. */
-	if (forma_nuklear_effect_bridge_draw(&cmd, 1.0f, 1.0f, 100, 100)) return 2;
+	if (forma_nuklear_effect_bridge_draw(NULL, &cmd, 1.0f, 1.0f, 100, 100)) return 2;
 
-	forma_nuklear_effect_bridge_destroy();
+	forma_nuklear_effect_bridge_destroy(NULL);
 	printf("test_effect_bridge_empty_lookup: PASS\n");
 	return 0;
 }

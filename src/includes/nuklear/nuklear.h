@@ -8222,10 +8222,12 @@ NK_API struct nk_color nk_rgba_u32(nk_uint in)
 NK_API struct nk_color nk_rgba_f(float r, float g, float b, float a)
 {
 	struct nk_color ret;
-	ret.r = (nk_byte)(NK_SATURATE(r) * 255.0f);
-	ret.g = (nk_byte)(NK_SATURATE(g) * 255.0f);
-	ret.b = (nk_byte)(NK_SATURATE(b) * 255.0f);
-	ret.a = (nk_byte)(NK_SATURATE(a) * 255.0f);
+	/* AL-05: float->byte color conversion truncated instead of rounding, so
+	 * e.g. 1.0f mapped to 254 at the boundary of the API contract. */
+	ret.r = (nk_byte)(NK_SATURATE(r) * 255.0f + 0.5f);
+	ret.g = (nk_byte)(NK_SATURATE(g) * 255.0f + 0.5f);
+	ret.b = (nk_byte)(NK_SATURATE(b) * 255.0f + 0.5f);
+	ret.a = (nk_byte)(NK_SATURATE(a) * 255.0f + 0.5f);
 	return ret;
 }
 
@@ -8242,9 +8244,10 @@ NK_API struct nk_color nk_rgba_cf(struct nk_colorf c)
 NK_API struct nk_color nk_rgb_f(float r, float g, float b)
 {
 	struct nk_color ret;
-	ret.r = (nk_byte)(NK_SATURATE(r) * 255.0f);
-	ret.g = (nk_byte)(NK_SATURATE(g) * 255.0f);
-	ret.b = (nk_byte)(NK_SATURATE(b) * 255.0f);
+	/* AL-05: same rounding fix as nk_rgba_f. */
+	ret.r = (nk_byte)(NK_SATURATE(r) * 255.0f + 0.5f);
+	ret.g = (nk_byte)(NK_SATURATE(g) * 255.0f + 0.5f);
+	ret.b = (nk_byte)(NK_SATURATE(b) * 255.0f + 0.5f);
 	ret.a = 255;
 	return ret;
 }
@@ -10488,7 +10491,10 @@ NK_API void nk_draw_list_stroke_poly_line(struct nk_draw_list *list, const struc
 	NK_ASSERT(list);
 	if (!list || points_count < 2) return;
 
-	color.a = (nk_byte)((float)color.a * list->config.global_alpha);
+	/* AL-06: the global_alpha factor used to be applied here AND again below
+	 * before nk_color_fv, so every AA stroke rendered at alpha*G*G (e.g.
+	 * G=0.5 stroke on 0.25 opacity against fill/text on 0.5). Keep the single
+	 * application at the nk_color_fv site, matching the fill/text paths. */
 	count = points_count;
 	if (!closed) count = points_count-1;
 	thick_line = thickness > 1.0f;

@@ -4,6 +4,7 @@
 
 #include "core/tree/forma_tree_internal.h"
 #include "core/diag/forma_diag_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
 
 /*
  * Резерв ёмкости типизированного массива дерева.
@@ -126,6 +127,10 @@ void forma_tree_release_node(FormaTree *tree, FormaNodeIndex node) {
 
 	if (tree->nodes[node].linked) {
 		FormaNodeIndex parent = tree->nodes[node].parent;
+		/* Родитель теряет child из layout-набора: его cached measure и
+		 * measure предков устаревают (persistent-вариант measure cache;
+		 * pass-варианты игнорируют per-node хук). */
+		forma_measure_cache_topology_changed(tree, parent);
 		FormaNodeIndex *first_child = parent == FORMA_NODE_INVALID ? &tree->first_child : &tree->nodes[parent].first_child;
 		FormaNodeIndex *last_child = parent == FORMA_NODE_INVALID ? &tree->last_child : &tree->nodes[parent].last_child;
 		bool was_tail = tree->nodes[node].next_sibling == FORMA_NODE_INVALID;
@@ -264,6 +269,7 @@ static bool forma_tree_remove_now(FormaTree *tree, FormaNodeIndex node) {
 		if (was_tail) *last_child = sibling;
 	}
 
+	forma_measure_cache_topology_changed(tree, parent);
 	forma_tree_remove_subtree(tree, node);
 	return true;
 }
@@ -471,6 +477,7 @@ static void forma_tree_commit_mutations(FormaTree *tree) {
 		FormaNodeIndex node=forma_tree_find(tree,mutation.target_id);
 		if (node!=FORMA_NODE_INVALID) {
 			tree->nodes[node].detached=mutation.detached;
+			forma_measure_cache_visibility_changed(tree,node);
 			forma_tree_diag_applied(&mutation,mutation.detached?3u:4u);
 		}
 	}
@@ -658,6 +665,9 @@ FormaNodeIndex forma_tree_attach(FormaTree *tree, FormaWidget *widget, FormaNode
 	}
 	*last_child = node;
 
+	/* Новая цепочка предков получила видимого child; линкованное поддерево
+	 * могло накапливать нулевые записи прямыми measure в staged-состоянии. */
+	forma_measure_cache_visibility_changed(tree, node);
 	return node;
 }
 
@@ -753,8 +763,8 @@ bool forma_tree_reparent_now(FormaTree *tree, FormaNodeIndex node, FormaNodeInde
 
 	/* A1: unlinked узел (staged-верх) не состоит в sibling chain — unlink
 	 * не нужен, линкуется напрямую; linked становится true. */
+	FormaNodeIndex old_parent = tree->nodes[node].linked ? tree->nodes[node].parent : FORMA_NODE_INVALID;
 	if (tree->nodes[node].linked) {
-		FormaNodeIndex old_parent=tree->nodes[node].parent;
 		FormaNodeIndex *old_head=old_parent==FORMA_NODE_INVALID?&tree->first_child:&tree->nodes[old_parent].first_child;
 		FormaNodeIndex *old_last=old_parent==FORMA_NODE_INVALID?&tree->last_child:&tree->nodes[old_parent].last_child;
 		bool was_tail=tree->nodes[node].next_sibling==FORMA_NODE_INVALID;
@@ -783,6 +793,11 @@ bool forma_tree_reparent_now(FormaTree *tree, FormaNodeIndex node, FormaNodeInde
 		tree->nodes[*new_last].next_sibling=node;
 	}
 	*new_last=node;
+
+	/* Обе chain изменили layout-набор: новая (child добавлен) — через node,
+	 * старая (child удалён) — через old_parent (linked-случай). */
+	forma_measure_cache_topology_changed(tree, node);
+	if (old_parent != FORMA_NODE_INVALID) forma_measure_cache_topology_changed(tree, old_parent);
 	return true;
 }
 
@@ -795,6 +810,10 @@ bool forma_tree_reparent_now(FormaTree *tree, FormaNodeIndex node, FormaNodeInde
 bool forma_tree_detach(FormaTree *tree, FormaNodeIndex node) {
 	if (!forma_tree_node_valid(tree, node)) return false;
 	tree->nodes[node].detached = true;
+	/* Видимость subtree изменилась: cached measure предков, агрегирующих
+	 * набор видимых children, устаревает; записи поддерева — из-за нулевых
+	 * measure скрытых потомков. */
+	forma_measure_cache_visibility_changed(tree, node);
 	return true;
 }
 
@@ -807,6 +826,7 @@ bool forma_tree_detach(FormaTree *tree, FormaNodeIndex node) {
 bool forma_tree_attach_node(FormaTree *tree, FormaNodeIndex node) {
 	if (!forma_tree_node_valid(tree, node)) return false;
 	tree->nodes[node].detached = false;
+	forma_measure_cache_visibility_changed(tree, node);
 	return true;
 }
 

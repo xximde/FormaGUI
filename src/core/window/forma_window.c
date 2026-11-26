@@ -93,6 +93,9 @@ static void forma_window_cleanup(FormaWindow *window) {
 	free(window->event_core.dirty_widgets);
 	forma_event_window_clear(window);
 	forma_focus_cleanup(&window->focus);
+	/* Хранилище measure-кэша привязано к окну (ключи без nk-контекста):
+	 * teardown обязан освободить его, иначе память живёт дольше runtime. */
+	forma_widget_measure_cache_reset();
 	if (window->platform) forma_platform_window_destroy(window->platform);
 	forma_runtime_stop();
 	free(window);
@@ -313,6 +316,13 @@ void forma_window_render(FormaWindow *window) {
 		/* Задача запросила destroy (deferred-контракт): кадр не открывается,
 		 * фактическое освобождение выполняет повторный forma_window_destroy. */
 		return;
+	}
+	/* Отложенное перестроение atlas после forma_font_destroy: один bake на
+	 * партию удалений вместо bake на каждое удаление. Отказ bake оставляет
+	 * fonts_stale — следующий кадр повторит попытку; приложение, удалившее
+	 * шрифты и не рендерящее, держит прежнее поколение атласа до teardown. */
+	if (window->fonts_stale) {
+		(void)forma_font_apply_descriptions(window);
 	}
 	/* Отложенное применение set_size/set_spans (форма_font_apply_task) и
 	 * синхронные перестроения между кадрами помечают метрики: компоненты

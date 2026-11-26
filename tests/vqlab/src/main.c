@@ -1,0 +1,134 @@
+/* Production Visual Quality Lab entry point.
+ * Modes:
+ *   raw_*    : raw Nuklear primitives through the production nk_sdl3 backend
+ *              (same fork, same nk_convert config), pre-swap GL capture
+ *   forma_*  : FormaGUI public-API widget scenes, post-swap GL capture
+ *   dyn_*    : temporal scenes, per-frame hash manifests
+ *   prof_*   : performance scenes (CPU percentiles, RAM/VRAM, allocations)
+ * Capture is GL-readback only: no DWM / PrintWindow dependency.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+#include "vqlab.h"
+
+static bool vqlab_parse_args(int argc, char **argv, VqlabArgs *args) {
+    memset(args, 0, sizeof(*args));
+    args->frames = 8;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--scene") == 0 && i + 1 < argc) {
+            args->scene = argv[++i];
+        } else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
+            args->out = argv[++i];
+        } else if (strcmp(argv[i], "--font-dir") == 0 && i + 1 < argc) {
+            args->font_dir = argv[++i];
+        } else if (strcmp(argv[i], "--image") == 0 && i + 1 < argc) {
+            args->image_path = argv[++i];
+        } else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
+            args->frames = atoi(argv[++i]);
+            if (args->frames < 1) args->frames = 1;
+        } else {
+            fprintf(stderr, "unknown arg: %s\n", argv[i]);
+            return false;
+        }
+    }
+    return args->scene != NULL;
+}
+
+static void vqlab_print_display_info(void) {
+    int count = 0;
+    SDL_DisplayID *ids = SDL_GetDisplays(&count);
+    printf("[info] displays=%d\n", count);
+    for (int i = 0; i < count; i++) {
+        const SDL_DisplayMode *mode = SDL_GetDesktopDisplayMode(ids[i]);
+        float scale = SDL_GetDisplayContentScale(ids[i]);
+        printf("[info] display=%d content_scale=%.3f mode=%dx%d\n",
+               i, scale, mode ? mode->w : -1, mode ? mode->h : -1);
+    }
+    SDL_free(ids);
+}
+
+static bool vqlab_scene_is_raw(const char *scene) {
+    return strncmp(scene, "raw_", 4) == 0;
+}
+
+static void vqlab_scene_size(const char *scene, int *width, int *height) {
+    (void)scene;
+    *width = 1000;
+    *height = 800;
+    if (!vqlab_scene_is_raw(scene)) {
+        *width = 980;
+        *height = 760;
+    }
+}
+
+int main(int argc, char **argv) {
+    VqlabArgs args;
+    if (!vqlab_parse_args(argc, argv, &args)) {
+        fprintf(stderr, "usage: forma_vqlab --scene NAME [--out FILE]"
+                        " [--font-dir DIR] [--image PATH] [--frames N]\n");
+        return 2;
+    }
+
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+        return 1;
+    }
+
+    if (strcmp(args.scene, "info") == 0) {
+        vqlab_print_display_info();
+        SDL_Quit();
+        return 0;
+    }
+    if (!args.out) {
+        fprintf(stderr, "--out is required\n");
+        return 2;
+    }
+
+    bool ok;
+    if (vqlab_scene_is_raw(args.scene)) {
+        int width, height;
+        vqlab_scene_size(args.scene, &width, &height);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+        SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+        SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+        SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+        SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+        SDL_Window *window = SDL_CreateWindow("vqlab-raw", width, height,
+                                              SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+        if (!window) {
+            fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+            SDL_Quit();
+            return 1;
+        }
+        ok = vqlab_scene_raw(args.scene, window, &args, width, height);
+        SDL_DestroyWindow(window);
+    } else if (strncmp(args.scene, "dyn_", 4) == 0) {
+        ok = vqlab_scene_dyn(args.scene, &args);
+    } else if (strncmp(args.scene, "prof_", 5) == 0) {
+#ifdef FORMA_VQLAB_NO_PROF
+        fprintf(stderr, "prof scenes are not built under sanitizers\n");
+        ok = false;
+#else
+        ok = vqlab_scene_prof(args.scene, &args);
+#endif
+    } else {
+        ok = vqlab_scene_forma(args.scene, &args);
+    }
+
+    if (!ok) {
+        fprintf(stderr, "scene '%s' failed\n", args.scene);
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_Quit();
+    printf("[done] scene=%s out=%s\n", args.scene, args.out);
+    return 0;
+}

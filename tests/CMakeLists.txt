@@ -25,6 +25,7 @@ set(FORMA_TESTS_BLACKBOX
     test_font_atlas_cost
     test_forma_deep_nesting
     test_ui_bench
+    test_version
 )
 
 if(FORMA_BUILD_SHARED)
@@ -72,6 +73,28 @@ forma_target_flags(forma_test_instrumented)
 # с неинструментированными.
 forma_link_sanitizers(forma_test_instrumented)
 
+#    Копия библиотеки с shim-механикой fault injection (FORMA_TEST_ALLOC_SHIM
+#    + force-include forma_alloc_shim.h): все malloc/calloc/realloc/free
+#    библиотеки перенаправлены в хуки теста. Заменяет линкерную -Wl,--wrap:
+#    совместима с ASan-интерцептором, переносима на любой фронтенд и не
+#    учитывает аллокации SDL (SDL собирается без шима) — регионы отказов
+#    и live-балансы детерминированы. Существующие потребители
+#    forma_test_instrumented продолжают линковаться без шима.
+add_library(forma_test_instrumented_oom STATIC ${FORMA_LIBRARY_SOURCES_ABS})
+target_include_directories(forma_test_instrumented_oom PUBLIC
+    "${PROJECT_SOURCE_DIR}/src/includes"
+    "${PROJECT_SOURCE_DIR}/src")
+target_compile_definitions(forma_test_instrumented_oom PUBLIC FORMA_BUILD FORMA_TEST_ALLOC_SHIM)
+target_compile_options(forma_test_instrumented_oom PRIVATE
+    $<$<C_COMPILER_ID:GNU,Clang>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/forma_alloc_shim.h>
+    $<$<C_COMPILER_ID:MSVC>:/FI${CMAKE_CURRENT_SOURCE_DIR}/forma_alloc_shim.h>)
+target_link_libraries(forma_test_instrumented_oom PUBLIC
+    ${FORMA_SDL_TARGET}
+    $<$<PLATFORM_ID:Windows>:opengl32>
+    $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+forma_target_flags(forma_test_instrumented_oom)
+forma_link_sanitizers(forma_test_instrumented_oom)
+
 #    Проверено эмпирически по #include: остальные 21 тест используют
 #    внутренние заголовки src/ (типы/хуки аллокатора) и/или <SDL3/SDL.h>
 #    для инжекции событий, поэтому чёрно-ящичными быть не могут.
@@ -90,6 +113,11 @@ set(FORMA_TESTS_WHITEBOX
     test_diag_tls_fail
     test_detached_composition
     test_staged_render_composition
+    test_image_region_diag
+    test_slider_thumb_round
+    test_spinner_border_inset
+    test_switch_geometry
+    test_widget_disabled_dim
     test_drag
     test_drop_events
     test_dynamic_tree
@@ -107,6 +135,7 @@ set(FORMA_TESTS_WHITEBOX
     test_hit_region_oom
     test_hit_testing
     test_idmap
+    test_image
     test_input_consistency
     test_input_caret
     test_input_identity
@@ -118,7 +147,6 @@ set(FORMA_TESTS_WHITEBOX
     test_label_wrap
     test_layout_geometry
     test_layout_completion
-    test_measure_cache_invalidation
     test_multiline_scrollbar
     test_namemap
     test_numeric_bounds
@@ -142,6 +170,7 @@ set(FORMA_TESTS_WHITEBOX
     test_recycler_template
     test_recycler_uniform
     test_runtime_ownership
+    test_screen_manager
     test_scroll_core
     test_scroll_geometry
     test_scroll_routing
@@ -160,7 +189,6 @@ set(FORMA_TESTS_WHITEBOX
     test_tree_tail
     test_text_buffer_churn
     test_text_ellipsize
-    test_tooltip
     test_tooltip_geometry
     test_ui
     test_ui_meta
@@ -187,20 +215,73 @@ foreach(t IN LISTS FORMA_TESTS_WHITEBOX)
     set_tests_properties(${t} PROPERTIES TIMEOUT 300)
 endforeach()
 
+# MC6: дифференциальный тест геометрии (кэш против эталона без кэша,
+# бит-в-бит). Production-кэш един (persistent, MC5) — тест собирается один
+# раз против forma_test_instrumented.
+add_executable(test_measure_differential test_measure_differential.c)
+target_link_libraries(test_measure_differential PRIVATE forma_test_instrumented)
+forma_target_flags(test_measure_differential)
+forma_link_sanitizers(test_measure_differential)
+forma_copy_runtime_dlls(test_measure_differential)
+add_test(NAME test_measure_differential COMMAND test_measure_differential WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_measure_differential PROPERTIES TIMEOUT 300)
+
 # Tooltip ownership: жизненный цикл панели/observers/content-поддерева при
-# destroy владельца и окна — тот же протокол wrap-аллокатора, что у
-# test_popup_cleanup (живой счётчик аллокаций процесса).
-# Wrap-интерпозиция malloc несовместима с ASan-интерцептором (рекурсия в
-# pre-main → stack overflow), в санитайзерных конфигурациях отключается:
-# там детекцию утечек ведёт сам ASan. Санитайзеры включаются двумя путями —
-# опции FORMA_SANITIZE_* (presets, CI) или напрямую через CMAKE_C_FLAGS
-# (ручные конфигурации) — гард обязан закрывать оба.
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC
-        AND NOT FORMA_SANITIZE_FLAGS AND NOT CMAKE_C_FLAGS MATCHES "-fsanitize")
-    target_link_options(test_tooltip PRIVATE
-        "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
-        "-Wl,--wrap=realloc" "-Wl,--wrap=free")
-endif()
+# destroy владельца и окна — протокол shim-хуков аллокатора, тот же, что у
+# test_popup_cleanup (живой счётчик аллокаций библиотеки). Линкуется с
+# forma_test_instrumented_oom: механика совместима с ASan-интерцептором,
+# поэтому баланс проверяется и в sanitizer-сборках.
+add_executable(test_tooltip test_tooltip.c)
+target_link_libraries(test_tooltip PRIVATE forma_test_instrumented_oom)
+forma_target_flags(test_tooltip)
+forma_link_sanitizers(test_tooltip)
+forma_copy_runtime_dlls(test_tooltip)
+add_test(NAME test_tooltip COMMAND test_tooltip WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_tooltip PROPERTIES TIMEOUT 300)
+
+# OPT-02 + B1: инвалидация и жизненный цикл measure-кэша. OOM-шим нужен
+# для точечного отказа calloc роста таблицы: связка та же, что у test_tooltip.
+add_executable(test_measure_cache_invalidation test_measure_cache_invalidation.c)
+target_link_libraries(test_measure_cache_invalidation PRIVATE forma_test_instrumented_oom)
+forma_target_flags(test_measure_cache_invalidation)
+forma_link_sanitizers(test_measure_cache_invalidation)
+forma_copy_runtime_dlls(test_measure_cache_invalidation)
+add_test(NAME test_measure_cache_invalidation COMMAND test_measure_cache_invalidation WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_measure_cache_invalidation PROPERTIES TIMEOUT 300)
+
+#    Аудит ABI шима (закрытие задачи проверки force-include): probe-TU,
+#    собранный с FORMA_TEST_ALLOC_SHIM и force-include forma_alloc_shim.h
+#    ровно тем же механизмом, что у forma_test_instrumented_oom, вычисляет
+#    решётку sizeof/offsetof ключевых структур (nk_allocator, nk_context,
+#    FormaWindow, FormaWidget, ...) и сравнивается в рантайме с тем же
+#    вычислением в TU без шима. Расхождение = макросы malloc/calloc/realloc/
+#    free создают различия layout/ABI между TU библиотеки. SDL для probe
+#    не нужен: заголовочное замыкание не тянет SDL3/SDL.h.
+add_library(forma_test_abi_shim_probe OBJECT test_alloc_shim_abi_shim.c)
+target_include_directories(forma_test_abi_shim_probe PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/includes"
+    "${PROJECT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(forma_test_abi_shim_probe PRIVATE FORMA_BUILD FORMA_TEST_ALLOC_SHIM)
+target_compile_options(forma_test_abi_shim_probe PRIVATE
+    $<$<C_COMPILER_ID:GNU,Clang>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/forma_alloc_shim.h>
+    $<$<C_COMPILER_ID:MSVC>:/FI${CMAKE_CURRENT_SOURCE_DIR}/forma_alloc_shim.h>)
+forma_target_flags(forma_test_abi_shim_probe)
+forma_link_sanitizers(forma_test_abi_shim_probe)
+
+add_executable(test_alloc_shim_abi
+    test_alloc_shim_abi.c
+    test_alloc_shim_abi_plain.c
+    $<TARGET_OBJECTS:forma_test_abi_shim_probe>)
+target_include_directories(test_alloc_shim_abi PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/includes"
+    "${PROJECT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(test_alloc_shim_abi PRIVATE FORMA_BUILD)
+forma_target_flags(test_alloc_shim_abi)
+forma_link_sanitizers(test_alloc_shim_abi)
+add_test(NAME test_alloc_shim_abi COMMAND test_alloc_shim_abi WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_alloc_shim_abi PROPERTIES TIMEOUT 300)
 
 # --- P1 §6: внешний доказательный воспроизводитель SDL3+GL ------------------
 # Бинарник линкует ТОЛЬКО SDL3 — ни одного TU FormaGUI. Жизненный цикл
@@ -244,73 +325,64 @@ if(NOT WIN32 AND FORMA_SANITIZE_ADDRESS)
 endif()
 
 # --- B02: переносимый свип отказов аллокатора ------------------------------
-# Тест линкуется с -Wl,--wrap=malloc/calloc/realloc/free (GNU ld/lld: MinGW,
-# Linux) и отказывает библиотеке в N-й аллокации каждого сценария. Механика
-# неприменима к MSVC-фронтенду (clang-cl) — там тест не регистрируется.
+# Библиотека линкуется копией forma_test_instrumented_oom с shim-механикой
+# fault injection (см. forma_alloc_shim.h) — переносима на любой фронтенд
+# и совместима с ASan-интерцептором; в sanitizer-сборках свип выполняется
+# на реальном ASan-аллокаторе.
 
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
-    add_executable(test_alloc_sweep test_alloc_sweep.c)
-    target_link_libraries(test_alloc_sweep PRIVATE forma_test_instrumented)
-    forma_target_flags(test_alloc_sweep)
-    forma_link_sanitizers(test_alloc_sweep)
+add_executable(test_alloc_sweep test_alloc_sweep.c)
+target_link_libraries(test_alloc_sweep PRIVATE forma_test_instrumented_oom)
+forma_target_flags(test_alloc_sweep)
+forma_link_sanitizers(test_alloc_sweep)
+# Фиксированный образ: атрибуция [LEAK]-сайтов через addr2line
+# требует статичных адресов (как в раннерах oom_hardening).
+# Флаги PE-образа — только Windows; на Linux ELF ld их не знает.
+if(WIN32)
     target_link_options(test_alloc_sweep PRIVATE
-        "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
-        "-Wl,--wrap=realloc" "-Wl,--wrap=free")
-    # Фиксированный образ: атрибуция [LEAK]-сайтов через addr2line
-    # требует статичных адресов (как в раннерах oom_hardening).
-    # Флаги PE-образа — только Windows; на Linux ELF ld их не знает.
-    if(WIN32)
-        target_link_options(test_alloc_sweep PRIVATE
-            "-Wl,--disable-dynamicbase" "-Wl,--image-base,0x140000000")
-    endif()
-    forma_copy_runtime_dlls(test_alloc_sweep)
-    add_test(NAME test_alloc_sweep
-        COMMAND test_alloc_sweep
-        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-    set_tests_properties(test_alloc_sweep PROPERTIES TIMEOUT 900)
+        "-Wl,--disable-dynamicbase" "-Wl,--image-base,0x140000000")
 endif()
+forma_copy_runtime_dlls(test_alloc_sweep)
+add_test(NAME test_alloc_sweep
+    COMMAND test_alloc_sweep
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_alloc_sweep PROPERTIES TIMEOUT 900)
+
+# MC6: свип отказов measure cache идёт через основной test_alloc_sweep:
+# forma_test_instrumented_oom компилирует production-кэш (persistent, MC5),
+# включая его аллоцирующие пути (calloc таблицы в begin, рост по давлению).
+# Отдельных вариантных свипов больше нет — экспериментальные варианты
+# кэша удалены из дерева после выбора победителя.
 
 # --- Popup ownership: баланс аллокаций цикла окна ---------------------------
-# Живой счётчик аллокаций процесса через -Wl,--wrap (та же переносимая
-# механика, что у test_alloc_sweep; MSVC-фронтенд не поддерживается).
-# Сценарии popup-жизненного цикла обязаны возвращать счётчик к значению
-# до цикла create/destroy - без sanitizer-сборки это контроль утечек
-# popup-реестра, content-поддеревьев и overlay-записей.
+# Живой счётчик аллокаций библиотеки через shim-хуки (та же механика, что у
+# test_alloc_sweep). Сценарии popup-жизненного цикла обязаны возвращать
+# счётчик к значению до цикла create/destroy - без sanitizer-сборки это
+# контроль утечек popup-реестра, content-поддеревьев и overlay-записей.
 
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
-    add_executable(test_popup_cleanup test_popup_cleanup.c)
-    target_link_libraries(test_popup_cleanup PRIVATE forma_test_instrumented)
-    forma_target_flags(test_popup_cleanup)
-    forma_link_sanitizers(test_popup_cleanup)
-    target_link_options(test_popup_cleanup PRIVATE
-        "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
-        "-Wl,--wrap=realloc" "-Wl,--wrap=free")
-    forma_copy_runtime_dlls(test_popup_cleanup)
-    add_test(NAME test_popup_cleanup
-        COMMAND test_popup_cleanup
-        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-    set_tests_properties(test_popup_cleanup PROPERTIES TIMEOUT 300)
-endif()
+add_executable(test_popup_cleanup test_popup_cleanup.c)
+target_link_libraries(test_popup_cleanup PRIVATE forma_test_instrumented_oom)
+forma_target_flags(test_popup_cleanup)
+forma_link_sanitizers(test_popup_cleanup)
+forma_copy_runtime_dlls(test_popup_cleanup)
+add_test(NAME test_popup_cleanup
+    COMMAND test_popup_cleanup
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_popup_cleanup PROPERTIES TIMEOUT 300)
 
 # --- D07: tray-доставка как владеющая задача очереди Window ------------------
-# Тот же протокол wrap-аллокатора, что у test_popup_cleanup: отмена доставки
-# (drop очереди при destroy, остаток flush с destroy_pending) обязана
-# освобождать FormaTrayDelivery и task-ref tray через dtor задачи.
+# Тот же протокол shim-хуков аллокатора, что у test_popup_cleanup: отмена
+# доставки (drop очереди при destroy, остаток flush с destroy_pending)
+# обязана освобождать FormaTrayDelivery и task-ref tray через dtor задачи.
 
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
-    add_executable(test_tray_delivery test_tray_delivery.c)
-    target_link_libraries(test_tray_delivery PRIVATE forma_test_instrumented)
-    forma_target_flags(test_tray_delivery)
-    forma_link_sanitizers(test_tray_delivery)
-    target_link_options(test_tray_delivery PRIVATE
-        "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
-        "-Wl,--wrap=realloc" "-Wl,--wrap=free")
-    forma_copy_runtime_dlls(test_tray_delivery)
-    add_test(NAME test_tray_delivery
-        COMMAND test_tray_delivery
-        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-    set_tests_properties(test_tray_delivery PROPERTIES TIMEOUT 300)
-endif()
+add_executable(test_tray_delivery test_tray_delivery.c)
+target_link_libraries(test_tray_delivery PRIVATE forma_test_instrumented_oom)
+forma_target_flags(test_tray_delivery)
+forma_link_sanitizers(test_tray_delivery)
+forma_copy_runtime_dlls(test_tray_delivery)
+add_test(NAME test_tray_delivery
+    COMMAND test_tray_delivery
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_tray_delivery PROPERTIES TIMEOUT 300)
 
 # --- D13 (SONUS): строгий C17 для пустых config-макросов ---------------------
 # Отдельная цель с C_EXTENSIONS OFF (-std=c17, без GNU-расширений) и
@@ -338,17 +410,25 @@ set_tests_properties(test_config_macros_strict PROPERTIES TIMEOUT 60)
 # не регистрируется: времена зависят от машины.
 
 add_executable(bench_forma bench_forma.c)
-target_link_libraries(bench_forma PRIVATE forma_test_instrumented)
+target_link_libraries(bench_forma PRIVATE forma_test_instrumented_oom)
 forma_target_flags(bench_forma)
 forma_link_sanitizers(bench_forma)
 target_compile_definitions(bench_forma PRIVATE
     BENCH_BUILD_TYPE="${CMAKE_BUILD_TYPE}" BENCH_COMPILER="${CMAKE_C_COMPILER_ID}")
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
-    target_link_options(bench_forma PRIVATE
-        "-Wl,--wrap=malloc" "-Wl,--wrap=calloc"
-        "-Wl,--wrap=realloc" "-Wl,--wrap=free")
-endif()
 forma_copy_runtime_dlls(bench_forma)
+
+# B3: bench_forma на pre-B1 конфигурации measure cache удалён вместе со
+# STATIC/dm4096 веткой кэша (MC5: production — persistent; baseline-числа
+# зафиксированы в отчётах аудита B1/B3). W01-W14 workloads живут в
+# bench_forma.c и работают против production-конфигурации.
+
+# B3: idle CPU (GetProcessTimes), аллокации steady-state кадра (shim-хуки),
+# стоимость lifecycle шрифтов/атласа. Ручной запуск из корня в Release.
+add_executable(bench_b3 bench_b3.c)
+target_link_libraries(bench_b3 PRIVATE forma_test_instrumented_oom)
+forma_target_flags(bench_b3)
+forma_link_sanitizers(bench_b3)
+forma_copy_runtime_dlls(bench_b3)
 
 # --- FONT-04: замер стоимости покрытия Unicode-диапазонов. Ручной запуск
 # из корня репозитория, в CTest не регистрируется: времена зависят от машины.
@@ -366,6 +446,50 @@ forma_target_flags(bench_diag_phase2)
 forma_link_sanitizers(bench_diag_phase2)
 forma_copy_runtime_dlls(bench_diag_phase2)
 
+# --- B1: бенчмарк measure-кэша против production-конфигурации (persistent,
+# MC5). Кэш компил-таймовый, но production-вариант один — библиотека
+# собирается с дефолтными определениями. Ручной запуск из Release-каталога:
+#   bench_measure_cache_measure [N...]
+#   bench_measure_cache_measure_matrix [N...] [--scenarios 0-17]
+# В CTest не регистрируется: времена зависят от машины.
+function(forma_add_measure_cache_bench name)
+    set(lib forma_measure_cache_lib_${name})
+    set(exe bench_measure_cache_${name})
+    add_library(${lib} STATIC ${FORMA_LIBRARY_SOURCES_ABS})
+    target_include_directories(${lib} PUBLIC
+        "${PROJECT_SOURCE_DIR}/src/includes"
+        "${PROJECT_SOURCE_DIR}/src")
+    target_compile_definitions(${lib} PUBLIC FORMA_BUILD ${ARGN})
+    target_link_libraries(${lib} PUBLIC
+        ${FORMA_SDL_TARGET}
+        $<$<PLATFORM_ID:Windows>:opengl32>
+        $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+    forma_target_flags(${lib})
+    forma_link_sanitizers(${lib})
+    add_executable(${exe} bench_measure_cache.c)
+    target_compile_definitions(${exe} PRIVATE FORMA_BENCH_CONFIG_NAME="${name}")
+    target_link_libraries(${exe} PRIVATE ${lib})
+    forma_target_flags(${exe})
+    forma_link_sanitizers(${exe})
+    forma_copy_runtime_dlls(${exe})
+    add_executable(${exe}_matrix bench_measure_matrix.c)
+    target_compile_definitions(${exe}_matrix PRIVATE FORMA_BENCH_CONFIG_NAME="${name}")
+    target_link_libraries(${exe}_matrix PRIVATE ${lib})
+    forma_target_flags(${exe}_matrix)
+    forma_link_sanitizers(${exe}_matrix)
+    forma_copy_runtime_dlls(${exe}_matrix)
+endfunction()
+
+forma_add_measure_cache_bench(measure)
+
+# --- B2: end-to-end бенчмарк Gaussian backdrop-эффектов (K=1..32 панелей).
+# Ручной запуск из Release-каталога, в CTest не регистрируется.
+add_executable(bench_gaussian_effects bench_gaussian_effects.c)
+target_link_libraries(bench_gaussian_effects PRIVATE forma_test_instrumented)
+forma_target_flags(bench_gaussian_effects)
+forma_link_sanitizers(bench_gaussian_effects)
+forma_copy_runtime_dlls(bench_gaussian_effects)
+
 # --- Автономные Nuklear-тесты: только заголовок форка, без API FormaGUI ---
 
 foreach(t test_font_atlas_overflow test_style_stack_stress test_nuklear_short_domain test_buffer_used_bytes test_nuklear_text_pixel_round
@@ -379,7 +503,8 @@ foreach(t test_font_atlas_overflow test_style_stack_stress test_nuklear_short_do
     test_nuklear_opt01_add_text_cull
     test_nuklear_b08_atlas_alpha8
     test_nuklear_b09_locate_coord
-    test_nuklear_convert_alloc_failures)
+    test_nuklear_convert_alloc_failures
+    test_nuklear_p1_color_alpha)
     add_executable(${t} ${t}.c)
     target_include_directories(${t} PRIVATE
         "${PROJECT_SOURCE_DIR}/src/includes"
@@ -457,6 +582,9 @@ add_test(NAME test_nuklear_b09_locate_coord
 add_test(NAME test_nuklear_convert_alloc_failures
     COMMAND test_nuklear_convert_alloc_failures
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_p1_color_alpha
+    COMMAND test_nuklear_p1_color_alpha
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(test_font_atlas_overflow test_style_stack_stress_static
     test_style_stack_stress_scroll test_nuklear_short_domain test_buffer_used_bytes
     test_nuklear_text_pixel_round test_nuklear_a01_userdata_relocation
@@ -470,7 +598,8 @@ set_tests_properties(test_font_atlas_overflow test_style_stack_stress_static
     test_nuklear_opt01_add_text_cull
     test_nuklear_b08_atlas_alpha8
     test_nuklear_b09_locate_coord
-    test_nuklear_convert_alloc_failures PROPERTIES TIMEOUT 300)
+    test_nuklear_convert_alloc_failures
+    test_nuklear_p1_color_alpha PROPERTIES TIMEOUT 300)
 
 # --- A07: бэкенд-тест владельцев логических ключей (SDL3) -------------------
 # TU сам определяет GLAD_GL_IMPLEMENTATION (ровно один на программу) и
@@ -637,6 +766,17 @@ if(CMAKE_CXX_COMPILER)
 else()
     set(FORMA_CONSUMER_CXX "")
 endif()
+# Target компилятора наследуется явно: clang на Windows без target берёт
+# MSVC-flavor (lld-link), которому нужен Windows SDK, отсутствующий в
+# поддерживаемом MinGW-окружении. Родительская сборка задаёт
+# CMAKE_<LANG>_COMPILER_TARGET (presets/CMakeCache) — потребитель и
+# родитель матрицы обязаны получить тот же target.
+if(CMAKE_C_COMPILER_TARGET)
+    list(APPEND FORMA_CONSUMER_CXX "-DC_COMPILER_TARGET=${CMAKE_C_COMPILER_TARGET}")
+endif()
+if(CMAKE_CXX_COMPILER_TARGET)
+    list(APPEND FORMA_CONSUMER_CXX "-DCXX_COMPILER_TARGET=${CMAKE_CXX_COMPILER_TARGET}")
+endif()
 if(CMAKE_TOOLCHAIN_FILE)
     set(FORMA_CONSUMER_TOOLCHAIN "-DTOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
 else()
@@ -799,3 +939,73 @@ add_test(NAME forma_source_fetchcontent
         -DEXPECT_CONSUMERS=2
         ${FORMA_SOURCE_CONSUMER_COMMON})
 set_tests_properties(forma_source_fetchcontent PROPERTIES TIMEOUT 1800)
+
+# ASan: OOM fault-injection тесты (test_diag_journal и OOM-варианты) намеренно
+# запрашивают огромные аллокации, ожидая NULL; дефолтный аллокатор ASan на
+# таких размерах делает abort вместо возврата NULL. Флаг сохраняет семантику
+# теста под санитизатором (не влияет на несанитизированные прогоны).
+# Блок стоит ПОСЛЕ всех add_test/add_subdirectory: он охватывает весь набор
+# (vqlab-раннеры запускают forma_vqlab.exe подпроцессом — без этой опции
+# они унаследовали бы внешние ASAN_OPTIONS, включая неподдерживаемый на
+# Windows detect_leaks=1, и гибли на старте).
+
+# --- Visual Quality Lab (P0 §5/§6): production-code visual regression ------
+# Сцены в tests/vqlab/src, раннер tests/vqlab/tools/regress.py (чистый
+# Python, без numpy/PIL). Эталоны (goldens) машинно-специфичны: ключ
+# env-tag (GPU/драйвер/масштаб). Золотые артефакты в репозиторий не
+# попадают (tests/vqlab/golden в .gitignore); на хосте без эталонов
+# статические тесты дают SKIP, детерминизм-сьюты (metrics/geometry/
+# temporal) выполняются всегда: init = запись эталонов первого прогона и
+# побайтовое сравнение второго прогона (воспроизводимость).
+add_subdirectory(vqlab)
+
+if(TARGET forma_vqlab AND Python3_FOUND)
+    set(FORMA_VQLAB_PY "${CMAKE_CURRENT_SOURCE_DIR}/vqlab/tools/regress.py")
+    set(FORMA_VQLAB_EXE "$<TARGET_FILE:forma_vqlab>")
+
+    add_test(NAME vqlab_selftest
+        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} selftest
+            --exe ${FORMA_VQLAB_EXE})
+    set_tests_properties(vqlab_selftest PROPERTIES
+        TIMEOUT 300 SKIP_RETURN_CODE 2)
+
+    add_test(NAME vqlab_static_regression
+        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run static
+            --exe ${FORMA_VQLAB_EXE}
+            --scenes raw_rects,raw_rounded,raw_circles,raw_curves,raw_text,widgets_grid,widgets_disabled,text_sweep,text_fractional,effects_backdrop,effects_nested,scroll,images)
+    set_tests_properties(vqlab_static_regression PROPERTIES
+        TIMEOUT 1200 SKIP_RETURN_CODE 2)
+
+    add_test(NAME vqlab_metrics_regression
+        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} init metrics
+            --exe ${FORMA_VQLAB_EXE})
+    set_tests_properties(vqlab_metrics_regression PROPERTIES TIMEOUT 600)
+
+    add_test(NAME vqlab_geometry_regression
+        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} init geometry
+            --exe ${FORMA_VQLAB_EXE})
+    set_tests_properties(vqlab_geometry_regression PROPERTIES TIMEOUT 600)
+
+    add_test(NAME vqlab_temporal_regression
+        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} init temporal
+            --exe ${FORMA_VQLAB_EXE})
+    set_tests_properties(vqlab_temporal_regression PROPERTIES TIMEOUT 2400)
+endif()
+
+# --- Standalone Nuklear tests (P0 §4) ---------------------------------------
+# §4.1/§4.2/§4.3: core, backend и contract без include-путей FormaGUI;
+# guard-тест (компиляция бэкенда с ограниченными include-путями) не даёт
+# обратной зависимости вернуться. Регистрация — tests/standalone/.
+add_subdirectory(standalone)
+
+# ASan: OOM fault-injection тесты (test_diag_journal и OOM-варианты) намеренно
+# запрашивают огромные аллокации, ожидая NULL; дефолтный аллокатор ASan на
+# таких размерах делает abort вместо возврата NULL. Флаг сохраняет семантику
+# теста под санитизатором (не влияет на несанитизированные прогоны).
+# Блок стоит ПОСЛЕ всех add_test/add_subdirectory: он охватывает весь набор
+# (vqlab-раннеры запускают forma_vqlab.exe подпроцессом — без этой опции
+# они унаследовали бы внешние ASAN_OPTIONS, включая неподдерживаемый на
+# Windows detect_leaks=1, и гибли на старте).
+get_property(_forma_all_tests DIRECTORY PROPERTY TESTS)
+set_tests_properties(${_forma_all_tests} PROPERTIES ENVIRONMENT_MODIFICATION
+    "ASAN_OPTIONS=set:allocator_may_return_null=1")

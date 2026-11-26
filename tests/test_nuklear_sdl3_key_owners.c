@@ -33,16 +33,6 @@
 
 #include <stdio.h>
 
-/* Заглушки моста эффектов: линкер требует определения, исполнение
- * невозможно в headless-тесте. */
-bool forma_nuklear_effect_bridge_draw(const struct nk_draw_command *cmd,
-	float scale_x, float scale_y, int framebuffer_w, int framebuffer_h) {
-	(void)cmd; (void)scale_x; (void)scale_y; (void)framebuffer_w; (void)framebuffer_h;
-	return false;
-}
-void forma_nuklear_effect_bridge_clear(void) {}
-void forma_nuklear_effect_bridge_destroy(void) {}
-
 static float stub_width(nk_handle handle, float height, const char *text, int len) {
 	(void)handle; (void)text;
 	return (float)len * height * 0.5f;

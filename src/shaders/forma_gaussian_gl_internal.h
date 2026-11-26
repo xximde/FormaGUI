@@ -17,7 +17,11 @@ typedef struct { int radius; GLuint texture; unsigned stamp; } FormaGaussianWeig
 
 typedef struct FormaGaussianGL {
     GLuint blur_prog, blur_vert, blur_frag, composite_prog, composite_frag;
-    GLuint blur_textures[2], blur_fbo, blur_vao;
+    GLuint blur_textures[2], blur_vao;
+    /* B2: пара FBO, постоянный attach к blur_textures[0]/[1]; пер-проходный
+     * glFramebufferTexture2D + glCheckFramebufferStatus заменены биндом.
+     * Полнота проверяется один раз при изменении ёмкости. */
+    GLuint fbo_a, fbo_b;
     GLint blur_source, blur_extent, blur_direction, blur_radius, blur_premultiplied_input;
     GLint blur_weights;
     GLint composite_source, composite_origin, composite_extent, composite_capacity;
@@ -25,6 +29,18 @@ typedef struct FormaGaussianGL {
     int blur_capacity_w, blur_capacity_h;
     FormaGaussianWeightSlot weight_slots[FORMA_GAUSS_WEIGHT_SLOTS];
     unsigned weight_stamp;
+    /* B2: сохранённое состояние для серии подряд идущих эффектов —
+     * save/restore выполняются один раз на серию, не на каждый эффект. */
+    GLint run_old_read, run_old_draw, run_old_program, run_old_vao;
+    GLint run_old_viewport[4], run_old_scissor[4];
+    GLint run_old_texture, run_old_active;
+    GLint run_old_blend_src_rgb, run_old_blend_dst_rgb, run_old_blend_src_alpha, run_old_blend_dst_alpha;
+    GLint run_old_blend_eq_rgb, run_old_blend_eq_alpha;
+    GLboolean run_blend, run_scissor;
+    bool run_saved;
+    /* Последняя залитая весовая текстура на unit 1: бинд пропускается,
+     * если радиус тот же (сбрасывается в run_begin). */
+    GLuint bound_weights;
     bool blur_failed;
 } FormaGaussianGL;
 
@@ -40,6 +56,15 @@ typedef struct FormaGaussianGL {
 int forma_gaussian_physical_radius(float logical_radius, float scale);
 
 void forma_gaussian_gl_destroy(FormaGaussianGL *dev);
+/* Полная одиночная версия: save + render + restore. Совместима с прежним
+ * поведением (bench_gaussian вызывает её напрямую). */
 void forma_gaussian_gl_render(FormaGaussianGL *dev, const FormaGaussianBounds *marker, FormaGaussianRect clip, FormaGaussianScale scale, int framebuffer_w, int framebuffer_h);
+/* B2: серия эффектов — состояние сохраняется/восстанавливается один раз:
+ * render_in_run лениво открывает серию (run_begin) при первом эффекте,
+ * прошедшем геометрию, и не делает save/restore на последующих; run_end
+ * вызывается перед первой обычной draw-командой и в конце кадра. */
+void forma_gaussian_gl_run_begin(FormaGaussianGL *dev);
+void forma_gaussian_gl_run_end(FormaGaussianGL *dev);
+void forma_gaussian_gl_render_in_run(FormaGaussianGL *dev, const FormaGaussianBounds *marker, FormaGaussianRect clip, FormaGaussianScale scale, int framebuffer_w, int framebuffer_h);
 
 #endif

@@ -91,7 +91,8 @@ def sanitizer_flags(compiler):
 
 
 def build(compiler, key, mode):
-    exe = os.path.join(BUILD, "%s.%s.exe" % (key, mode))
+    suffix = ".exe" if sys.platform.startswith("win") else ""
+    exe = os.path.join(BUILD, "%s.%s%s" % (key, mode, suffix))
     cmd = [compiler, "-std=gnu17", "-O0", "-g", "-Wall", "-Wextra",
            "-Wno-unused-function", "-Wno-unused-parameter",
            "-I", os.path.join(PROJECT, "src", "includes"),
@@ -99,9 +100,11 @@ def build(compiler, key, mode):
            os.path.join(TESTS, SOURCE[key])]
     if mode == "release":
         cmd.append("-DNDEBUG")
-    cmd += ["-o", exe,
-            "-Wl,--disable-dynamicbase", "-Wl,--disable-reloc-section",
-            "-Wl,--image-base,0x140000000", "-lm"]
+    cmd += ["-o", exe, "-lm"]
+    if sys.platform.startswith("win"):
+        # PE: fixed image base keeps faulting IPs stable for addr2line.
+        cmd += ["-Wl,--disable-dynamicbase", "-Wl,--disable-reloc-section",
+                "-Wl,--image-base,0x140000000"]
     res = subprocess.run(cmd, capture_output=True, text=True)
     return exe, res, " ".join(cmd)
 
@@ -206,10 +209,13 @@ def make_workdir():
 
 
 def main():
-    if not sys.platform.startswith("win"):
-        print("nuklear_audit: unsupported platform %r - the guard-page + VEH "
-              "harness (AddVectoredExceptionHandler, VirtualAlloc, MinGW "
-              "linker flags) is Windows-only; NOT counted as passed" % sys.platform)
+    if sys.platform.startswith("win"):
+        mechanism = "PAGE_NOACCESS guard pages + owner-registry allocators + VEH"
+    elif sys.platform.startswith(("linux", "darwin")) or "posix" in sys.platform:
+        mechanism = "PROT_NONE guard pages + owner-registry allocators + SIGSEGV/SIGBUS"
+    else:
+        print("nuklear_audit: unsupported platform %r - no fault-detection "
+              "harness (VEH or POSIX signals); NOT counted as passed" % sys.platform)
         return 2
     global ROOT, PROJECT, TESTS, BUILD, RESULTS
     work = make_workdir()
@@ -229,8 +235,7 @@ def main():
     log.append("version       : %s" % version)
     log.append("sanitizers    : %s" % (", ".join(sanitizer_flags(compiler)) or
                 "none available in this toolchain (no libasan/libubsan)"))
-    log.append("mechanism     : PAGE_NOACCESS guard pages + owner-registry "
-               "allocators + VEH")
+    log.append("mechanism     : %s" % mechanism)
     log.append("library under test: %s" %
                os.path.join(PROJECT, "src", "includes", "nuklear", "nuklear.h"))
     log.append("workdir     : %s" % work)

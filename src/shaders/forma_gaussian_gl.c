@@ -86,9 +86,8 @@ static bool forma_gl_blur_init(FormaGaussianGL *dev) {
     dev->composite_prog = forma_gl_link(dev->blur_vert, dev->composite_frag);
     if (!dev->blur_prog || !dev->composite_prog) goto fail;
     glGenTextures(2, dev->blur_textures);
-    glGenFramebuffers(1, &dev->blur_fbo);
     glGenVertexArrays(1, &dev->blur_vao);
-    if (!dev->blur_textures[0] || !dev->blur_textures[1] || !dev->blur_fbo || !dev->blur_vao) goto fail;
+    if (!dev->blur_textures[0] || !dev->blur_textures[1] || !dev->blur_vao) goto fail;
     dev->blur_source = glGetUniformLocation(dev->blur_prog, "source");
     dev->blur_extent = glGetUniformLocation(dev->blur_prog, "extent");
     dev->blur_direction = glGetUniformLocation(dev->blur_prog, "direction");
@@ -103,13 +102,23 @@ static bool forma_gl_blur_init(FormaGaussianGL *dev) {
     dev->composite_shape_extent = glGetUniformLocation(dev->composite_prog, "shape_extent");
     dev->composite_corner_radius = glGetUniformLocation(dev->composite_prog, "corner_radius");
     dev->composite_scale = glGetUniformLocation(dev->composite_prog, "scale");
+    /* B2: сэмплер-юниформы постоянны для программы — выставляются один раз
+     * при инициализации, не на каждый эффект. */
+    glUseProgram(dev->blur_prog);
+    glUniform1i(dev->blur_source, 0);
+    glUniform1i(dev->blur_weights, 1);
+    glUseProgram(dev->composite_prog);
+    glUniform1i(dev->composite_source, 0);
+    glUseProgram(0);
     return true;
 fail:
     dev->blur_failed = true;
     return false;
 }
 
-/* Только увеличение capacity. При сбое сохраняем старые валидные ресурсы. */
+/* Только увеличение capacity. При сбое сохраняем старые валидные ресурсы.
+ * B2: пара FBO с постоянным attach к текстурам; полнота проверяется один
+ * раз на изменение ёмкости, а не на каждый проход каждого эффекта. */
 static bool forma_gl_blur_capacity(FormaGaussianGL *dev, int width, int height) {
     if (width <= dev->blur_capacity_w && height <= dev->blur_capacity_h) return true;
     GLint maximum = 0;
@@ -118,6 +127,7 @@ static bool forma_gl_blur_capacity(FormaGaussianGL *dev, int width, int height) 
     int w = dev->blur_capacity_w > width ? dev->blur_capacity_w : width;
     int h = dev->blur_capacity_h > height ? dev->blur_capacity_h : height;
     GLuint textures[2] = {0,0};
+    GLuint fbo_a = 0, fbo_b = 0;
     glGenTextures(2, textures);
     if (!textures[0] || !textures[1]) goto fail;
     for (int i=0;i<2;i++) {
@@ -130,13 +140,29 @@ static bool forma_gl_blur_capacity(FormaGaussianGL *dev, int width, int height) 
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
         if (glGetError()!=GL_NO_ERROR) goto fail;
     }
+    glGenFramebuffers(1, &fbo_a);
+    glGenFramebuffers(1, &fbo_b);
+    if (!fbo_a || !fbo_b) goto fail;
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_a);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[0], 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) goto fail;
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_b);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[1], 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) goto fail;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     if (dev->blur_textures[0] || dev->blur_textures[1]) glDeleteTextures(2,dev->blur_textures);
+    if (dev->fbo_a) glDeleteFramebuffers(1, &dev->fbo_a);
+    if (dev->fbo_b) glDeleteFramebuffers(1, &dev->fbo_b);
     memcpy(dev->blur_textures,textures,sizeof(textures));
+    dev->fbo_a = fbo_a;
+    dev->fbo_b = fbo_b;
     dev->blur_capacity_w=w;
     dev->blur_capacity_h=h;
     return true;
 fail:
     glDeleteTextures(2,textures);
+    if (fbo_a) glDeleteFramebuffers(1, &fbo_a);
+    if (fbo_b) glDeleteFramebuffers(1, &fbo_b);
     return false;
 }
 
@@ -145,12 +171,15 @@ fail:
  * при двух разных радиусах в кадре (несколько backdrop-виджетов или
  * rx!=ry при неравномерном масштабе) каждый проход трэшил слот и веса
  * пересчитывались на CPU и заливались в GPU заново. Формула сигмы прежняя:
- * fmax(0.5, radius/3), чтобы вид не изменился. */
-static bool forma_gl_blur_weights(FormaGaussianGL *dev, int radius) {
+ * fmax(0.5, radius/3), чтобы вид не изменился.
+ * B2: возвращает имя текстуры (0 при сбое) и на повторном радиусе НЕ
+ * биндит её - вызывающий сам решает, нужен ли бинд (bind-skip, когда
+ * эта текстура уже на unit 1 с прошлого эффекта). */
+static GLuint forma_gl_blur_weights(FormaGaussianGL *dev, int radius) {
     for (int i = 0; i < FORMA_GAUSS_WEIGHT_SLOTS; i++) {
         if (dev->weight_slots[i].texture && dev->weight_slots[i].radius == radius) {
             dev->weight_slots[i].stamp = ++dev->weight_stamp;
-            return true;
+            return dev->weight_slots[i].texture;
         }
     }
     FormaGaussianWeightSlot *slot = NULL;
@@ -162,7 +191,7 @@ static bool forma_gl_blur_weights(FormaGaussianGL *dev, int radius) {
             if (dev->weight_slots[i].stamp < slot->stamp) slot = &dev->weight_slots[i];
     }
     float *weights = malloc((size_t)(radius + 1) * sizeof(float));
-    if (!weights) return false;
+    if (!weights) return 0;
     float sigma = fmaxf(0.5f, (float)radius / 3.0f);
     double ss = (double)sigma * (double)sigma;
     for (int i = 0; i <= radius; i++)
@@ -173,7 +202,7 @@ static bool forma_gl_blur_weights(FormaGaussianGL *dev, int radius) {
     GLuint texture = slot->texture;
     if (!texture) {
         glGenTextures(1, &texture);
-        if (!texture) { free(weights); return false; }
+        if (!texture) { free(weights); return 0; }
         glBindTexture(GL_TEXTURE_1D, texture);
         glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -190,18 +219,54 @@ static bool forma_gl_blur_weights(FormaGaussianGL *dev, int radius) {
          * валидный прежний слот не тронут (radius/stamp обновляются только
          * после успешной заливки). */
         if (!slot->texture) glDeleteTextures(1, &texture);
-        return false;
+        return 0;
     }
     slot->texture = texture;
     slot->radius = radius;
     slot->stamp = ++dev->weight_stamp;
-    return ok;
+    return texture;
 }
 
-/* Returns with original Nuklear drawing state restored, including framebuffer and scissor. */
-void forma_gaussian_gl_render(FormaGaussianGL *dev,
+/* B2: серия подряд идущих эффектов — GL-состояние сохраняется один раз
+ * на серию (run_begin), восстанавливается один раз (run_end). Сбой внутри
+ * серии не восстанавливает состояние немедленно: восстановление выполняет
+ * run_end, вызываемый перед первой обычной draw-командой. */
+void forma_gaussian_gl_run_begin(FormaGaussianGL *dev) {
+    if (!dev || dev->run_saved) return;
+    dev->run_blend = glIsEnabled(GL_BLEND);
+    dev->run_scissor = glIsEnabled(GL_SCISSOR_TEST);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&dev->run_old_read);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&dev->run_old_draw);
+    glGetIntegerv(GL_CURRENT_PROGRAM,&dev->run_old_program);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&dev->run_old_vao);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&dev->run_old_texture);
+    glGetIntegerv(GL_ACTIVE_TEXTURE,&dev->run_old_active);
+    glGetIntegerv(GL_VIEWPORT,dev->run_old_viewport);
+    glGetIntegerv(GL_SCISSOR_BOX,dev->run_old_scissor);
+    glGetIntegerv(GL_BLEND_SRC_RGB,&dev->run_old_blend_src_rgb);
+    glGetIntegerv(GL_BLEND_DST_RGB,&dev->run_old_blend_dst_rgb);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA,&dev->run_old_blend_src_alpha);
+    glGetIntegerv(GL_BLEND_DST_ALPHA,&dev->run_old_blend_dst_alpha);
+    glGetIntegerv(GL_BLEND_EQUATION_RGB,&dev->run_old_blend_eq_rgb);
+    glGetIntegerv(GL_BLEND_EQUATION_ALPHA,&dev->run_old_blend_eq_alpha);
+    dev->run_saved = true;
+    /* run_end возвращает unit 1 в несвязанное состояние, поэтому каждый
+     * новый run обязан перепривязать веса (bind-skip действует только
+     * внутри одного run). */
+    dev->bound_weights = 0;
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    /* Факторы блендинга нужны только composite-проходу; выставляются один
+     * раз на серию вместо каждого эффекта. */
+    glBlendEquationSeparate(GL_FUNC_ADD,GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+    if (dev->blur_prog && dev->blur_vao) glBindVertexArray(dev->blur_vao);
+}
+
+void forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
     const FormaGaussianBounds *marker, FormaGaussianRect clip,
     FormaGaussianScale scale, int framebuffer_w, int framebuffer_h) {
+    if (!dev) return;
     if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return;
     /* H02: конверсии через forma_coord_narrow - валидная геометрия даёт
      * координаты за диапазоном int до отсечения framebuffer. */
@@ -230,59 +295,53 @@ void forma_gaussian_gl_render(FormaGaussianGL *dev,
     if(y1>framebuffer_h)y1=framebuffer_h;
     int w=x1-x0,h=y1-y0;
     if(w<=0 || h<=0) return;
-    GLint old_read=0,old_draw=0,old_program=0,old_vao=0,old_viewport[4],old_scissor[4],old_texture=0;
-    GLint old_active=GL_TEXTURE0;
-    GLint old_blend_src_rgb=0,old_blend_dst_rgb=0,old_blend_src_alpha=0,old_blend_dst_alpha=0;
-    GLint old_blend_eq_rgb=0,old_blend_eq_alpha=0;
-    GLboolean blend=glIsEnabled(GL_BLEND), scissor=glIsEnabled(GL_SCISSOR_TEST);
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&old_read);
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&old_draw);
-    glGetIntegerv(GL_CURRENT_PROGRAM,&old_program);
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&old_vao);
-    glGetIntegerv(GL_TEXTURE_BINDING_2D,&old_texture);
-    glGetIntegerv(GL_ACTIVE_TEXTURE,&old_active);
-    glGetIntegerv(GL_VIEWPORT,old_viewport);
-    glGetIntegerv(GL_SCISSOR_BOX,old_scissor);
-    glGetIntegerv(GL_BLEND_SRC_RGB,&old_blend_src_rgb);
-    glGetIntegerv(GL_BLEND_DST_RGB,&old_blend_dst_rgb);
-    glGetIntegerv(GL_BLEND_SRC_ALPHA,&old_blend_src_alpha);
-    glGetIntegerv(GL_BLEND_DST_ALPHA,&old_blend_dst_alpha);
-    glGetIntegerv(GL_BLEND_EQUATION_RGB,&old_blend_eq_rgb);
-    glGetIntegerv(GL_BLEND_EQUATION_ALPHA,&old_blend_eq_alpha);
-    if(!forma_gl_blur_init(dev)) goto restore;
-    if(!forma_gl_blur_capacity(dev,w,h)) goto restore;
+    /* Ленивое открытие серии: эффект, отсеянный геометрией (вырожденный
+     * clip/за кадром), не делает ни одного GL-вызова - как раньше. Открывать
+     * обязаны ДО init/capacity: они биндят текстуры/FBO, и сохранять
+     * состояние нужно до этих изменений, иначе run_end вернёт "старое"
+     * состояние уже с нашими биндингами. */
+    if(!dev->run_saved) forma_gaussian_gl_run_begin(dev);
+    bool was_init = dev->blur_prog != 0;
+    if(!forma_gl_blur_init(dev)) return;
+    if(!forma_gl_blur_capacity(dev,w,h)) return;
+    if(!was_init) glBindVertexArray(dev->blur_vao);
+    /* После composite предыдущего эффекта серии scissor и blend остаются
+     * включёнными: копия подчиняется scissor (обрезала бы регион), а blur
+     * проходы блендились бы с мусором в целевой текстуре. Отключение
+     * обязательно перед каждым эффектом, не только перед серией. */
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
-    glBindVertexArray(dev->blur_vao);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,(GLuint)old_draw);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,(GLuint)dev->run_old_draw);
     glBindTexture(GL_TEXTURE_2D,dev->blur_textures[0]);
     glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x0,framebuffer_h-y1,w,h);
-    glBindFramebuffer(GL_FRAMEBUFFER,dev->blur_fbo);
     glViewport(0,0,w,h);
     glUseProgram(dev->blur_prog);
-    glUniform1i(dev->blur_source,0);
-    glUniform1i(dev->blur_weights,1);
     glUniform2f(dev->blur_extent,(float)w,(float)h);
-    /* Горизонталь: A -> B. Вертикаль: B -> A. Ядро на unit 1, источник на unit 0. */
+    /* Горизонталь: A -> B. Вертикаль: B -> A. Ядро на unit 1, источник на
+     * unit 0. B2: пары FBO с постоянным attach вместо пер-проходного
+     * glFramebufferTexture2D + glCheckFramebufferStatus. */
     for(int pass=0;pass<2;pass++) {
-        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,dev->blur_textures[1-pass],0);
-        if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE) goto restore;
+        glBindFramebuffer(GL_FRAMEBUFFER,pass==0?dev->fbo_b:dev->fbo_a);
         int radius=pass==0?rx:ry;
         glUniform2f(dev->blur_direction,pass==0?1.0f:0.0f,pass==1?1.0f:0.0f);
         glUniform1i(dev->blur_radius,radius);
         glActiveTexture(GL_TEXTURE1);
-        if(!forma_gl_blur_weights(dev,radius)) goto restore;
+        GLuint weights=forma_gl_blur_weights(dev,radius);
+        if(!weights) return;
+        if(dev->bound_weights!=weights) {
+            glBindTexture(GL_TEXTURE_1D,weights);
+            dev->bound_weights=weights;
+        }
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D,dev->blur_textures[pass]);
         glUniform1i(dev->blur_premultiplied_input,pass==0?0:1);
         glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     }
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,(GLuint)old_draw);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,(GLuint)dev->run_old_draw);
     glViewport(0,0,framebuffer_w,framebuffer_h);
     glScissor(left,framebuffer_h-bottom,right-left,bottom-top);
     glEnable(GL_SCISSOR_TEST);
     glUseProgram(dev->composite_prog);
-    glUniform1i(dev->composite_source,0);
     glUniform2f(dev->composite_origin,(float)x0,(float)(framebuffer_h-y1));
     glUniform2f(dev->composite_extent,(float)w,(float)h);
     glUniform2f(dev->composite_capacity,(float)dev->blur_capacity_w,(float)dev->blur_capacity_h);
@@ -292,24 +351,37 @@ void forma_gaussian_gl_render(FormaGaussianGL *dev,
     glUniform2f(dev->composite_scale,scale.x,scale.y);
     glBindTexture(GL_TEXTURE_2D,dev->blur_textures[0]);
     glEnable(GL_BLEND);
-    glBlendEquationSeparate(GL_FUNC_ADD,GL_FUNC_ADD);
-    glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
     glDrawArrays(GL_TRIANGLE_STRIP,0,4);
-restore:
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,(GLuint)old_read);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,(GLuint)old_draw);
-    glUseProgram((GLuint)old_program);
-    glBindVertexArray((GLuint)old_vao);
+}
+
+void forma_gaussian_gl_run_end(FormaGaussianGL *dev) {
+    if (!dev || !dev->run_saved) return;
+    dev->run_saved = false;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,(GLuint)dev->run_old_read);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,(GLuint)dev->run_old_draw);
+    glUseProgram((GLuint)dev->run_old_program);
+    glBindVertexArray((GLuint)dev->run_old_vao);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_1D,0);
-    glActiveTexture((GLenum)old_active);
-    glBindTexture(GL_TEXTURE_2D,(GLuint)old_texture);
-    glBlendEquationSeparate((GLenum)old_blend_eq_rgb,(GLenum)old_blend_eq_alpha);
-    glBlendFuncSeparate((GLenum)old_blend_src_rgb,(GLenum)old_blend_dst_rgb,(GLenum)old_blend_src_alpha,(GLenum)old_blend_dst_alpha);
-    glViewport(old_viewport[0],old_viewport[1],old_viewport[2],old_viewport[3]);
-    glScissor(old_scissor[0],old_scissor[1],old_scissor[2],old_scissor[3]);
-    if(blend)glEnable(GL_BLEND);else glDisable(GL_BLEND);
-    if(scissor)glEnable(GL_SCISSOR_TEST);else glDisable(GL_SCISSOR_TEST);
+    glActiveTexture((GLenum)dev->run_old_active);
+    glBindTexture(GL_TEXTURE_2D,(GLuint)dev->run_old_texture);
+    glBlendEquationSeparate((GLenum)dev->run_old_blend_eq_rgb,(GLenum)dev->run_old_blend_eq_alpha);
+    glBlendFuncSeparate((GLenum)dev->run_old_blend_src_rgb,(GLenum)dev->run_old_blend_dst_rgb,(GLenum)dev->run_old_blend_src_alpha,(GLenum)dev->run_old_blend_dst_alpha);
+    glViewport(dev->run_old_viewport[0],dev->run_old_viewport[1],dev->run_old_viewport[2],dev->run_old_viewport[3]);
+    glScissor(dev->run_old_scissor[0],dev->run_old_scissor[1],dev->run_old_scissor[2],dev->run_old_scissor[3]);
+    if(dev->run_blend)glEnable(GL_BLEND);else glDisable(GL_BLEND);
+    if(dev->run_scissor)glEnable(GL_SCISSOR_TEST);else glDisable(GL_SCISSOR_TEST);
+}
+
+/* Полная одиночная версия: render + restore. Совместима с прежним
+ * поведением (bench_gaussian вызывает её напрямую); серию открывает
+ * лениво сам render_in_run. */
+void forma_gaussian_gl_render(FormaGaussianGL *dev,
+    const FormaGaussianBounds *marker, FormaGaussianRect clip,
+    FormaGaussianScale scale, int framebuffer_w, int framebuffer_h) {
+    if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return;
+    forma_gaussian_gl_render_in_run(dev, marker, clip, scale, framebuffer_w, framebuffer_h);
+    forma_gaussian_gl_run_end(dev);
 }
 
 void forma_gaussian_gl_destroy(FormaGaussianGL *dev) {
@@ -326,7 +398,8 @@ void forma_gaussian_gl_destroy(FormaGaussianGL *dev) {
     if (dev->blur_textures[0] || dev->blur_textures[1]) glDeleteTextures(2, dev->blur_textures);
     for (int i = 0; i < FORMA_GAUSS_WEIGHT_SLOTS; i++)
         if (dev->weight_slots[i].texture) glDeleteTextures(1, &dev->weight_slots[i].texture);
-    if (dev->blur_fbo) glDeleteFramebuffers(1, &dev->blur_fbo);
+    if (dev->fbo_a) glDeleteFramebuffers(1, &dev->fbo_a);
+    if (dev->fbo_b) glDeleteFramebuffers(1, &dev->fbo_b);
     if (dev->blur_vao) glDeleteVertexArrays(1, &dev->blur_vao);
     memset(dev, 0, sizeof(*dev));
 }

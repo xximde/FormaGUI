@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
 #include "platform/forma_gl_unpack_internal.h"
+#include "rendering/forma_nuklear_effect_bridge_internal.h"
 
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
@@ -390,6 +391,15 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 
 	window->nk = nk_sdl3_init(window->handle);
 	if (!window->nk) goto fail;
+
+	/* P0 §3: расширение бэкенда — мост эффектов устанавливается как хуки;
+	 * бэкенд сам ничего не знает о FormaGUI. */
+	struct nk_sdl3_hooks hooks = {0};
+	hooks.command_intercept = forma_nuklear_effect_bridge_draw;
+	hooks.regular_draw_begin = forma_nuklear_effect_bridge_before_regular;
+	hooks.frame_end = forma_nuklear_effect_bridge_clear;
+	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;
+	nk_sdl3_set_hooks(&hooks);
 
 	nk_sdl3_set_ui_scale(window->ui_scale);
 

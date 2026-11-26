@@ -16,6 +16,7 @@
 #include "core/scroll/forma_scroll_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/widgets/forma_widget_internal.h"
+#include "core/widgets/forma_measure_cache_internal.h"
 #include "core/window/forma_window_internal.h"
 
 #include "core/forma_internal.h"
@@ -715,6 +716,10 @@ static bool forma_recycler_apply_binding(FormaRecycler *recycler, FormaRecyclerI
 		root->layout.width = forma_size_fixed(main);
 		if (root->layout.height.mode == FORMA_SIZE_AUTO) root->layout.height = forma_size_fill();
 	}
+	/* Layout — measure-вход; прямой обход set_layout требует явного touch
+	 * (persistent-вариант measure cache). Хук attach ниже покрывает только
+	 * предков, не собственную запись root. */
+	forma_widget_measure_cache_touch(root);
 
 	if (!instance->attached) {
 		(void)forma_tree_attach_node(tree, node);
@@ -1242,6 +1247,8 @@ static void forma_recycler_reposition_from(FormaRecycler *recycler, uint64_t fro
 			root->layout.height = forma_size_fixed(main);
 		else
 			root->layout.width = forma_size_fixed(main);
+		/* Layout — measure-вход; прямой обход set_layout требует явного touch. */
+		forma_widget_measure_cache_touch(root);
 		i++;
 	}
 }
@@ -1288,6 +1295,8 @@ static void forma_recycler_on_direction_changed(FormaRecycler *recycler, FormaBo
 			root->layout.width = forma_size_fill();
 			root->position_x = (FormaPos){0};
 		}
+		/* Layout — measure-вход; прямой обход set_layout требует явного touch. */
+		forma_widget_measure_cache_touch(root);
 	}
 	forma_recycler_reposition_from(recycler, 0);
 }

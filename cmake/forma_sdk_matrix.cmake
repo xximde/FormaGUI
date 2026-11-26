@@ -22,9 +22,12 @@
 # EXPECT_CONFIG_FAIL (опционально: комбинация должна быть отклонена на
 # configure), EXPECT_CONSUMERS (опционально: сколько consumer-exe должно
 # собраться из установленного пакета), CXX_COMPILER (опционально — тот же
-# тулчейн, что у родительской сборки), TOOLCHAIN_FILE (опционально —
-# пробрасывается в оба configure: без файла cross-тулчейн теряет
-# target/sysroot/flags).
+# тулчейн, что у родительской сборки), C_COMPILER_TARGET / CXX_COMPILER_TARGET
+# (опционально — target компилятора, как в родительской сборке: clang на
+# Windows без target берёт MSVC-flavor с lld-link и требует Windows SDK;
+# GNU/MinGW target обязан наследоваться и родителем матрицы, и потребителем),
+# TOOLCHAIN_FILE (опционально — пробрасывается в оба configure: без файла
+# cross-тулчейн теряет target/sysroot/flags).
 
 foreach(v IN ITEMS SOURCE_DIR BINARY_DIR PREFIX CONSUMER_DIR CONSUMER_BINARY_DIR
         GENERATOR MAKE_PROGRAM C_COMPILER OPT_SHARED OPT_STATIC OPT_SDL_STATIC)
@@ -36,6 +39,13 @@ endforeach()
 set(forma_mx_cxx "")
 if(CXX_COMPILER)
     list(APPEND forma_mx_cxx -DCMAKE_CXX_COMPILER=${CXX_COMPILER})
+endif()
+if(CXX_COMPILER_TARGET)
+    list(APPEND forma_mx_cxx -DCMAKE_CXX_COMPILER_TARGET=${CXX_COMPILER_TARGET})
+endif()
+set(forma_mx_ctarget "")
+if(C_COMPILER_TARGET)
+    list(APPEND forma_mx_ctarget -DCMAKE_C_COMPILER_TARGET=${C_COMPILER_TARGET})
 endif()
 set(forma_mx_toolchain "")
 if(TOOLCHAIN_FILE)
@@ -56,6 +66,7 @@ execute_process(
         -G "${GENERATOR}"
         -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}
         -DCMAKE_C_COMPILER=${C_COMPILER}
+        ${forma_mx_ctarget}
         ${forma_mx_cxx}
         ${forma_mx_toolchain}
         -DCMAKE_BUILD_TYPE=Debug
@@ -114,6 +125,7 @@ execute_process(
         -G "${GENERATOR}"
         -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM}
         -DCMAKE_C_COMPILER=${C_COMPILER}
+        ${forma_mx_ctarget}
         ${forma_mx_cxx}
         ${forma_mx_toolchain}
         -DCMAKE_PREFIX_PATH=${PREFIX}

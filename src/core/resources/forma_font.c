@@ -220,7 +220,7 @@ static size_t forma_font_count(const FormaWindow *window) {
 
 bool forma_font_rebuild_window(FormaWindow *window, bool force) {
 	if (!window || !window->platform || window->destroy_pending || forma_window_is_rendering(window)) return false;
-	bool stale = false;
+	bool stale = window->fonts_stale;
 	for (FormaFont *font = window->fonts_head; font; font = font->owner_next) {
 		if (font->description_pending && !forma_font_description_current(font)) stale = true;
 	}
@@ -255,6 +255,7 @@ bool forma_font_rebuild_window(FormaWindow *window, bool force) {
 	}
 	bool result = forma_platform_fonts_rebuild(window->platform, configs, handles, count);
 	if (result) {
+		window->fonts_stale = false;
 		index = 0;
 		for (FormaFont *font = window->fonts_head; font; font = font->owner_next) {
 			font->platform = handles[index++];
@@ -283,7 +284,7 @@ bool forma_font_rebuild_window(FormaWindow *window, bool force) {
 
 bool forma_font_apply_descriptions(FormaWindow *window) {
 	if (!window || !window->platform || window->destroy_pending || forma_window_is_rendering(window)) return false;
-	bool rebuilt = false;
+	bool rebuilt = window->fonts_stale;
 	for (FormaFont *font = window->fonts_head; font && !rebuilt; font = font->owner_next) {
 		rebuilt = font->description_pending && !forma_font_description_current(font);
 	}
@@ -364,6 +365,9 @@ FormaFont *forma_font_load_ranges(FormaWindow *window, const char *path, float s
 		forma_font_unstage(font);
 		return NULL;
 	}
+	/* MC3: перестроение atlas может обновить метрики существующих шрифтов —
+	 * глобальный сброс measure-кэша (font_revision++ в persistent-варианте). */
+	forma_widget_measure_cache_invalidate();
 	return font;
 }
 
@@ -376,6 +380,7 @@ FormaFont *forma_font_load_spans(FormaWindow *window, const char *path, float si
 		forma_font_unstage(font);
 		return NULL;
 	}
+	forma_widget_measure_cache_invalidate();
 	return font;
 }
 
@@ -398,6 +403,7 @@ bool forma_font_load_many(FormaWindow *window, const FormaFontDesc *descs, size_
 		free(staged);
 		return false;
 	}
+	forma_widget_measure_cache_invalidate();
 	for (size_t i = 0; i < count; i++) out_fonts[i] = staged[i];
 	free(staged);
 	return true;
@@ -414,15 +420,21 @@ bool forma_font_destroy(FormaFont *font) {
 	FormaWindow *window = font->window;
 	if (!window->platform || window->destroy_pending || forma_window_is_rendering(window)) return false;
 	forma_font_unregister(font);
-	/* Отказ перестроения (например, файл font'а недоступен) не удерживает
-	 * font: логически он удалён, текущее поколение atlas остаётся без
-	 * изменений, перестроение повторится при следующем успешном вызове.
-	 * Иначе font с безвозвратно пропавшим файлом было бы не удалить. */
-	(void)forma_font_rebuild_window(window, true);
+	/* Перестроение отложено (window->fonts_stale): N удалений между кадрами
+	 * стоят N unregister + один bake в начале следующего кадра, а не N полных
+	 * bake. До перестроения текущее поколение atlas живо и рендер идентичен;
+	 * отказ будущегo bake не удерживает font — он уже логически удалён,
+	 * повторное перестроение выполнит следующий кадр. */
+	window->fonts_stale = true;
 	if (window->font == font) window->font = NULL;
 	for (FormaWidget *widget = window->widgets_head; widget; widget = widget->owner_next) {
 		if (widget->font == font) widget->font = NULL;
 	}
+	/* MC3: font-identity события — глобальный measure-вход: сброс кэша
+	 * закрывает и direct-NULLing указателей выше, и смену эффективного
+	 * шрифта у владельцев удалённого шрифта (persistent-вариант:
+	 * font_revision++; pass-варианты сбрасывают эпоху). */
+	forma_widget_measure_cache_invalidate();
 	forma_font_variants_purge_font(window, font);
 	free(font->spans);
 	free(font->platform_spans);

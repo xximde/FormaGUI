@@ -16,7 +16,6 @@
 #define FORMA_SWITCH_DEFAULT_HEIGHT 22.0f
 #define FORMA_SWITCH_DEFAULT_RADIUS 11.0f
 #define FORMA_SWITCH_DEFAULT_THUMB_PADDING 3.0f
-#define FORMA_SWITCH_DISABLED_ALPHA 0.5f
 
 typedef struct {
 	FormaWidget widget;
@@ -50,12 +49,6 @@ typedef struct {
 static const FormaWidgetClass forma_switch_class;
 static FormaSwitch *forma_switch_from_widget(FormaWidget *widget) { return widget && widget->klass == &forma_switch_class ? (FormaSwitch *)widget : NULL; }
 static const FormaSwitch *forma_switch_from_widget_const(const FormaWidget *widget) { return widget && widget->klass == &forma_switch_class ? (const FormaSwitch *)widget : NULL; }
-
-static struct nk_color forma_switch_dim(struct nk_color color, bool disabled) {
-	if (!disabled) return color;
-	color.a = (nk_byte)((float)color.a * FORMA_SWITCH_DISABLED_ALPHA);
-	return color;
-}
 
 static void forma_switch_destroy(FormaWidget *widget) { free((FormaSwitch *)widget); }
 static FormaWidgetSize forma_switch_measure(FormaWidget *widget, void *context) {
@@ -140,28 +133,42 @@ static struct nk_color forma_switch_background(const FormaSwitch *toggle, bool h
 		if (active) color = toggle->active_background;
 		else if (hovered) color = toggle->hover_background;
 	}
-	return forma_switch_dim(forma_nuklear_color(color), toggle->disabled);
+	return forma_nuklear_disabled(forma_nuklear_color(color), toggle->disabled);
 }
 
 static void forma_switch_draw(const FormaSwitch *toggle, struct nk_context *nk, struct nk_rect bounds, bool hovered, bool active) {
 	if (bounds.w <= 0.0f || bounds.h <= 0.0f) return;
 	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	/* VQ-01: при h > w ползунок движется по вертикальной оси (ранее
+	 * thumb_size = h - 2*inset клампился к w, диапазон travel становился
+	 * отрицательным и оба состояния центрировали ползунок). Радиус и inset
+	 * клампятся к min(w, h); горизонтальный путь (w >= h) не изменён. */
+	bool vertical = bounds.h > bounds.w;
+	float side = vertical ? bounds.w : bounds.h;
 	float radius = toggle->widget.radius;
-	float max_radius = bounds.h * 0.5f;
+	float max_radius = side * 0.5f;
 	if (radius > max_radius) radius = max_radius;
 	nk_fill_rect(canvas, bounds, radius, forma_switch_background(toggle, hovered, active));
 	float inset = toggle->thumb_padding;
-	float max_inset = bounds.h * 0.5f;
+	float max_inset = side * 0.5f;
 	if (inset > max_inset) inset = max_inset;
-	float thumb_size = bounds.h - inset * 2.0f;
+	float thumb_size = side - inset * 2.0f;
 	if (thumb_size <= 0.0f) return;
-	if (thumb_size > bounds.w) thumb_size = bounds.w;
-	float min_x = bounds.x + inset;
-	float max_x = bounds.x + bounds.w - inset - thumb_size;
-	if (max_x < min_x) { min_x = bounds.x + (bounds.w - thumb_size) * 0.5f; max_x = min_x; }
-	float thumb_x = toggle->checked ? max_x : min_x;
-	struct nk_rect thumb = nk_rect(thumb_x, bounds.y + (bounds.h - thumb_size) * 0.5f, thumb_size, thumb_size);
-	nk_fill_circle(canvas, thumb, forma_switch_dim(forma_nuklear_color(toggle->thumb_color), toggle->disabled));
+	struct nk_rect thumb;
+	if (vertical) {
+		float min_y = bounds.y + inset;
+		float max_y = bounds.y + bounds.h - inset - thumb_size;
+		if (max_y < min_y) { min_y = bounds.y + (bounds.h - thumb_size) * 0.5f; max_y = min_y; }
+		float thumb_y = toggle->checked ? max_y : min_y;
+		thumb = nk_rect(bounds.x + (bounds.w - thumb_size) * 0.5f, thumb_y, thumb_size, thumb_size);
+	} else {
+		float min_x = bounds.x + inset;
+		float max_x = bounds.x + bounds.w - inset - thumb_size;
+		if (max_x < min_x) { min_x = bounds.x + (bounds.w - thumb_size) * 0.5f; max_x = min_x; }
+		float thumb_x = toggle->checked ? max_x : min_x;
+		thumb = nk_rect(thumb_x, bounds.y + (bounds.h - thumb_size) * 0.5f, thumb_size, thumb_size);
+	}
+	nk_fill_circle(canvas, thumb, forma_nuklear_disabled(forma_nuklear_color(toggle->thumb_color), toggle->disabled));
 }
 
 static FormaVisitResult forma_switch_enter(FormaWidget *widget, void *context) {

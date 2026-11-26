@@ -7,16 +7,26 @@
  *   1. every block handed out by a test allocator is placed flush against a
  *      PAGE_NOACCESS guard page (and preceded by one), so any read or write
  *      past the usable size raises a genuine access violation;
- *   2. a vectored exception handler attributes the fault to the owning block
- *      and exits with NKTC_EXIT_GUARD_FAULT;
+ *   2. a fault handler attributes the fault to the owning block and exits with
+ *      NKTC_EXIT_GUARD_FAULT (Windows: VEH; POSIX: SIGSEGV/SIGBUS handler);
  *   3. a per-owner block registry tracks ownership, live blocks and live bytes,
  *      which detects wrong-allocator frees (HIGH-3) and leaks (HIGH-4).
  */
 #ifndef NK_TEST_COMMON_H
 #define NK_TEST_COMMON_H
 
+#if defined(_WIN32)
+#define NKTC_PLATFORM_WINDOWS 1
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#elif defined(__unix__) || defined(__APPLE__)
+#define NKTC_PLATFORM_POSIX 1
+#include <sys/mman.h>
+#include <unistd.h>
+#include <signal.h>
+#else
+#error "nk_test_common: no fault-detection harness for this platform"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,16 +36,16 @@
 #include "nuklear.h"
 
 #define NKTC_EXIT_OK           0
-#define NKTC_EXIT_GUARD_FAULT  86   /* access violation caught by the VEH */
+#define NKTC_EXIT_GUARD_FAULT  86   /* access violation caught by the fault handler */
 
 #define NKTC_MAX_BLOCKS  16384
 #define NKTC_MAX_OWNERS  8
 
 struct nktc_block {
     void *region;
-    SIZE_T region_bytes;
+    size_t region_bytes;
     void *ptr;
-    SIZE_T size;
+    size_t size;
     int owner;
     int ordinal;
     int alive;
@@ -66,7 +76,7 @@ static int nktc_block_overflow;
 static struct nktc_owner nktc_owner_tbl[NKTC_MAX_OWNERS];
 static long nktc_wrong_owner_frees;
 static long nktc_foreign_frees;
-static SIZE_T nktc_page_size;
+static size_t nktc_page_size;
 
 static int
 nktc_index_of(void *ptr)
@@ -130,6 +140,7 @@ nktc_describe_addr(void *addr, char *out, size_t outsz)
         snprintf(out, outsz, "not related to any guarded block");
 }
 
+#if NKTC_PLATFORM_WINDOWS
 static LONG CALLBACK
 nktc_fault_handler(PEXCEPTION_POINTERS ep)
 {
@@ -182,15 +193,41 @@ nktc_fault_handler(PEXCEPTION_POINTERS ep)
     ExitProcess(NKTC_EXIT_GUARD_FAULT);
     return EXCEPTION_CONTINUE_SEARCH;
 }
+#else /* POSIX */
+static void
+nktc_fault_handler(int sig, siginfo_t *info, void *ucontext)
+{
+    char desc[256];
+    (void)ucontext;
+    /* Faulting IP extraction from ucontext_t is not portable across libc
+     * implementations; si_addr + the block registry are enough to attribute
+     * the violation. The process exits, so async-signal safety of the
+     * fprintf-based reporting matches the Windows VEH behaviour. */
+    if (!info) return;
+    nktc_describe_addr(info->si_addr, desc, sizeof(desc));
+    fprintf(stderr, "\n[NKTC][GUARD-FAULT] %s violation at address %p",
+        (sig == SIGBUS) ? "BUS" : "SEGFAULT", info->si_addr);
+    fprintf(stderr, "\n[NKTC][GUARD-FAULT] attribution: %s\n", desc);
+    fprintf(stderr, "[NKTC][RESULT] out-of-bounds memory access CONFIRMED by guard page\n");
+    fflush(stdout);
+    fflush(stderr);
+    _exit(NKTC_EXIT_GUARD_FAULT);
+}
+#endif
 
 static void
 nktc_init(const char *title)
 {
-    SYSTEM_INFO si;
     int i;
+#if NKTC_PLATFORM_WINDOWS
+    SYSTEM_INFO si;
     GetSystemInfo(&si);
     nktc_page_size = (SIZE_T)si.dwAllocationGranularity;
     if (nktc_page_size < 4096) nktc_page_size = 4096;
+#else
+    long ps = sysconf(_SC_PAGESIZE);
+    nktc_page_size = (ps > 0) ? (size_t)ps : 4096;
+#endif
     for (i = 0; i < NKTC_MAX_OWNERS; ++i) {
         memset(&nktc_owner_tbl[i], 0, sizeof(nktc_owner_tbl[i]));
         nktc_owner_tbl[i].id = i;
@@ -204,10 +241,26 @@ nktc_init(const char *title)
     /* keep output readable even when the process dies on a guard page */
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
+#if NKTC_PLATFORM_WINDOWS
     AddVectoredExceptionHandler(1, nktc_fault_handler);
+#else
+    {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_sigaction = nktc_fault_handler;
+        sa.sa_flags = SA_SIGINFO;
+        sigemptyset(&sa.sa_mask);
+        sigaction(SIGSEGV, &sa, NULL);
+        sigaction(SIGBUS, &sa, NULL);
+    }
+#endif
     printf("================================================================\n");
     printf("== %s\n", title);
+#if NKTC_PLATFORM_WINDOWS
     printf("== harness: page-guarded allocator + owner registry + VEH (no asan/ubsan in toolchain)\n");
+#else
+    printf("== harness: page-guarded allocator + owner registry + SIGSEGV (no asan/ubsan in toolchain)\n");
+#endif
     printf("================================================================\n");
     fflush(stdout);
 }
@@ -261,9 +314,8 @@ static void *
 nktc_guard_alloc(nk_handle user, void *old, nk_size size)
 {
     struct nktc_owner *o = (struct nktc_owner *)user.ptr;
-    SIZE_T page = nktc_page_size ? nktc_page_size : 4096;
-    SIZE_T data_pages, total;
-    DWORD protect;
+    size_t page = nktc_page_size ? nktc_page_size : 4096;
+    size_t data_pages, total;
     char *region, *use_end, *ptr;
 
     if (size == 0) size = 1;
@@ -289,11 +341,29 @@ nktc_guard_alloc(nk_handle user, void *old, nk_size size)
     }
     data_pages = (size + page - 1) / page;
     total = (data_pages + 2) * page;
-    region = (char *)VirtualAlloc(NULL, total, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    if (!region) return NULL;
-    VirtualProtect(region, page, PAGE_NOACCESS, &protect);
+#if NKTC_PLATFORM_WINDOWS
+    {
+        DWORD protect;
+        region = (char *)VirtualAlloc(NULL, total, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (!region) return NULL;
+        VirtualProtect(region, page, PAGE_NOACCESS, &protect);
+        use_end = region + total - page;
+        VirtualProtect(use_end, page, PAGE_NOACCESS, &protect);
+    }
+#else
+    region = (char *)mmap(NULL, total, PROT_READ | PROT_WRITE,
+        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (region == MAP_FAILED) return NULL;
+    if (mprotect(region, page, PROT_NONE) != 0) {
+        munmap(region, total);
+        return NULL;
+    }
     use_end = region + total - page;
-    VirtualProtect(use_end, page, PAGE_NOACCESS, &protect);
+    if (mprotect(use_end, page, PROT_NONE) != 0) {
+        munmap(region, total);
+        return NULL;
+    }
+#endif
     ptr = use_end - size;           /* usable block ends flush against the guard page */
     memset(ptr, 0, size);
 
@@ -346,7 +416,11 @@ nktc_guard_free(nk_handle user, void *ptr)
     nktc_owner_tbl[b->owner].live--;
     nktc_owner_tbl[b->owner].live_bytes -= (long)b->size;
     b->alive = 0;
+#if NKTC_PLATFORM_WINDOWS
     VirtualFree(b->region, 0, MEM_RELEASE);
+#else
+    munmap(b->region, b->region_bytes);
+#endif
 }
 
 static struct nk_allocator

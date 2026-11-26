@@ -44,52 +44,39 @@
 /* ---------- обёртки аллокатора ---------- */
 
 /*
- * Wrap-интерпозиция (--wrap=malloc/calloc/realloc/free из CMakeLists) и
- * ASan-интерцептор malloc несовместимы: рекурсия в pre-main завершается
- * stack overflow (0xC00000FD). Под санитайзером счётчик не ведётся —
- * детекцию утечек и UAF ведёт сам ASan, проверки баланса вырождаются
- * в no-op (0 == 0), сценарии инвариантов исполняются полностью.
+ * Счётчик аллокаций библиотеки ведётся shim-хуками forma_test_instrumented_
+ * oom (см. forma_alloc_shim.h): механика совместима с ASan-интерцептором
+ * (хуки вызывают реальный malloc, который штатно перехватывается), поэтому
+ * баланс проверяется и под санитайзером, в отличие от прежней линкерной
+ * --wrap-интерпозиции.
  */
-#if defined(__SANITIZE_ADDRESS__) || (defined(__has_feature) && __has_feature(address_sanitizer))
-#define FORMA_TEST_ALLOC_WRAP 0
-#else
-#define FORMA_TEST_ALLOC_WRAP 1
-#endif
-
-#if FORMA_TEST_ALLOC_WRAP
-void *__real_malloc(size_t size);
-void *__real_calloc(size_t nmemb, size_t size);
-void *__real_realloc(void *ptr, size_t size);
-void __real_free(void *ptr);
+#include "forma_alloc_hooks.h"
 
 static long g_live;
 
-void *__wrap_malloc(size_t size) {
-	void *ptr = __real_malloc(size);
+void *forma_test_malloc(size_t size) {
+	void *ptr = malloc(size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *__wrap_calloc(size_t nmemb, size_t size) {
-	void *ptr = __real_calloc(nmemb, size);
+void *forma_test_calloc(size_t nmemb, size_t size) {
+	void *ptr = calloc(nmemb, size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *__wrap_realloc(void *ptr, size_t size) {
+void *forma_test_realloc(void *ptr, size_t size) {
 	if (ptr) g_live--;
-	void *out = __real_realloc(ptr, size);
+	void *out = realloc(ptr, size);
 	if (out) g_live++;
 	return out;
 }
 
-void __wrap_free(void *ptr) {
+void forma_test_free(void *ptr) {
 	if (ptr) g_live--;
-	__real_free(ptr);
+	free(ptr);
 }
-#else
-static long g_live;
-#endif
 
 /* ---------- инъекция событий ---------- */
 

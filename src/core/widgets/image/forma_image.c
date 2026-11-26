@@ -17,6 +17,7 @@
 #include "platform/platform.h"
 
 #include "core/forma_internal.h"
+#include "core/diag/forma_diag_internal.h"
 
 #define FORMA_IMAGE_DEFAULT_TINT forma_rgba(255, 255, 255, 255)
 
@@ -354,7 +355,13 @@ FormaWidget *forma_image_create(FormaWindow *window, const FormaImageConfig *con
 
 	if (!forma_optional_size_valid(initial.width) || !forma_optional_size_valid(initial.height)) return NULL;
 	if (!forma_image_fit_valid(initial.fit) || !forma_image_horizontal_alignment_valid(initial.horizontal_alignment) || !forma_image_vertical_alignment_valid(initial.vertical_alignment)) return NULL;
-	if (!forma_image_region_valid(initial.region)) return NULL;
+	if (!forma_image_region_valid(initial.region)) {
+		/* AL-15: region вне 0..1 отклонялся тихим NULL — разработка
+		 * вслепую. Канал диагностики сообщает о входе (INVALID_ARG). */
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_TREE,
+			FORMA_DIAG_REASON_INVALID_ARG, 0, (uint32_t)FORMA_DIAG_CAUSE_INVALID_ARGS);
+		return NULL;
+	}
 	if (initial.source && initial.source->window != window) return NULL;
 
 	FormaConstraints constraints = {
@@ -399,7 +406,11 @@ bool forma_image_set(FormaWidget *widget, const FormaImageConfig *config) {
 
 	if (!forma_optional_size_valid(config->width) || !forma_optional_size_valid(config->height)) return false;
 	if (!forma_image_fit_valid(config->fit) || !forma_image_horizontal_alignment_valid(config->horizontal_alignment) || !forma_image_vertical_alignment_valid(config->vertical_alignment)) return false;
-	if (!forma_image_region_valid(config->region)) return false;
+	if (!forma_image_region_valid(config->region)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_TREE,
+			FORMA_DIAG_REASON_INVALID_ARG, forma_object_id(&widget->object), (uint32_t)FORMA_DIAG_CAUSE_INVALID_ARGS);
+		return false;
+	}
 	if (config->source && !forma_image_source_valid(widget, config->source)) return false;
 
 	FormaConstraints constraints = {
@@ -439,7 +450,7 @@ bool forma_image_set(FormaWidget *widget, const FormaImageConfig *config) {
 	image_widget->tint = tint;
 	forma_widget_constraints_apply(widget, &constraints);
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 
@@ -471,6 +482,6 @@ bool forma_image_clear_source(FormaWidget *widget) {
 	FormaImageWidget *image_widget = forma_image_from_widget(widget);
 	if (!image_widget) return false;
 	image_widget->source = NULL;
-	forma_widget_measure_cache_invalidate();
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
