@@ -35,7 +35,8 @@
 static SDL_Window *make_window(const char *title, int w, int h,
                                SDL_GLContext *out_ctx) {
     SDL_Window *win = SDL_CreateWindow(title, w, h,
-                                       SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+                                       SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
+                                       SDL_WINDOW_HIDDEN);
     if (!win) {
         fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         exit(1);

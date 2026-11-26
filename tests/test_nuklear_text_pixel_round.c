@@ -135,21 +135,22 @@ int main(void) {
 	stub_font.userdata.ptr = 0;
 
 	/* 1) pixel_round = 0: прежнее поведение, фракционные начала без привязки.
-	 * nk_command_text хранит x/y как short (10.3 -> 10, 20.6 -> 20),
-	 * остаток дробности дают offset/xadvance метрики шрифта. */
+	 * 2.0.0: nk_command_text хранит x/y как float, фракционная часть rect
+	 * сохраняется (10.3 остаётся 10.3); остаток дробности дают
+	 * offset/xadvance метрики шрифта. */
 	rc = convert_frame(0.0f, &v, &count);
 	if (rc) return rc;
 	/* квад 0 - фон панели (вынос 0.5px при AA off), якорь порядка команд */
 	if (!near_eq(v[0].position[0], -0.5f) || !near_eq(v[0].position[1], -0.5f)) return 19;
-	/* глиф A: rect.x 10 + offset 0.37 = 10.37; rect.y 20 + 0.62 = 20.62 */
-	if (!near_eq(v[4].position[0], 10.37f) || !near_eq(v[4].position[1], 20.62f)) return 16;
-	/* глиф B: pen 10 + xadvance 8.4 = 18.4 + offset 0.37 = 18.77 */
-	if (!near_eq(v[8].position[0], 18.77f) || !near_eq(v[8].position[1], 20.62f)) return 17;
+	/* глиф A: rect.x 10.3 + offset 0.37 = 10.67; rect.y 20.6 + 0.62 = 21.22 */
+	if (!near_eq(v[4].position[0], 10.67f) || !near_eq(v[4].position[1], 21.22f)) return 16;
+	/* глиф B: pen 10.3 + xadvance 8.4 = 18.7 + offset 0.37 = 19.07 */
+	if (!near_eq(v[8].position[0], 19.07f) || !near_eq(v[8].position[1], 21.22f)) return 17;
 
 	/* 2) pixel_round = 1: начала квадов на целой сетке, размеры без изменений. */
 	rc = convert_frame(1.0f, &v, &count);
 	if (rc) return rc;
-	if (!near_eq(v[4].position[0], 10.0f) || !near_eq(v[4].position[1], 21.0f)) return 20;
+	if (!near_eq(v[4].position[0], 11.0f) || !near_eq(v[4].position[1], 21.0f)) return 20;
 	if (!near_eq(v[8].position[0], 19.0f) || !near_eq(v[8].position[1], 21.0f)) return 21;
 	for (q = 4; q < 12; q += 4) {
 		const struct test_vertex *tl = &v[q + 0];
@@ -170,9 +171,9 @@ int main(void) {
 	/* 3) pixel_round = 0.5: сетка полупикселей (нестандартный DPI-квант). */
 	rc = convert_frame(0.5f, &v, &count);
 	if (rc) return rc;
-	/* 10.37 -> 10.5; 20.62 -> 20.5; 18.77 -> 19.0 */
-	if (!near_eq(v[4].position[0], 10.5f) || !near_eq(v[4].position[1], 20.5f)) return 30;
-	if (!near_eq(v[8].position[0], 19.0f) || !near_eq(v[8].position[1], 20.5f)) return 31;
+	/* 10.67 -> 10.5; 21.22 -> 21.0; 19.07 -> 19.0 */
+	if (!near_eq(v[4].position[0], 10.5f) || !near_eq(v[4].position[1], 21.0f)) return 30;
+	if (!near_eq(v[8].position[0], 19.0f) || !near_eq(v[8].position[1], 21.0f)) return 31;
 
 	printf("test_nuklear_text_pixel_round: PASS\n");
 	return 0;

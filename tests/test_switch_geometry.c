@@ -76,10 +76,10 @@ static ThumbCircle collect_thumb(struct nk_context *nk) {
 	nk_foreach(cmd, nk) {
 		if (cmd->type != NK_COMMAND_CIRCLE_FILLED) continue;
 		const struct nk_command_circle_filled *c = (const struct nk_command_circle_filled *)cmd;
-		t.x = (float)c->x;
-		t.y = (float)c->y;
-		t.w = (float)c->w;
-		t.h = (float)c->h;
+		t.x = c->x;
+		t.y = c->y;
+		t.w = c->w;
+		t.h = c->h;
 		t.count++;
 	}
 	return t;

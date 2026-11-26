@@ -575,6 +575,11 @@ bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
         return false;
     }
 
+    /* widgets_hover needs real mouse over a visible window; every other
+     * scene runs hidden (no focus steal, no cursor parking). */
+    if (!g_vqlab_visible && strcmp(scene, "widgets_hover") != 0)
+        vqlab_hide_lab_windows();
+
     bool ok;
     if (strcmp(scene, "widgets_grid") == 0) ok = scene_widgets_grid(window, &env);
     else if (strcmp(scene, "widgets_disabled") == 0) ok = scene_widgets_disabled(window, &env);

@@ -94,7 +94,7 @@ static void cb_destroy_begin(void *ud) {
 
 static SDL_Window *make_window(SDL_GLContext *out_ctx) {
     SDL_Window *win = SDL_CreateWindow("standalone-contract", 320, 240,
-                                       SDL_WINDOW_OPENGL);
+                                       SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
     if (!win) {
         fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         exit(1);

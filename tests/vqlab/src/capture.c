@@ -13,6 +13,18 @@
 #include <SDL3/SDL.h>
 
 #include "capture.h"
+#include "vqlab.h"
+
+int g_vqlab_visible = 0;
+
+void vqlab_hide_lab_windows(void) {
+    int count = 0;
+    SDL_Window **wins = SDL_GetWindows(&count);
+    for (int i = 0; i < count; i++) {
+        const char *t = SDL_GetWindowTitle(wins[i]);
+        if (t && strncmp(t, "vqlab-", 6) == 0) SDL_HideWindow(wins[i]);
+    }
+}
 
 /* 32bpp top-down BMP via explicit little-endian byte packing (portable:
  * no Win32 ABI structs on non-Windows hosts). */
@@ -131,6 +143,9 @@ bool vqlab_write_bmp_mem(const char *path, const unsigned char *pix,
 }
 
 void vqlab_park_cursor(void) {
+    /* Hidden regime: the lab receives no real mouse input, parking only
+     * disturbs the user's cursor for nothing. */
+    if (!g_vqlab_visible) return;
 #ifdef _WIN32
     SetCursorPos(0, 0);
 #else

@@ -15,11 +15,23 @@ typedef struct {
     int frames;
 } VqlabArgs;
 
+/* Hidden-window regime (default): lab windows never take foreground focus
+ * and the cursor is not moved. VQLAB_VISIBLE=1 restores the visible regime
+ * (widgets_hover and visible-vs-hidden validation runs need it). */
+extern int g_vqlab_visible;
+
+/* Hides every lab-owned SDL window (title prefix "vqlab-"). Call right
+ * after forma_window_create: the production create path is always visible,
+ * so the flash is one create-moment frame. */
+void vqlab_hide_lab_windows(void);
+
 /* FormaGUI public-API widget scenes (static BMP goldens, layout probes). */
 bool vqlab_scene_forma(const char *scene, const VqlabArgs *args);
-/* Raw Nuklear primitive scenes through the production nk_sdl3 backend. */
+/* Raw Nuklear primitive scenes through the production nk_sdl3 backend.
+ * width/height are logical scene units; cap_w/cap_h are the device-pixel
+ * window/capture size (logical * synthetic ui_scale). */
 bool vqlab_scene_raw(const char *scene, void *sdl_window, const VqlabArgs *args,
-                     int width, int height);
+                     int width, int height, int cap_w, int cap_h);
 /* Dynamic / temporal scenes: per-frame hash manifests. */
 bool vqlab_scene_dyn(const char *scene, const VqlabArgs *args);
 /* Performance scenes: CPU percentiles, RAM/VRAM, allocation counters. */

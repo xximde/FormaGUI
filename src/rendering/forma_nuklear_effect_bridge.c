@@ -102,16 +102,13 @@ bool forma_effect_marker_gauss(struct nk_context *nk, struct nk_rect bounds, flo
     struct forma_effect_marker *marker = &chunk->items[chunk->used++];
     marker->bounds = bounds;
     marker->blur_radius = blur_radius;
-    /* Nuklear stores rectangle rounding as an unsigned-short and clamps it to
-     * the smaller rectangle dimension in nk_draw_list_path_rect_to(). The
-     * dimension clamp must run in float before narrowing: converting a float
-     * outside [0, 65535] to unsigned short is undefined behavior, and the
-     * corner radius is only validated as finite and non-negative. */
+    /* Командный буфер хранит rounding как float (2.0.0), поэтому narrowing в
+     * ushort-домен больше не нужен. Кламп к меньшей стороне прямоугольника
+     * остаётся: шейдер Gaussian использует тот же контракт, что и
+     * nk_draw_list_path_rect_to(). */
     marker->corner_radius = corner_radius > 0.0f ? corner_radius : 0.0f;
     float max_corner_radius = bounds.w < bounds.h ? bounds.w : bounds.h;
     if (marker->corner_radius > max_corner_radius) marker->corner_radius = max_corner_radius;
-    if (marker->corner_radius > 65535.0f) marker->corner_radius = 65535.0f;
-    marker->corner_radius = (float)(unsigned short)marker->corner_radius;
     forma_effect_index[forma_effect_index_count++] = marker;
     forma_effect_index_sorted = false;
 

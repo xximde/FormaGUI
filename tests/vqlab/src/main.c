@@ -65,12 +65,27 @@ static void vqlab_scene_size(const char *scene, int *width, int *height) {
     }
 }
 
+/* Synthetic HiDPI (spec section 7): FORMA_UI_SCALE overrides the display
+ * scale the same way it does in forma_platform; raw scenes get a window
+ * scaled up in device pixels so logical scene coordinates stay unchanged. */
+static float vqlab_env_ui_scale(void) {
+    const char *raw = SDL_getenv("FORMA_UI_SCALE");
+    if (!raw || !*raw) return 1.0f;
+    float v = (float)SDL_atof(raw);
+    return (v > 0.0f && v < 64.0f) ? v : 1.0f;
+}
+
 int main(int argc, char **argv) {
     VqlabArgs args;
     if (!vqlab_parse_args(argc, argv, &args)) {
         fprintf(stderr, "usage: forma_vqlab --scene NAME [--out FILE]"
                         " [--font-dir DIR] [--image PATH] [--frames N]\n");
         return 2;
+    }
+
+    {
+        const char *vis = SDL_getenv("VQLAB_VISIBLE");
+        g_vqlab_visible = (vis && *vis && *vis != '0');
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -91,7 +106,10 @@ int main(int argc, char **argv) {
     bool ok;
     if (vqlab_scene_is_raw(args.scene)) {
         int width, height;
+        float ui_scale = vqlab_env_ui_scale();
         vqlab_scene_size(args.scene, &width, &height);
+        int cap_w = (int)(width * ui_scale + 0.5f);
+        int cap_h = (int)(height * ui_scale + 0.5f);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
@@ -100,14 +118,15 @@ int main(int argc, char **argv) {
         SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
-        SDL_Window *window = SDL_CreateWindow("vqlab-raw", width, height,
-                                              SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+        SDL_Window *window = SDL_CreateWindow("vqlab-raw", cap_w, cap_h,
+                                              SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
+                                              (g_vqlab_visible ? 0 : SDL_WINDOW_HIDDEN));
         if (!window) {
             fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
             SDL_Quit();
             return 1;
         }
-        ok = vqlab_scene_raw(args.scene, window, &args, width, height);
+        ok = vqlab_scene_raw(args.scene, window, &args, width, height, cap_w, cap_h);
         SDL_DestroyWindow(window);
     } else if (strncmp(args.scene, "dyn_", 4) == 0) {
         ok = vqlab_scene_dyn(args.scene, &args);

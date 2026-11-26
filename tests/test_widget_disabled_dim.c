@@ -65,7 +65,7 @@ static int check_dim_rect(struct nk_context *nk, const char *tag, float w, float
 	nk_foreach(cmd, nk) {
 		if (cmd->type != NK_COMMAND_RECT_FILLED) continue;
 		const struct nk_command_rect_filled *r = (const struct nk_command_rect_filled *)cmd;
-		if (fabsf((float)r->w - w) > EPS || fabsf((float)r->h - h) > EPS) continue;
+		if (fabsf(r->w - w) > EPS || fabsf(r->h - h) > EPS) continue;
 		found++;
 		/* RGB x 0.5: 100 -> 50. */
 		if (r->color.r != 50 || r->color.g != 50 || r->color.b != 50) {

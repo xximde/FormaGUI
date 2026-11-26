@@ -764,8 +764,8 @@ NK_INTERN void nk_sdl3_key_track_reset(void) {
 /* Сбрасывает удерживаемые Nuklear input states при потере фокуса. */
 NK_INTERN void nk_sdl3_release_input(struct nk_context *ctx) {
     int i;
-    int x = (int)ctx->input.mouse.pos.x;
-    int y = (int)ctx->input.mouse.pos.y;
+    const float x = ctx->input.mouse.pos.x;
+    const float y = ctx->input.mouse.pos.y;
 
     for (i = 0; i < NK_KEY_MAX; i++) nk_input_key(ctx, (enum nk_keys)i, 0);
     for (i = 0; i < NK_BUTTON_MAX; i++) nk_input_button(ctx, (enum nk_buttons)i, x, y, 0);
@@ -978,8 +978,8 @@ NK_API int nk_sdl3_handle_event(SDL_Event *evt) {
         case SDL_EVENT_MOUSE_BUTTON_UP:
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             int down = evt->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-            const int x = (int)(evt->button.x / sdl.ui_scale);
-            const int y = (int)(evt->button.y / sdl.ui_scale);
+            const float x = evt->button.x / sdl.ui_scale;
+            const float y = evt->button.y / sdl.ui_scale;
 
             switch (evt->button.button) {
                 case SDL_BUTTON_LEFT:
@@ -996,9 +996,9 @@ NK_API int nk_sdl3_handle_event(SDL_Event *evt) {
             if (ctx->input.mouse.grabbed) {
                 float x = ctx->input.mouse.prev.x + evt->motion.xrel / sdl.ui_scale;
                 float y = ctx->input.mouse.prev.y + evt->motion.yrel / sdl.ui_scale;
-                nk_input_motion(ctx, (int)x, (int)y);
+                nk_input_motion(ctx, x, y);
             } else {
-                nk_input_motion(ctx, (int)(evt->motion.x / sdl.ui_scale), (int)(evt->motion.y / sdl.ui_scale));
+                nk_input_motion(ctx, evt->motion.x / sdl.ui_scale, evt->motion.y / sdl.ui_scale);
             }
             return 1;
 

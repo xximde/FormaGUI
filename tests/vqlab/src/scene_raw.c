@@ -22,16 +22,19 @@ typedef struct {
     const char *out;
     const char *font_dir;
     int width, height;
+    int cap_w, cap_h;
 } RawEnv;
 
 static bool raw_setup(RawEnv *env, SDL_Window *window, const VqlabArgs *args,
-                      int width, int height) {
+                      int width, int height, int cap_w, int cap_h) {
     memset(env, 0, sizeof(*env));
     env->window = window;
     env->out = args->out;
     env->font_dir = args->font_dir;
     env->width = width;
     env->height = height;
+    env->cap_w = cap_w;
+    env->cap_h = cap_h;
 
     SDL_GLContext gl = SDL_GL_CreateContext(window);
     if (!gl) {
@@ -48,6 +51,17 @@ static bool raw_setup(RawEnv *env, SDL_Window *window, const VqlabArgs *args,
     if (!env->ctx) {
         fprintf(stderr, "nk_sdl3_init failed\n");
         return false;
+    }
+    /* Synthetic scale (FORMA_UI_SCALE): the backend defaults to 1.0 and the
+     * production wrapper is bypassed here, so apply the override directly.
+     * The window is cap = logical * scale device pixels; events, rendering
+     * and the scale transform then follow the production HiDPI pipeline. */
+    {
+        const char *raw = SDL_getenv("FORMA_UI_SCALE");
+        if (raw && *raw) {
+            float s = (float)SDL_atof(raw);
+            if (s > 0.0f && s < 64.0f) nk_sdl3_set_ui_scale(s);
+        }
     }
     /* nk_begin asserts a style font even for pure primitive scenes; bake
      * 1:1 into physical pixels, matching the FormaGUI default. */
@@ -230,6 +244,133 @@ static void scene_text_raw(RawEnv *env) {
                  font, nk_rgba(0, 0, 0, 0), nk_rgb(235, 238, 245));
 }
 
+/* §7: adjacent-fill grid with fractional boundaries. Every boundary lands on
+ * x.25/x.5/x.75 so a pre-2.0.0 short-truncated pipeline leaves either a
+ * background-colored gap or a doubled column along the seams. */
+static void scene_fractional_grid(RawEnv *env) {
+    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    /* Column strip: widths 33.25/33.5/33.25 → boundaries at 30.25, 63.5, 97,
+     * 130.25 ... all fractional. Same hue family so ±1px seams are visible. */
+    float x = 30.25f;
+    for (int i = 0; i < 8; i++) {
+        float w = (i % 2 == 0) ? 33.25f : 33.5f;
+        nk_fill_rect(cb, nk_rect(x, 30, w, 120), 0,
+                     nk_rgb((nk_byte)(210 - i * 14), 90, (nk_byte)(110 + i * 12)));
+        x += w;
+    }
+    /* Row strip stacked directly on the columns' bottom edge (y = 150). */
+    float y = 150.0f;
+    for (int i = 0; i < 8; i++) {
+        float h = (i % 2 == 0) ? 24.5f : 24.75f;
+        nk_fill_rect(cb, nk_rect(30.25f, y, 261.25f, h), 0,
+                     nk_rgb(90, (nk_byte)(180 - i * 12), (nk_byte)(70 + i * 10)));
+        y += h;
+    }
+    /* Checkerboard: fractional cells sharing every edge, mixed dark/light. */
+    for (int r = 0; r < 6; r++) {
+        for (int c = 0; c < 10; c++) {
+            float cx = 320.25f + c * 39.5f;
+            float cy = 30.5f + r * 39.5f;
+            nk_byte v = (nk_byte)(((r + c) % 2 == 0) ? 205 : 55);
+            nk_fill_rect(cb, nk_rect(cx, cy, 39.5f, 39.5f), 0, nk_rgb(v, v, v));
+        }
+    }
+    /* Hairline separators: 1px stroke rows between fractional fills. */
+    for (int i = 0; i < 6; i++) {
+        float ly = 280.5f + i * 30.25f;
+        nk_fill_rect(cb, nk_rect(30.25f, ly, 120.75f, 29.75f), 0,
+                     nk_rgb(60, 90, 130));
+        nk_stroke_line(cb, 160.0f, ly + 0.0f, 480.5f, ly + 0.0f, 1.0f,
+                       nk_rgb(220, 225, 235));
+    }
+}
+
+/* §7: thin-stroke matrix — 1 / 1.5 / 2 / 3 logical px at integer and
+ * half-pixel positions, horizontal, vertical and shallow-diagonal. */
+static void scene_thin_lines(RawEnv *env) {
+    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    const float th[] = {1.0f, 1.5f, 2.0f, 3.0f};
+    for (int i = 0; i < 4; i++) {
+        float y0 = 40.0f + (float)i * 44.0f;
+        /* Integer boundary, half boundary, fractional boundary. */
+        nk_stroke_line(cb, 30.0f, y0, 290.0f, y0, th[i], nk_rgb(235, 238, 245));
+        nk_stroke_line(cb, 30.0f, y0 + 0.5f, 290.0f, y0 + 0.5f, th[i],
+                       nk_rgb(235, 238, 245));
+        nk_stroke_line(cb, 30.0f, y0 + 0.25f, 290.0f, y0 + 0.25f, th[i],
+                       nk_rgb(235, 238, 245));
+        /* Vertical counterparts. */
+        float x0 = 320.0f + (float)i * 44.0f;
+        nk_stroke_line(cb, x0, 30.0f, x0, 220.0f, th[i], nk_rgb(90, 190, 130));
+        nk_stroke_line(cb, x0 + 0.5f, 30.0f, x0 + 0.5f, 220.0f, th[i],
+                       nk_rgb(90, 190, 130));
+        nk_stroke_line(cb, x0 + 0.25f, 30.0f, x0 + 0.25f, 220.0f, th[i],
+                       nk_rgb(90, 190, 130));
+        /* Shallow diagonal (slope ~1/8): AA coverage balance. */
+        nk_stroke_line(cb, 520.0f, 40.0f + (float)i * 60.0f,
+                       940.0f, 92.0f + (float)i * 60.0f, th[i],
+                       nk_rgb(230, 150, 60));
+        /* Rect outlines at the same thicknesses for corner join quality. */
+        nk_stroke_rect(cb, nk_rect(520.25f + (float)i * 110.0f, 300.5f, 100.75f, 80.25f),
+                       0, th[i], nk_rgb(200, 80, 160));
+    }
+    /* 1px grid mesh on half-pixel crossings: dot-vs-line artifact probe. */
+    for (int i = 0; i < 12; i++) {
+        float p = 320.5f + (float)i * 10.5f;
+        nk_stroke_line(cb, p, 250.0f, p, 370.0f, 1.0f, nk_rgb(120, 126, 140));
+    }
+    for (int i = 0; i < 12; i++) {
+        float p = 250.5f + (float)i * 10.5f;
+        nk_stroke_line(cb, 320.0f, p, 550.0f, p, 1.0f, nk_rgb(120, 126, 140));
+    }
+}
+
+/* §7: nested scissor clipping at fractional coordinates. The fork has no
+ * pop_scissor: narrower clips are restored by re-pushing the wider rect. */
+static void scene_nested_clip(RawEnv *env) {
+    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    struct nk_rect full = nk_rect(0.0f, 0.0f, (float)env->width, (float)env->height);
+    /* Level 1: outer fractional panel. */
+    struct nk_rect outer = nk_rect(60.25f, 40.5f, 300.75f, 220.25f);
+    nk_push_scissor(cb, outer);
+    nk_fill_rect(cb, nk_rect(30.0f, 20.0f, 380.0f, 260.0f), 0, nk_rgb(70, 90, 140));
+    /* Diagonal stripe crossing the clip edge. */
+    for (int i = 0; i < 6; i++) {
+        nk_stroke_line(cb, 40.0f + (float)i * 60.0f, 260.0f,
+                       160.0f + (float)i * 60.0f, 20.0f, 3.0f,
+                       nk_rgb(230, 170, 70));
+    }
+    /* Level 2: inner fractional region cutting the same content. */
+    struct nk_rect inner = nk_rect(140.5f, 90.25f, 160.5f, 120.75f);
+    nk_push_scissor(cb, inner);
+    nk_fill_rect(cb, nk_rect(30.0f, 20.0f, 380.0f, 260.0f), 0, nk_rgb(190, 80, 90));
+    for (int i = 0; i < 6; i++) {
+        nk_stroke_line(cb, 40.0f + (float)i * 60.0f, 260.0f,
+                       160.0f + (float)i * 60.0f, 20.0f, 3.0f,
+                       nk_rgb(240, 230, 130));
+    }
+    /* Back to level 1, then to the full canvas. */
+    nk_push_scissor(cb, outer);
+    nk_stroke_rect(cb, nk_rect(70.5f, 50.25f, 280.25f, 200.5f), 8, 1.5f,
+                   nk_rgb(90, 190, 130));
+    nk_push_scissor(cb, full);
+    /* Restored full canvas: reference copy at integer offset for comparison. */
+    for (int i = 0; i < 6; i++) {
+        nk_stroke_line(cb, 400.0f + (float)i * 60.0f, 260.0f,
+                       520.0f + (float)i * 60.0f, 20.0f, 3.0f,
+                       nk_rgb(230, 170, 70));
+    }
+    /* Deep nesting: 4 levels, each inset by a fractional amount. */
+    float ix = 600.25f, iy = 40.5f, iw = 340.5f, ih = 220.75f;
+    for (int lvl = 0; lvl < 4; lvl++) {
+        nk_push_scissor(cb, nk_rect(ix, iy, iw, ih));
+        nk_fill_rect(cb, nk_rect(560.0f, 20.0f, 420.0f, 260.0f), 0,
+                     nk_rgb((nk_byte)(60 + lvl * 30), (nk_byte)(140 + lvl * 20),
+                            (nk_byte)(120 + lvl * 25)));
+        ix += 12.25f; iy += 14.5f; iw -= 24.75f; ih -= 28.25f;
+    }
+    nk_push_scissor(cb, full);
+}
+
 /* Dumps per-glyph metrics to CSV for offline analysis: advance rounding
  * patterns, quad width quirks, UV insets.
  * nk_font_glyph is defined inside NK_IMPLEMENTATION (invisible to consumers);
@@ -282,9 +423,9 @@ static void scene_metrics_dump(RawEnv *env, const char *out) {
 }
 
 bool vqlab_scene_raw(const char *scene, void *sdl_window, const VqlabArgs *args,
-                     int width, int height) {
+                     int width, int height, int cap_w, int cap_h) {
     RawEnv env;
-    if (!raw_setup(&env, sdl_window, args, width, height)) return false;
+    if (!raw_setup(&env, sdl_window, args, width, height, cap_w, cap_h)) return false;
 
     bool need_font = strncmp(scene, "raw_text", 8) == 0 ||
                      strncmp(scene, "raw_metrics", 11) == 0;
@@ -300,6 +441,9 @@ bool vqlab_scene_raw(const char *scene, void *sdl_window, const VqlabArgs *args,
     else if (strcmp(scene, "raw_rounded") == 0) scene_rounded(&env);
     else if (strcmp(scene, "raw_circles") == 0) scene_circles(&env);
     else if (strcmp(scene, "raw_curves") == 0) scene_curves(&env);
+    else if (strcmp(scene, "raw_thin_lines") == 0) scene_thin_lines(&env);
+    else if (strcmp(scene, "raw_fractional_grid") == 0) scene_fractional_grid(&env);
+    else if (strcmp(scene, "raw_nested_clip") == 0) scene_nested_clip(&env);
     else if (strcmp(scene, "raw_text") == 0) scene_text_raw(&env);
     else if (strcmp(scene, "raw_metrics") == 0) scene_metrics_dump(&env, args->out);
     else {
@@ -313,7 +457,7 @@ bool vqlab_scene_raw(const char *scene, void *sdl_window, const VqlabArgs *args,
     if (strcmp(scene, "raw_metrics") == 0) {
         ok = true; /* CSV written by the scene itself */
     } else {
-        ok = vqlab_capture_gl_backbuffer(args->out, env.width, env.height);
+        ok = vqlab_capture_gl_backbuffer(args->out, env.cap_w, env.cap_h);
         SDL_GL_SwapWindow(sdl_window);
     }
     nk_sdl3_shutdown();

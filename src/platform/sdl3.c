@@ -144,8 +144,23 @@ static bool forma_platform_make_context_current(FormaPlatformWindow *window) {
 	return SDL_GL_MakeCurrent(window->handle, window->context);
 }
 
+/*
+ * §7: синтетическое масштабирование для лабораторных прогонов. FORMA_UI_SCALE
+ * переопределяет display_scale от SDL (реальный DPI доступен без неё) и
+ * действует на оба потребителя: ui_scale окна и растеризационный масштаб
+ * атласа. Неконечное/неположительное значение игнорируется.
+ */
+static float forma_platform_env_scale_override(void) {
+	const char *raw = SDL_getenv("FORMA_UI_SCALE");
+	float value;
+	if (!raw || !*raw) return 0.0f;
+	value = (float)SDL_atof(raw);
+	return (isfinite(value) && value > 0.0f) ? value : 0.0f;
+}
+
 static float forma_platform_get_ui_scale(SDL_Window *handle) {
-	float display_scale = SDL_GetWindowDisplayScale(handle);
+	float display_scale = forma_platform_env_scale_override();
+	if (display_scale <= 0.0f) display_scale = SDL_GetWindowDisplayScale(handle);
 	float pixel_density = SDL_GetWindowPixelDensity(handle);
 
 	if (!isfinite(display_scale) || !isfinite(pixel_density) || display_scale <= 0.0f || pixel_density <= 0.0f) return 1.0f;
@@ -156,7 +171,8 @@ static float forma_platform_get_ui_scale(SDL_Window *handle) {
 
 static float forma_platform_font_raster_scale(SDL_Window *handle) {
 	float density = SDL_GetWindowPixelDensity(handle);
-	float display_scale = SDL_GetWindowDisplayScale(handle);
+	float display_scale = forma_platform_env_scale_override();
+	if (display_scale <= 0.0f) display_scale = SDL_GetWindowDisplayScale(handle);
 	if (!isfinite(density) || density <= 0.0f || !isfinite(display_scale) || display_scale <= 0.0f) return 1.0f;
 	return display_scale;
 }
@@ -364,6 +380,15 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 
 	SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 	if (config->resizable) flags |= SDL_WINDOW_RESIZABLE;
+	/* Тестовая ручка (2.0.0): FORMA_WINDOW_HIDDEN=1 создаёт окно сразу
+	 * скрытым — GUI-батареи не всплывают и не крадут фокус. Рендер и
+	 * GL-захват в скрытом окне бит-в-бит совпадают с видимым
+	 * (валидация vqlab 2026-11-26). */
+	{
+		const char *hidden_raw = SDL_getenv("FORMA_WINDOW_HIDDEN");
+		if (hidden_raw && *hidden_raw && *hidden_raw != '0')
+			flags |= SDL_WINDOW_HIDDEN;
+	}
 
 	if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) ||
 		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) ||

@@ -1,9 +1,11 @@
 /* 0.9.0-A numeric safety: Nuklear fork command domain, no FormaGUI API.
  *
- * 1. Rounding saturation: nk_fill_rect/nk_stroke_rect store rounding as
- *    unsigned short. Style values are only validated as finite/non-negative,
- *    so the fork saturates to [0, 65535] before narrowing. Verify the exact
- *    stored values for 1e9, NaN, -5, 65535.5 and 4.
+ * 1. Rounding/thickness domain (2.0.0 float command format): geometry fields
+ *    are float, so no saturation to [0, 65535] exists anymore. The fork still
+ *    validates style values only as finite/non-negative, so the push layer
+ *    clamps negative rounding to 0 (NaN fails both comparisons and stores 0)
+ *    and passes large values through unchanged. Verify the exact stored
+ *    values for 1e9, NaN, -5, 65535.5, 4 and thickness 70000.
  *
  * 2. G02 32-bit vertex index domain: a dense scene beyond the old 65535
  *    (nk_ushort) ceiling converts completely - no drops, no wrapped indices.
@@ -41,7 +43,7 @@ static float dummy_font_width(nk_handle handle, float height, const char *text, 
 
 static struct nk_user_font dummy_font;
 
-static int test_rounding_saturation(void) {
+static int test_rounding_domain(void) {
 	if (!nk_begin(&ctx, "rounding", nk_rect(0, 0, 400, 300), 0)) return 10;
 
 	struct nk_command_buffer *canvas = nk_window_get_canvas(&ctx);
@@ -52,14 +54,14 @@ static int test_rounding_saturation(void) {
 	nk_fill_rect(canvas, nk_rect(10, 130, 100, 50), -5.0f, white);
 	nk_fill_rect(canvas, nk_rect(10, 190, 100, 50), 65535.5f, white);
 	nk_fill_rect(canvas, nk_rect(10, 250, 100, 40), 4.0f, white);
-	nk_stroke_rect(canvas, nk_rect(120, 10, 100, 50), 70000.0f, 1.0f, white);
+	nk_stroke_rect(canvas, nk_rect(120, 10, 100, 50), 70000.0f, 70000.0f, white);
 
-	const unsigned short expected[] = {65535, 0, 0, 65535, 4, 65535};
+	const float expected[] = {1.0e9f, 0.0f, 0.0f, 65535.5f, 4.0f, 70000.0f};
 	size_t found = 0;
 	const struct nk_command *cmd = 0;
 	nk_foreach(cmd, &ctx) {
 		if (cmd->type != NK_COMMAND_RECT && cmd->type != NK_COMMAND_RECT_FILLED) continue;
-		unsigned short rounding = cmd->type == NK_COMMAND_RECT
+		float rounding = cmd->type == NK_COMMAND_RECT
 			? ((const struct nk_command_rect *)cmd)->rounding
 			: ((const struct nk_command_rect_filled *)cmd)->rounding;
 		if (found >= sizeof(expected) / sizeof(expected[0])) {
@@ -67,8 +69,8 @@ static int test_rounding_saturation(void) {
 			return 12;
 		}
 		if (rounding != expected[found]) {
-			fprintf(stderr, "rect #%zu rounding %u, expected %u\n",
-				found, (unsigned)rounding, (unsigned)expected[found]);
+			fprintf(stderr, "rect #%zu rounding %g, expected %g\n",
+				found, (double)rounding, (double)expected[found]);
 			return 13;
 		}
 		found++;
@@ -319,7 +321,7 @@ int main(void) {
 	ctx.style.window.fixed_background = nk_style_item_color(nk_rgba(0, 0, 0, 0));
 	ctx.style.window.header.normal = nk_style_item_color(nk_rgba(0, 0, 0, 0));
 
-	int status = test_rounding_saturation();
+	int status = test_rounding_domain();
 	if (status) return status;
 
 	status = test_index_domain_32bit();

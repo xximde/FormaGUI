@@ -555,7 +555,6 @@ enum {nk_false, nk_true};
 struct nk_color {nk_byte r,g,b,a;};
 struct nk_colorf {float r,g,b,a;};
 struct nk_vec2 {float x,y;};
-struct nk_vec2i {short x, y;};
 struct nk_rect {float x,y,w,h;};
 struct nk_recti {short x,y,w,h;};
 typedef char nk_glyph[NK_UTF_SIZE];
@@ -925,14 +924,14 @@ NK_API void nk_input_begin(struct nk_context*);
  *
  * \details
  * ```c
- * void nk_input_motion(struct nk_context *ctx, int x, int y);
+ * void nk_input_motion(struct nk_context *ctx, float x, float y);
  * ```
  *
  * \param[in] ctx   Must point to a previously initialized `nk_context` struct
- * \param[in] x     Must hold an integer describing the current mouse cursor x-position
- * \param[in] y     Must hold an integer describing the current mouse cursor y-position
+ * \param[in] x     Must hold the current mouse cursor x-position (fractional logical coordinates supported)
+ * \param[in] y     Must hold the current mouse cursor y-position (fractional logical coordinates supported)
  */
-NK_API void nk_input_motion(struct nk_context*, int x, int y);
+NK_API void nk_input_motion(struct nk_context*, float x, float y);
 
 /**
  * \brief Mirrors the state of a specific key to nuklear
@@ -953,16 +952,16 @@ NK_API void nk_input_key(struct nk_context*, enum nk_keys, nk_bool down);
  *
  * \details
  * ```c
- * void nk_input_button(struct nk_context *ctx, enum nk_buttons btn, int x, int y, nk_bool down);
+ * void nk_input_button(struct nk_context *ctx, enum nk_buttons btn, float x, float y, nk_bool down);
  * ```
  *
  * \param[in] ctx     Must point to a previously initialized `nk_context` struct
  * \param[in] btn     Must be any value specified in enum `nk_buttons` that needs to be mirrored
- * \param[in] x       Must contain an integer describing mouse cursor x-position on click up/down
- * \param[in] y       Must contain an integer describing mouse cursor y-position on click up/down
+ * \param[in] x       Must contain the mouse cursor x-position on click up/down (fractional logical coordinates supported)
+ * \param[in] y       Must contain the mouse cursor y-position on click up/down (fractional logical coordinates supported)
  * \param[in] down    Must be 0 for key is up and 1 for key is down
  */
-NK_API void nk_input_button(struct nk_context*, enum nk_buttons, int x, int y, nk_bool down);
+NK_API void nk_input_button(struct nk_context*, enum nk_buttons, float x, float y, nk_bool down);
 
 /**
  * \brief Copies the last mouse scroll value to nuklear.
@@ -4798,48 +4797,44 @@ struct nk_command {
 
 struct nk_command_scissor {
 	struct nk_command header;
-	short x, y;
-	unsigned short w, h;
+	float x, y, w, h;
 };
 
 struct nk_command_line {
 	struct nk_command header;
-	unsigned short line_thickness;
-	struct nk_vec2i begin;
-	struct nk_vec2i end;
+	float line_thickness;
+	struct nk_vec2 begin;
+	struct nk_vec2 end;
 	struct nk_color color;
 };
 
 struct nk_command_curve {
 	struct nk_command header;
-	unsigned short line_thickness;
-	struct nk_vec2i begin;
-	struct nk_vec2i end;
-	struct nk_vec2i ctrl[2];
+	float line_thickness;
+	struct nk_vec2 begin;
+	struct nk_vec2 end;
+	struct nk_vec2 ctrl[2];
 	struct nk_color color;
 };
 
 struct nk_command_rect {
 	struct nk_command header;
-	unsigned short rounding;
-	unsigned short line_thickness;
-	short x, y;
-	unsigned short w, h;
+	float rounding;
+	float line_thickness;
+	float x, y, w, h;
 	struct nk_color color;
 };
 
 struct nk_command_rect_filled {
 	struct nk_command header;
-	unsigned short rounding;
-	short x, y;
-	unsigned short w, h;
+	float rounding;
+	float x, y, w, h;
 	struct nk_color color;
 };
 
 struct nk_command_rect_multi_color {
 	struct nk_command header;
-	short x, y;
-	unsigned short w, h;
+	float x, y, w, h;
 	struct nk_color left;
 	struct nk_color top;
 	struct nk_color bottom;
@@ -4848,49 +4843,48 @@ struct nk_command_rect_multi_color {
 
 struct nk_command_triangle {
 	struct nk_command header;
-	unsigned short line_thickness;
-	struct nk_vec2i a;
-	struct nk_vec2i b;
-	struct nk_vec2i c;
+	float line_thickness;
+	struct nk_vec2 a;
+	struct nk_vec2 b;
+	struct nk_vec2 c;
 	struct nk_color color;
 };
 
 struct nk_command_triangle_filled {
 	struct nk_command header;
-	struct nk_vec2i a;
-	struct nk_vec2i b;
-	struct nk_vec2i c;
+	struct nk_vec2 a;
+	struct nk_vec2 b;
+	struct nk_vec2 c;
 	struct nk_color color;
 };
 
 struct nk_command_circle {
 	struct nk_command header;
-	short x, y;
-	unsigned short line_thickness;
-	unsigned short w, h;
+	float x, y;
+	float line_thickness;
+	float w, h;
 	struct nk_color color;
 };
 
 struct nk_command_circle_filled {
 	struct nk_command header;
-	short x, y;
-	unsigned short w, h;
+	float x, y, w, h;
 	struct nk_color color;
 };
 
 struct nk_command_arc {
 	struct nk_command header;
-	short cx, cy;
-	unsigned short r;
-	unsigned short line_thickness;
+	float cx, cy;
+	float r;
+	float line_thickness;
 	float a[2];
 	struct nk_color color;
 };
 
 struct nk_command_arc_filled {
 	struct nk_command header;
-	short cx, cy;
-	unsigned short r;
+	float cx, cy;
+	float r;
 	float a[2];
 	struct nk_color color;
 };
@@ -4898,39 +4892,37 @@ struct nk_command_arc_filled {
 struct nk_command_polygon {
 	struct nk_command header;
 	struct nk_color color;
-	unsigned short line_thickness;
+	float line_thickness;
 	unsigned short point_count;
-	struct nk_vec2i points[1];
+	struct nk_vec2 points[1];
 };
 
 struct nk_command_polygon_filled {
 	struct nk_command header;
 	struct nk_color color;
 	unsigned short point_count;
-	struct nk_vec2i points[1];
+	struct nk_vec2 points[1];
 };
 
 struct nk_command_polyline {
 	struct nk_command header;
 	struct nk_color color;
-	unsigned short line_thickness;
+	float line_thickness;
 	unsigned short point_count;
-	struct nk_vec2i points[1];
+	struct nk_vec2 points[1];
 };
 
 struct nk_command_image {
 	struct nk_command header;
-	short x, y;
-	unsigned short w, h;
+	float x, y, w, h;
 	struct nk_image img;
 	struct nk_color col;
 };
 
-typedef void (*nk_command_custom_callback)(void *canvas, short x,short y, unsigned short w, unsigned short h, nk_handle callback_data);
+typedef void (*nk_command_custom_callback)(void *canvas, float x, float y, float w, float h, nk_handle callback_data);
 struct nk_command_custom {
 	struct nk_command header;
-	short x, y;
-	unsigned short w, h;
+	float x, y, w, h;
 	nk_handle callback_data;
 	nk_command_custom_callback callback;
 };
@@ -4940,8 +4932,7 @@ struct nk_command_text {
 	const struct nk_user_font *font;
 	struct nk_color background;
 	struct nk_color foreground;
-	short x, y;
-	unsigned short w, h;
+	float x, y, w, h;
 	float height;
 	int length;
 	char string[2];
@@ -9496,10 +9487,10 @@ NK_API void nk_push_scissor(struct nk_command_buffer *b, struct nk_rect r)
 		nk_command_buffer_push(b, NK_COMMAND_SCISSOR, sizeof(*cmd));
 
 	if (!cmd) return;
-	cmd->x = (short)r.x;
-	cmd->y = (short)r.y;
-	cmd->w = (unsigned short)NK_MAX(0, r.w);
-	cmd->h = (unsigned short)NK_MAX(0, r.h);
+	cmd->x = r.x;
+	cmd->y = r.y;
+	cmd->w = NK_MAX(0, r.w);
+	cmd->h = NK_MAX(0, r.h);
 }
 
 NK_API void nk_stroke_line(struct nk_command_buffer *b, float x0, float y0, float x1, float y1, float line_thickness, struct nk_color c)
@@ -9510,11 +9501,11 @@ NK_API void nk_stroke_line(struct nk_command_buffer *b, float x0, float y0, floa
 	cmd = (struct nk_command_line*)
 		nk_command_buffer_push(b, NK_COMMAND_LINE, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->line_thickness = (unsigned short)line_thickness;
-	cmd->begin.x = (short)x0;
-	cmd->begin.y = (short)y0;
-	cmd->end.x = (short)x1;
-	cmd->end.y = (short)y1;
+	cmd->line_thickness = line_thickness;
+	cmd->begin.x = x0;
+	cmd->begin.y = y0;
+	cmd->end.x = x1;
+	cmd->end.y = y1;
 	cmd->color = c;
 }
 
@@ -9527,15 +9518,15 @@ NK_API void nk_stroke_curve(struct nk_command_buffer *b, float ax, float ay, flo
 	cmd = (struct nk_command_curve*)
 		nk_command_buffer_push(b, NK_COMMAND_CURVE, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->line_thickness = (unsigned short)line_thickness;
-	cmd->begin.x = (short)ax;
-	cmd->begin.y = (short)ay;
-	cmd->ctrl[0].x = (short)ctrl0x;
-	cmd->ctrl[0].y = (short)ctrl0y;
-	cmd->ctrl[1].x = (short)ctrl1x;
-	cmd->ctrl[1].y = (short)ctrl1y;
-	cmd->end.x = (short)bx;
-	cmd->end.y = (short)by;
+	cmd->line_thickness = line_thickness;
+	cmd->begin.x = ax;
+	cmd->begin.y = ay;
+	cmd->ctrl[0].x = ctrl0x;
+	cmd->ctrl[0].y = ctrl0y;
+	cmd->ctrl[1].x = ctrl1x;
+	cmd->ctrl[1].y = ctrl1y;
+	cmd->end.x = bx;
+	cmd->end.y = by;
 	cmd->color = col;
 }
 
@@ -9553,16 +9544,16 @@ NK_API void nk_stroke_rect(struct nk_command_buffer *b, struct nk_rect rect, flo
 		nk_command_buffer_push(b, NK_COMMAND_RECT, sizeof(*cmd));
 	if (!cmd) return;
 	/* FormaGUI fork: style rounding is only validated as finite and
-	 * non-negative, so saturate to the unsigned-short command domain before
-	 * narrowing. Out-of-range float -> unsigned short conversion is UB, and
-	 * nk_draw_list_path_rect_to() still clamps the value to the rectangle
+	 * non-negative. The command field is float, so the only domain guard
+	 * left is negative -> 0; NaN fails both comparisons and stores 0.
+	 * nk_draw_list_path_rect_to() clamps rounding to the rectangle
 	 * dimensions when generating geometry. */
-	cmd->rounding = (unsigned short)(rounding > 65535.0f ? 65535.0f : rounding > 0.0f ? rounding : 0.0f);
-	cmd->line_thickness = (unsigned short)line_thickness;
-	cmd->x = (short)rect.x;
-	cmd->y = (short)rect.y;
-	cmd->w = (unsigned short)NK_MAX(0, rect.w);
-	cmd->h = (unsigned short)NK_MAX(0, rect.h);
+	cmd->rounding = rounding > 0.0f ? rounding : 0.0f;
+	cmd->line_thickness = line_thickness;
+	cmd->x = rect.x;
+	cmd->y = rect.y;
+	cmd->w = NK_MAX(0, rect.w);
+	cmd->h = NK_MAX(0, rect.h);
 	cmd->color = c;
 }
 
@@ -9580,12 +9571,12 @@ NK_API void nk_fill_rect(struct nk_command_buffer *b, struct nk_rect rect, float
 	cmd = (struct nk_command_rect_filled*)
 		nk_command_buffer_push(b, NK_COMMAND_RECT_FILLED, sizeof(*cmd));
 	if (!cmd) return;
-	/* FormaGUI fork: see the saturation note in nk_stroke_rect above. */
-	cmd->rounding = (unsigned short)(rounding > 65535.0f ? 65535.0f : rounding > 0.0f ? rounding : 0.0f);
-	cmd->x = (short)rect.x;
-	cmd->y = (short)rect.y;
-	cmd->w = (unsigned short)NK_MAX(0, rect.w);
-	cmd->h = (unsigned short)NK_MAX(0, rect.h);
+	/* FormaGUI fork: see the rounding domain note in nk_stroke_rect above. */
+	cmd->rounding = rounding > 0.0f ? rounding : 0.0f;
+	cmd->x = rect.x;
+	cmd->y = rect.y;
+	cmd->w = NK_MAX(0, rect.w);
+	cmd->h = NK_MAX(0, rect.h);
 	cmd->color = c;
 }
 
@@ -9603,10 +9594,10 @@ NK_API void nk_fill_rect_multi_color(struct nk_command_buffer *b, struct nk_rect
 	cmd = (struct nk_command_rect_multi_color*)
 		nk_command_buffer_push(b, NK_COMMAND_RECT_MULTI_COLOR, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->x = (short)rect.x;
-	cmd->y = (short)rect.y;
-	cmd->w = (unsigned short)NK_MAX(0, rect.w);
-	cmd->h = (unsigned short)NK_MAX(0, rect.h);
+	cmd->x = rect.x;
+	cmd->y = rect.y;
+	cmd->w = NK_MAX(0, rect.w);
+	cmd->h = NK_MAX(0, rect.h);
 	cmd->left = left;
 	cmd->top = top;
 	cmd->right = right;
@@ -9626,11 +9617,11 @@ NK_API void nk_stroke_circle(struct nk_command_buffer *b, struct nk_rect r, floa
 	cmd = (struct nk_command_circle*)
 		nk_command_buffer_push(b, NK_COMMAND_CIRCLE, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->line_thickness = (unsigned short)line_thickness;
-	cmd->x = (short)r.x;
-	cmd->y = (short)r.y;
-	cmd->w = (unsigned short)NK_MAX(r.w, 0);
-	cmd->h = (unsigned short)NK_MAX(r.h, 0);
+	cmd->line_thickness = line_thickness;
+	cmd->x = r.x;
+	cmd->y = r.y;
+	cmd->w = NK_MAX(r.w, 0);
+	cmd->h = NK_MAX(r.h, 0);
 	cmd->color = c;
 }
 
@@ -9648,10 +9639,10 @@ NK_API void nk_fill_circle(struct nk_command_buffer *b, struct nk_rect r, struct
 	cmd = (struct nk_command_circle_filled*)
 		nk_command_buffer_push(b, NK_COMMAND_CIRCLE_FILLED, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->x = (short)r.x;
-	cmd->y = (short)r.y;
-	cmd->w = (unsigned short)NK_MAX(r.w, 0);
-	cmd->h = (unsigned short)NK_MAX(r.h, 0);
+	cmd->x = r.x;
+	cmd->y = r.y;
+	cmd->w = NK_MAX(r.w, 0);
+	cmd->h = NK_MAX(r.h, 0);
 	cmd->color = c;
 }
 
@@ -9662,10 +9653,10 @@ NK_API void nk_stroke_arc(struct nk_command_buffer *b, float cx, float cy, float
 	cmd = (struct nk_command_arc*)
 		nk_command_buffer_push(b, NK_COMMAND_ARC, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->line_thickness = (unsigned short)line_thickness;
-	cmd->cx = (short)cx;
-	cmd->cy = (short)cy;
-	cmd->r = (unsigned short)radius;
+	cmd->line_thickness = line_thickness;
+	cmd->cx = cx;
+	cmd->cy = cy;
+	cmd->r = radius;
 	cmd->a[0] = a_min;
 	cmd->a[1] = a_max;
 	cmd->color = c;
@@ -9679,9 +9670,9 @@ NK_API void nk_fill_arc(struct nk_command_buffer *b, float cx, float cy, float r
 	cmd = (struct nk_command_arc_filled*)
 		nk_command_buffer_push(b, NK_COMMAND_ARC_FILLED, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->cx = (short)cx;
-	cmd->cy = (short)cy;
-	cmd->r = (unsigned short)radius;
+	cmd->cx = cx;
+	cmd->cy = cy;
+	cmd->r = radius;
 	cmd->a[0] = a_min;
 	cmd->a[1] = a_max;
 	cmd->color = c;
@@ -9703,13 +9694,13 @@ NK_API void nk_stroke_triangle(struct nk_command_buffer *b, float x0, float y0, 
 	cmd = (struct nk_command_triangle*)
 		nk_command_buffer_push(b, NK_COMMAND_TRIANGLE, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->line_thickness = (unsigned short)line_thickness;
-	cmd->a.x = (short)x0;
-	cmd->a.y = (short)y0;
-	cmd->b.x = (short)x1;
-	cmd->b.y = (short)y1;
-	cmd->c.x = (short)x2;
-	cmd->c.y = (short)y2;
+	cmd->line_thickness = line_thickness;
+	cmd->a.x = x0;
+	cmd->a.y = y0;
+	cmd->b.x = x1;
+	cmd->b.y = y1;
+	cmd->c.x = x2;
+	cmd->c.y = y2;
 	cmd->color = c;
 }
 
@@ -9730,12 +9721,12 @@ NK_API void nk_fill_triangle(struct nk_command_buffer *b, float x0, float y0, fl
 	cmd = (struct nk_command_triangle_filled*)
 		nk_command_buffer_push(b, NK_COMMAND_TRIANGLE_FILLED, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->a.x = (short)x0;
-	cmd->a.y = (short)y0;
-	cmd->b.x = (short)x1;
-	cmd->b.y = (short)y1;
-	cmd->c.x = (short)x2;
-	cmd->c.y = (short)y2;
+	cmd->a.x = x0;
+	cmd->a.y = y0;
+	cmd->b.x = x1;
+	cmd->b.y = y1;
+	cmd->c.x = x2;
+	cmd->c.y = y2;
 	cmd->color = c;
 }
 
@@ -9748,17 +9739,17 @@ NK_API void nk_stroke_polygon(struct nk_command_buffer *b, const float *points, 
 	NK_ASSERT(b);
 	if (!b || !points || col.a == 0 || line_thickness <= 0) return;
 	if (point_count <= 0 || (nk_size)point_count > (nk_size)USHRT_MAX) return;
-	if ((nk_size)point_count > (((nk_size)-1) - sizeof(*cmd)) / (sizeof(short) * 2)) return;
+	if ((nk_size)point_count > (((nk_size)-1) - NK_OFFSETOF(struct nk_command_polygon, points)) / sizeof(struct nk_vec2)) return;
 
-	size = sizeof(*cmd) + sizeof(short) * 2 * (nk_size)point_count;
+	size = NK_OFFSETOF(struct nk_command_polygon, points) + sizeof(struct nk_vec2) * (nk_size)point_count;
 	cmd = (struct nk_command_polygon*)nk_command_buffer_push(b, NK_COMMAND_POLYGON, size);
 	if (!cmd) return;
 	cmd->color = col;
-	cmd->line_thickness = (unsigned short)line_thickness;
+	cmd->line_thickness = line_thickness;
 	cmd->point_count = (unsigned short)point_count;
 	for (i = 0; i < point_count; ++i) {
-		cmd->points[i].x = (short)points[i*2];
-		cmd->points[i].y = (short)points[i*2+1];
+		cmd->points[i].x = points[i*2];
+		cmd->points[i].y = points[i*2+1];
 	}
 }
 
@@ -9771,17 +9762,17 @@ NK_API void nk_fill_polygon(struct nk_command_buffer *b, const float *points, in
 	NK_ASSERT(b);
 	if (!b || !points || col.a == 0) return;
 	if (point_count <= 0 || (nk_size)point_count > (nk_size)USHRT_MAX) return;
-	if ((nk_size)point_count > (((nk_size)-1) - sizeof(*cmd)) / (sizeof(short) * 2)) return;
+	if ((nk_size)point_count > (((nk_size)-1) - NK_OFFSETOF(struct nk_command_polygon_filled, points)) / sizeof(struct nk_vec2)) return;
 
-	size = sizeof(*cmd) + sizeof(short) * 2 * (nk_size)point_count;
+	size = NK_OFFSETOF(struct nk_command_polygon_filled, points) + sizeof(struct nk_vec2) * (nk_size)point_count;
 	cmd = (struct nk_command_polygon_filled*)
 		nk_command_buffer_push(b, NK_COMMAND_POLYGON_FILLED, size);
 	if (!cmd) return;
 	cmd->color = col;
 	cmd->point_count = (unsigned short)point_count;
 	for (i = 0; i < point_count; ++i) {
-		cmd->points[i].x = (short)points[i*2+0];
-		cmd->points[i].y = (short)points[i*2+1];
+		cmd->points[i].x = points[i*2+0];
+		cmd->points[i].y = points[i*2+1];
 	}
 }
 
@@ -9794,17 +9785,17 @@ NK_API void nk_stroke_polyline(struct nk_command_buffer *b, const float *points,
 	NK_ASSERT(b);
 	if (!b || !points || col.a == 0 || line_thickness <= 0) return;
 	if (point_count <= 0 || (nk_size)point_count > (nk_size)USHRT_MAX) return;
-	if ((nk_size)point_count > (((nk_size)-1) - sizeof(*cmd)) / (sizeof(short) * 2)) return;
+	if ((nk_size)point_count > (((nk_size)-1) - NK_OFFSETOF(struct nk_command_polyline, points)) / sizeof(struct nk_vec2)) return;
 
-	size = sizeof(*cmd) + sizeof(short) * 2 * (nk_size)point_count;
+	size = NK_OFFSETOF(struct nk_command_polyline, points) + sizeof(struct nk_vec2) * (nk_size)point_count;
 	cmd = (struct nk_command_polyline*)nk_command_buffer_push(b, NK_COMMAND_POLYLINE, size);
 	if (!cmd) return;
 	cmd->color = col;
 	cmd->point_count = (unsigned short)point_count;
-	cmd->line_thickness = (unsigned short)line_thickness;
+	cmd->line_thickness = line_thickness;
 	for (i = 0; i < point_count; ++i) {
-		cmd->points[i].x = (short)points[i*2];
-		cmd->points[i].y = (short)points[i*2+1];
+		cmd->points[i].x = points[i*2];
+		cmd->points[i].y = points[i*2+1];
 	}
 }
 
@@ -9822,10 +9813,10 @@ NK_API void nk_draw_image(struct nk_command_buffer *b, struct nk_rect r, const s
 	cmd = (struct nk_command_image*)
 		nk_command_buffer_push(b, NK_COMMAND_IMAGE, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->x = (short)r.x;
-	cmd->y = (short)r.y;
-	cmd->w = (unsigned short)NK_MAX(0, r.w);
-	cmd->h = (unsigned short)NK_MAX(0, r.h);
+	cmd->x = r.x;
+	cmd->y = r.y;
+	cmd->w = NK_MAX(0, r.w);
+	cmd->h = NK_MAX(0, r.h);
 	cmd->img = *img;
 	cmd->col = col;
 }
@@ -9920,10 +9911,10 @@ NK_API void nk_push_custom(struct nk_command_buffer *b, struct nk_rect r, nk_com
 	cmd = (struct nk_command_custom*)
 		nk_command_buffer_push(b, NK_COMMAND_CUSTOM, sizeof(*cmd));
 	if (!cmd) return;
-	cmd->x = (short)r.x;
-	cmd->y = (short)r.y;
-	cmd->w = (unsigned short)NK_MAX(0, r.w);
-	cmd->h = (unsigned short)NK_MAX(0, r.h);
+	cmd->x = r.x;
+	cmd->y = r.y;
+	cmd->w = NK_MAX(0, r.w);
+	cmd->h = NK_MAX(0, r.h);
 	cmd->callback_data = usr;
 	cmd->callback = cb;
 }
@@ -9958,10 +9949,10 @@ NK_INTERN void nk_draw_text_inner(struct nk_command_buffer *b, struct nk_rect r,
 	cmd = (struct nk_command_text*)
 		nk_command_buffer_push(b, NK_COMMAND_TEXT, sizeof(*cmd) + (nk_size)(length + 1));
 	if (!cmd) return;
-	cmd->x = (short)r.x;
-	cmd->y = (short)r.y;
-	cmd->w = (unsigned short)r.w;
-	cmd->h = (unsigned short)r.h;
+	cmd->x = r.x;
+	cmd->y = r.y;
+	cmd->w = r.w;
+	cmd->h = r.h;
 	cmd->background = bg;
 	cmd->foreground = fg;
 	cmd->font = font;
@@ -11406,35 +11397,33 @@ NK_API nk_flags nk_convert(struct nk_context *ctx, struct nk_buffer *cmds, struc
 		} break;
 		case NK_COMMAND_LINE: {
 			const struct nk_command_line *l = (const struct nk_command_line*)cmd;
-			nk_draw_list_stroke_line(&ctx->draw_list, nk_vec2(l->begin.x, l->begin.y),
-				nk_vec2(l->end.x, l->end.y), l->color, l->line_thickness);
+			nk_draw_list_stroke_line(&ctx->draw_list, l->begin, l->end, l->color, l->line_thickness);
 		} break;
 		case NK_COMMAND_CURVE: {
 			const struct nk_command_curve *q = (const struct nk_command_curve*)cmd;
-			nk_draw_list_stroke_curve(&ctx->draw_list, nk_vec2(q->begin.x, q->begin.y),
-				nk_vec2(q->ctrl[0].x, q->ctrl[0].y), nk_vec2(q->ctrl[1].x,
-				q->ctrl[1].y), nk_vec2(q->end.x, q->end.y), q->color,
+			nk_draw_list_stroke_curve(&ctx->draw_list, q->begin,
+				q->ctrl[0], q->ctrl[1], q->end, q->color,
 				config->curve_segment_count, q->line_thickness);
 		} break;
 		case NK_COMMAND_RECT: {
 			const struct nk_command_rect *r = (const struct nk_command_rect*)cmd;
-			float thickness = (float)r->line_thickness;
+			float thickness = r->line_thickness;
 			float inset = thickness <= 1.0f ? 1.0f : (thickness + 1.0f) * 0.5f;
-			float width = (float)r->w - 2.0f * inset;
-			float height = (float)r->h - 2.0f * inset;
-			float rounding = (float)r->rounding - inset;
+			float width = r->w - 2.0f * inset;
+			float height = r->h - 2.0f * inset;
+			float rounding = r->rounding - inset;
 
 			if (width <= 0.0f || height <= 0.0f || thickness <= 0.0f) break;
 			if (rounding < 0.0f) rounding = 0.0f;
 
 			nk_draw_list_stroke_rect(&ctx->draw_list,
-				nk_rect((float)r->x + inset, (float)r->y + inset, width, height),
+				nk_rect(r->x + inset, r->y + inset, width, height),
 				r->color, rounding, thickness);
 		} break;
 		case NK_COMMAND_RECT_FILLED: {
 			const struct nk_command_rect_filled *r = (const struct nk_command_rect_filled*)cmd;
 			nk_draw_list_fill_rect(&ctx->draw_list, nk_rect(r->x, r->y, r->w, r->h),
-				r->color, (float)r->rounding);
+				r->color, r->rounding);
 		} break;
 		case NK_COMMAND_RECT_MULTI_COLOR: {
 			const struct nk_command_rect_multi_color *r = (const struct nk_command_rect_multi_color*)cmd;
@@ -11443,14 +11432,14 @@ NK_API nk_flags nk_convert(struct nk_context *ctx, struct nk_buffer *cmds, struc
 		} break;
 		case NK_COMMAND_CIRCLE: {
 			const struct nk_command_circle *c = (const struct nk_command_circle*)cmd;
-			nk_draw_list_stroke_circle(&ctx->draw_list, nk_vec2((float)c->x + (float)c->w/2,
-				(float)c->y + (float)c->h/2), (float)c->w/2, c->color,
+			nk_draw_list_stroke_circle(&ctx->draw_list, nk_vec2(c->x + c->w/2,
+				c->y + c->h/2), c->w/2, c->color,
 				config->circle_segment_count, c->line_thickness);
 		} break;
 		case NK_COMMAND_CIRCLE_FILLED: {
 			const struct nk_command_circle_filled *c = (const struct nk_command_circle_filled *)cmd;
-			nk_draw_list_fill_circle(&ctx->draw_list, nk_vec2((float)c->x + (float)c->w/2,
-				(float)c->y + (float)c->h/2), (float)c->w/2, c->color,
+			nk_draw_list_fill_circle(&ctx->draw_list, nk_vec2(c->x + c->w/2,
+				c->y + c->h/2), c->w/2, c->color,
 				config->circle_segment_count);
 		} break;
 		case NK_COMMAND_ARC: {
@@ -11469,21 +11458,18 @@ NK_API nk_flags nk_convert(struct nk_context *ctx, struct nk_buffer *cmds, struc
 		} break;
 		case NK_COMMAND_TRIANGLE: {
 			const struct nk_command_triangle *t = (const struct nk_command_triangle*)cmd;
-			nk_draw_list_stroke_triangle(&ctx->draw_list, nk_vec2(t->a.x, t->a.y),
-				nk_vec2(t->b.x, t->b.y), nk_vec2(t->c.x, t->c.y), t->color,
+			nk_draw_list_stroke_triangle(&ctx->draw_list, t->a, t->b, t->c, t->color,
 				t->line_thickness);
 		} break;
 		case NK_COMMAND_TRIANGLE_FILLED: {
 			const struct nk_command_triangle_filled *t = (const struct nk_command_triangle_filled*)cmd;
-			nk_draw_list_fill_triangle(&ctx->draw_list, nk_vec2(t->a.x, t->a.y),
-				nk_vec2(t->b.x, t->b.y), nk_vec2(t->c.x, t->c.y), t->color);
+			nk_draw_list_fill_triangle(&ctx->draw_list, t->a, t->b, t->c, t->color);
 		} break;
 		case NK_COMMAND_POLYGON: {
 			int i;
 			const struct nk_command_polygon*p = (const struct nk_command_polygon*)cmd;
 			for (i = 0; i < p->point_count; ++i) {
-				struct nk_vec2 pnt = nk_vec2((float)p->points[i].x, (float)p->points[i].y);
-				nk_draw_list_path_line_to(&ctx->draw_list, pnt);
+				nk_draw_list_path_line_to(&ctx->draw_list, p->points[i]);
 			}
 			nk_draw_list_path_stroke(&ctx->draw_list, p->color, NK_STROKE_CLOSED, p->line_thickness);
 		} break;
@@ -11491,8 +11477,7 @@ NK_API nk_flags nk_convert(struct nk_context *ctx, struct nk_buffer *cmds, struc
 			int i;
 			const struct nk_command_polygon_filled *p = (const struct nk_command_polygon_filled*)cmd;
 			for (i = 0; i < p->point_count; ++i) {
-				struct nk_vec2 pnt = nk_vec2((float)p->points[i].x, (float)p->points[i].y);
-				nk_draw_list_path_line_to(&ctx->draw_list, pnt);
+				nk_draw_list_path_line_to(&ctx->draw_list, p->points[i]);
 			}
 			nk_draw_list_path_fill(&ctx->draw_list, p->color);
 		} break;
@@ -11500,8 +11485,7 @@ NK_API nk_flags nk_convert(struct nk_context *ctx, struct nk_buffer *cmds, struc
 			int i;
 			const struct nk_command_polyline *p = (const struct nk_command_polyline*)cmd;
 			for (i = 0; i < p->point_count; ++i) {
-				struct nk_vec2 pnt = nk_vec2((float)p->points[i].x, (float)p->points[i].y);
-				nk_draw_list_path_line_to(&ctx->draw_list, pnt);
+				nk_draw_list_path_line_to(&ctx->draw_list, p->points[i]);
 			}
 			nk_draw_list_path_stroke(&ctx->draw_list, p->color, NK_STROKE_OPEN, p->line_thickness);
 		} break;
@@ -18659,14 +18643,14 @@ NK_API void nk_input_end(struct nk_context *ctx)
 	}
 }
 
-NK_API void nk_input_motion(struct nk_context *ctx, int x, int y)
+NK_API void nk_input_motion(struct nk_context *ctx, float x, float y)
 {
 	struct nk_input *in;
 	NK_ASSERT(ctx);
 	if (!ctx) return;
 	in = &ctx->input;
-	in->mouse.pos.x = (float)x;
-	in->mouse.pos.y = (float)y;
+	in->mouse.pos.x = x;
+	in->mouse.pos.y = y;
 	in->mouse.delta.x = in->mouse.pos.x - in->mouse.prev.x;
 	in->mouse.delta.y = in->mouse.pos.y - in->mouse.prev.y;
 }
@@ -18686,7 +18670,7 @@ NK_API void nk_input_key(struct nk_context *ctx, enum nk_keys key, nk_bool down)
 	in->keyboard.keys[key].down = down;
 }
 
-NK_API void nk_input_button(struct nk_context *ctx, enum nk_buttons id, int x, int y, nk_bool down)
+NK_API void nk_input_button(struct nk_context *ctx, enum nk_buttons id, float x, float y, nk_bool down)
 {
 	struct nk_mouse_button *btn;
 	struct nk_input *in;
@@ -18696,8 +18680,8 @@ NK_API void nk_input_button(struct nk_context *ctx, enum nk_buttons id, int x, i
 	if (in->mouse.buttons[id].down == down) return;
 
 	btn = &in->mouse.buttons[id];
-	btn->clicked_pos.x = (float)x;
-	btn->clicked_pos.y = (float)y;
+	btn->clicked_pos.x = x;
+	btn->clicked_pos.y = y;
 	btn->down = down;
 	btn->clicked++;
 	/* FormaGUI fork: see the press-edge note in struct nk_mouse_button. */
@@ -18708,8 +18692,8 @@ NK_API void nk_input_button(struct nk_context *ctx, enum nk_buttons id, int x, i
 	 * a preceding MOTION (window shown under the cursor, X11 move under a
 	 * stationary pointer, touch tap) left hover stale and silently dropped
 	 * the click. Motion still owns pos during grabs. */
-	in->mouse.pos.x = (float)x;
-	in->mouse.pos.y = (float)y;
+	in->mouse.pos.x = x;
+	in->mouse.pos.y = y;
 
 	/* Fix Click-Drag for touch events. */
 	in->mouse.delta.x = 0;

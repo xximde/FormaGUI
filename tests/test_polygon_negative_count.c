@@ -2,16 +2,18 @@
  * negative point_count.
  *
  * Command size is computed as
- *     size = sizeof(*cmd) + sizeof(short) * 2 * (nk_size)point_count
- * with nk_size a 64-bit unsigned type, so a negative count wraps: the reserved
- * command span can become SMALLER than the fixed command header, while
- * cmd->point_count is stored as (unsigned short)point_count, i.e. ~65525..65535.
+ *     size = NK_OFFSETOF(struct nk_command_polygon, points)
+ *          + sizeof(struct nk_vec2) * (nk_size)point_count
+ * with nk_size a 64-bit unsigned type, so a negative count would wrap; the
+ * guard `point_count <= 0` rejects it before the size expression runs, and
+ * cmd->point_count stays a uint16 counter of actually-copied points.
  *
  * Stage 1 measures, per count, the reserved span versus the declared
- * point_count using the real command buffer.
+ * point_count using the real command buffer (points occupy 8 bytes each in
+ * the 2.0.0 float command format).
  * Stage 2 feeds such a command through the library's own consumer nk_convert()
- * (nuklear.h:11111-11117 walks point_count entries) and lets a guard page
- * decide whether that read stays inside the allocated block.
+ * (the NK_COMMAND_POLYGON case walks point_count entries) and lets a guard
+ * page decide whether that read stays inside the allocated block.
  */
 #include "nk_test_common.h"
 
@@ -33,8 +35,16 @@ measure_push(struct nk_command_buffer *cb, const char *fn, int count)
 {
     struct nk_buffer *buf = cb->base;
     nk_size before_alloc = buf->allocated;
-    nk_size header = sizeof(struct nk_command_polygon);
-    nk_size builder_size_arg = header + sizeof(short) * 2 * (nk_size)count;
+    /* смещение points разное у вариантов: polygon_filled хранит color и
+     * count без line_thickness (32), polygon/polyline - с thickness (36).
+     * Смещение обязано соответствовать той структуре, которую строит
+     * вызванная функция, иначе reserved-сравнение ложно падает. */
+    nk_size points_off = (strcmp(fn, "nk_fill_polygon") == 0)
+        ? NK_OFFSETOF(struct nk_command_polygon_filled, points)
+        : (strcmp(fn, "nk_stroke_polyline") == 0)
+            ? NK_OFFSETOF(struct nk_command_polyline, points)
+            : NK_OFFSETOF(struct nk_command_polygon, points);
+    nk_size builder_size_arg = points_off + sizeof(struct nk_vec2) * (nk_size)count;
     nk_size declared_need, reserved, span_points;
     const nk_byte *base;
     unsigned short declared = 0;
@@ -76,14 +86,14 @@ measure_push(struct nk_command_buffer *cb, const char *fn, int count)
     else declared = ((const struct nk_command_polygon *)hdr)->point_count;
 
     reserved = cb->end - cb->last;
-    declared_need = header + sizeof(short) * 2 * (nk_size)declared;
-    span_points = (reserved > header) ? (nk_size)((reserved - header) / (sizeof(short) * 2)) : 0;
+    declared_need = points_off + sizeof(struct nk_vec2) * (nk_size)declared;
+    span_points = (reserved > points_off) ? (nk_size)((reserved - points_off) / sizeof(struct nk_vec2)) : 0;
 
-    printf("    builder size argument           = %llu bytes (64-bit value of 40 + 4*%d)\n",
-        (unsigned long long)builder_size_arg, count);
+    printf("    builder size argument           = %llu bytes (%lu + 8*%d)\n",
+        (unsigned long long)builder_size_arg, (unsigned long)points_off, count);
     printf("    bytes reserved for the command  = %lu\n", (unsigned long)reserved);
     printf("    bytes actually available for points = %lu  => %lu point(s) fit\n",
-        (unsigned long)(reserved > header ? reserved - header : 0), (unsigned long)span_points);
+        (unsigned long)(reserved > points_off ? reserved - points_off : 0), (unsigned long)span_points);
     printf("    cmd->type                       = %d (POLYGON_FILLED=%d POLYGON=%d POLYLINE=%d)\n",
         (int)hdr->type, NK_COMMAND_POLYGON_FILLED, NK_COMMAND_POLYGON, NK_COMMAND_POLYLINE);
     printf("    cmd->point_count (uint16)       = %u\n", (unsigned)declared);
@@ -110,6 +120,9 @@ main(void)
     printf("\n--- stage 1: reserved span vs declared point_count (real command buffer) ---\n");
     printf("sizeof(struct nk_command_polygon) = %lu\n",
         (unsigned long)sizeof(struct nk_command_polygon));
+    printf("NK_OFFSETOF(points) = %lu, sizeof(struct nk_vec2) = %lu\n",
+        (unsigned long)NK_OFFSETOF(struct nk_command_polygon, points),
+        (unsigned long)sizeof(struct nk_vec2));
     alloc = nktc_allocator(nktc_owner(0, "cmdbuf"));
     nk_buffer_init(&buf, &alloc, 4 * 1024);
     nk_command_buffer_init(&cb, &buf, NK_CLIPPING_OFF);
@@ -122,7 +135,7 @@ main(void)
     nk_buffer_free(&buf);
 
     printf("\n--- stage 2: nk_convert() as the real consumer of cmd->point_count ---\n");
-    printf("nuklear.h:11111 'case NK_COMMAND_POLYGON' loops for i < p->point_count\n");
+    printf("'case NK_COMMAND_POLYGON' loops for i < p->point_count\n");
     fflush(stdout);
     {
         struct nk_font_atlas atlas;
@@ -172,7 +185,7 @@ main(void)
                     (unsigned)p->point_count, (const void *)p);
                 printf("  => consumer walk would read %u points = %llu bytes from %p\n",
                     (unsigned)p->point_count,
-                    (unsigned long long)((nk_size)p->point_count * sizeof(struct nk_vec2i)),
+                    (unsigned long long)((nk_size)p->point_count * sizeof(struct nk_vec2)),
                     (const void *)p->points);
                 found = 1;
             }
@@ -210,9 +223,8 @@ main(void)
     }
 
     printf("\n--- stage 3: counts whose size expression degenerates further ---\n");
-    printf("count=-10 makes the builder size expression exactly 0, which is refused by\n");
-    printf("nk_buffer_alloc() (and trips NK_ASSERT(size) at nuklear.h:8665 in a debug build);\n");
-    printf("count=-11 wraps to 2^64-4 which passes the 'full' test of the buffer.\n");
+    printf("negative counts are rejected by the point_count <= 0 guard before the size\n");
+    printf("expression runs; stage 1 documents the refusal for each count.\n");
     fflush(stdout);
     {
         struct nk_allocator a3 = nktc_allocator(nktc_owner(3, "cmdbuf3"));

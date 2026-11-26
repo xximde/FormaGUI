@@ -27,7 +27,7 @@
 
 typedef struct {
 	float w, h;
-	unsigned short rounding;
+	float rounding;
 	int count;
 } BorderRect;
 
@@ -66,9 +66,9 @@ static BorderRect collect_border(struct nk_context *nk, float border_width) {
 	nk_foreach(cmd, nk) {
 		if (cmd->type != NK_COMMAND_RECT) continue;
 		const struct nk_command_rect *r = (const struct nk_command_rect *)cmd;
-		if ((float)r->line_thickness != border_width) continue;
-		t.w = (float)r->w;
-		t.h = (float)r->h;
+		if (r->line_thickness != border_width) continue;
+		t.w = r->w;
+		t.h = r->h;
 		t.rounding = r->rounding;
 		t.count++;
 	}
@@ -92,7 +92,7 @@ static FormaWindow *test_window(void) {
 }
 
 static int scenario(const char *tag, float w, float h, float border_width,
-	float radius, int expect_rounding) {
+	float radius, float expect_rounding) {
 	FormaWindow *window = test_window();
 	if (!window) {
 		printf("spinner-border: FAIL %s window create\n", tag);
@@ -133,9 +133,9 @@ static int scenario(const char *tag, float w, float h, float border_width,
 				tag, t.w, t.h, want_w, want_h, w, h);
 			fails++;
 		}
-		if (expect_rounding >= 0 && t.rounding != (unsigned short)expect_rounding) {
-			printf("spinner-border: FAIL %s rounding=%u expected %d (un-insetted clamp: %d)\n",
-				tag, t.rounding, expect_rounding, (int)h / 2);
+		if (expect_rounding >= 0 && fabsf(t.rounding - expect_rounding) > 0.01f) {
+			printf("spinner-border: FAIL %s rounding=%g expected %g (un-insetted clamp: %g)\n",
+				tag, t.rounding, expect_rounding, h / 2.0f);
 			fails++;
 		}
 	}
@@ -151,8 +151,9 @@ int main(void) {
 	/* Толще контур: инсетт пропорционален толщине. */
 	fails += scenario("border 2", 100.0f, 24.0f, 2.0f, 7.0f, -1);
 	/* Скруглённый spinner: радиус клампится к инсеттированной высоте
-	 * (radius 20 > h/2: до исправления 24/2 = 12, после — 23/2 -> 11). */
-	fails += scenario("border 1 radius 20", 100.0f, 24.0f, 1.0f, 20.0f, 11);
+	 * (radius 20 > h/2: 24/2 = 12 не подходит, кламп к инсеттированной
+	 * 23/2 = 11.5; float-домен 2.0.0 хранит 11.5 без усечения до 11). */
+	fails += scenario("border 1 radius 20", 100.0f, 24.0f, 1.0f, 20.0f, 11.5f);
 	if (fails == 0) printf("test_spinner_border_inset: PASS\n");
 	else printf("test_spinner_border_inset: %d FAIL(s)\n", fails);
 	return fails;

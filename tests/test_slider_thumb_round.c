@@ -63,12 +63,12 @@ static ThumbRect collect_thumb(struct nk_context *nk, float tw, float th) {
 	nk_foreach(cmd, nk) {
 		if (cmd->type != NK_COMMAND_RECT_FILLED) continue;
 		const struct nk_command_rect_filled *r = (const struct nk_command_rect_filled *)cmd;
-		if (fabsf((float)r->w - tw) > 0.01f || fabsf((float)r->h - th) > 0.01f) continue;
+		if (fabsf(r->w - tw) > 0.01f || fabsf(r->h - th) > 0.01f) continue;
 		if (t.count == 0) {
-			t.x = (float)r->x;
-			t.y = (float)r->y;
-			t.w = (float)r->w;
-			t.h = (float)r->h;
+			t.x = r->x;
+			t.y = r->y;
+			t.w = r->w;
+			t.h = r->h;
 		}
 		t.count++;
 	}
