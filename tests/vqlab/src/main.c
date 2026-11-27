@@ -13,7 +13,28 @@
 
 #include <SDL3/SDL.h>
 
+#include "platform/platform.h"
+
 #include "vqlab.h"
+
+/* P3 §1: лабораторный A/B oversample запекания шрифтов (--oversample H[xV]);
+ * применяется до создания окна, пока forma_test_instrumented собран с
+ * FORMA_TEST_WINDOWS_HIDDEN (production-сборки шов не имеют). */
+static bool vqlab_parse_oversample(const char *arg, int *oh, int *ov) {
+    char *end = NULL;
+    long h = strtol(arg, &end, 10);
+    if (end == arg || h < 1 || h > 8) return false;
+    *oh = (int)h;
+    *ov = (int)h;
+    if (*end == 'x' || *end == ',') {
+        char *end2 = NULL;
+        long v = strtol(end + 1, &end2, 10);
+        if (end2 == end + 1 || v < 1 || v > 8) return false;
+        *ov = (int)v;
+        end = end2;
+    }
+    return *end == '\0';
+}
 
 static bool vqlab_parse_args(int argc, char **argv, VqlabArgs *args) {
     memset(args, 0, sizeof(*args));
@@ -30,6 +51,14 @@ static bool vqlab_parse_args(int argc, char **argv, VqlabArgs *args) {
         } else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
             args->frames = atoi(argv[++i]);
             if (args->frames < 1) args->frames = 1;
+        } else if (strcmp(argv[i], "--subpixel-x") == 0) {
+            args->subpixel_x = true;
+        } else if (strcmp(argv[i], "--oversample") == 0 && i + 1 < argc) {
+            if (!vqlab_parse_oversample(argv[++i], &args->oversample_h, &args->oversample_v)) {
+                fprintf(stderr, "invalid --oversample value (1..8, H or HxV)\n");
+                return false;
+            }
+            args->oversample_set = true;
         } else {
             fprintf(stderr, "unknown arg: %s\n", argv[i]);
             return false;
@@ -87,6 +116,13 @@ int main(int argc, char **argv) {
         const char *vis = SDL_getenv("VQLAB_VISIBLE");
         g_vqlab_visible = (vis && *vis && *vis != '0');
     }
+
+#ifdef FORMA_TEST_WINDOWS_HIDDEN
+    if (args.oversample_set)
+        forma_platform_test_set_oversample(args.oversample_h, args.oversample_v);
+    if (args.subpixel_x)
+        forma_platform_test_set_text_subpixel(1);
+#endif
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());

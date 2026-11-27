@@ -1295,7 +1295,7 @@ struct nk_convert_config {
 	const struct nk_draw_vertex_layout_element *vertex_layout; /**!< describes the vertex output format and packing */
 	nk_size vertex_size;      /**!< sizeof one vertex for vertex packing */
 	nk_size vertex_alignment; /**!< vertex alignment: Can be obtained by NK_ALIGNOF */
-	float pixel_round;        /**!< A14: quantum of one physical pixel in draw-list coordinates; glyphs snap to this grid. 0 disables snapping */
+	float pixel_round;        /**!< A14: quantum of one physical pixel in draw-list coordinates; glyphs snap to this grid. 0 disables snapping. P3 §3: negative = subpixel-x (horizontal positions stay fractional, vertical still snaps to |pixel_round|) */
 };
 
 /**
@@ -4380,6 +4380,8 @@ struct nk_font_glyph {
 	float u0, v0, u1, v1;
 };
 
+struct stbtt_fontinfo;
+
 struct nk_font {
 	struct nk_font *next;
 	struct nk_user_font handle;
@@ -4390,6 +4392,13 @@ struct nk_font {
 	nk_rune fallback_codepoint;
 	nk_handle texture;
 	struct nk_font_config *config;
+	/* P3 §4: живой парсер TTF (config->ttf_blob живёт в permanent-аллокаторе
+	 * атласа столько же, сколько сам font) для GPOS-кернинга в query-time.
+	 * NULL — кернинг недоступен. */
+	struct stbtt_fontinfo *stb;
+	/* P3 §4: font units -> baked px при info.height (ScaleForPixelHeight);
+	 * 0 — кернинг не масштабируется. */
+	float kern_scale;
 };
 
 enum nk_font_atlas_format {
@@ -7937,6 +7946,12 @@ NK_LIB char* nk_file_load(const char* path, nk_size* siz, const struct nk_alloca
 #ifdef NK_INCLUDE_FONT_BAKING
 NK_INTERN float nk_font_text_width(nk_handle handle, float height, const char *text, int len);
 #endif
+/* P3 §4: секция stb_truetype в этом файле ниже nk_text_clamp; кернинг в
+ * быстром пути клампа нужен раньше — прототип дублирует stb-декларацию
+ * (тип параметра неполный до секции stb, совместимо). */
+#ifdef NK_INCLUDE_FONT_BAKING
+extern int stbtt_GetCodepointKernAdvance(const struct stbtt_fontinfo *info, int ch1, int ch2);
+#endif
 NK_API int nk_text_clamp(const struct nk_user_font *font, const char *text, int text_len, float space, int *glyphs, float *text_width, nk_rune *sep_list, int sep_count)
 {
 	int i = 0;
@@ -7968,13 +7983,25 @@ NK_API int nk_text_clamp(const struct nk_user_font *font, const char *text, int 
 		const struct nk_font *f = (const struct nk_font*)font->userdata.ptr;
 		float scale = font->height / f->info.height;
 		int frozen = 0;
+		nk_rune next_rune = NK_UTF_INVALID;
+		int next_glyph_len = 0;
 		glyph_len = nk_utf_decode(text, &unicode, text_len);
+		if (glyph_len && glyph_len < text_len)
+			next_glyph_len = nk_utf_decode(&text[glyph_len], &next_rune, text_len - glyph_len);
 		while (glyph_len && (width < space) && (len < text_len)) {
 			if (!frozen) {
 				if (unicode == NK_UTF_INVALID) frozen = 1;
 				else {
 					const struct nk_font_glyph *gl = nk_font_find_glyph(f, unicode);
-					width += gl->xadvance * scale;
+					/* P3 §4: слагаемое глифа = query-арифметика
+					 * (advance + kern пары) — побитово совпадает с
+					 * nk_font_text_width для того же префикса. */
+					float glyph_width = gl->xadvance * scale;
+					if (f->stb && next_rune != NK_UTF_INVALID && next_glyph_len) {
+						int kern = stbtt_GetCodepointKernAdvance(f->stb, unicode, next_rune);
+						if (kern) glyph_width += (float)kern * f->kern_scale * scale;
+					}
+					width += glyph_width;
 				}
 			}
 			len += glyph_len;
@@ -7986,7 +8013,15 @@ NK_API int nk_text_clamp(const struct nk_user_font *font, const char *text, int 
 				sep_len = len;
 				break;
 			}
-			glyph_len = nk_utf_decode(&text[len], &unicode, text_len - len);
+			glyph_len = next_glyph_len;
+			unicode = next_rune;
+			/* P3 §4: len теперь указывает на начало новой текущей руны
+			 * (unicode == next_rune); lookahead для её пары — руна ПОСЛЕ неё,
+			 * декод с len + glyph_len (повторная декодировка с len дублировала
+			 * руну: ширина префикса расходилась с measure, ломая A13-тройку). */
+			if (glyph_len && len + glyph_len < text_len)
+				next_glyph_len = nk_utf_decode(&text[len + glyph_len], &next_rune, text_len - len - glyph_len);
+			else { next_glyph_len = 0; next_rune = NK_UTF_INVALID; }
 		}
 	} else
 #endif
@@ -8029,12 +8064,16 @@ NK_LIB struct nk_vec2 nk_text_calculate_text_bounds(const struct nk_user_font *f
 	int glyph_len = 0;
 	nk_rune unicode = 0;
 	int text_len = 0;
+	nk_rune next_rune = NK_UTF_INVALID;
+	int has_next = 0;
 	if (!begin || byte_len <= 0 || !font)
 		return nk_vec2(0,row_height);
 
 	glyph_len = nk_utf_decode(begin, &unicode, byte_len);
 	if (!glyph_len) return text_size;
 	glyph_width = font->width(font->userdata, font->height, begin, glyph_len);
+	if (glyph_len < byte_len)
+		has_next = (nk_utf_decode(begin + glyph_len, &next_rune, byte_len - glyph_len) != 0);
 
 	*glyphs = 0;
 	while ((text_len < byte_len) && glyph_len) {
@@ -8048,6 +8087,9 @@ NK_LIB struct nk_vec2 nk_text_calculate_text_bounds(const struct nk_user_font *f
 
 			text_len++;
 			glyph_len = nk_utf_decode(begin + text_len, &unicode, byte_len-text_len);
+			has_next = 0; next_rune = NK_UTF_INVALID;
+			if (glyph_len && text_len + glyph_len < byte_len)
+				has_next = (nk_utf_decode(begin + text_len + glyph_len, &next_rune, byte_len - text_len - glyph_len) != 0);
 			continue;
 		}
 
@@ -8055,14 +8097,36 @@ NK_LIB struct nk_vec2 nk_text_calculate_text_bounds(const struct nk_user_font *f
 			text_len++;
 			*glyphs+=1;
 			glyph_len = nk_utf_decode(begin + text_len, &unicode, byte_len-text_len);
+			has_next = 0; next_rune = NK_UTF_INVALID;
+			if (glyph_len && text_len + glyph_len < byte_len)
+				has_next = (nk_utf_decode(begin + text_len + glyph_len, &next_rune, byte_len - text_len - glyph_len) != 0);
 			continue;
 		}
 
 		*glyphs = *glyphs + 1;
 		text_len += glyph_len;
+		/* P3 §4: слагаемое глифа = (advance + kern пары) — та же
+		 * арифметика, что в nk_font_text_width: позиции курсора и
+		 * selection совпадают с draw. '\n' терминирует строку — кернинг
+		 * против него draw не применяет. */
+		if (has_next && next_rune != NK_UTF_INVALID && next_rune != '\n') {
+#ifdef NK_INCLUDE_FONT_BAKING
+			if (font->width == nk_font_text_width) {
+				const struct nk_font *f = (const struct nk_font*)font->userdata.ptr;
+				if (f->stb) {
+					int kern = stbtt_GetCodepointKernAdvance(f->stb, unicode, next_rune);
+					if (kern) glyph_width += (float)kern * f->kern_scale *
+						(font->height / f->info.height);
+				}
+			}
+#endif
+		}
 		line_width += (float)glyph_width;
 		glyph_len = nk_utf_decode(begin + text_len, &unicode, byte_len-text_len);
 		glyph_width = font->width(font->userdata, font->height, begin+text_len, glyph_len);
+		has_next = 0; next_rune = NK_UTF_INVALID;
+		if (glyph_len && text_len + glyph_len < byte_len)
+			has_next = (nk_utf_decode(begin + text_len + glyph_len, &next_rune, byte_len - text_len - glyph_len) != 0);
 		continue;
 	}
 
@@ -11314,10 +11378,16 @@ NK_API void nk_draw_list_add_text(struct nk_draw_list *list, const struct nk_use
 		 * (raster_scale = display_scale), поэтому фракционное начало квада
 		 * размывает глиф при LINEAR-семплинге. Привязка начала к кванту
 		 * одного физического пикселя (config.pixel_round) даёт точную
-		 * тексельную выборку без изменения растеризаторного AA. */
+		 * тексельную выборку без изменения растеризаторного AA.
+		 * P3 §3: отрицательный quantum = субпиксельная горизонталь
+		 * (комбо oversampling + дробный gx при snap-вертикали — baseline
+		 * остаётся на физической сетке, вертикальной дрожи нет). */
 		if (list->config.pixel_round > 0.0f) {
 			const float q = list->config.pixel_round;
 			gx = nk_roundf(gx / q) * q;
+			gy = nk_roundf(gy / q) * q;
+		} else if (list->config.pixel_round < 0.0f) {
+			const float q = -list->config.pixel_round;
 			gy = nk_roundf(gy / q) * q;
 		}
 		/* OPT-01: quad пишется только при пересечении clip; невидимые глифы
@@ -12575,6 +12645,13 @@ int main(int arg, char **argv)
 /* //   link with the C runtime library. */
 
 #ifdef STB_TRUETYPE_IMPLEMENTATION
+
+/*  FormaGUI fork (P3 §4/§8): кэш pair-lookup'ов GPOS в stbtt_fontinfo
+ *  (см. комментарий у struct stbtt_fontinfo). */
+#ifndef STBTT_KERN_PAIR_LOOKUP_CAP
+#define STBTT_KERN_PAIR_LOOKUP_CAP 96
+#endif
+
 /*  #define your own (u)stbtt_int8/16/32 before including to override this */
 #ifndef stbtt_uint8
 typedef unsigned char   stbtt_uint8;
@@ -12859,6 +12936,21 @@ struct stbtt_fontinfo
 	int loca,head,glyf,hhea,hmtx,kern,gpos,svg; /*  table locations as offset from start of .ttf */
 	int index_map;                     /*  a cmap mapping for our chosen character encoding */
 	int indexToLocFormat;              /*  format needed to map from glyph index to glyph */
+
+	/*  FormaGUI fork (P3 §4/§8): lazy-классификация pair-positioning lookup'ов
+	 *  GPOS. Без кэша каждый запрос kern advance шёл по ВСЕМУ списку lookup'ов
+	 *  (script/feature/coverage) — текстовый кадр с шрифтом без пар (наиболее
+	 *  частый случай) платил +80% CPU. state: 0 = не классифицирован,
+	 *  1 = pair lookup'ов нет (все запросы = 0 мгновенно), 2 = кэш собран.
+	 *  kern_pair_offsets — offset'ы lookup-таблиц от lookupList; в кэш попадают
+	 *  только lookup'ы, все сабтаблицы которых являются PairPos (type 2 или
+	 *  Extension->2). Сверх STBTT_KERN_PAIR_LOOKUP_CAP lookup'ы НЕ кэшируются
+	 *  (редкие шрифты с >96 pair-lookup'ами теряют избыточные пары; measure и
+	 *  draw читают один и тот же кэш — расхождения арифметики нет). */
+	int kern_pair_state;
+	int kern_pair_lookup_count;
+	stbtt_uint8 *kern_pair_lookup_list; /*  lookupList (data + GPOS) */
+	stbtt_uint16 kern_pair_offsets[STBTT_KERN_PAIR_LOOKUP_CAP];
 
 	stbtt__buf cff;                    /*  cff font data */
 	stbtt__buf charstrings;            /*  the charstring index */
@@ -13512,6 +13604,12 @@ static int stbtt_InitFont_internal(stbtt_fontinfo *info, unsigned char *data, in
 	info->data = data;
 	info->fontstart = fontstart;
 	info->cff = stbtt__new_buf(NULL, 0);
+
+	/*  FormaGUI fork (P3 §8): baker-память не обнуляется — состояние кэша
+	 *  обязано инициализироваться здесь. */
+	info->kern_pair_state = 0;
+	info->kern_pair_lookup_count = 0;
+	info->kern_pair_lookup_list = 0;
 
 	cmap = stbtt__find_table(data, fontstart, "cmap");       /*  required */
 	info->loca = stbtt__find_table(data, fontstart, "loca"); /*  required */
@@ -14612,113 +14710,175 @@ static stbtt_int32  stbtt__GetGlyphClass(stbtt_uint8 *classDefTable, int glyph)
 /*  Define to STBTT_assert(x) if you want to break on unimplemented formats. */
 #define STBTT_GPOS_TODO_assert(x)
 
+/* P3 §4: PairPos-субтаблица (формат 1/2 при valueFormat1==4, valueFormat2==0)
+ * вынесена из walker'а, чтобы Extension Positioning (lookupType 9) вёл на ту
+ * же обработку. Возвращает XAdvance пары или 0 (включая отсутствие покрытия).
+ * Семантика прежнего inline-кода сохранена: первый ненулевой результат. */
+static stbtt_int32 stbtt__GetGlyphPairPosAdvance(stbtt_uint8 *table, int glyph1, int glyph2)
+{
+	stbtt_uint16 posFormat = ttUSHORT(table);
+	stbtt_uint16 coverageOffset = ttUSHORT(table + 2);
+	stbtt_int32 coverageIndex = stbtt__GetCoverageIndex(table + coverageOffset, glyph1);
+	if (coverageIndex == -1) return 0;
+
+	switch (posFormat) {
+		case 1: {
+			stbtt_int32 l, r, m;
+			int straw, needle;
+			stbtt_uint16 valueFormat1 = ttUSHORT(table + 4);
+			stbtt_uint16 valueFormat2 = ttUSHORT(table + 6);
+			if (valueFormat1 == 4 && valueFormat2 == 0) { /*  Support more formats? */
+				stbtt_int32 valueRecordPairSizeInBytes = 2;
+				stbtt_uint16 pairSetCount = ttUSHORT(table + 8);
+				stbtt_uint16 pairPosOffset = ttUSHORT(table + 10 + 2 * coverageIndex);
+				stbtt_uint8 *pairValueTable = table + pairPosOffset;
+				stbtt_uint16 pairValueCount = ttUSHORT(pairValueTable);
+				stbtt_uint8 *pairValueArray = pairValueTable + 2;
+
+				if (coverageIndex >= pairSetCount) return 0;
+
+				needle=glyph2;
+				r=pairValueCount-1;
+				l=0;
+
+				/*  Binary search. */
+				while (l <= r) {
+					stbtt_uint16 secondGlyph;
+					stbtt_uint8 *pairValue;
+					m = (l + r) >> 1;
+					pairValue = pairValueArray + (2 + valueRecordPairSizeInBytes) * m;
+					secondGlyph = ttUSHORT(pairValue);
+					straw = secondGlyph;
+					if (needle < straw)
+						r = m - 1;
+					else if (needle > straw)
+						l = m + 1;
+					else {
+						stbtt_int16 xAdvance = ttSHORT(pairValue + 2);
+						return xAdvance;
+					}
+				}
+			} else
+			return 0;
+			break;
+		}
+
+		case 2: {
+			stbtt_uint16 valueFormat1 = ttUSHORT(table + 4);
+			stbtt_uint16 valueFormat2 = ttUSHORT(table + 6);
+			if (valueFormat1 == 4 && valueFormat2 == 0) { /*  Support more formats? */
+				stbtt_uint16 classDef1Offset = ttUSHORT(table + 8);
+				stbtt_uint16 classDef2Offset = ttUSHORT(table + 10);
+				int glyph1class = stbtt__GetGlyphClass(table + classDef1Offset, glyph1);
+				int glyph2class = stbtt__GetGlyphClass(table + classDef2Offset, glyph2);
+
+				stbtt_uint16 class1Count = ttUSHORT(table + 12);
+				stbtt_uint16 class2Count = ttUSHORT(table + 14);
+				stbtt_uint8 *class1Records, *class2Records;
+				stbtt_int16 xAdvance;
+
+				if (glyph1class < 0 || glyph1class >= class1Count) return 0; /*  malformed */
+				if (glyph2class < 0 || glyph2class >= class2Count) return 0; /*  malformed */
+
+				class1Records = table + 16;
+				class2Records = class1Records + 2 * (glyph1class * class2Count);
+				xAdvance = ttSHORT(class2Records + 2 * glyph2class);
+				return xAdvance;
+			} else
+			return 0;
+			break;
+		}
+
+		default:
+			return 0; /*  Unsupported position format */
+	}
+	return 0;
+}
+
+/*  FormaGUI fork (P3 §8): однократная классификация GPOS lookup'ов. В кэш
+ *  попадают только lookup'ы, все сабтаблицы которых — PairPos (type 2 либо
+ *  Extension->2); прочие позиционирующие lookup'ы к advance не относятся и
+ *  в hot-path не участвуют. */
+static void stbtt__kern_pair_classify(stbtt_fontinfo *info, stbtt_uint8 *data)
+{
+	stbtt_uint8 *lookupList = data + ttUSHORT(data + 8);
+	int lookupCount = ttUSHORT(lookupList);
+	int i, count = 0;
+
+	info->kern_pair_state = 1;
+	info->kern_pair_lookup_count = 0;
+	info->kern_pair_lookup_list = lookupList;
+	for (i = 0; i < lookupCount && count < STBTT_KERN_PAIR_LOOKUP_CAP; ++i) {
+		stbtt_uint16 lookupOffset = ttUSHORT(lookupList + 2 + 2 * i);
+		stbtt_uint8 *lookupTable = lookupList + lookupOffset;
+		stbtt_uint16 lookupType = ttUSHORT(lookupTable);
+		stbtt_uint16 subTableCount = ttUSHORT(lookupTable + 4);
+		stbtt_uint8 *subTableOffsets = lookupTable + 6;
+		stbtt_int32 sti;
+		int pair_subtables = 0;
+
+		if (subTableCount == 0) continue;
+		if (lookupType == 2) {
+			pair_subtables = subTableCount;
+		} else if (lookupType == 9) {
+			for (sti = 0; sti < subTableCount; sti++) {
+				stbtt_uint8 *table = lookupTable + ttUSHORT(subTableOffsets + 2 * sti);
+				if (ttUSHORT(table + 4) == 2) pair_subtables++;
+			}
+			if (pair_subtables != subTableCount) continue;
+		} else {
+			continue;
+		}
+		info->kern_pair_offsets[count++] = lookupOffset;
+	}
+	if (!count) return;
+	info->kern_pair_lookup_count = count;
+	info->kern_pair_state = 2;
+}
+
 static stbtt_int32 stbtt__GetGlyphGPOSInfoAdvance(const stbtt_fontinfo *info, int glyph1, int glyph2)
 {
-	stbtt_uint16 lookupListOffset;
 	stbtt_uint8 *lookupList;
-	stbtt_uint16 lookupCount;
-	stbtt_uint8 *data;
 	stbtt_int32 i, sti;
 
 	if (!info->gpos) return 0;
 
-	data = info->data + info->gpos;
+	{
+		stbtt_uint8 *data = info->data + info->gpos;
+		if (ttUSHORT(data+0) != 1) return 0; /*  Major version 1 */
+		if (ttUSHORT(data+2) != 0) return 0; /*  Minor version 0 */
+		if (!info->kern_pair_state)
+			stbtt__kern_pair_classify((stbtt_fontinfo*)info, data);
+	}
+	if (info->kern_pair_state == 1) return 0;
 
-	if (ttUSHORT(data+0) != 1) return 0; /*  Major version 1 */
-	if (ttUSHORT(data+2) != 0) return 0; /*  Minor version 0 */
-
-	lookupListOffset = ttUSHORT(data+8);
-	lookupList = data + lookupListOffset;
-	lookupCount = ttUSHORT(lookupList);
-
-	for (i=0; i<lookupCount; ++i) {
-		stbtt_uint16 lookupOffset = ttUSHORT(lookupList + 2 + 2 * i);
+	lookupList = info->kern_pair_lookup_list;
+	for (i=0; i<info->kern_pair_lookup_count; ++i) {
+		stbtt_uint16 lookupOffset = info->kern_pair_offsets[i];
 		stbtt_uint8 *lookupTable = lookupList + lookupOffset;
 
 		stbtt_uint16 lookupType = ttUSHORT(lookupTable);
 		stbtt_uint16 subTableCount = ttUSHORT(lookupTable + 4);
 		stbtt_uint8 *subTableOffsets = lookupTable + 6;
-		if (lookupType != 2) /*  Pair Adjustment Positioning Subtable */
-			continue;
-
+		/*  Pair Adjustment Positioning Subtable; Extension Positioning
+		 *  (type 9) разыменовывается ниже на ту же обработку PairPos.
+		 *  Кэш содержит только pair lookup'ы (см. классификацию). */
 		for (sti=0; sti<subTableCount; sti++) {
 			stbtt_uint16 subtableOffset = ttUSHORT(subTableOffsets + 2 * sti);
 			stbtt_uint8 *table = lookupTable + subtableOffset;
-			stbtt_uint16 posFormat = ttUSHORT(table);
-			stbtt_uint16 coverageOffset = ttUSHORT(table + 2);
-			stbtt_int32 coverageIndex = stbtt__GetCoverageIndex(table + coverageOffset, glyph1);
-			if (coverageIndex == -1) continue;
-
-			switch (posFormat) {
-				case 1: {
-					stbtt_int32 l, r, m;
-					int straw, needle;
-					stbtt_uint16 valueFormat1 = ttUSHORT(table + 4);
-					stbtt_uint16 valueFormat2 = ttUSHORT(table + 6);
-					if (valueFormat1 == 4 && valueFormat2 == 0) { /*  Support more formats? */
-						stbtt_int32 valueRecordPairSizeInBytes = 2;
-						stbtt_uint16 pairSetCount = ttUSHORT(table + 8);
-						stbtt_uint16 pairPosOffset = ttUSHORT(table + 10 + 2 * coverageIndex);
-						stbtt_uint8 *pairValueTable = table + pairPosOffset;
-						stbtt_uint16 pairValueCount = ttUSHORT(pairValueTable);
-						stbtt_uint8 *pairValueArray = pairValueTable + 2;
-
-						if (coverageIndex >= pairSetCount) return 0;
-
-						needle=glyph2;
-						r=pairValueCount-1;
-						l=0;
-
-						/*  Binary search. */
-						while (l <= r) {
-							stbtt_uint16 secondGlyph;
-							stbtt_uint8 *pairValue;
-							m = (l + r) >> 1;
-							pairValue = pairValueArray + (2 + valueRecordPairSizeInBytes) * m;
-							secondGlyph = ttUSHORT(pairValue);
-							straw = secondGlyph;
-							if (needle < straw)
-								r = m - 1;
-							else if (needle > straw)
-								l = m + 1;
-							else {
-								stbtt_int16 xAdvance = ttSHORT(pairValue + 2);
-								return xAdvance;
-							}
-						}
-					} else
-					return 0;
-					break;
-				}
-
-				case 2: {
-					stbtt_uint16 valueFormat1 = ttUSHORT(table + 4);
-					stbtt_uint16 valueFormat2 = ttUSHORT(table + 6);
-					if (valueFormat1 == 4 && valueFormat2 == 0) { /*  Support more formats? */
-						stbtt_uint16 classDef1Offset = ttUSHORT(table + 8);
-						stbtt_uint16 classDef2Offset = ttUSHORT(table + 10);
-						int glyph1class = stbtt__GetGlyphClass(table + classDef1Offset, glyph1);
-						int glyph2class = stbtt__GetGlyphClass(table + classDef2Offset, glyph2);
-
-						stbtt_uint16 class1Count = ttUSHORT(table + 12);
-						stbtt_uint16 class2Count = ttUSHORT(table + 14);
-						stbtt_uint8 *class1Records, *class2Records;
-						stbtt_int16 xAdvance;
-
-						if (glyph1class < 0 || glyph1class >= class1Count) return 0; /*  malformed */
-						if (glyph2class < 0 || glyph2class >= class2Count) return 0; /*  malformed */
-
-						class1Records = table + 16;
-						class2Records = class1Records + 2 * (glyph1class * class2Count);
-						xAdvance = ttSHORT(class2Records + 2 * glyph2class);
-						return xAdvance;
-					} else
-					return 0;
-					break;
-				}
-
-				default:
-					return 0; /*  Unsupported position format */
+			if (lookupType == 9) {
+				/*  Extension Positioning subtable: format(0), extensionType
+				 *  (+4), offset (+8, ULONG). Поддержан только PairPos (2). */
+				stbtt_int32 xAdvance;
+				if (ttUSHORT(table + 4) != 2) continue;
+				table = table + ttULONG(table + 8);
+				xAdvance = stbtt__GetGlyphPairPosAdvance(table, glyph1, glyph2);
+				if (xAdvance) return xAdvance;
+				continue;
+			}
+			{
+				stbtt_int32 xAdvance = stbtt__GetGlyphPairPosAdvance(table, glyph1, glyph2);
+				if (xAdvance) return xAdvance;
 			}
 		}
 	}
@@ -17638,6 +17798,8 @@ NK_INTERN float nk_font_text_width(nk_handle handle, float height, const char *t
 	float text_width = 0;
 	int glyph_len = 0;
 	float scale = 0;
+	nk_rune next = NK_UTF_INVALID;
+	int next_glyph_len = 0;
 
 	struct nk_font *font = (struct nk_font*)handle.ptr;
 	NK_ASSERT(font);
@@ -17646,19 +17808,39 @@ NK_INTERN float nk_font_text_width(nk_handle handle, float height, const char *t
 		return 0;
 
 	scale = height/font->info.height;
-	glyph_len = text_len = nk_utf_decode(text, &unicode, (int)len);
+	/* P3 §4: пара (текущая, следующая) — A03-конвенция draw-пути: next
+	 * декодируется с text_len+glyph_len, на границе буфера помечается
+	 * NK_UTF_INVALID и кернинг не применяется. Слагаемое глифа =
+	 * (xadvance*scale [+ kern*kern_scale*scale]) — тот же порядок операций,
+	 * что в nk_font_query_font_glyph: сумма побитово совпадает с draw. */
+	glyph_len = nk_utf_decode(text, &unicode, (int)len);
 	if (!glyph_len) return 0;
+	text_len = glyph_len;
+	if (text_len < (int)len)
+		next_glyph_len = nk_utf_decode(text + text_len, &next, (int)len - text_len);
 	while (text_len <= (int)len && glyph_len) {
 		const struct nk_font_glyph *g;
+		float glyph_width;
 		if (unicode == NK_UTF_INVALID) break;
 
 		/* query currently drawn glyph information */
 		g = nk_font_find_glyph(font, unicode);
-		text_width += g->xadvance * scale;
+		glyph_width = g->xadvance * scale;
+		if (font->stb && next != NK_UTF_INVALID && next_glyph_len) {
+			int kern = stbtt_GetCodepointKernAdvance(font->stb, unicode, next);
+			if (kern) glyph_width += (float)kern * font->kern_scale * scale;
+		}
+		text_width += glyph_width;
 
 		/* offset next glyph */
-		glyph_len = nk_utf_decode(text + text_len, &unicode, (int)len - text_len);
+		glyph_len = next_glyph_len;
+		unicode = next;
 		text_len += glyph_len;
+		if (glyph_len) {
+			if (text_len < (int)len)
+				next_glyph_len = nk_utf_decode(text + text_len, &next, (int)len - text_len);
+			else { next_glyph_len = 0; next = NK_UTF_INVALID; }
+		}
 	}
 	return text_width;
 }
@@ -17670,7 +17852,6 @@ NK_INTERN void nk_font_query_font_glyph(nk_handle handle, float height, struct n
 	struct nk_font *font;
 
 	NK_ASSERT(glyph);
-	NK_UNUSED(next_codepoint);
 
 	font = (struct nk_font*)handle.ptr;
 	NK_ASSERT(font);
@@ -17686,6 +17867,15 @@ NK_INTERN void nk_font_query_font_glyph(nk_handle handle, float height, struct n
 	glyph->xadvance = (g->xadvance * scale);
 	glyph->uv[0] = nk_vec2(g->u0, g->v0);
 	glyph->uv[1] = nk_vec2(g->u1, g->v1);
+	/* P3 §4: кернинг пары (codepoint, next_codepoint) — прибавка к advance
+	 * текущего глифа. Слагаемое и порядок сложения совпадают с
+	 * nk_font_text_width и быстрыми путями (B01, OPT-06): measure и draw
+	 * арифметически идентичны. Пустой next (конец строки/невалидная руна)
+	 * кернинг не получает. */
+	if (next_codepoint && font->stb) {
+		int kern = stbtt_GetCodepointKernAdvance(font->stb, codepoint, next_codepoint);
+		if (kern) glyph->xadvance += (float)kern * font->kern_scale * scale;
+	}
 }
 #endif
 NK_API const struct nk_font_glyph* nk_font_find_glyph(const struct nk_font *font, nk_rune unicode)
@@ -18442,6 +18632,20 @@ NK_API const void* nk_font_atlas_bake(struct nk_font_atlas *atlas, int *width, i
 		struct nk_font_config *config = font->config;
 		nk_font_init(font, config->size, config->fallback_glyph, atlas->glyphs,
 			config->font, nk_handle_ptr(0));
+		/* P3 §4: парсер GPOS/kern поверх ttf_blob (в permanent-аллокаторе,
+		 * освобождается в nk_font_atlas_clear вместе с font). Отказ парсера
+		 * деградирует только кернинг, не bake. */
+		font->stb = (struct stbtt_fontinfo*)atlas->permanent.alloc(
+			atlas->permanent.userdata, 0, sizeof(struct stbtt_fontinfo));
+		if (font->stb && stbtt_InitFont(font->stb,
+				(const unsigned char*)config->ttf_blob,
+				stbtt_GetFontOffsetForIndex((const unsigned char*)config->ttf_blob, 0))) {
+			font->kern_scale = stbtt_ScaleForPixelHeight(font->stb, config->size);
+		} else if (font->stb) {
+			atlas->permanent.free(atlas->permanent.userdata, font->stb);
+			font->stb = 0;
+			font->kern_scale = 0;
+		}
 	}
 
 	/* initialize each cursor */
@@ -18590,6 +18794,8 @@ NK_API void nk_font_atlas_clear(struct nk_font_atlas *atlas)
 		struct nk_font *iter, *next;
 		for (iter = atlas->fonts; iter; iter = next) {
 			next = iter->next;
+			if (iter->stb)
+				atlas->permanent.free(atlas->permanent.userdata, iter->stb);
 			atlas->permanent.free(atlas->permanent.userdata, iter);
 		}
 		atlas->fonts = 0;
@@ -27190,7 +27396,27 @@ NK_INTERN int nk_textedit_locate_coord(struct nk_text_edit *edit, float x, float
 			int gl = nk_utf_decode(p, &u, (int)(end_all - p));
 			if (!gl) break;
 			{
+				/* P3 §4: ширина глифа в позиции пары (u, next) — та же
+				 * арифметика, что в nk_font_text_width и draw. next
+				 * ограничен рядом: последняя руна ряда в substring draw
+				 * next не получает. '\n' в ряд не входит (clamp). */
 				float w = font->width(font->userdata, font->height, p, gl);
+				if (c + 1 < r.num_chars && gl < (int)(end_all - p)) {
+					nk_rune next_rune = NK_UTF_INVALID;
+					if (nk_utf_decode(p + gl, &next_rune, (int)(end_all - p) - gl) &&
+						next_rune != NK_UTF_INVALID && next_rune != '\n') {
+#ifdef NK_INCLUDE_FONT_BAKING
+						if (font->width == nk_font_text_width) {
+							const struct nk_font *f = (const struct nk_font*)font->userdata.ptr;
+							if (f->stb) {
+								int kern = stbtt_GetCodepointKernAdvance(f->stb, u, next_rune);
+								if (kern) w += (float)kern * f->kern_scale *
+									(font->height / f->info.height);
+							}
+						}
+#endif
+					}
+				}
 				if (x < prev_x + w) {
 					if (x < prev_x + w/2)
 						return k + c;
@@ -28257,8 +28483,23 @@ NK_LIB void nk_edit_draw_text(struct nk_command_buffer *out, const struct nk_sty
 #ifdef NK_INCLUDE_FONT_BAKING
 		if (font->width == nk_font_text_width) {
 			const struct nk_font *f = (const struct nk_font*)font->userdata.ptr;
-			glyph_width = nk_font_find_glyph(f, unicode)->xadvance *
-				(font->height / f->info.height);
+			float scale = font->height / f->info.height;
+			/* P3 §4: кернинг пары — next декодируется on-demand (A03-границы).
+			 * '\n' терминирует строку: подстрока, которую nk_widget_text
+			 * рисует/измеряет, его не содержит, поэтому кернинг против '\n'
+			 * не применяется ('\r' в подстроке жив — пара учитывается,
+			 * как в draw). Слагаемое и порядок совпадают с
+			 * nk_font_text_width: line_width побитово равен ширине строки
+			 * через колбэк. */
+			nk_rune next_rune = NK_UTF_INVALID;
+			if (glyph_len < byte_len - text_len)
+				nk_utf_decode(text + text_len + glyph_len, &next_rune,
+					byte_len - text_len - glyph_len);
+			glyph_width = nk_font_find_glyph(f, unicode)->xadvance * scale;
+			if (f->stb && next_rune != NK_UTF_INVALID && next_rune != '\n') {
+				int kern = stbtt_GetCodepointKernAdvance(f->stb, unicode, next_rune);
+				if (kern) glyph_width += (float)kern * f->kern_scale * scale;
+			}
 		} else
 #endif
 		{
@@ -28513,9 +28754,13 @@ NK_LIB nk_flags nk_do_edit(nk_flags *state, struct nk_command_buffer *out, struc
 			int text_len = 0;
 			int glyphs = 0;
 			int row_begin = 0;
+			nk_rune next_rune = NK_UTF_INVALID;
+			int has_next = 0;
 
 			glyph_len = nk_utf_decode(text, &unicode, len);
 			glyph_width = font->width(font->userdata, font->height, text, glyph_len);
+			if (glyph_len < len)
+				has_next = (nk_utf_decode(text + glyph_len, &next_rune, len - glyph_len) != 0);
 			line_width = 0;
 
 			/* iterate all lines */
@@ -28582,16 +28827,37 @@ NK_LIB nk_flags nk_do_edit(nk_flags *state, struct nk_command_buffer *out, struc
 					row_begin = text_len;
 					glyph_len = nk_utf_decode(text + text_len, &unicode, len-text_len);
 					glyph_width = font->width(font->userdata, font->height, text+text_len, glyph_len);
+					has_next = 0; next_rune = NK_UTF_INVALID;
+					if (glyph_len && text_len + glyph_len < len)
+						has_next = (nk_utf_decode(text + text_len + glyph_len, &next_rune, len - text_len - glyph_len) != 0);
 					continue;
 				}
 
 				glyphs++;
 				text_len += glyph_len;
+				/* P3 §4: слагаемое = (advance + kern пары) — та же
+				 * арифметика, что в nk_font_text_width: text_size.x
+				 * совпадает с шириной строки в draw. */
+				if (has_next && next_rune != NK_UTF_INVALID && next_rune != '\n') {
+#ifdef NK_INCLUDE_FONT_BAKING
+					if (font->width == nk_font_text_width) {
+						const struct nk_font *f = (const struct nk_font*)font->userdata.ptr;
+						if (f->stb) {
+							int kern = stbtt_GetCodepointKernAdvance(f->stb, unicode, next_rune);
+							if (kern) glyph_width += (float)kern * f->kern_scale *
+								(font->height / f->info.height);
+						}
+					}
+#endif
+				}
 				line_width += (float)glyph_width;
 
 				glyph_len = nk_utf_decode(text + text_len, &unicode, len-text_len);
 				glyph_width = font->width(font->userdata, font->height,
 					text+text_len, glyph_len);
+				has_next = 0; next_rune = NK_UTF_INVALID;
+				if (glyph_len && text_len + glyph_len < len)
+					has_next = (nk_utf_decode(text + text_len + glyph_len, &next_rune, len - text_len - glyph_len) != 0);
 				continue;
 			}
 			text_size.y = (float)total_lines * row_height;

@@ -7,12 +7,19 @@
  * experimental copy. One run = one scene, one window, settle frames, one
  * artifact. */
 
+#include <stdbool.h>
+
 typedef struct {
     const char *scene;
     const char *out;
     const char *font_dir;
     const char *image_path;
     int frames;
+    /* P3 §1: лабораторный A/B oversample (--oversample H[xV]); 0 = не задан */
+    int oversample_h;
+    int oversample_v;
+    bool oversample_set;
+    bool subpixel_x;
 } VqlabArgs;
 
 /* Hidden-window regime (default): the test build creates every forma-path

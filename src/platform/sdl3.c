@@ -19,6 +19,68 @@
 
 #define FORMA_WINDOW_RESIZE_BORDER 6
 
+/* P3 §1: oversampling запекания шрифтов. Production default 4×4 — вердикт
+ * A/B (runs_quality 2026-11-27): на 9–24px 4×4 убирает лесенки 1×1 и выравнивает
+ * штрихи (midtone +43% при 13px = более плавные серые рампы, grad-энергия
+ * ниже); цена — атлас 512×64→512×512 rgba32 (+0.88MB GPU, живые аллокации
+ * +4.1MB), время запекания p50 0.67→0.72ms, кадровая стоимость в шуме.
+ * Subpixel-x (pixel_round < 0) отвергнут как default: на дробных началах
+ * размывает штрихи (§3 «не допускать размытия»), на целых выгоды нет.
+ * Doc-пара pixel_snap -> oversample (4,4). Compile-time значения задают
+ * default; сборки лаборатории (FORMA_TEST_WINDOWS_HIDDEN) переопределяют
+ * на лету до создания окна для A/B. Верхняя граница = STBTT_MAX_OVERSAMPLE. */
+#ifndef FORMA_FONT_OVERSAMPLE_H
+#define FORMA_FONT_OVERSAMPLE_H 4
+#endif
+#ifndef FORMA_FONT_OVERSAMPLE_V
+#define FORMA_FONT_OVERSAMPLE_V 4
+#endif
+#if FORMA_FONT_OVERSAMPLE_H < 1 || FORMA_FONT_OVERSAMPLE_H > 8 || \
+	FORMA_FONT_OVERSAMPLE_V < 1 || FORMA_FONT_OVERSAMPLE_V > 8
+#error "FORMA_FONT_OVERSAMPLE_H/V must be in 1..8 (STBTT_MAX_OVERSAMPLE)"
+#endif
+
+/* P3 §2/§5: пороги адаптивного клэмпа oversampling по растровому размеру
+ * (см. forma_platform_oversample_for_size). */
+#ifndef FORMA_FONT_OVERSAMPLE_2X_ABOVE
+#define FORMA_FONT_OVERSAMPLE_2X_ABOVE 32.0f
+#endif
+#ifndef FORMA_FONT_OVERSAMPLE_1X_ABOVE
+#define FORMA_FONT_OVERSAMPLE_1X_ABOVE 64.0f
+#endif
+
+static int forma_platform_oversample_h = FORMA_FONT_OVERSAMPLE_H;
+static int forma_platform_oversample_v = FORMA_FONT_OVERSAMPLE_V;
+
+static void forma_platform_oversample_for_size(float bake_size, int *out_h,
+                                               int *out_v) {
+	int h = forma_platform_oversample_h;
+	int v = forma_platform_oversample_v;
+	if (bake_size >= FORMA_FONT_OVERSAMPLE_1X_ABOVE) {
+		h = 1;
+		v = 1;
+	} else if (bake_size >= FORMA_FONT_OVERSAMPLE_2X_ABOVE) {
+		if (h > 2) h = 2;
+		if (v > 2) v = 2;
+	}
+	*out_h = h;
+	*out_v = v;
+}
+
+#ifdef FORMA_TEST_WINDOWS_HIDDEN
+void forma_platform_test_set_oversample(int oversample_h, int oversample_v)
+{
+	if (oversample_h >= 1 && oversample_h <= 8) forma_platform_oversample_h = oversample_h;
+	if (oversample_v >= 1 && oversample_v <= 8) forma_platform_oversample_v = oversample_v;
+}
+
+void forma_platform_test_set_text_subpixel(int enabled)
+{
+	nk_sdl3_text_subpixel_x = enabled ? 1 : 0;
+}
+#endif
+
+
 #define FORMA_SCROLLBAR_DEFAULT_SIZE 10.0f
 #define FORMA_SCROLLBAR_DEFAULT_THICKNESS 4.0f
 #define FORMA_SCROLLBAR_DEFAULT_END_PADDING 8.0f
@@ -433,7 +495,13 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 
 	window->font_raster_scale = forma_platform_font_raster_scale(window->handle);
 	struct nk_font_config default_config = nk_font_config(13.0f * window->font_raster_scale);
-	default_config.oversample_h = 1;
+	/* P3 §2/§5: тот же адаптивный клэмп, что и в fonts_build. */
+	{
+		int oh = 0, ov = 0;
+		forma_platform_oversample_for_size(13.0f * window->font_raster_scale, &oh, &ov);
+		default_config.oversample_h = (unsigned char)oh;
+		default_config.oversample_v = (unsigned char)ov;
+	}
 	window->default_font = nk_font_atlas_add_default(atlas, 13.0f * window->font_raster_scale, &default_config);
 	if (!window->default_font) {
 		nk_sdl3_font_stash_abort();
@@ -505,7 +573,19 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 	if (!nk_sdl3_font_stash_begin(&atlas)) { free(built); return false; }
 
 	struct nk_font_config default_config = nk_font_config(13.0f * raster_scale);
-	default_config.oversample_h = 1;
+	/* P3 §2/§5: адаптивный клэмп oversampling по растровому размеру
+	 * (stb guidance; A/B-данные: выигрыш 4×4 концентрируется <32px, при 48px
+	 * умеренный, ≥64px незаметен). Без клэмпа 4×4 раздувает rects в 16× по
+	 * площади: 15-шрифтовый свип (text.ttf 8..96) уже на scale 1.0 даёт
+	 * атлас 1024×32768 rgba32 = 128MB, а на 1.25 переполняет max_height
+	 * (32768) и роняет bake. Клэмп по BAKE-размеру (size*raster_scale),
+	 * не по логическому. */
+	{
+		int oh = 0, ov = 0;
+		forma_platform_oversample_for_size(13.0f * raster_scale, &oh, &ov);
+		default_config.oversample_h = (unsigned char)oh;
+		default_config.oversample_v = (unsigned char)ov;
+	}
 	struct nk_font *default_font = nk_font_atlas_add_default(atlas, 13.0f * raster_scale, &default_config);
 	if (!default_font) goto abort;
 	for (size_t i = 0; i < count; i++) {
@@ -513,13 +593,20 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 		if (!isfinite(bake_size) || bake_size <= 0.0f) goto abort;
 		struct nk_font_config config = nk_font_config(bake_size);
 		/* FONT-01 (12.5-C): A14 квантует позиции глифов в физические пиксели,
-		 * поэтому субпиксельное позиционирование, ради которого stb печёт
-		 * oversample_h=3, не используется; замер стенда (осесимметричные
-		 * captures font_lab) показывает 3.9% больше промежуточных пикселей на
-		 * ребро при oversample 3 против 1 при включённом снапе, атлас при
-		 * oversample 1 вдвое уже. Документация Nuklear предписывает пару
-		 * pixel_snap -> oversample (1,1). Метрики глифов (advance) не меняются. */
-		config.oversample_h = 1;
+		 * поэтому субпиксельное позиционирование не используется. История:
+		 * при 1×1 промежуточных пикселей на ребро на 3.9% меньше при oversample 3;
+		 * P3 §1 A/B-вердикт 2026-11-27 — production default 4×4 ниже 32px
+		 * растра (см. FORMA_FONT_OVERSAMPLE_* и адаптивный клэмп выше):
+		 * на 9–24px убирает лесенки 1×1, метрики глифов (advance) не меняются.
+		 * Документация Nuklear предписывает пару pixel_snap -> oversample (1,1) —
+		 * устарела относительно P3-вердикта; лабораторные A/B переопределяют
+		 * на лету (default из FORMA_FONT_OVERSAMPLE_H/V). */
+		{
+			int oh = 0, ov = 0;
+			forma_platform_oversample_for_size(bake_size, &oh, &ov);
+			config.oversample_h = (unsigned char)oh;
+			config.oversample_v = (unsigned char)ov;
+		}
 		config.range = (const nk_rune *)configs[i].ranges;
 		built[i] = nk_font_atlas_add_from_file(atlas, configs[i].path, bake_size, &config);
 		if (!built[i]) goto abort;

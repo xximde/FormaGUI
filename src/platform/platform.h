@@ -108,6 +108,21 @@ bool forma_platform_font_set(
  */
 const struct nk_font *forma_platform_font_nuklear(const FormaPlatformFont *font);
 
+#ifdef FORMA_TEST_WINDOWS_HIDDEN
+/*
+ * P3 §1: переопределение oversample запекания шрифтов для лабораторных A/B
+ * (vqlab). Только в тестовых копиях библиотеки; вызывать до создания окна.
+ * Значения вне 1..8 игнорируются.
+ */
+void forma_platform_test_set_oversample(int oversample_h, int oversample_v);
+
+/*
+ * P3 §3: переключение субпиксельной горизонтали текста для лабораторных
+ * A/B (vqlab). Только в тестовых копиях библиотеки.
+ */
+void forma_platform_test_set_text_subpixel(int enabled);
+#endif
+
 /*
  * P12: блокирует поток до появления события в очереди SDL или истечения
  * timeout_ms (UINT32_MAX - неограниченно). Очередь не потребляется

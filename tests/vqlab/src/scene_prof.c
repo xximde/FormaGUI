@@ -18,6 +18,10 @@
 
 #include <forma/forma.h>
 
+/* Lab seam: FormaWindow is opaque here; the accessor only forwards. */
+extern bool forma_platform_font_atlas_size(const void *window, int *width,
+                                           int *height);
+
 #include "vqlab.h"
 
 #define PROF_W 800
@@ -593,6 +597,13 @@ bool vqlab_scene_prof(const char *scene, const VqlabArgs *args) {
     forma_window_render(window);
     Uint64 first1 = SDL_GetPerformanceCounter();
     fprintf(m, "INIT first_frame_ms=%.4f\n", prof_ms_between(first0, first1));
+
+    {
+        int aw = 0, ah = 0;
+        if (forma_platform_font_atlas_size(window, &aw, &ah))
+            fprintf(m, "ATLAS %dx%d (%.2fMB rgba32)\n", aw, ah,
+                    (double)aw * (double)ah * 4.0 / (1024.0 * 1024.0));
+    }
 
     ProfEnv env = {scene, m};
     char font_path[512];

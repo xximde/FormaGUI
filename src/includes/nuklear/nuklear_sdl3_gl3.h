@@ -19,6 +19,12 @@ NK_API bool nk_sdl3_device_create(void);
 NK_API void nk_sdl3_handle_grab(void);
 NK_API void nk_sdl3_set_ui_scale(float scale);
 
+/* P3 §3: лабораторный A/B субпиксельной горизонтали текста. Определение —
+ * в impl-регионе этого заголовка (standalone-TU компилируют бэкенд без
+ * platform/sdl3.c); 0 = snap обеих осей (production default), 1 =
+ * pixel_round уходит в draw list отрицательным (snap только вертикали). */
+extern int nk_sdl3_text_subpixel_x;
+
 /*
  * Расширение бэкенда без обратных зависимостей (2.0.0 P0 §3).
  *
@@ -74,6 +80,11 @@ int nk_sdl3_key_map(int keycode, unsigned int mod, int down,
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+
+/* P3 §3: лабораторный A/B субпиксельной горизонтали текста (см. extern в
+ * декларационной части). Definition живёт здесь: impl-регион компилируется
+ * в одном TU на сборку (бэкенд-фork или standalone-тест). */
+int nk_sdl3_text_subpixel_x = 0;
 
 /* Сатурация float→int при конверсии координат клипа (анти-UB). C17 6.3.1.4p2:
  * конверсия float вне диапазона int не определена, а валидная геометрия
@@ -468,8 +479,11 @@ NK_API void nk_sdl3_render(enum nk_anti_aliasing AA, int max_vertex_buffer, int 
     config.line_AA = AA;
     /* A14: один физический пиксель, выраженный в координатах draw list.
      * Кватование позиций глифов этой величиной устраняет фракционный
-     * сдвиг семплинга атласа (главный источник размытия мелкого текста). */
-    config.pixel_round = (float)logical_width / (float)display_width;
+     * сдвиг семплинга атласа (главный источник размытия мелкого текста).
+     * P3 §3: лабораторный A/B субпиксельной горизонтали — знак минус
+     * (draw-путь snap'ит только вертикаль); флаг задает vqlab. */
+    config.pixel_round = (nk_sdl3_text_subpixel_x ? -1.0f : 1.0f)
+        * (float)logical_width / (float)display_width;
 
     nk_buffer_clear(&dev->vertices);
     nk_buffer_clear(&dev->elements);

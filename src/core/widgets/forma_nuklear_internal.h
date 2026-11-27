@@ -43,6 +43,17 @@ static inline struct nk_color forma_nuklear_disabled(struct nk_color color, bool
 }
 
 /*
+ * P3 §4: кернинг-прибавка пары (a, b) для baked-шрифта — прибавка к advance
+ * первого глифа пары в px при высоте font->height (та же арифметика, что в
+ * nk_font_query_font_glyph / nk_font_text_width). 0.0f, если кернинг
+ * недоступен (не baked-шрифт, нет GPOS/kern-данных, пара вне таблиц).
+ *
+ * Реализована в platform/nuklear.c — единственном TU с NK_IMPLEMENTATION:
+ * nk_font_text_width и stbtt_* там intern/impl-области.
+ */
+float forma_nuklear_kern_advance(const struct nk_user_font *font, nk_rune a, nk_rune b);
+
+/*
  * Максимальная виртуальная высота layout space, которую Nuklear ещё может
  * безопасно преобразовать в int: внутренние вычисления Nuklear приводят
  * накопленные высоты к int. Ограничение относится только к extent

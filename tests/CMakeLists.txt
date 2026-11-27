@@ -169,6 +169,7 @@ set(FORMA_TESTS_WHITEBOX
     test_event_semantics
     test_focus
     test_font_batch
+    test_font_kerning
     test_font_ranges
     test_font_resize
     test_gaussian_radius
@@ -534,6 +535,7 @@ forma_copy_runtime_dlls(bench_gaussian_effects)
 # --- Автономные Nuklear-тесты: только заголовок форка, без API FormaGUI ---
 
 foreach(t test_font_atlas_overflow test_style_stack_stress test_nuklear_short_domain test_buffer_used_bytes test_nuklear_text_pixel_round
+    test_nuklear_kern_paths
     test_nuklear_float_geometry
     test_nuklear_a01_userdata_relocation test_nuklear_a02_build_before_begin
     test_nuklear_a03_utf_boundary test_nuklear_a08_input_spill
@@ -605,6 +607,9 @@ add_test(NAME test_nuklear_a13_text_clamp
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_test(NAME test_nuklear_b01_clamp_linear
     COMMAND test_nuklear_b01_clamp_linear
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_kern_paths
+    COMMAND test_nuklear_kern_paths
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_test(NAME test_nuklear_b03_vertex_fast
     COMMAND test_nuklear_b03_vertex_fast
