@@ -12,6 +12,10 @@
 add_executable(nk_core_standalone core/nk_core_standalone.c)
 target_include_directories(nk_core_standalone PRIVATE
     "${PROJECT_SOURCE_DIR}/src/includes/nuklear")
+# NK_INCLUDE_FONT_BAKING тянет stb_truetype (sqrt/pow/acos/fmod): на Linux
+# libm отдельная, mingw тянет математику CRT неявно.
+target_link_libraries(nk_core_standalone PRIVATE
+    $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
 add_test(NAME nk_core_standalone
     COMMAND nk_core_standalone fonts/text.ttf
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
@@ -24,7 +28,8 @@ target_include_directories(nk_backend_standalone PRIVATE
 target_link_libraries(nk_backend_standalone PRIVATE
     ${FORMA_SDL_TARGET}
     $<$<PLATFORM_ID:Windows>:opengl32>
-    $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+    $<$<NOT:$<PLATFORM_ID:Windows>>:GL>
+    $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
 add_test(NAME nk_backend_standalone
     COMMAND nk_backend_standalone fonts/text.ttf
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
@@ -45,7 +50,8 @@ if(NOT _nk_hooks_pos EQUAL -1)
     target_link_libraries(nk_contract_standalone PRIVATE
         ${FORMA_SDL_TARGET}
         $<$<PLATFORM_ID:Windows>:opengl32>
-        $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+        $<$<NOT:$<PLATFORM_ID:Windows>>:GL>
+        $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
     add_test(NAME nk_contract_standalone
         COMMAND nk_contract_standalone fonts/text.ttf
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
@@ -59,7 +65,8 @@ if(NOT _nk_hooks_pos EQUAL -1)
     target_link_libraries(standalone_backend_guard PRIVATE
         ${FORMA_SDL_TARGET}
         $<$<PLATFORM_ID:Windows>:opengl32>
-        $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+        $<$<NOT:$<PLATFORM_ID:Windows>>:GL>
+        $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
     add_test(NAME standalone_backend_guard
         COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR}
             --target standalone_backend_guard --config $<CONFIG>)
