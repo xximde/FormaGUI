@@ -566,6 +566,203 @@ static void forma_emit_probes(FormaWindow *window) {
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* box_props: pixel-property audit of the Box face rasterization      */
+/* (render regression 2026-11-29). Prints PROP <name> <value> lines   */
+/* for the props suite; values are thresholded invariants, not        */
+/* goldens-by-trust: fractional Box edges must produce a crisp        */
+/* single-column transition (rect edge snap), integer adjacency       */
+/* seams stay crisp, centered fractional edges are symmetric, and     */
+/* text soft-pixel counts pin the oversample default per size.        */
+/* Analysis assumes the default logical viewport 980x760 (no          */
+/* FORMA_UI_SCALE): device scale = captured width / 980.              */
+
+static int props_count_cols(const unsigned char *pix, int w,
+                            int x0, int x1, int y0, int y1,
+                            int lo, int hi) {
+    int cols = 0;
+    if (x0 < 0) x0 = 0;
+    if (x1 > w) x1 = w;
+    if (x0 >= x1 || y0 >= y1) return -1;
+    for (int x = x0; x < x1; x++) {
+        for (int y = y0; y < y1; y++) {
+            int v = pix[((size_t)y * (size_t)w + (size_t)x) * 4]; /* BGRA, gray */
+            if (v > lo && v < hi) { cols++; break; }
+        }
+    }
+    return cols;
+}
+
+static int props_count_soft(const unsigned char *pix, int w,
+                            int x0, int x1, int y0, int y1) {
+    int n = 0;
+    if (x0 < 0) x0 = 0;
+    if (x1 > w) x1 = w;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++) {
+            int v = pix[((size_t)y * (size_t)w + (size_t)x) * 4];
+            if (v > 32 && v < 222) n++;
+        }
+    return n;
+}
+
+static int props_dev(float logical, float s) {
+    int v = (int)(logical * s + 0.5f);
+    return v < 0 ? 0 : v;
+}
+
+static void props_edge_window(float logical_edge, float s, int w, int *x0, int *x1) {
+    int a = (int)(logical_edge * s - 6.0f);
+    int b = (int)(logical_edge * s + 6.0f) + 1;
+    *x0 = a < 0 ? 0 : a;
+    *x1 = b > w ? w : b;
+}
+
+static void props_analyze_and_print(const unsigned char *pix, int w, int h) {
+    float s = (float)w / 980.0f;
+    int x0, x1;
+
+    printf("PROP scale %.2f\n", s);
+
+    /* row 1 (y 0..120): spacer 100.5 | A 200.5 rgb(40) | B 200.5 rgb(64) */
+    {
+        int y0 = props_dev(2.0f, s), y1 = props_dev(118.0f, s);
+        props_edge_window(100.5f, s, w, &x0, &x1);
+        printf("PROP edge_frac_a_left %d\n",
+               props_count_cols(pix, w, x0, x1, y0, y1, 30, 34));
+        props_edge_window(301.0f, s, w, &x0, &x1);
+        printf("PROP seam_int_ab %d\n",
+               props_count_cols(pix, w, x0, x1, y0, y1, 46, 58));
+        props_edge_window(501.5f, s, w, &x0, &x1);
+        printf("PROP edge_frac_b_right %d\n",
+               props_count_cols(pix, w, x0, x1, y0, y1, 30, 58));
+    }
+
+    /* row 2 (y 120..240): centered panel C 301 -> edges 339.5 / 640.5 */
+    {
+        int y0 = props_dev(122.0f, s), y1 = props_dev(238.0f, s);
+        int cl, cr;
+        props_edge_window(339.5f, s, w, &x0, &x1);
+        printf("PROP center_left %d\n",
+               props_count_cols(pix, w, x0, x1, y0, y1, 30, 34));
+        props_edge_window(640.5f, s, w, &x0, &x1);
+        printf("PROP center_right %d\n",
+               props_count_cols(pix, w, x0, x1, y0, y1, 30, 34));
+        props_edge_window(340.0f, s, w, &x0, &x1); /* wide 30px window */
+        cl = props_count_cols(pix, w, x0, x0 + 30, y0, y1, 30, 34);
+        cr = props_count_cols(pix, w, x0 + 300, x0 + 330, y0, y1, 30, 34);
+        printf("PROP center_sym_delta %d\n", cl < 0 || cr < 0 ? -1 : (cl > cr ? cl - cr : cr - cl));
+    }
+
+    /* row 3 (y 240..360): spacer 50.5 + rounded r=8 panel D 300.5;
+     * scan the straight run only (12..108), corners are arc-landed. */
+    {
+        int y0 = props_dev(252.0f, s), y1 = props_dev(348.0f, s);
+        props_edge_window(50.5f, s, w, &x0, &x1);
+        printf("PROP rounded_left %d\n",
+               props_count_cols(pix, w, x0, x1, y0, y1, 30, 34));
+    }
+
+    /* text block (y 360..666): nine sizes, soft-pixel counts pin the
+     * rasterization per size (oversample regression = sharp increase). */
+    {
+        static const float sizes[] = { 10.0f, 12.0f, 13.0f, 14.0f, 16.0f,
+                                       18.0f, 24.0f, 32.0f, 11.11f };
+        for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+            float top = 360.0f + 34.0f * (float)i;
+            int y0 = props_dev(top + 5.0f, s), y1 = props_dev(top + 29.0f, s);
+            char name[32];
+            snprintf(name, sizeof(name), "text_soft_%.2f", sizes[i]);
+            printf("PROP %s %d\n", name,
+                   props_count_soft(pix, w, 0, w, y0, y1));
+        }
+    }
+}
+
+static bool scene_box_props(FormaWindow *window, const FormaEnv *env) {
+    if (!env->font_dir) return false;
+
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+        .width = forma_size_fill(), .height = forma_size_fill(),
+        .background = forma_rgb(24, 24, 24)));
+
+    /* row 1: fractional outer edges on A (100.5) and B (501.5), integer
+     * adjacency seam A|B at 301.0 — A and B touch exactly. */
+    FormaWidget *row1 = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+        .width = forma_size_fill(), .height = forma_size_fixed(120.0f),
+        .background = forma_rgb(24, 24, 24)));
+    forma_widget_add(root, row1);
+    FormaWidget *sp1 = forma_box_create(window, forma_box_config(
+        .width = forma_size_fixed(100.5f), .height = forma_size_fill(),
+        .background = forma_rgb(24, 24, 24)));
+    forma_widget_add(row1, sp1);
+    FormaWidget *pa = forma_box_create(window, forma_box_config(
+        .width = forma_size_fixed(200.5f), .height = forma_size_fill(),
+        .background = forma_rgb(40, 40, 40), .radius = forma_metric(0.0f)));
+    forma_widget_add(row1, pa);
+    FormaWidget *pb = forma_box_create(window, forma_box_config(
+        .width = forma_size_fixed(200.5f), .height = forma_size_fill(),
+        .background = forma_rgb(64, 64, 64), .radius = forma_metric(0.0f)));
+    forma_widget_add(row1, pb);
+
+    /* row 2: centered 301-wide panel C — both edges fractional (339.5 / 640.5) */
+    FormaWidget *row2 = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+        .width = forma_size_fill(), .height = forma_size_fixed(120.0f),
+        .background = forma_rgb(24, 24, 24)));
+    forma_widget_add(root, row2);
+    FormaWidget *sp2a = forma_box_create(window, forma_box_config(
+        .width = forma_size_fill(), .height = forma_size_fill(),
+        .background = forma_rgb(24, 24, 24)));
+    forma_widget_add(row2, sp2a);
+    FormaWidget *pc = forma_box_create(window, forma_box_config(
+        .width = forma_size_fixed(301.0f), .height = forma_size_fill(),
+        .background = forma_rgb(40, 40, 40), .radius = forma_metric(0.0f)));
+    forma_widget_add(row2, pc);
+    FormaWidget *sp2b = forma_box_create(window, forma_box_config(
+        .width = forma_size_fill(), .height = forma_size_fill(),
+        .background = forma_rgb(24, 24, 24)));
+    forma_widget_add(row2, sp2b);
+
+    /* row 3: fractional left edge + rounded r=8 panel D (300.5 wide) */
+    FormaWidget *row3 = forma_box_create(window, forma_box_config(
+        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+        .width = forma_size_fill(), .height = forma_size_fixed(120.0f),
+        .background = forma_rgb(24, 24, 24)));
+    forma_widget_add(root, row3);
+    FormaWidget *sp3 = forma_box_create(window, forma_box_config(
+        .width = forma_size_fixed(50.5f), .height = forma_size_fill(),
+        .background = forma_rgb(24, 24, 24)));
+    forma_widget_add(row3, sp3);
+    FormaWidget *pd = forma_box_create(window, forma_box_config(
+        .width = forma_size_fixed(300.5f), .height = forma_size_fill(),
+        .background = forma_rgb(40, 40, 40), .radius = forma_metric(8.0f)));
+    forma_widget_add(row3, pd);
+
+    /* text block: the nine audit sizes including 11.11 px */
+    static const float sizes[] = { 10.0f, 12.0f, 13.0f, 14.0f, 16.0f,
+                                   18.0f, 24.0f, 32.0f, 11.11f };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        FormaFont *font = forma_load_font(window, env->font_dir, "text.ttf", sizes[i]);
+        if (!font) return false;
+        char text[96];
+        snprintf(text, sizeof(text), "Hamburg AV Wa 0123 - %.2fpx", sizes[i]);
+        FormaWidget *row = forma_label_create(window, forma_label_config(
+            .text = text,
+            .width = forma_size_fill(), .height = forma_size_fixed(34.0f),
+            .background = forma_rgb(24, 24, 24),
+            .text_color = forma_rgb(230, 230, 230),
+            .padding_x = forma_metric(8.0f)));
+        forma_widget_set_font(row, font);
+        forma_widget_add(root, row);
+    }
+
+    forma_window_set_root(window, root);
+    return true;
+}
+
 bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
     FormaEnv env = {args->out, args->font_dir, args->image_path, args->frames};
 
@@ -595,6 +792,7 @@ bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
     else if (strcmp(scene, "scroll") == 0) ok = scene_scroll(window, &env);
     else if (strcmp(scene, "images") == 0) ok = scene_images(window, &env);
     else if (strcmp(scene, "layout_probe") == 0) ok = scene_layout_probe(window, &env);
+    else if (strcmp(scene, "box_props") == 0) ok = scene_box_props(window, &env);
     else {
         fprintf(stderr, "unknown forma scene: %s\n", scene);
         forma_window_destroy(window);
@@ -611,6 +809,23 @@ bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
         forma_emit_probes(window);
         forma_window_destroy(window);
         return true;
+    }
+
+    if (strcmp(scene, "box_props") == 0) {
+        unsigned char *pix = NULL;
+        int w = 0, h = 0;
+        for (int i = 0; i < env.frames; i++) forma_window_render(window);
+        vqlab_park_cursor();
+        for (int i = 0; i < 2; i++) forma_window_render(window);
+        if (!vqlab_read_gl_backbuffer_mem(&pix, &w, &h)) {
+            forma_window_destroy(window);
+            return false;
+        }
+        props_analyze_and_print(pix, w, h);
+        bool captured = vqlab_write_bmp_mem(env.out, pix, w, h);
+        free(pix);
+        forma_window_destroy(window);
+        return captured;
     }
 
     /* Hover scene: park first, settle, then warp onto the named button. */

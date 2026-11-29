@@ -11118,10 +11118,37 @@ NK_API void nk_draw_list_stroke_line(struct nk_draw_list *list, struct nk_vec2 a
 	nk_draw_list_path_stroke(list,  col, NK_STROKE_OPEN, thickness);
 }
 
+/* Аудит рендеринга 2026-11-29: снап рёбер прямоугольных команд к сетке
+ * физических пикселей — тот же A14-механизм, что у позиций глифов
+ * (config.pixel_round = квант одного физического пикселя; 0 отключает,
+ * отрицательный — лабораторный subpixel-x текста, rect снапит обе оси).
+ * Округляются конечные координаты рёбер (x, x+w), а не позиция и размер
+ * независимо: два примитива, делящие ребро, получают одно и то же значение —
+ * без зазоров и перекрытий. Без снапа дробное ребро попадало центром 1px
+ * AA-рампы fill_poly_convex на центр пикселя (промежуточный 50%-столбец
+ * 24→32→40). Скруглённые углы не деградируют: дуги строятся из тех же
+ * bounds в path_rect_to, смещение ≤0.5 px, заштриховка сохраняется.
+ * Градиентный multi-color и непрямоугольная геометрия (полигоны, круги,
+ * дуги) снапу не подлежат. */
+NK_INTERN struct nk_rect nk_draw_list_snap_rect_edges(const struct nk_draw_list *list, struct nk_rect r)
+{
+	float q, x0, y0, x1, y1;
+	if (!list) return r;
+	q = list->config.pixel_round;
+	if (q == 0.0f) return r;
+	if (q < 0.0f) q = -q;
+	x0 = nk_roundf(r.x / q) * q;
+	y0 = nk_roundf(r.y / q) * q;
+	x1 = nk_roundf((r.x + r.w) / q) * q;
+	y1 = nk_roundf((r.y + r.h) / q) * q;
+	return nk_rect(x0, y0, x1 - x0, y1 - y0);
+}
+
 NK_API void nk_draw_list_fill_rect(struct nk_draw_list *list, struct nk_rect rect, struct nk_color col, float rounding)
 {
 	NK_ASSERT(list);
 	if (!list || !col.a) return;
+	rect = nk_draw_list_snap_rect_edges(list, rect);
 
 	if (list->line_AA == NK_ANTI_ALIASING_ON) {
 		nk_draw_list_path_rect_to(list, nk_vec2(rect.x, rect.y),
@@ -11136,6 +11163,7 @@ NK_API void nk_draw_list_stroke_rect(struct nk_draw_list *list, struct nk_rect r
 {
 	NK_ASSERT(list);
 	if (!list || !col.a) return;
+	rect = nk_draw_list_snap_rect_edges(list, rect);
 	if (list->line_AA == NK_ANTI_ALIASING_ON) {
 		nk_draw_list_path_rect_to(list, nk_vec2(rect.x, rect.y),
 			nk_vec2(rect.x + rect.w, rect.y + rect.h), rounding);

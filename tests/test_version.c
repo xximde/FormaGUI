@@ -13,6 +13,12 @@
  * usage: test_version
  * exit: 0 = pass, >0 = код упавшей проверки
  */
+/* -std=c17 (CMAKE_C_EXTENSIONS OFF) на glibc прячет POSIX-объявления:
+ * без _DEFAULT_SOURCE нет strtok_r. */
+#if !defined(_WIN32)
+#define _DEFAULT_SOURCE
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -74,6 +74,17 @@ SUITES = {
         "tol": "bitexact",
         "scenes": dict(STATIC_SCENES),
     },
+    "props": {
+        # pixel-property invariants from the box_props scene (PROP lines):
+        # fractional Box edges crisp, integer seams crisp, centered edges
+        # symmetric, text soft-pixel counts per size. Golden = PROP lines
+        # from init; compare = per-name float delta within atol. Properties
+        # are regression signatures, not golden-trust: a re-introduced
+        # unsnapped fractional edge shifts its PROP by +1 column.
+        "kind": "props",
+        "atol": 0.5,
+        "scenes": {"box_props": []},
+    },
     "metrics": {
         "kind": "csv",
         "scenes": {"raw_metrics": []},
@@ -95,6 +106,16 @@ SUITES = {
 
 FRAME_RE = re.compile(r"^FRAME \d+ tag=(\S+) hash=([0-9a-f]+)")
 PROBE_RE = re.compile(r"^PROBE (\S+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)")
+PROP_RE = re.compile(r"^PROP (\S+) (-?[\d.]+)$")
+
+
+def parse_props_text(text):
+    props = {}
+    for line in text.splitlines():
+        m = PROP_RE.match(line)
+        if m:
+            props[m.group(1)] = float(m.group(2))
+    return props
 
 
 def run_scene(exe, scene, out_path, extra, require_out=True):
@@ -226,7 +247,7 @@ def parse_probes_text(text):
 
 def compare_scene(exe, scene, extra, kind, cfg, g_path, run_dir, entry):
     run_path = run_artifact_path(scene, kind, run_dir)
-    require_out = kind in ("bmp", "csv", "manifest")
+    require_out = kind in ("bmp", "csv", "manifest", "props")
     ok, note, stdout = run_scene(exe, scene, run_path, extra, require_out)
     entry["ran"] = ok
     if not ok:
@@ -287,6 +308,23 @@ def compare_scene(exe, scene, extra, kind, cfg, g_path, run_dir, entry):
         if bad:
             entry["note"] = "; ".join(f"{k}: {v}" for k, v in
                                       list(bad.items())[:5])
+    elif kind == "props":
+        gp = parse_props_text(open(g_path, encoding="utf-8").read())
+        rp = parse_props_text(stdout)
+        atol = cfg.get("atol", 0.5)
+        bad = {}
+        for name in sorted(set(gp) | set(rp)):
+            if name not in gp or name not in rp:
+                bad[name] = "missing PROP line"
+                continue
+            d = abs(gp[name] - rp[name])
+            if d > atol:
+                bad[name] = f"golden {gp[name]:.1f} vs run {rp[name]:.1f}"
+        entry["props"] = len(gp)
+        entry["verdict"] = "PASS" if not bad else "FAIL"
+        if bad:
+            entry["note"] = "; ".join(f"{k}: {v}" for k, v in
+                                      list(bad.items())[:5])
     elif kind == "manifest":
         entry["verdict"] = "PASS"
 
@@ -336,6 +374,15 @@ def do_init(args, suite, golden_dir, run_dir, tag, scenes):
             # golden for probe scenes = PROBE lines from the first run stdout
             data = "\n".join(l for l in stdouts[scene].splitlines()
                              if l.startswith("PROBE")).encode()
+            if data:
+                with open(os.path.join(golden_dir, scene + ".golden"),
+                          "wb") as f:
+                    f.write(data)
+            continue
+        if kind == "props":
+            # golden for props scenes = PROP lines from the first run stdout
+            data = "\n".join(l for l in stdouts[scene].splitlines()
+                             if l.startswith("PROP")).encode()
             if data:
                 with open(os.path.join(golden_dir, scene + ".golden"),
                           "wb") as f:

@@ -535,6 +535,7 @@ forma_copy_runtime_dlls(bench_gaussian_effects)
 # --- Автономные Nuklear-тесты: только заголовок форка, без API FormaGUI ---
 
 foreach(t test_font_atlas_overflow test_style_stack_stress test_nuklear_short_domain test_buffer_used_bytes test_nuklear_text_pixel_round
+    test_rect_pixel_snap
     test_nuklear_kern_paths
     test_nuklear_float_geometry
     test_nuklear_a01_userdata_relocation test_nuklear_a02_build_before_begin
@@ -577,6 +578,9 @@ add_test(NAME test_buffer_used_bytes
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_test(NAME test_nuklear_text_pixel_round
     COMMAND test_nuklear_text_pixel_round
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_rect_pixel_snap
+    COMMAND test_rect_pixel_snap
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_test(NAME test_nuklear_float_geometry
     COMMAND test_nuklear_float_geometry
@@ -637,7 +641,7 @@ add_test(NAME test_nuklear_p1_color_alpha
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(test_font_atlas_overflow test_style_stack_stress_static
     test_style_stack_stress_scroll test_nuklear_short_domain test_buffer_used_bytes
-    test_nuklear_text_pixel_round test_nuklear_float_geometry test_nuklear_a01_userdata_relocation
+    test_nuklear_text_pixel_round test_rect_pixel_snap test_nuklear_float_geometry test_nuklear_a01_userdata_relocation
     test_nuklear_a02_build_before_begin test_nuklear_a03_utf_boundary
     test_nuklear_a08_input_spill test_nuklear_a09_keyed_edit_gc
     test_nuklear_a10_rect_radius test_nuklear_a12_no_input_movable test_nuklear_a13_text_clamp

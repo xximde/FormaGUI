@@ -19,21 +19,22 @@
 
 #define FORMA_WINDOW_RESIZE_BORDER 6
 
-/* P3 §1: oversampling запекания шрифтов. Production default 4×4 — вердикт
- * A/B (runs_quality 2026-11-27): на 9–24px 4×4 убирает лесенки 1×1 и выравнивает
- * штрихи (midtone +43% при 13px = более плавные серые рампы, grad-энергия
- * ниже); цена — атлас 512×64→512×512 rgba32 (+0.88MB GPU, живые аллокации
- * +4.1MB), время запекания p50 0.67→0.72ms, кадровая стоимость в шуме.
- * Subpixel-x (pixel_round < 0) отвергнут как default: на дробных началах
- * размывает штрихи (§3 «не допускать размытия»), на целых выгоды нет.
- * Doc-пара pixel_snap -> oversample (4,4). Compile-time значения задают
- * default; сборки лаборатории (FORMA_TEST_WINDOWS_HIDDEN) переопределяют
- * на лету до создания окна для A/B. Верхняя граница = STBTT_MAX_OVERSAMPLE. */
+/* P3 §1: oversampling запекания шрифтов. Production default 1×1 — вердикт
+ * аудита render-regression-audit-2026-11-29: побитовый A/B доказал, что весь
+ * сдвиг метрик текста a459b2e (промежуточные пиксели +11–44% на 9 кеглях,
+ * обвал сплошных на мелких) создаётся box-даунсемплом oversampled-растра;
+ * при (1,1) метрики побитово совпадают с до-P3. Вердикт P3 A/B 2026-11-27
+ * (4×4 убирает лесенки 1×1 на 9–24px) не воспроизводится как выигрыш:
+ * смягчение рамп читается как размытие. Compile-time значения задают
+ * МАКСИМУМ: адаптивный клэмп по bake-размеру только понижает (§2/§5),
+ * подняться выше дефолта tiers не могут. Сборки лаборатории
+ * (FORMA_TEST_WINDOWS_HIDDEN) переопределяют на лету для A/B.
+ * Верхняя граница = STBTT_MAX_OVERSAMPLE. */
 #ifndef FORMA_FONT_OVERSAMPLE_H
-#define FORMA_FONT_OVERSAMPLE_H 4
+#define FORMA_FONT_OVERSAMPLE_H 1
 #endif
 #ifndef FORMA_FONT_OVERSAMPLE_V
-#define FORMA_FONT_OVERSAMPLE_V 4
+#define FORMA_FONT_OVERSAMPLE_V 1
 #endif
 #if FORMA_FONT_OVERSAMPLE_H < 1 || FORMA_FONT_OVERSAMPLE_H > 8 || \
 	FORMA_FONT_OVERSAMPLE_V < 1 || FORMA_FONT_OVERSAMPLE_V > 8
@@ -593,13 +594,13 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 		if (!isfinite(bake_size) || bake_size <= 0.0f) goto abort;
 		struct nk_font_config config = nk_font_config(bake_size);
 		/* FONT-01 (12.5-C): A14 квантует позиции глифов в физические пиксели,
-		 * поэтому субпиксельное позиционирование не используется. История:
-		 * при 1×1 промежуточных пикселей на ребро на 3.9% меньше при oversample 3;
-		 * P3 §1 A/B-вердикт 2026-11-27 — production default 4×4 ниже 32px
-		 * растра (см. FORMA_FONT_OVERSAMPLE_* и адаптивный клэмп выше):
-		 * на 9–24px убирает лесенки 1×1, метрики глифов (advance) не меняются.
-		 * Документация Nuklear предписывает пару pixel_snap -> oversample (1,1) —
-		 * устарела относительно P3-вердикта; лабораторные A/B переопределяют
+		 * поэтому субпиксельное позиционирование не используется.
+		 * Oversample: production default (1,1) — вердикт аудита рендеринга
+		 * 2026-11-29 (box-даунсемпл oversampled-растра размывает края глифов;
+		 * побитовый A/B в render-regression-audit-2026-11-29).
+		 * FORMA_FONT_OVERSAMPLE_H/V задаёт максимум; адаптивный клэмп выше
+		 * только понижает по bake-размеру. Doc-пара pixel_snap ->
+		 * oversample (1,1) снова действует; лабораторные A/B переопределяют
 		 * на лету (default из FORMA_FONT_OVERSAMPLE_H/V). */
 		{
 			int oh = 0, ov = 0;
