@@ -852,19 +852,19 @@ bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
                     SetForegroundWindow(hwnd);
                     SetFocus(hwnd);
                 }
-#else
-                HWND hwnd = NULL;
 #endif
                 if (sdl) SDL_RaiseWindow(sdl);
                 for (int i = 0; i < 3; i++) forma_window_render(window);
                 if (sdl) SDL_WarpMouseInWindow(sdl, bounds.x + bounds.width / 2.0f,
                                                bounds.y + bounds.height / 2.0f);
+#ifdef _WIN32
                 else if (hwnd) {
                     POINT origin = {0, 0};
                     ClientToScreen(hwnd, &origin);
                     SetCursorPos(origin.x + (int)bounds.x + (int)bounds.width / 2,
                                  origin.y + (int)bounds.y + (int)bounds.height / 2);
                 }
+#endif
             }
         }
     } else {
