@@ -277,11 +277,21 @@ static int stage_command_fields(void) {
 	return 0;
 }
 
+/* Буферы последней конвертации: этап читает вершины из verts уже после
+ * возврата convert_vertices, поэтому освобождаются в convert_teardown. */
+static struct nk_buffer cmds, verts, elems;
+
+static void convert_teardown(void) {
+	nk_buffer_free(&cmds);
+	nk_buffer_free(&verts);
+	nk_buffer_free(&elems);
+	nk_free(&ctx);
+}
+
 /* Конвертирует кадр, построенный fill(), и возвращает вершины draw list
  * (AA off, без fringe-расширения). */
 static int convert_vertices(void (*fill)(struct nk_command_buffer*),
 	const struct test_vertex **out_verts, nk_size *out_count) {
-	struct nk_buffer cmds, verts, elems;
 	struct nk_convert_config config;
 	static const struct nk_draw_vertex_layout_element layout[] = {
 		{ NK_VERTEX_POSITION, NK_FORMAT_FLOAT, NK_OFFSETOF(struct test_vertex, position) },
@@ -380,7 +390,7 @@ static int stage_vertex_bounds(void) {
 			(double)minx, (double)maxx, (double)miny, (double)maxy);
 		return 45;
 	}
-	nk_free(&ctx);
+	convert_teardown();
 
 	/* Толстая вертикальная линия: вертикальная ось сохраняет фракционные
 	 * концы (после fork-сдвига -0.5), поперечная ось даёт симметричное
@@ -395,7 +405,7 @@ static int stage_vertex_bounds(void) {
 			(double)minx, (double)maxx, (double)miny, (double)maxy);
 		return 47;
 	}
-	nk_free(&ctx);
+	convert_teardown();
 	return 0;
 }
 
@@ -420,7 +430,7 @@ static int stage_adjacent_boundary(void) {
 			(double)minx, (double)maxx, (double)miny, (double)maxy);
 		return 49;
 	}
-	nk_free(&ctx);
+	convert_teardown();
 
 	rc = convert_vertices(fill_right_rect, &v, &count);
 	if (rc) return rc;
@@ -432,7 +442,7 @@ static int stage_adjacent_boundary(void) {
 			(double)minx, (double)maxx, (double)miny, (double)maxy);
 		return 51;
 	}
-	nk_free(&ctx);
+	convert_teardown();
 	return 0;
 }
 

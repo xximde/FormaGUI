@@ -229,7 +229,8 @@ static void scenario_text(void) {
 	if (!nk) return;
 	Tree t = tree_make(window, n, false);
 	if (!t.rows) { CHECK(false, "tree build"); diff_frame_end(window); return; }
-	frame_cached(&t, nk, 800.0f);
+	Sizes warm = frame_cached(&t, nk, 800.0f);
+	sizes_free(&warm);
 	char text[64];
 	for (size_t i = 0; i < n; i++) {
 		snprintf(text, sizeof(text), "row %zu REPLACED much longer text line", i);
@@ -264,7 +265,8 @@ static void scenario_layout(void) {
 	if (!nk) return;
 	Tree t = tree_make(window, n, false);
 	if (!t.rows) { CHECK(false, "tree build"); diff_frame_end(window); return; }
-	frame_cached(&t, nk, 800.0f);
+	Sizes warm = frame_cached(&t, nk, 800.0f);
+	sizes_free(&warm);
 	for (size_t i = 0; i < n; i += 3)
 		forma_widget_set_layout(t.rows[i], (FormaLayout){
 			.width = forma_size_fill(), .height = forma_size_fixed(40.0f)});
@@ -307,7 +309,8 @@ static void scenario_reparent(void) {
 		forma_widget_add(t.root, wide), "containers");
 	for (size_t i = 0; i < n; i++)
 		forma_widget_reparent(t.rows[i], i < n / 2 ? narrow : wide);
-	frame_cached(&t, nk, 800.0f);
+	Sizes warm = frame_cached(&t, nk, 800.0f);
+	sizes_free(&warm);
 	for (size_t i = 0; i < n / 2; i++)
 		forma_widget_reparent(t.rows[i], wide);
 	Sizes after = frame_cached(&t, nk, 800.0f);
@@ -348,7 +351,8 @@ static void scenario_visibility(void) {
 	if (!nk) return;
 	Tree t = tree_make(window, n, false);
 	if (!t.rows) { CHECK(false, "tree build"); diff_frame_end(window); return; }
-	frame_cached(&t, nk, 800.0f);
+	Sizes warm = frame_cached(&t, nk, 800.0f);
+	sizes_free(&warm);
 	forma_widget_detach(t.rows[3]);
 	forma_widget_detach(t.rows[7]);
 	Sizes after = frame_cached(&t, nk, 800.0f);
@@ -378,7 +382,8 @@ static void scenario_visibility(void) {
 	if (!t2.rows) { CHECK(false, "tree build 2"); diff_frame_end(window2); return; }
 	forma_widget_detach(t2.rows[3]);
 	forma_widget_detach(t2.rows[7]);
-	frame_cached(&t2, nk2, 800.0f);
+	Sizes warm2 = frame_cached(&t2, nk2, 800.0f);
+	sizes_free(&warm2);
 	forma_widget_attach(t2.rows[3]);
 	Sizes after2 = frame_cached(&t2, nk2, 800.0f);
 	tree_destroy(&t2);
@@ -408,7 +413,8 @@ static void scenario_font(void) {
 	if (!nk) return;
 	Tree t = tree_make(window, n, false);
 	if (!t.rows) { CHECK(false, "tree build"); diff_frame_end(window); return; }
-	frame_cached(&t, nk, 800.0f);
+	Sizes warm = frame_cached(&t, nk, 800.0f);
+	sizes_free(&warm);
 	FormaFont *bigger = forma_font_load(window, "fonts/sharetech.otf", 20.0f);
 	CHECK(bigger && forma_window_set_font(window, bigger), "font swap");
 	Sizes after = frame_cached(&t, nk, 800.0f);
@@ -439,7 +445,8 @@ static void scenario_aba(void) {
 	if (!nk) return;
 	Tree t = tree_make(window, n, false);
 	if (!t.rows) { CHECK(false, "tree build"); diff_frame_end(window); return; }
-	frame_cached(&t, nk, 800.0f);
+	Sizes warm = frame_cached(&t, nk, 800.0f);
+	sizes_free(&warm);
 	size_t victim = 3;
 	FormaWidget *old = t.rows[victim];
 	forma_tree_mutation_scope_begin(&window->tree);
@@ -472,7 +479,8 @@ static void scenario_churn(void) {
 	if (!nk) return;
 	Tree t = tree_make(window, n, false);
 	if (!t.rows) { CHECK(false, "tree build"); diff_frame_end(window); return; }
-	frame_cached(&t, nk, 800.0f);
+	Sizes warm = frame_cached(&t, nk, 800.0f);
+	sizes_free(&warm);
 	forma_tree_mutation_scope_begin(&window->tree);
 	for (size_t i = 0; i < n; i += 2) {
 		forma_widget_delete(t.rows[i]);
