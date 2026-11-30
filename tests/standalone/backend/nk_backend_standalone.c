@@ -156,9 +156,17 @@ static void test_lifecycle(const char *font_path, int round) {
     ev.window.data2 = 300;
     nk_sdl3_handle_event(&ev);
     render_widgets(ctx, win, 0, 0);
+    /* X11 applies resizes asynchronously: SDL's size updates only when the
+     * ConfigureNotify is pumped (Windows does it synchronously), so wait
+     * until the window actually reaches the requested size. */
     int viewport_resized[4];
     int pw = 0, ph = 0;
-    SDL_GetWindowSizeInPixels(win, &pw, &ph);
+    for (int i = 0; i < 100; i++) {
+        SDL_PumpEvents();
+        SDL_GetWindowSizeInPixels(win, &pw, &ph);
+        if (pw == 400 && ph == 300) break;
+        SDL_Delay(10);
+    }
     CK(pw == 400 && ph == 300);
     glGetIntegerv(GL_VIEWPORT, viewport_resized);
     CK(viewport_resized[0] == viewport_before[0] &&
