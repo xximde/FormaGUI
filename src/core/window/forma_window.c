@@ -33,10 +33,25 @@ static bool forma_window_config_valid(const FormaWindowConfig *config) {
 	if (config->min_height && config->height < config->min_height) return false;
 	if (config->max_width && config->width > config->max_width) return false;
 	if (config->max_height && config->height > config->max_height) return false;
+	/* Этап 5: rounding — конечное значение >= 0; невалидный отвергает
+	 * конфигурацию целиком (как отрицательные размеры). */
+	if (!isfinite(config->rounding) || config->rounding < 0.0f) return false;
 	return true;
 }
 
 static void forma_window_destroy_remaining_widgets(FormaWindow *window) { while (window->widgets_head) forma_widget_destroy_unchecked(window->widgets_head); }
+
+/* Этап 5: запрошенная прозрачность не состоялась (платформа не дала
+ * SDL_WINDOW_TRANSPARENT) — окно остаётся прямоугольным, скругление не
+ * применяется. Предупреждение один раз на окно: записывается при создании,
+ * других путей записи нет. KIND_INFO: создание и рендер не прерваны. */
+static void forma_window_transparency_diag(const FormaWindow *window, const FormaWindowConfig *config) {
+	if (!window || !window->platform) return;
+	if (!(config->transparent || config->rounding > 0.0f)) return;
+	if (forma_platform_window_is_transparent(window->platform)) return;
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_INFO, FORMA_DIAG_CAT_LIFECYCLE,
+		FORMA_DIAG_REASON_WINDOW_TRANSPARENCY_UNAVAILABLE, 0, 0);
+}
 
 /* T1: снятие очереди без выполнения — window уничтожается. D07: задачи,
  * владеющие userdata, освобождают его через dtor - тело задачи не
@@ -240,6 +255,7 @@ static FormaWindow *forma_window_create_impl(const FormaWindowConfig *config) {
 			FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED, 0, 0);
 		goto fail;
 	}
+	forma_window_transparency_diag(window, config);
 	window->open = true;
 	return window;
 fail:
@@ -303,6 +319,7 @@ FormaWindow *forma_floatwin_create(FormaWindow *owner, const FormaFloatWinConfig
 			FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED, 0, 0);
 		goto fail;
 	}
+	forma_window_transparency_diag(window, &config->window);
 	/* Владение root (список списку задним числом не восстановить при
 	 * параллельных созданиях - однопоточный UI, порядок очереди устойчив). */
 	if (owner->floatwins_tail) owner->floatwins_tail->floatwin_next = window;

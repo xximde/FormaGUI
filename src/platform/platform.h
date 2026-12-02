@@ -397,6 +397,13 @@ bool forma_platform_window_set_state(FormaPlatformWindow *window, FormaWindowSta
 FormaWindowState forma_platform_window_get_state(const FormaPlatformWindow *window);
 
 /*
+ * Этап 5: SDL_WINDOW_TRANSPARENT подтверждён созданием окна (запрос
+ * transparent/rounding конфига мог быть отклонён платформой — core пишет
+ * INFO-предупреждение один раз на окно). false = прямоугольное окно.
+ */
+bool forma_platform_window_is_transparent(const FormaPlatformWindow *window);
+
+/*
  * 2.0: программный запрос закрытия. Ставит pending-флаг (идемпотентен) и
  * будит wait_event; frame_begin потребляет флаг после poll-цикла — при уже
  * стоящем close_requested (нативный запрос этого pump) запись raw-события

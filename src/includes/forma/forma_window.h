@@ -25,6 +25,21 @@ typedef struct FormaFont FormaFont;
  *
  * Если root_color не задан (set == false), используется стандартный
  * background Window.
+ *
+ * transparent запрашивает прозрачное окно (per-pixel alpha): пиксели с
+ * нулевой альфой не отображаются композитором платформы. Если платформа
+ * не поддерживает прозрачность, окно создаётся прямоугольным; отказ
+ * записывается в Diagnostic Journal (INFO, один раз на окно, при создании).
+ *
+ * rounding задаёт радиус скругления всех четырёх углов окна в логических
+ * пикселях; 0 — без скругления. rounding > 0 автоматически запрашивает
+ * прозрачность (задавать transparent не обязательно). Скругляется вся
+ * поверхность окна, включая содержимое. Скругление выполняется механикой
+ * SDL_SetWindowShape при её фактической поддержке платформой; при
+ * недоступности shaping визуальное скругление сохраняется через
+ * прозрачность; если недоступна и прозрачность, окно остаётся
+ * прямоугольным (тот же INFO в Diagnostic Journal). Невалидный rounding
+ * (отрицательный либо не-конечный) отвергает всю конфигурацию.
  */
 typedef struct {
 	const char *title;
@@ -33,6 +48,8 @@ typedef struct {
 	int max_width, max_height;
 	bool resizable;
 	FormaColor root_color;
+	bool transparent;
+	float rounding;
 } FormaWindowConfig;
 
 #ifdef __cplusplus

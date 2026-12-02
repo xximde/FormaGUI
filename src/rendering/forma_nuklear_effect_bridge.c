@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
@@ -34,7 +35,44 @@ static const struct forma_effect_marker **forma_effect_index;
 static size_t forma_effect_index_count;
 static size_t forma_effect_index_capacity;
 static bool forma_effect_index_sorted;
-static FormaGaussianGL forma_effect_gaussian;
+
+/* Этап 5 (FloatWin): per-device инстансы Gaussian. VAO и FBO — контейнерные
+ * GL-объекты, не разделяются между контекстами share group, поэтому у каждого
+ * nk_sdl3 device (root, спутники) собственный FormaGaussianGL. Ключ — userdata
+ * хуков (FormaPlatformWindow устройства); реестр живёт на время жизни
+ * устройств, инстанс создаётся лениво при первом эффекте устройства в его
+ * контексте. Скретч маркеров остаётся глобальным: UI-поток сериализует кадры
+ * окон (build → draw → frame_end каждого окна), маркеры кадрово-скоуплены. */
+typedef struct {
+    void *key;
+    FormaGaussianGL *dev;
+} FormaGaussianDevice;
+
+static FormaGaussianDevice *forma_effect_devices;
+static size_t forma_effect_device_count;
+static size_t forma_effect_device_capacity;
+
+static FormaGaussianGL *forma_effect_device_for(void *key, bool create) {
+    for (size_t i = 0; i < forma_effect_device_count; i++)
+        if (forma_effect_devices[i].key == key) return forma_effect_devices[i].dev;
+    if (!create) return NULL;
+    FormaGaussianGL *dev = calloc(1, sizeof(*dev));
+    if (!dev) return NULL;
+    if (forma_effect_device_count == forma_effect_device_capacity) {
+        size_t capacity = forma_effect_device_capacity ? forma_effect_device_capacity * 2 : 4;
+        FormaGaussianDevice *devices = realloc(forma_effect_devices, capacity * sizeof(*devices));
+        if (!devices) {
+            free(dev);
+            return NULL;
+        }
+        forma_effect_devices = devices;
+        forma_effect_device_capacity = capacity;
+    }
+    forma_effect_devices[forma_effect_device_count].key = key;
+    forma_effect_devices[forma_effect_device_count].dev = dev;
+    forma_effect_device_count++;
+    return dev;
+}
 
 /* D09: указатели меток из разных malloc-чанков - несвязанные объекты,
  * реляционное сравнение "<"/">" для них не определено стандартом; порядок
@@ -121,11 +159,12 @@ bool forma_effect_marker_gauss(struct nk_context *nk, struct nk_rect bounds, flo
 }
 
 bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_command *cmd, float scale_x, float scale_y, int framebuffer_w, int framebuffer_h) {
-    (void)userdata;
     if (!cmd) return false;
     const struct forma_effect_marker *marker = forma_effect_marker_lookup(cmd->userdata);
     if (!marker) return false;
 
+    FormaGaussianGL *dev = forma_effect_device_for(userdata, true);
+    if (!dev) return false;
     FormaGaussianBounds bounds = {
         .bounds = {marker->bounds.x, marker->bounds.y, marker->bounds.w, marker->bounds.h},
         .blur_radius = marker->blur_radius,
@@ -136,28 +175,40 @@ bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_comma
     /* B2: render_in_run лениво открывает серию (save/restore состояния —
      * один раз на серию подряд идущих эффектов, не на каждый эффект);
      * эффект, отсеянный геометрией, GL не вызывает вовсе. */
-    forma_gaussian_gl_render_in_run(&forma_effect_gaussian, &bounds, clip, scale, framebuffer_w, framebuffer_h);
+    forma_gaussian_gl_render_in_run(dev, &bounds, clip, scale, framebuffer_w, framebuffer_h);
     return true;
 }
 
 /* B2: закрывает открытую серию эффектов перед первой обычной draw-командой
  * (и в конце draw-цикла). Без открытой серии run_end - no-op. */
 void forma_nuklear_effect_bridge_before_regular(void *userdata) {
-    (void)userdata;
-    forma_gaussian_gl_run_end(&forma_effect_gaussian);
+    FormaGaussianGL *dev = forma_effect_device_for(userdata, false);
+    if (dev) forma_gaussian_gl_run_end(dev);
 }
 
 void forma_nuklear_effect_bridge_destroy(void *userdata) {
-    (void)userdata;
-    forma_gaussian_gl_destroy(&forma_effect_gaussian);
-    while (forma_effect_chunks) {
-        struct forma_effect_marker_chunk *next = forma_effect_chunks->next;
-        free(forma_effect_chunks);
-        forma_effect_chunks = next;
+    for (size_t i = 0; i < forma_effect_device_count; i++) {
+        if (forma_effect_devices[i].key != userdata) continue;
+        forma_gaussian_gl_destroy(forma_effect_devices[i].dev);
+        free(forma_effect_devices[i].dev);
+        memmove(&forma_effect_devices[i], &forma_effect_devices[i + 1],
+                (forma_effect_device_count - i - 1) * sizeof(*forma_effect_devices));
+        forma_effect_device_count--;
+        break;
     }
-    free(forma_effect_index);
-    forma_effect_index = NULL;
-    forma_effect_index_count = 0;
-    forma_effect_index_capacity = 0;
-    forma_effect_index_sorted = true;
+    /* Последний device снял инстанс: глобальный скретч маркеров и индекс
+     * больше никому не нужны — освобождение сохраняет leak-free прогоны
+     * тестов (без этого корневой destroy оставлял бы чанки до exit). */
+    if (forma_effect_device_count == 0) {
+        while (forma_effect_chunks) {
+            struct forma_effect_marker_chunk *next = forma_effect_chunks->next;
+            free(forma_effect_chunks);
+            forma_effect_chunks = next;
+        }
+        free(forma_effect_index);
+        forma_effect_index = NULL;
+        forma_effect_index_count = 0;
+        forma_effect_index_capacity = 0;
+        forma_effect_index_sorted = true;
+    }
 }

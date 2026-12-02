@@ -8,6 +8,7 @@
 #include <glad/gl.h>
 #include "platform/forma_gl_unpack_internal.h"
 #include "rendering/forma_nuklear_effect_bridge_internal.h"
+#include "shaders/forma_window_shape_gl_internal.h"
 
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
@@ -235,6 +236,24 @@ struct FormaPlatformWindow {
 	FormaPlatformImage **image_adoptions;
 	size_t image_adopt_count;
 	size_t image_adopt_capacity;
+
+	/*
+	 * Этап 5: прозрачность и скругление окна (FormaWindowConfig.transparent /
+	 * .rounding). transparent_requested — запрос конфига (transparent или
+	 * rounding > 0); transparent_active — SDL_WINDOW_TRANSPARENT подтверждён
+	 * фактом создания (платформа дала прозрачное окно). shaped — регион
+	 * SDL_SetWindowShape применён успешно; shape_px_w/h — пиксельный размер
+	 * применённой маски (пере-применение в frame_end при изменившемся
+	 * размере: SDL сам растягивает сохранённую маску, точный радиус
+	 * восстанавливает библиотека). shape_gl — erase-пасс визуального
+	 * скругления, контейнерные GL-объекты живут в контексте этого окна.
+	 */
+	bool transparent_requested;
+	bool transparent_active;
+	bool shaped;
+	float rounding;
+	int shape_px_w, shape_px_h;
+	FormaWindowShapeGL shape_gl;
 };
 
 struct FormaPlatformLock {
@@ -567,6 +586,72 @@ static void forma_platform_fonts_readopt_satellites(FormaPlatformWindow *root) {
 	}
 }
 
+/* Этап 5: физический радиус скругления окна в пикселях кадра. Логический
+ * радиус конфига масштабируется display_scale — тем же фактором, что
+ * растеризация текста; кламп к половине меньшей стороны кадра. */
+static float forma_platform_shape_radius_px(const FormaPlatformWindow *window, int px_w, int px_h) {
+	float radius = ceilf(window->rounding * forma_platform_font_raster_scale(window->handle));
+	float half = (float)(px_w < px_h ? px_w : px_h) * 0.5f;
+	if (radius > half) radius = half;
+	return radius > 0.0f ? radius : 1.0f;
+}
+
+/* Этап 5: маска SDL_SetWindowShape — поверхность пиксельного размера окна:
+ * непрозрачное тело, нулевая альфа в углах за дугой. Windows-путь
+ * (WIN_UpdateWindowShape) вырезает из региона пиксели с alpha==0; антиалиас
+ * дуги остаётся erase-пассу (форма включена пиксели с alpha>0). */
+static void forma_platform_shape_clear_corners(SDL_Surface *surface, int px_w, int px_h, float radius) {
+	Uint8 *pixels = (Uint8 *)surface->pixels;
+	int pitch = surface->pitch;
+	int r = (int)radius;
+	if (r <= 0 || r * 2 > px_w || r * 2 > px_h) return;
+	float rr = radius * radius;
+	for (int corner_y = 0; corner_y < 2; corner_y++) {
+		int y0 = corner_y ? px_h - r : 0;
+		float cy = corner_y ? (float)px_h - radius : radius;
+		for (int corner_x = 0; corner_x < 2; corner_x++) {
+			int x0 = corner_x ? px_w - r : 0;
+			float cx = corner_x ? (float)px_w - radius : radius;
+			for (int y = y0; y < y0 + r; y++) {
+				float dy = (float)y + 0.5f - cy;
+				for (int x = x0; x < x0 + r; x++) {
+					float dx = (float)x + 0.5f - cx;
+					if (dx * dx + dy * dy > rr)
+						pixels[(size_t)y * (size_t)pitch + (size_t)x * 4 + 3] = 0;
+				}
+			}
+		}
+	}
+}
+
+/* Требует SDL_WINDOW_TRANSPARENT (контракт SDL_SetWindowShape). Успех
+ * запоминает размер: frame_end пере-применяет маску при изменившемся
+ * пиксельном размере (SDL между кадрами растягивает сохранённую маску,
+ * из-за чего радиус уплывает пропорционально размеру окна). */
+static bool forma_platform_window_apply_shape(FormaPlatformWindow *window) {
+	if (!window || !window->handle || !(window->rounding > 0.0f)) return false;
+	int px_w = 0, px_h = 0;
+	if (!SDL_GetWindowSizeInPixels(window->handle, &px_w, &px_h) || px_w <= 0 || px_h <= 0) return false;
+	SDL_Surface *surface = SDL_CreateSurface(px_w, px_h, SDL_PIXELFORMAT_ABGR8888);
+	if (!surface) return false;
+	bool ok = false;
+	if (SDL_FillSurfaceRect(surface, NULL, SDL_MapSurfaceRGB(surface, 255, 255, 255))) {
+		float radius = forma_platform_shape_radius_px(window, px_w, px_h);
+		if (SDL_LockSurface(surface)) {
+			forma_platform_shape_clear_corners(surface, px_w, px_h, radius);
+			SDL_UnlockSurface(surface);
+			ok = SDL_SetWindowShape(window->handle, surface);
+		}
+	}
+	SDL_DestroySurface(surface);
+	if (ok) {
+		window->shaped = true;
+		window->shape_px_w = px_w;
+		window->shape_px_h = px_h;
+	}
+	return ok;
+}
+
 FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *config) {
 	if (!config) return NULL;
 
@@ -578,12 +663,17 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	window->min_height = config->min_height;
 	window->max_width = config->max_width;
 	window->max_height = config->max_height;
+	/* Этап 5: rounding > 0 автоматически запрашивает прозрачность (mandate).
+	 * Валидность rounding проверена forma_window_config_valid. */
+	window->rounding = config->rounding;
+	window->transparent_requested = config->transparent || config->rounding > 0.0f;
 	/* E1: тип wakeup-события для forma_platform_wakeup; 0 — регистрация
 	 * не удалась (wakeup не работает, wait_event деградирует к таймауту). */
 	window->wakeup_event_type = SDL_RegisterEvents(1);
 
 	SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 	if (config->resizable) flags |= SDL_WINDOW_RESIZABLE;
+	if (window->transparent_requested) flags |= SDL_WINDOW_TRANSPARENT;
 #ifdef FORMA_TEST_WINDOWS_HIDDEN
 	/* Только инструментированная сборка (tests/CMakeLists.txt): окна
 	 * создаются скрытыми — без вспышки и перехвата фокуса. Production-
@@ -592,6 +682,16 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	flags |= SDL_WINDOW_HIDDEN;
 #endif
 
+	/* Этап 5: альфа в кадровом буфере нужна прозрачным окнам (DWM-композит
+	 * читает альфу backbuffer). SDL_GL-атрибуты глобальны и переживают
+	 * создание: возвращаем прежнее значение сразу после создания окна
+	 * (пиксельный формат уже выбран), чтобы не влиять на другие окна. */
+	GLint old_alpha_size = 0;
+	bool alpha_size_set = false;
+	if (window->transparent_requested) {
+		alpha_size_set = SDL_GL_GetAttribute(SDL_GL_ALPHA_SIZE, &old_alpha_size) &&
+			SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+	}
 	if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) ||
 		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) ||
 		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) ||
@@ -608,7 +708,24 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	int height = forma_platform_scale_dimension(config->height, initial_scale);
 
 	window->handle = SDL_CreateWindow(config->title, width, height, flags);
+	if (!window->handle && window->transparent_requested && alpha_size_set) {
+		/* Прямоугольный fallback (mandate): платформа не поддерживает
+		 * прозрачность — создание повторяется без TRANSPARENT. Предупреждение
+		 * в Diagnostic Journal пишет core один раз на окно. */
+		SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, old_alpha_size);
+		alpha_size_set = false;
+		flags &= (SDL_WindowFlags)~SDL_WINDOW_TRANSPARENT;
+		window->handle = SDL_CreateWindow(config->title, width, height, flags);
+	}
+	if (window->transparent_requested && alpha_size_set)
+		SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, old_alpha_size);
 	if (!window->handle) goto fail;
+	if (window->transparent_requested) {
+		window->transparent_active =
+			(SDL_GetWindowFlags(window->handle) & SDL_WINDOW_TRANSPARENT) != 0;
+		if (window->transparent_active && window->rounding > 0.0f)
+			forma_platform_window_apply_shape(window);
+	}
 	/* Этап 1 (S7): окно видно реестру сразу после создания — события,
 	 * пришедшие до первого frame_begin, не теряются. */
 	if (!forma_platform_registry_add(window)) goto fail;
@@ -633,8 +750,11 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	if (!window->nk) goto fail;
 
 	/* P0 §3: расширение бэкенда — мост эффектов устанавливается как хуки;
-	 * бэкенд сам ничего не знает о FormaGUI. */
+	 * бэкенд сам ничего не знает о FormaGUI. userdata = окно: ключ
+	 * per-device GL-инстансов эффектов (VAO/FBO контейнерные объекты,
+	 * не шарятся между контекстами share-group). */
 	struct nk_sdl3_hooks hooks = {0};
+	hooks.userdata = window;
 	hooks.command_intercept = forma_nuklear_effect_bridge_draw;
 	hooks.regular_draw_begin = forma_nuklear_effect_bridge_before_regular;
 	hooks.frame_end = forma_nuklear_effect_bridge_clear;
@@ -716,6 +836,10 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 		window->nksdl = NULL;
 		window->nk = NULL;
 	}
+	/* Этап 5: erase-пасс держит program/VAO в контексте окна (контейнерные
+	 * объекты не живут в share group) — освобождение на том же контексте. */
+	if (window->context && forma_platform_make_context_current(window))
+		forma_window_shape_gl_destroy(&window->shape_gl);
 	/* Этап 2: группа атласа уничтожается владельцем (root) на своём
 	 * контексте; спутники (gl_group == NULL) сняли регистрацию из группы
 	 * root в device_destroy. */
@@ -771,6 +895,21 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 
 	window->wakeup_event_type = SDL_RegisterEvents(1);
 
+	/* Этап 5: прозрачность/скругление спутника — те же поля FormaWindowConfig,
+	 * что у root. SDL-атрибут альфы выставляется на время создания окна
+	 * (пиксельный формат спутника выбирается при создании) и восстанавливается
+	 * сразу после него; TRANSPARENT-свойство попап задан всегда (существующее
+	 * поведение) — visual-эффекты (erase-пасс, shape) gated на rounding > 0. */
+	window->rounding = config->rounding;
+	window->transparent_requested = config->transparent || config->rounding > 0.0f;
+
+	GLint old_alpha_size = 0;
+	bool alpha_size_set = false;
+	if (window->transparent_requested) {
+		alpha_size_set = SDL_GL_GetAttribute(SDL_GL_ALPHA_SIZE, &old_alpha_size) &&
+			SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+	}
+
 	SDL_PropertiesID props = SDL_CreateProperties();
 	if (!props) goto fail;
 	bool props_ok =
@@ -795,6 +934,14 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	window->handle = SDL_CreateWindowWithProperties(props);
 	SDL_DestroyProperties(props);
 	if (!window->handle) goto fail;
+	if (window->transparent_requested && alpha_size_set)
+		SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, old_alpha_size);
+	if (window->transparent_requested) {
+		window->transparent_active =
+			(SDL_GetWindowFlags(window->handle) & SDL_WINDOW_TRANSPARENT) != 0;
+		if (window->transparent_active && window->rounding > 0.0f)
+			forma_platform_window_apply_shape(window);
+	}
 
 	if (!forma_platform_registry_add(window)) goto fail;
 
@@ -816,8 +963,9 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	window->nk = nk_sdl3_context(window->nksdl);
 	if (!window->nk) goto fail;
 
-	/* Тот же мост эффектов, что и у root (P0 §3). */
+	/* Тот же мост эффектов, что и у root (P0 §3); userdata = спутник. */
 	struct nk_sdl3_hooks hooks = {0};
+	hooks.userdata = window;
 	hooks.command_intercept = forma_nuklear_effect_bridge_draw;
 	hooks.regular_draw_begin = forma_nuklear_effect_bridge_before_regular;
 	hooks.frame_end = forma_nuklear_effect_bridge_clear;
@@ -850,6 +998,7 @@ fail:
 		free(window->fonts);
 		free(window);
 	}
+	if (alpha_size_set) SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, old_alpha_size);
 	if (previous_context) SDL_GL_MakeCurrent(previous_window, previous_context);
 	return NULL;
 }
@@ -1287,6 +1436,13 @@ FormaWindowState forma_platform_window_get_state(const FormaPlatformWindow *wind
 	if (flags & SDL_WINDOW_MINIMIZED) return FORMA_WINDOW_STATE_MINIMIZED;
 	if (flags & SDL_WINDOW_MAXIMIZED) return FORMA_WINDOW_STATE_MAXIMIZED;
 	return FORMA_WINDOW_STATE_NORMAL;
+}
+
+/* Этап 5: SDL_WINDOW_TRANSPARENT подтверждён созданием (ядро пишет
+ * INFO-предупреждение один раз на окно, если запрошенная прозрачность не
+ * состоялась). */
+bool forma_platform_window_is_transparent(const FormaPlatformWindow *window) {
+	return window && window->transparent_active;
 }
 
 void forma_platform_window_request_close(FormaPlatformWindow *window) {
@@ -1977,6 +2133,19 @@ void forma_platform_frame_end(FormaPlatformWindow *window) {
 	if (!window || !window->nk || !forma_platform_make_context_current(window)) return;
 
 	nk_sdl3_render(window->nksdl, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+	/* Этап 5: erase-пасс визуального скругления поверх готового кадра, до
+	 * представления (прозрачное окно + rounding > 0). Регион shape при
+	 * изменившемся пиксельном размере пере-применяется с точным радиусом
+	 * до пасса: SDL между кадрами растягивает сохранённую маску. */
+	if (window->transparent_active && window->rounding > 0.0f) {
+		int px_w = 0, px_h = 0;
+		if (SDL_GetWindowSizeInPixels(window->handle, &px_w, &px_h) && px_w > 0 && px_h > 0) {
+			if (window->shaped && (px_w != window->shape_px_w || px_h != window->shape_px_h))
+				forma_platform_window_apply_shape(window);
+			forma_window_shape_gl_render(&window->shape_gl, px_w, px_h,
+				forma_platform_shape_radius_px(window, px_w, px_h));
+		}
+	}
 	SDL_GL_SwapWindow(window->handle);
 }
 

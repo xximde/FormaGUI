@@ -81,6 +81,8 @@ typedef enum {
 	FORMA_DIAG_REASON_WINDOW_TREE_INIT_FAILED = 16, /* ERROR: отказ forma_tree_init */
 	FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED = 17,  /* ERROR: отказ platform window */
 	FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY = 18, /* SECONDARY: cleanup после частичного отказа */
+	FORMA_DIAG_REASON_WINDOW_TRANSPARENCY_UNAVAILABLE = 19, /* INFO: прозрачность/скругление не поддержаны
+	                                    платформой; окно прямоугольное, один раз на окно */
 
 	/* Popup open (категория POPUP). */
 	FORMA_DIAG_REASON_POPUP_OPEN_BEGIN = 20,        /* STEP: начало операции */

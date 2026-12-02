@@ -72,6 +72,7 @@ set(FORMA_LIBRARY_SOURCES
     src/core/ui/forma_ui.c
     src/rendering/forma_nuklear_effect_bridge.c
     src/shaders/forma_gaussian_gl.c
+    src/shaders/forma_window_shape_gl.c
     src/platform/forma_stb_image.c
     src/platform/glad.c
     src/platform/nuklear.c
