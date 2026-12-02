@@ -701,6 +701,41 @@ void forma_window_show(FormaWindow *window) {
 
 bool forma_window_is_hidden(const FormaWindow *window) { FORMA_THREAD_REJECT(false); return window && window->hidden; }
 
+/* 2.0: request/ack SDL - true означает «запрос принят», факт перехода
+ * доставляется событием состояния (SDL шлёт его только после применения
+ * WM). Гейт как у set_title/flash: destroy_pending, без render_depth -
+ * вызов из callback разрешён (уточнение контракта в forma_window.h). */
+bool forma_window_minimize(FormaWindow *window) {
+	FORMA_THREAD_REJECT(false);
+	if (!window || !window->platform || window->destroy_pending) return false;
+	return forma_platform_window_set_state(window->platform, FORMA_WINDOW_STATE_MINIMIZED);
+}
+
+bool forma_window_maximize(FormaWindow *window) {
+	FORMA_THREAD_REJECT(false);
+	if (!window || !window->platform || window->destroy_pending) return false;
+	return forma_platform_window_set_state(window->platform, FORMA_WINDOW_STATE_MAXIMIZED);
+}
+
+bool forma_window_restore(FormaWindow *window) {
+	FORMA_THREAD_REJECT(false);
+	if (!window || !window->platform || window->destroy_pending) return false;
+	return forma_platform_window_set_state(window->platform, FORMA_WINDOW_STATE_NORMAL);
+}
+
+FormaWindowState forma_window_get_state(const FormaWindow *window) {
+	FORMA_THREAD_REJECT(FORMA_WINDOW_STATE_NORMAL);
+	return window && window->platform
+		? forma_platform_window_get_state(window->platform)
+		: FORMA_WINDOW_STATE_NORMAL;
+}
+
+void forma_window_request_close(FormaWindow *window) {
+	FORMA_THREAD_REJECT_VOID();
+	if (!window || !window->platform || window->destroy_pending) return;
+	forma_platform_window_request_close(window->platform);
+}
+
 bool forma_window_show_file_dialog(FormaWindow *window, const FormaFileDialogConfig *config) {
 	FORMA_THREAD_REJECT(false);
 	if (!window || !window->platform || window->destroy_pending) return false;

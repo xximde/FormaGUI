@@ -294,11 +294,90 @@ FORMA_API void forma_window_show(FormaWindow *window);
 FORMA_API bool forma_window_is_hidden(const FormaWindow *window);
 
 /*
+ * Состояние окна по данным оконного менеджера (2.0). Hidden (forma_window_hide)
+ * и minimized - независимые состояния: скрытие не сворачивает окно, сворачивание
+ * не скрывает его для FormaGUI.
+ */
+typedef enum {
+	FORMA_WINDOW_STATE_NORMAL = 0,
+	FORMA_WINDOW_STATE_MINIMIZED,
+	FORMA_WINDOW_STATE_MAXIMIZED
+} FormaWindowState;
+
+/*
+ * Запрос сворачивания окна (2.0).
+ *
+ * Семантика request/ack SDL: вызов асинхронен, оконный менеджер может
+ * отказать. true означает, что запрос принят, а НЕ «состояние изменилось»:
+ * факт перехода доставляется событием FORMA_EVENT_WINDOW_MINIMIZED в одном
+ * из следующих кадров (SDL шлёт его только после фактического применения).
+ * Повторный вызов до перехода - просто ещё один запрос.
+ *
+ * Вызов из callback виджета или подписки разрешён (гейт только
+ * destroy_pending). Отказ: NULL window, чужой поток, окно уничтожается.
+ */
+FORMA_API bool forma_window_minimize(FormaWindow *window);
+
+/*
+ * Запрос разворачивания окна (2.0). Семантика как у forma_window_minimize;
+ * доставляется FORMA_EVENT_WINDOW_MAXIMIZED. На окне, созданном с
+ * resizable = false, возвращает false без отправки запроса (SDL maximize
+ * в этом случае не имеет эффекта).
+ */
+FORMA_API bool forma_window_maximize(FormaWindow *window);
+
+/*
+ * Запрос восстановления окна из minimized/maximized (2.0). Семантика как у
+ * forma_window_minimize; доставляется FORMA_EVENT_WINDOW_RESTORED. Он не
+ * означает переход в NORMAL: восстановленное из минимизации окно может
+ * остаться MAXIMIZED - итог определяет forma_window_get_state.
+ */
+FORMA_API bool forma_window_restore(FormaWindow *window);
+
+/*
+ * Актуальное состояние окна на момент вызова (2.0) - чтение SDL-флагов, а
+ * не «состояние на момент доставляемого события». Все SDL-события pump
+ * применяются до dispatch, поэтому при нескольких событиях состояния в
+ * одном кадре подписчики любого из них видят одно и то же итоговое
+ * состояние кадра. При одновременных флагах MINIMIZED|MAXIMIZED
+ * (минимизированное максимизированное окно на Windows) минимизация старше.
+ *
+ * SDL_SyncWindow не даёт гарантии успешного перехода: для надёжного
+ * определения состояния используйте события состояния, а не опрос.
+ *
+ * Отказ/нет данных: NULL window или чужой поток - FORMA_WINDOW_STATE_NORMAL
+ * (чужой поток дополнительно пишет ERROR WRONG_THREAD в Diagnostic Journal).
+ */
+FORMA_API FormaWindowState forma_window_get_state(const FormaWindow *window);
+
+/*
+ * Программный запрос закрытия (2.0) - эквивалент нативного запроса (кнопка
+ * заголовка, QUIT): доставляется FORMA_EVENT_WINDOW_CLOSE_REQUESTED,
+ * подписчик отменяет через default_prevented. Кнопка «X» кастомного
+ * titlebar должна вызывать именно эту функцию, а не forma_window_destroy.
+ *
+ * Запрос идемпотентен: N вызовов между кадрами дают одну доставку.
+ * Совпадение с нативным запросом в одном кадре дедуплицируется (одна
+ * доставка); отмена предотвращает оба намерения сразу («отмены одного
+ * достаточно»). Доставка - в dispatch ближайшего кадра: из posted-задачи -
+ * в том же forma_window_render, из callback подписки или между кадрами -
+ * в следующем. Блокирующий forma_window_wait_event пробуждается немедленно.
+ * Повторный запрос после отмены доставляется заново. При потере raw-событий
+ * (OOM) доставка не выполняется - окно закрывается штатно (контракт
+ * WINDOW_CLOSE_REQUESTED в forma_event.h).
+ *
+ * Вызов из callback виджета или подписки разрешён. No-op: NULL window,
+ * чужой поток, окно уничтожается.
+ */
+FORMA_API void forma_window_request_close(FormaWindow *window);
+
+/*
  * Подписывает callback на window-level события Window (0.9.1 §2):
  * FORMA_EVENT_KEY_DOWN, FORMA_EVENT_KEY_UP, FORMA_EVENT_TEXT_INPUT,
  * FORMA_EVENT_WINDOW_FOCUS, FORMA_EVENT_WINDOW_RESIZED,
- * FORMA_EVENT_WINDOW_CLOSE_REQUESTED. Widget-level типы отклоняются -
- * их подписка выполняется через forma_widget_on.
+ * FORMA_EVENT_WINDOW_CLOSE_REQUESTED, FORMA_EVENT_WINDOW_MINIMIZED,
+ * FORMA_EVENT_WINDOW_MAXIMIZED, FORMA_EVENT_WINDOW_RESTORED. Widget-level
+ * типы отклоняются - их подписка выполняется через forma_widget_on.
  *
  * Доставка: в порядке регистрации вместе с доставкой событий кадра
  * (до traversal). Подписчики виджета и window-level подписчики -

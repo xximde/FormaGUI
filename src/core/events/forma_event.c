@@ -118,6 +118,9 @@ bool forma_event_type_is_window_level(FormaEventType type) {
 		case FORMA_EVENT_WINDOW_CLOSE_REQUESTED:
 		case FORMA_EVENT_DROP_FILE:
 		case FORMA_EVENT_DROP_TEXT:
+		case FORMA_EVENT_WINDOW_MINIMIZED:
+		case FORMA_EVENT_WINDOW_MAXIMIZED:
+		case FORMA_EVENT_WINDOW_RESTORED:
 			return true;
 		default:
 			return false;
@@ -907,6 +910,21 @@ void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk) {
 
 			case FORMA_RAW_EVENT_DROP_TEXT:
 				forma_event_send_drop(window, FORMA_EVENT_DROP_TEXT, raw);
+				break;
+
+			/* 2.0: уведомления о фактическом переходе состояния окна.
+			 * Payload не несут; default_prevented эффекта не имеет -
+			 * built-in действия нет (как у DROP_*). */
+			case FORMA_RAW_EVENT_WINDOW_MINIMIZED:
+				forma_event_send(window, FORMA_EVENT_WINDOW_MINIMIZED, FORMA_EVENT_TARGET_NONE, NULL, true);
+				break;
+
+			case FORMA_RAW_EVENT_WINDOW_MAXIMIZED:
+				forma_event_send(window, FORMA_EVENT_WINDOW_MAXIMIZED, FORMA_EVENT_TARGET_NONE, NULL, true);
+				break;
+
+			case FORMA_RAW_EVENT_WINDOW_RESTORED:
+				forma_event_send(window, FORMA_EVENT_WINDOW_RESTORED, FORMA_EVENT_TARGET_NONE, NULL, true);
 				break;
 
 			case FORMA_RAW_EVENT_WINDOW_CLOSE_REQUESTED: {

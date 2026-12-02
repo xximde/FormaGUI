@@ -42,7 +42,13 @@ typedef enum {
 	 * (drop_items) при захвате; указатель в raw-событии валиден до
 	 * следующего frame_begin - тот же контракт, что у всего снапшота. */
 	FORMA_RAW_EVENT_DROP_FILE,
-	FORMA_RAW_EVENT_DROP_TEXT
+	FORMA_RAW_EVENT_DROP_TEXT,
+	/* 2.0: состояние окна - уведомления SDL о фактическом переходе после
+	 * применения WM (SD_EVENT_* шлётся только при состоявшемся изменении).
+	 * Payload не несут. */
+	FORMA_RAW_EVENT_WINDOW_MINIMIZED,
+	FORMA_RAW_EVENT_WINDOW_MAXIMIZED,
+	FORMA_RAW_EVENT_WINDOW_RESTORED
 } FormaRawEventType;
 
 /* Максимальный размер копии text в raw-событии (с завершающим NUL).
@@ -90,10 +96,15 @@ typedef struct {
  *    (единый FIFO).
  * 2. MOUSE_BUTTON (down/up), KEY (down/up), MOUSE_WHEEL, WINDOW_FOCUS,
  *    TEXT_INPUT (в пределах лимита копии), WINDOW_RESIZED,
- *    WINDOW_CLOSE_REQUESTED, DROP_FILE и DROP_TEXT записываются все и не
+ *    WINDOW_CLOSE_REQUESTED, DROP_FILE, DROP_TEXT и события состояния окна
+ *    (WINDOW_MINIMIZED/MAXIMIZED/RESTORED) записываются все и не
  *    объединяются и не вытесняются (кроме OOM). CLOSE_REQUESTED пишется на
  *    каждый источник запроса закрытия (заголовок окна, QUIT); платформенный
- *    close_requested остаётся единственным флагом закрытия. Drop-строки
+ *    close_requested остаётся единственным флагом закрытия. Программный
+ *    запрос (forma_window_request_close) пишется после poll-цикла
+ *    frame_begin и дедуплицируется: если close_requested уже стоит (нативный
+ *    запрос этого pump), повторная запись не выполняется - один запрос за
+ *    кадр доставляется один раз. Drop-строки
  *    копируются в кадровое хранилище: отказ копии помечает кадр неполным.
  * 3. Смежные в SDL-потоке MOUSE_MOVE схлопываются в последнее положение.
  *    Любое другое SDL-событие - записываемое или нет (TEXT_EDITING,

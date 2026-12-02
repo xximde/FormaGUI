@@ -132,6 +132,13 @@ static void forma_test_push_close(void) {
 	SDL_PushEvent(&event);
 }
 
+static void forma_test_push_window_state(SDL_EventType type) {
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = type;
+	SDL_PushEvent(&event);
+}
+
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
 		.title = title, .width = 800, .height = 600
@@ -440,6 +447,285 @@ static int test_close_oom_no_delivery(void) {
 	return 0;
 }
 
+/* ---------- 5c. 2.0: состояние окна MINIMIZED/MAXIMIZED/RESTORED ---------- */
+
+static int test_window_state_delivery(void) {
+	FormaWindow *window = forma_test_window("FormaGUI win state");
+	if (!window) return 200;
+	FormaWidget *rows[1] = {0};
+	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 201; }
+
+	forma_window_render(window);
+	if (!forma_window_on(window, FORMA_EVENT_WINDOW_MINIMIZED, forma_test_record_cb, (void *)1) ||
+		!forma_window_on(window, FORMA_EVENT_WINDOW_MAXIMIZED, forma_test_record_cb, (void *)2) ||
+		!forma_window_on(window, FORMA_EVENT_WINDOW_RESTORED, forma_test_record_cb, (void *)3)) {
+		forma_window_destroy(window);
+		return 202;
+	}
+
+	/* Инъекция синтетических SDL-событий: диспетчеризация без участия WM
+	 * (детерминированная часть; реальные переходы - manual-верификация). */
+	forma_test_calls_reset();
+	forma_test_push_window_state(SDL_EVENT_WINDOW_MINIMIZED);
+	forma_test_push_window_state(SDL_EVENT_WINDOW_MAXIMIZED);
+	forma_test_push_window_state(SDL_EVENT_WINDOW_RESTORED);
+	forma_window_render(window);
+	if (g_call_count != 3) { forma_window_destroy(window); return 203; }
+	if (g_calls[0].event.type != FORMA_EVENT_WINDOW_MINIMIZED || g_calls[0].userdata != (void *)1 ||
+		g_calls[1].event.type != FORMA_EVENT_WINDOW_MAXIMIZED || g_calls[1].userdata != (void *)2 ||
+		g_calls[2].event.type != FORMA_EVENT_WINDOW_RESTORED || g_calls[2].userdata != (void *)3) {
+		forma_window_destroy(window);
+		return 204;
+	}
+	/* Payload не несут: target NONE, флаги не выставлены. */
+	for (size_t i = 0; i < 3; i++) {
+		FormaEvent *event = &g_calls[i].event;
+		if (event->target != NULL || event->target_kind != FORMA_EVENT_TARGET_NONE ||
+			!event->target_enabled || event->handled || event->default_prevented) {
+			forma_window_destroy(window);
+			return 205;
+		}
+	}
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_window_state_handled_prevent(void) {
+	FormaWindow *window = forma_test_window("FormaGUI win stateflags");
+	if (!window) return 210;
+	FormaWidget *rows[1] = {0};
+	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 211; }
+
+	forma_window_render(window);
+	/* handled (mode 1) останавливает уровень, prevent (mode 2) - нет. */
+	if (!forma_window_on(window, FORMA_EVENT_WINDOW_MINIMIZED, forma_test_flag_cb, (void *)1) ||
+		!forma_window_on(window, FORMA_EVENT_WINDOW_MINIMIZED, forma_test_record_cb, (void *)2) ||
+		!forma_window_on(window, FORMA_EVENT_WINDOW_MAXIMIZED, forma_test_flag_cb, (void *)2) ||
+		!forma_window_on(window, FORMA_EVENT_WINDOW_MAXIMIZED, forma_test_record_cb, (void *)1)) {
+		forma_window_destroy(window);
+		return 212;
+	}
+
+	forma_test_calls_reset();
+	forma_test_push_window_state(SDL_EVENT_WINDOW_MINIMIZED);
+	forma_test_push_window_state(SDL_EVENT_WINDOW_MAXIMIZED);
+	forma_window_render(window);
+	/* MINIMIZED: handled - второй подписчик не вызван. MAXIMIZED: prevent
+	 * доставку не останавливает и действия не имеет (built-in нет). */
+	if (forma_test_calls_for(FORMA_EVENT_WINDOW_MINIMIZED, (void *)2) != 0 ||
+		forma_test_calls_for(FORMA_EVENT_WINDOW_MAXIMIZED, (void *)1) != 1) {
+		forma_window_destroy(window);
+		return 213;
+	}
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static FormaWindowState g_state_seen_in_cb;
+static void forma_test_state_get_cb(FormaEvent *event, void *userdata) {
+	(void)event;
+	g_state_seen_in_cb = forma_window_get_state((FormaWindow *)userdata);
+}
+
+static int test_window_state_get_state_actual(void) {
+	FormaWindow *window = forma_test_window("FormaGUI win stateget");
+	if (!window) return 260;
+	FormaWidget *rows[1] = {0};
+	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 261; }
+
+	forma_window_render(window);
+	if (!forma_window_on(window, FORMA_EVENT_WINDOW_MINIMIZED, forma_test_state_get_cb, window) ||
+		!forma_window_on(window, FORMA_EVENT_WINDOW_MAXIMIZED, forma_test_record_cb, (void *)1) ||
+		!forma_window_on(window, FORMA_EVENT_WINDOW_RESTORED, forma_test_record_cb, (void *)2)) {
+		forma_window_destroy(window);
+		return 262;
+	}
+
+	/* Синтетические события состояния не меняют SDL-флагов окна:
+	 * get_state в подписчике возвращает актуальное состояние на момент
+	 * вызова (NORMAL), а не состояние, о котором уведомляет событие.
+	 * Документирует batch-семантику: несколько событий состояния за кадр
+	 * доставляются при одном итоговом состоянии кадра. */
+	g_state_seen_in_cb = FORMA_WINDOW_STATE_MINIMIZED;
+	forma_test_calls_reset();
+	forma_test_push_window_state(SDL_EVENT_WINDOW_MINIMIZED);
+	forma_test_push_window_state(SDL_EVENT_WINDOW_MAXIMIZED);
+	forma_test_push_window_state(SDL_EVENT_WINDOW_RESTORED);
+	forma_window_render(window);
+	if (forma_test_calls_for(FORMA_EVENT_WINDOW_MAXIMIZED, (void *)1) != 1 ||
+		forma_test_calls_for(FORMA_EVENT_WINDOW_RESTORED, (void *)2) != 1 ||
+		g_state_seen_in_cb != FORMA_WINDOW_STATE_NORMAL) {
+		forma_window_destroy(window);
+		return 263;
+	}
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* ---------- 5d. 2.0: forma_window_request_close ---------- */
+
+static void forma_test_task_request_close_once(FormaWindow *window, void *userdata) {
+	(void)userdata;
+	forma_window_request_close(window);
+}
+
+static void forma_test_task_request_close_twice(FormaWindow *window, void *userdata) {
+	(void)userdata;
+	forma_window_request_close(window);
+	forma_window_request_close(window); /* идемпотентность: одна доставка */
+}
+
+static bool g_state_reqclose_seen;
+static void forma_test_key_request_close_cb(FormaEvent *event, void *userdata) {
+	(void)event;
+	forma_window_request_close((FormaWindow *)userdata);
+	g_state_reqclose_seen = true;
+}
+
+static int test_request_close_no_prevent(void) {
+	FormaWindow *window = forma_test_window("FormaGUI win reqclose");
+	if (!window) return 220;
+	FormaWidget *rows[1] = {0};
+	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 221; }
+
+	forma_window_render(window);
+	if (!forma_window_on(window, FORMA_EVENT_WINDOW_CLOSE_REQUESTED, forma_test_record_cb, (void *)1)) {
+		forma_window_destroy(window);
+		return 222;
+	}
+
+	/* Задача исполняется до открытия кадра: pending потребляется в
+	 * frame_begin того же render. Двойной вызов - одна доставка; без
+	 * отмены окно закрывается штатно. */
+	if (!forma_window_post(window, forma_test_task_request_close_twice, NULL)) {
+		forma_window_destroy(window);
+		return 223;
+	}
+	forma_test_calls_reset();
+	forma_window_render(window);
+	if (forma_test_calls_for(FORMA_EVENT_WINDOW_CLOSE_REQUESTED, (void *)1) != 1 ||
+		forma_window_is_open(window)) { forma_window_destroy(window); return 224; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_request_close_prevent(void) {
+	FormaWindow *window = forma_test_window("FormaGUI win reqcloseprev");
+	if (!window) return 230;
+	FormaWidget *rows[1] = {0};
+	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 231; }
+
+	forma_window_render(window);
+	FormaSubscription prevent_sub =
+		forma_window_on(window, FORMA_EVENT_WINDOW_CLOSE_REQUESTED, forma_test_flag_cb, (void *)2);
+	if (!prevent_sub ||
+		!forma_window_on(window, FORMA_EVENT_WINDOW_CLOSE_REQUESTED, forma_test_record_cb, (void *)1)) {
+		forma_window_destroy(window);
+		return 232;
+	}
+
+	/* Отменённый программный запрос: доставлен, окно открыто. */
+	if (!forma_window_post(window, forma_test_task_request_close_once, NULL)) {
+		forma_window_destroy(window);
+		return 233;
+	}
+	forma_test_calls_reset();
+	forma_window_render(window);
+	if (forma_test_calls_for(FORMA_EVENT_WINDOW_CLOSE_REQUESTED, (void *)1) != 1 ||
+		!forma_window_is_open(window)) { forma_window_destroy(window); return 234; }
+
+	/* После снятия отмены повторный запрос доставляется заново и закрывает. */
+	if (!forma_window_off(window, prevent_sub)) { forma_window_destroy(window); return 235; }
+	if (!forma_window_post(window, forma_test_task_request_close_once, NULL)) {
+		forma_window_destroy(window);
+		return 236;
+	}
+	forma_test_calls_reset();
+	forma_window_render(window);
+	if (forma_test_calls_for(FORMA_EVENT_WINDOW_CLOSE_REQUESTED, (void *)1) != 1 ||
+		forma_window_is_open(window)) { forma_window_destroy(window); return 237; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_request_close_coalescing(void) {
+	FormaWindow *window = forma_test_window("FormaGUI win reqclosecoal");
+	if (!window) return 240;
+	FormaWidget *rows[1] = {0};
+	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 241; }
+
+	forma_window_render(window);
+	FormaSubscription prevent_sub =
+		forma_window_on(window, FORMA_EVENT_WINDOW_CLOSE_REQUESTED, forma_test_flag_cb, (void *)2);
+	if (!prevent_sub ||
+		!forma_window_on(window, FORMA_EVENT_WINDOW_CLOSE_REQUESTED, forma_test_record_cb, (void *)1)) {
+		forma_window_destroy(window);
+		return 242;
+	}
+
+	/* Программный (задача) + нативный (push) в одном кадре: дедуп по
+	 * pump-флагу - одна доставка; отмена предотвращает оба намерения. */
+	if (!forma_window_post(window, forma_test_task_request_close_once, NULL)) {
+		forma_window_destroy(window);
+		return 243;
+	}
+	forma_test_calls_reset();
+	forma_test_push_close();
+	forma_window_render(window);
+	if (forma_test_calls_for(FORMA_EVENT_WINDOW_CLOSE_REQUESTED, (void *)1) != 1 ||
+		!forma_window_is_open(window)) { forma_window_destroy(window); return 244; }
+
+	/* Снятие отмены, повторный программный запрос: доставлен, окно закрыто. */
+	if (!forma_window_off(window, prevent_sub)) { forma_window_destroy(window); return 245; }
+	if (!forma_window_post(window, forma_test_task_request_close_once, NULL)) {
+		forma_window_destroy(window);
+		return 246;
+	}
+	forma_test_calls_reset();
+	forma_window_render(window);
+	if (forma_test_calls_for(FORMA_EVENT_WINDOW_CLOSE_REQUESTED, (void *)1) != 1 ||
+		forma_window_is_open(window)) { forma_window_destroy(window); return 247; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_request_close_from_callback(void) {
+	FormaWindow *window = forma_test_window("FormaGUI win reqclosecb");
+	if (!window) return 250;
+	FormaWidget *rows[1] = {0};
+	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 251; }
+
+	forma_window_render(window);
+	if (!forma_window_on(window, FORMA_EVENT_KEY_DOWN, forma_test_key_request_close_cb, window) ||
+		!forma_window_on(window, FORMA_EVENT_WINDOW_CLOSE_REQUESTED, forma_test_record_cb, (void *)1)) {
+		forma_window_destroy(window);
+		return 252;
+	}
+
+	/* Callback во время dispatch: pending потребляется frame_begin
+	 * следующего кадра - в текущем доставке нет, окно открыто. */
+	forma_test_calls_reset();
+	g_state_reqclose_seen = false;
+	forma_test_push_key(SDLK_A, true);
+	forma_window_render(window);
+	if (!g_state_reqclose_seen ||
+		forma_test_calls_for(FORMA_EVENT_WINDOW_CLOSE_REQUESTED, (void *)1) != 0 ||
+		!forma_window_is_open(window)) { forma_window_destroy(window); return 253; }
+
+	forma_window_render(window);
+	if (forma_test_calls_for(FORMA_EVENT_WINDOW_CLOSE_REQUESTED, (void *)1) != 1 ||
+		forma_window_is_open(window)) { forma_window_destroy(window); return 254; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
 /* ---------- 6. несколько подписчиков: порядок регистрации ---------- */
 
 static int test_multiple_subscribers_order(void) {
@@ -634,7 +920,10 @@ static int test_level_rejections(void) {
 	if (forma_widget_on(rows[0], FORMA_EVENT_KEY_DOWN, forma_test_record_cb, (void *)1) != 0 ||
 		forma_widget_on(rows[0], FORMA_EVENT_KEY_UP, forma_test_record_cb, (void *)1) != 0 ||
 		forma_widget_on(rows[0], FORMA_EVENT_TEXT_INPUT, forma_test_record_cb, (void *)1) != 0 ||
-		forma_widget_on(rows[0], FORMA_EVENT_WINDOW_RESIZED, forma_test_record_cb, (void *)1) != 0) {
+		forma_widget_on(rows[0], FORMA_EVENT_WINDOW_RESIZED, forma_test_record_cb, (void *)1) != 0 ||
+		forma_widget_on(rows[0], FORMA_EVENT_WINDOW_MINIMIZED, forma_test_record_cb, (void *)1) != 0 ||
+		forma_widget_on(rows[0], FORMA_EVENT_WINDOW_MAXIMIZED, forma_test_record_cb, (void *)1) != 0 ||
+		forma_widget_on(rows[0], FORMA_EVENT_WINDOW_RESTORED, forma_test_record_cb, (void *)1) != 0) {
 		forma_window_destroy(window);
 		return 93;
 	}
@@ -761,6 +1050,13 @@ int main(void) {
 	if ((code = test_close_requested_prevent())) { fprintf(stderr, "test_close_requested_prevent: FAIL %d\n", code); return code; }
 	if ((code = test_close_multiple_requests_prevent())) { fprintf(stderr, "test_close_multiple_requests_prevent: FAIL %d\n", code); return code; }
 	if ((code = test_close_oom_no_delivery())) { fprintf(stderr, "test_close_oom_no_delivery: FAIL %d\n", code); return code; }
+	if ((code = test_window_state_delivery())) { fprintf(stderr, "test_window_state_delivery: FAIL %d\n", code); return code; }
+	if ((code = test_window_state_handled_prevent())) { fprintf(stderr, "test_window_state_handled_prevent: FAIL %d\n", code); return code; }
+	if ((code = test_window_state_get_state_actual())) { fprintf(stderr, "test_window_state_get_state_actual: FAIL %d\n", code); return code; }
+	if ((code = test_request_close_no_prevent())) { fprintf(stderr, "test_request_close_no_prevent: FAIL %d\n", code); return code; }
+	if ((code = test_request_close_prevent())) { fprintf(stderr, "test_request_close_prevent: FAIL %d\n", code); return code; }
+	if ((code = test_request_close_coalescing())) { fprintf(stderr, "test_request_close_coalescing: FAIL %d\n", code); return code; }
+	if ((code = test_request_close_from_callback())) { fprintf(stderr, "test_request_close_from_callback: FAIL %d\n", code); return code; }
 	if ((code = test_multiple_subscribers_order())) { fprintf(stderr, "test_multiple_subscribers_order: FAIL %d\n", code); return code; }
 	if ((code = test_handled_stops_delivery())) { fprintf(stderr, "test_handled_stops_delivery: FAIL %d\n", code); return code; }
 	if ((code = test_off_during_delivery())) { fprintf(stderr, "test_off_during_delivery: FAIL %d\n", code); return code; }

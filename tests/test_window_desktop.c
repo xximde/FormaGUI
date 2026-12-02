@@ -626,6 +626,98 @@ static int test_dialog_show_oom(void) {
 	return 0;
 }
 
+/* ---------- window state (2.0): детерминированные API-проверки ----------
+ * Реальные переходы WM асинхронны и здесь не проверяются (manual-верификация):
+ * только контракты, не зависящие от выполнения WM-запросов. */
+
+static int test_window_state_api_guards(void) {
+	FormaWindow *window = forma_test_window("FormaGUI desktop state");
+	if (!window) return 1;
+
+	/* forma_test_window без resizable: guard maximize - отказ без SDL. */
+	if (forma_window_get_state(NULL) != FORMA_WINDOW_STATE_NORMAL) { forma_window_destroy(window); return 2; }
+	if (forma_window_get_state(window) != FORMA_WINDOW_STATE_NORMAL) { forma_window_destroy(window); return 3; }
+	if (forma_window_maximize(window)) { forma_window_destroy(window); return 4; }
+
+	/* NULL window: операции отказывают. */
+	if (forma_window_minimize(NULL) || forma_window_maximize(NULL) ||
+		forma_window_restore(NULL)) { forma_window_destroy(window); return 5; }
+	if (forma_window_get_state(NULL) != FORMA_WINDOW_STATE_NORMAL) { forma_window_destroy(window); return 6; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_window_state_requests(void) {
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = "FormaGUI desktop state req", .width = 320, .height = 240, .resizable = true
+	));
+	if (!window) return 1;
+
+	forma_window_show(window);
+	forma_window_render(window);
+
+	/* До WM-операций состояние детерминированно NORMAL. */
+	if (forma_window_get_state(window) != FORMA_WINDOW_STATE_NORMAL) { forma_window_destroy(window); return 2; }
+
+	/* request/ack: true = запрос принят, выполнение WM не проверяется.
+	 * Повторные запросы также принимаются. */
+	if (!forma_window_minimize(window)) { forma_window_destroy(window); return 3; }
+	if (!forma_window_maximize(window)) { forma_window_destroy(window); return 4; }
+	if (!forma_window_restore(window)) { forma_window_destroy(window); return 5; }
+	if (!forma_window_minimize(window)) { forma_window_destroy(window); return 6; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static bool g_state_cb_done;
+static void forma_test_state_ops_cb(FormaEvent *event, void *userdata) {
+	(void)event;
+	FormaWindow *window = (FormaWindow *)userdata;
+	/* render_depth > 0: новые операции разрешены (гейт - только
+	 * destroy_pending), в отличие от forma_window_hide/show. */
+	bool min_ok = forma_window_minimize(window);
+	bool max_ok = forma_window_maximize(window);
+	bool rest_ok = forma_window_restore(window);
+	(void)forma_window_get_state(window); /* чтение из callback допустимо */
+	forma_window_request_close(window);   /* доставка в следующем кадре */
+	g_state_cb_done = min_ok && max_ok && rest_ok;
+}
+
+static int test_window_state_callback_safety(void) {
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = "FormaGUI desktop state cb", .width = 320, .height = 240, .resizable = true
+	));
+	if (!window) return 1;
+
+	forma_window_show(window);
+	forma_window_render(window);
+	if (!forma_window_on(window, FORMA_EVENT_KEY_DOWN, forma_test_state_ops_cb, window)) {
+		forma_window_destroy(window);
+		return 2;
+	}
+
+	SDL_Event key;
+	SDL_zero(key);
+	key.type = SDL_EVENT_KEY_DOWN;
+	key.key.key = SDLK_A;
+	key.key.down = true;
+	SDL_PushEvent(&key);
+
+	/* Все операции применяются из callback без отклонения. */
+	g_state_cb_done = false;
+	forma_window_render(window);
+	if (!g_state_cb_done) { forma_window_destroy(window); return 3; }
+
+	/* request_close из callback: доставка в следующем кадре, окно закрыто. */
+	forma_window_render(window);
+	if (forma_window_is_open(window)) { forma_window_destroy(window); return 4; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
 /* ---------- main ---------- */
 
 int main(void) {
@@ -646,6 +738,9 @@ int main(void) {
 	if ((code = test_hide_show_render_guard())) { fprintf(stderr, "test_hide_show_render_guard: FAIL %d\n", code); return code; }
 	if ((code = test_hidden_close_interception())) { fprintf(stderr, "test_hidden_close_interception: FAIL %d\n", code); return code; }
 	if ((code = test_hidden_quit())) { fprintf(stderr, "test_hidden_quit: FAIL %d\n", code); return code; }
+	if ((code = test_window_state_api_guards())) { fprintf(stderr, "test_window_state_api_guards: FAIL %d\n", code); return code; }
+	if ((code = test_window_state_requests())) { fprintf(stderr, "test_window_state_requests: FAIL %d\n", code); return code; }
+	if ((code = test_window_state_callback_safety())) { fprintf(stderr, "test_window_state_callback_safety: FAIL %d\n", code); return code; }
 	if ((code = test_dialog_rejections())) { fprintf(stderr, "test_dialog_rejections: FAIL %d\n", code); return code; }
 	if ((code = test_dialog_sync_error_delivery())) { fprintf(stderr, "test_dialog_sync_error_delivery: FAIL %d\n", code); return code; }
 	if ((code = test_dialog_destroy_pending_no_callback())) { fprintf(stderr, "test_dialog_destroy_pending_no_callback: FAIL %d\n", code); return code; }

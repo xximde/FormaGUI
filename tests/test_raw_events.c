@@ -104,6 +104,13 @@ static void forma_test_push_focus(bool gained) {
 	SDL_PushEvent(&event);
 }
 
+static void forma_test_push_window_state(SDL_EventType type) {
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = type;
+	SDL_PushEvent(&event);
+}
+
 static void forma_test_push_text(const char *text) {
 	SDL_Event event;
 	SDL_zero(event);
@@ -837,6 +844,84 @@ static int test_quit_closes_window(void) {
 	return 0;
 }
 
+/* ---------- 2.0: события состояния окна и программный close ---------- */
+
+static int test_window_state_recorded(void) {
+	FormaWindow *window = forma_test_window("FormaGUI raw state");
+	if (!window) return 1;
+
+	forma_window_render(window);
+	forma_test_push_window_state(SDL_EVENT_WINDOW_MINIMIZED);
+	forma_test_push_window_state(SDL_EVENT_WINDOW_MAXIMIZED);
+	forma_test_push_window_state(SDL_EVENT_WINDOW_RESTORED);
+	forma_window_render(window);
+
+	FormaRawEventBatch batch = forma_test_batch(window);
+	if (!batch.complete) { forma_window_destroy(window); return 2; }
+	const int expected[] = {
+		FORMA_RAW_EVENT_WINDOW_MINIMIZED,
+		FORMA_RAW_EVENT_WINDOW_MAXIMIZED,
+		FORMA_RAW_EVENT_WINDOW_RESTORED
+	};
+	if (forma_test_find_block(&batch, expected, 3) < 0) { forma_window_destroy(window); return 3; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_state_breaks_motion_series(void) {
+	FormaWindow *window = forma_test_window("FormaGUI raw state motion");
+	if (!window) return 10;
+
+	forma_window_render(window);
+	forma_test_push_motion(10.0f, 20.0f);
+	forma_test_push_window_state(SDL_EVENT_WINDOW_MINIMIZED);
+	forma_test_push_motion(30.0f, 40.0f);
+	forma_window_render(window);
+
+	FormaRawEventBatch batch = forma_test_batch(window);
+	if (!batch.complete) { forma_window_destroy(window); return 11; }
+	const int expected[] = {
+		FORMA_RAW_EVENT_MOUSE_MOVE,
+		FORMA_RAW_EVENT_WINDOW_MINIMIZED,
+		FORMA_RAW_EVENT_MOUSE_MOVE
+	};
+	int start = forma_test_find_block(&batch, expected, 3);
+	if (start < 0) { forma_window_destroy(window); return 12; }
+	/* Оба motion записаны отдельно: событие состояния разорвало серию. */
+	if (!forma_test_is_move(&batch.items[(size_t)start], batch.ui_scale, 10.0f, 20.0f) ||
+		!forma_test_is_move(&batch.items[(size_t)start + 2], batch.ui_scale, 30.0f, 40.0f)) {
+		forma_window_destroy(window);
+		return 13;
+	}
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_request_close_recorded(void) {
+	FormaWindow *window = forma_test_window("FormaGUI raw reqclose");
+	if (!window) return 20;
+
+	forma_window_render(window);
+	/* Программный запрос между кадрами: pending потребляется после poll
+	 * frame_begin и попадает в raw-снапшот этого же кадра (одна запись). */
+	forma_window_request_close(window);
+	forma_window_render(window);
+
+	FormaRawEventBatch batch = forma_test_batch(window);
+	if (!batch.complete || !batch.count) { forma_window_destroy(window); return 21; }
+	if (batch.items[batch.count - 1].type != FORMA_RAW_EVENT_WINDOW_CLOSE_REQUESTED) {
+		forma_window_destroy(window);
+		return 22;
+	}
+	/* Без отмены окно закрывается штатно. */
+	if (forma_window_is_open(window)) { forma_window_destroy(window); return 23; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
 int main(void) {
 	int code;
 	if ((code = test_event_sequence())) { fprintf(stderr, "test_event_sequence: FAIL %d\n", code); return code; }
@@ -871,6 +956,12 @@ int main(void) {
 	printf("OK foreign windowID filtered, zero-ID injections pass\n");
 	if ((code = test_quit_closes_window())) { fprintf(stderr, "test_quit_closes_window: FAIL %d\n", code); return code; }
 	printf("OK SDL_EVENT_QUIT closes once, render after close is safe\n");
+	if ((code = test_window_state_recorded())) { fprintf(stderr, "test_window_state_recorded: FAIL %d\n", code); return code; }
+	printf("OK window state events recorded in order\n");
+	if ((code = test_state_breaks_motion_series())) { fprintf(stderr, "test_state_breaks_motion_series: FAIL %d\n", code); return code; }
+	printf("OK state event breaks motion series\n");
+	if ((code = test_request_close_recorded())) { fprintf(stderr, "test_request_close_recorded: FAIL %d\n", code); return code; }
+	printf("OK programmatic close recorded once, window closes\n");
 
 	printf("test_raw_events: OK\n");
 	return 0;

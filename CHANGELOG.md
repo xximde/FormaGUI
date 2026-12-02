@@ -16,6 +16,38 @@
 `2.0.0` (development-состояние перед выходом 2.0.0; суффикс `-dev` форматом
 `FORMA_VERSION_STRING` не поддерживается — строгий числовой `MAJOR.MINOR.PATCH`); номер будет зафиксирован при выпуске.
 
+### Window state management (2026-12-02)
+
+Управление состоянием окна и уведомления о его фактических переходах (цель —
+кастомные titlebar'ы и сценарии «закрыть → подтверждение»):
+
+- `FormaWindowState` (`FORMA_WINDOW_STATE_NORMAL/MINIMIZED/MAXIMIZED`),
+  `forma_window_minimize/maximize/restore` — запросы request/ack SDL:
+  вызов асинхронен, WM может отказать; `true` = запрос принят, а не
+  «состояние изменилось». `forma_window_maximize` на окне с
+  `resizable = false` возвращает `false` без отправки запроса.
+- `forma_window_get_state` — актуальное состояние SDL-флагов на момент
+  вызова (не «состояние на момент события»); NULL/чужой поток —
+  `FORMA_WINDOW_STATE_NORMAL`; при одновременных
+  MINIMIZED|MAXIMIZED минимизация старше. Скрытие (`forma_window_hide`) и
+  сворачивание — независимые состояния.
+- `forma_window_request_close` — программный запрос закрытия, эквивалент
+  нативного (кнопка заголовка, QUIT): доставляется отменяемый
+  `FORMA_EVENT_WINDOW_CLOSE_REQUESTED`, отмена через `default_prevented`.
+  Идемпотентен (N вызовов — одна доставка), дедуплицируется с нативным
+  запросом того же кадра (одна доставка; отмена предотвращает оба
+  намерения), будит блокирующий `forma_window_wait_event`. Кнопка «X»
+  кастомного titlebar'а должна вызывать её, а не `forma_window_destroy`.
+- Новые window-level события `FORMA_EVENT_WINDOW_MINIMIZED/MAXIMIZED/
+  RESTORED` (добавлены в конец enum): SDL шлёт их только после фактического
+  перехода. `RESTORED` не означает переход в NORMAL — итог определяет
+  `forma_window_get_state`; при нескольких событиях состояния за кадр все
+  подписчики видят одно итоговое состояние кадра. `default_prevented` для
+  них эффекта не имеет (built-in действия нет, как у `DROP_*`).
+- Все новые операции разрешены из callback виджетов и подписок (гейт —
+  только `destroy_pending`, без render-гейта — как `forma_window_set_title`);
+  событие состояния доставляется и скрытому окну.
+
 ### Breaking changes: Padding/Spacing (2026-11-21)
 
 Отступы и зазоры контейнеров переведены со скалярного `FormaMetric` на сторонние и

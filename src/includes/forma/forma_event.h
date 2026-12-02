@@ -32,6 +32,16 @@ typedef struct FormaWidget FormaWidget;
  * достаточно. Программное forma_window_destroy отмене не подлежит; при
  * потере raw-событий (OOM) запрос не доставляется и не отменяется - окно
  * закрывается штатно.
+ *
+ * WINDOW_MINIMIZED/MAXIMIZED/RESTORED (2.0) - уведомления о фактическом
+ * переходе состояния окна: SDL шлёт их только после применения WM, поэтому
+ * запрос (forma_window_minimize/maximize/restore) мог быть и отклонён.
+ * RESTORED не означает переход в NORMAL - окно может остаться MAXIMIZED
+ * (восстановление из минимизации). Актуальное состояние на момент доставки
+ * возвращает forma_window_get_state; при нескольких событиях состояния в
+ * одном кадре все подписчики видят одно и то же итоговое состояние кадра
+ * (все SDL-события pump применены до dispatch). default_prevented для них
+ * эффекта не имеет - built-in действия нет (как у DROP_*).
  */
 typedef enum {
 	FORMA_EVENT_MOUSE_MOVE,
@@ -51,7 +61,12 @@ typedef enum {
 	FORMA_EVENT_WINDOW_RESIZED,
 	FORMA_EVENT_WINDOW_CLOSE_REQUESTED,
 	FORMA_EVENT_DROP_FILE,
-	FORMA_EVENT_DROP_TEXT
+	FORMA_EVENT_DROP_TEXT,
+	/* 2.0: добавляются строго в конец enum (range-check forma_widget_on).
+	 * Payload не несут; target NONE. */
+	FORMA_EVENT_WINDOW_MINIMIZED,
+	FORMA_EVENT_WINDOW_MAXIMIZED,
+	FORMA_EVENT_WINDOW_RESTORED
 } FormaEventType;
 
 /*

@@ -177,6 +177,15 @@ struct FormaPlatformWindow {
 	bool resizable;
 	bool custom_titlebar;
 	bool close_requested;
+	/*
+	 * 2.0: программный запрос закрытия (forma_platform_window_request_close).
+	 * Пишется UI-потоком между кадрами (в т.ч. из callback во время render),
+	 * потребляется в frame_begin после poll-цикла: нативные запросы этого
+	 * pump уже выставили close_requested, поэтому дубль не записывается.
+	 * Прямой push в raw-буфер невозможен - буфер сбрасывается в начале
+	 * каждого frame_begin.
+	 */
+	bool close_request_pending;
 
 	/*
 	 * E1: событие, потреблённое блокирующим wait_event. frame_begin
@@ -887,6 +896,47 @@ bool forma_platform_window_set_visible(FormaPlatformWindow *window, bool visible
 	return visible ? SDL_ShowWindow(window->handle) : SDL_HideWindow(window->handle);
 }
 
+/*
+ * 2.0: запросы состояния окна — request/ack SDL: вызов асинхронен, WM может
+ * отказать; true означает, что запрос принят, а не «состояние изменилось».
+ * Фактический переход доставляется SDL_EVENT_WINDOW_MINIMIZED/MAXIMIZED/
+ * RESTORED (в raw-поток) в одном из следующих frame_begin.
+ */
+bool forma_platform_window_set_state(FormaPlatformWindow *window, FormaWindowState state) {
+	if (!window || !window->handle) return false;
+	switch (state) {
+		case FORMA_WINDOW_STATE_MINIMIZED:
+			return SDL_MinimizeWindow(window->handle);
+		case FORMA_WINDOW_STATE_MAXIMIZED:
+			/* SDL: без SDL_WINDOW_RESIZABLE maximize «не имеет эффекта» —
+			 * guard до вызова, чтобы отказ был явным. */
+			if (!window->resizable) return false;
+			return SDL_MaximizeWindow(window->handle);
+		case FORMA_WINDOW_STATE_NORMAL:
+			return SDL_RestoreWindow(window->handle);
+		default:
+			return false;
+	}
+}
+
+FormaWindowState forma_platform_window_get_state(const FormaPlatformWindow *window) {
+	if (!window || !window->handle) return FORMA_WINDOW_STATE_NORMAL;
+	SDL_WindowFlags flags = SDL_GetWindowFlags(window->handle);
+	/* MINIMIZED|MAXIMIZED одновременно (Windows: минимизированное
+	 * максимизированное окно): минимизация старше. */
+	if (flags & SDL_WINDOW_MINIMIZED) return FORMA_WINDOW_STATE_MINIMIZED;
+	if (flags & SDL_WINDOW_MAXIMIZED) return FORMA_WINDOW_STATE_MAXIMIZED;
+	return FORMA_WINDOW_STATE_NORMAL;
+}
+
+void forma_platform_window_request_close(FormaPlatformWindow *window) {
+	if (!window) return;
+	window->close_request_pending = true;
+	/* Пробуждение блокирующего wait_event (как forma_window_post), чтобы
+	 * pending-флаг был потреблён ближайшим frame_begin, а не по таймауту. */
+	forma_platform_wakeup(window);
+}
+
 /* Системное окружение: SDL-owned строки отдаются наружу без копий
  * (контракт public API - освобождать запрещено). */
 const char *forma_platform_app_dir(void) { return SDL_GetBasePath(); }
@@ -1190,6 +1240,19 @@ static bool forma_platform_raw_event_capture(FormaPlatformWindow *window, const 
 			break;
 		}
 
+		/* 2.0: SDL шлёт их только после фактического применения WM. */
+		case SDL_EVENT_WINDOW_MINIMIZED:
+			raw.type = FORMA_RAW_EVENT_WINDOW_MINIMIZED;
+			break;
+
+		case SDL_EVENT_WINDOW_MAXIMIZED:
+			raw.type = FORMA_RAW_EVENT_WINDOW_MAXIMIZED;
+			break;
+
+		case SDL_EVENT_WINDOW_RESTORED:
+			raw.type = FORMA_RAW_EVENT_WINDOW_RESTORED;
+			break;
+
 		default:
 			return false;
 	}
@@ -1304,6 +1367,21 @@ struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
 		* в raw-поток и Nuklear не попадает. */
 		if (window->wakeup_event_type && event.type == window->wakeup_event_type) continue;
 		forma_platform_frame_process_event(window, &event, window_id);
+	}
+
+	/* 2.0: программный запрос закрытия (forma_window_request_close) — после
+	 * poll: нативные запросы этого pump уже выставили close_requested, и
+	 * дедуп не даёт двойной доставки одного логического запроса за кадр.
+	 * Потребление флага без записи (close_requested уже стоял, например
+	 * при prevent-отмене нативного запроса) согласовано: «отмены одного
+	 * достаточно». OOM записи не влияет на флаг закрытия — окно закрывается
+	 * штатно (контракт потери raw-событий). */
+	if (window->close_request_pending) {
+		window->close_request_pending = false;
+		if (!window->close_requested) {
+			window->close_requested = true;
+			forma_platform_raw_event_push_close(window);
+		}
 	}
 
 	forma_platform_update_ui_scale(window);

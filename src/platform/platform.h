@@ -334,6 +334,26 @@ bool forma_platform_window_set_icon(FormaPlatformWindow *window, const char *pat
 bool forma_platform_window_flash(FormaPlatformWindow *window, FormaFlashOperation operation);
 bool forma_platform_window_set_visible(FormaPlatformWindow *window, bool visible);
 
+/*
+ * 2.0: состояние окна. set_state — request/ack SDL: запрос асинхронен, WM
+ * может отказать; true = запрос принят, а не «состояние изменилось».
+ * Фактический переход платформа записывает в raw-поток
+ * (FORMA_RAW_EVENT_WINDOW_MINIMIZED/MAXIMIZED/RESTORED). MAXIMIZED при
+ * отсутствии resizable — отказ без SDL-вызова. get_state читает актуальные
+ * SDL-флаги на момент вызова (не «состояние на момент события»).
+ */
+bool forma_platform_window_set_state(FormaPlatformWindow *window, FormaWindowState state);
+FormaWindowState forma_platform_window_get_state(const FormaPlatformWindow *window);
+
+/*
+ * 2.0: программный запрос закрытия. Ставит pending-флаг (идемпотентен) и
+ * будит wait_event; frame_begin потребляет флаг после poll-цикла — при уже
+ * стоящем close_requested (нативный запрос этого pump) запись raw-события
+ * не повторяется. Дальнейший путь — существующий контур
+ * FORMA_EVENT_WINDOW_CLOSE_REQUESTED и отмены через default_prevented.
+ */
+void forma_platform_window_request_close(FormaPlatformWindow *window);
+
 /* Системное окружение и буфер обмена: platform passthrough SDL3.
  * Владение возвращённых строк - контракт публичного API (forma_system.h,
  * forma_clipboard.h): SDL-owned const либо caller-owned через forma_free. */
