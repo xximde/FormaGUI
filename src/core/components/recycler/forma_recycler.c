@@ -303,6 +303,8 @@ static bool forma_recycler_heights_fill(FormaRecycler *recycler, uint64_t from, 
 	recycler->heights_fn = recycler->height_fn;
 	recycler->heights_userdata = recycler->height_userdata;
 	recycler->heights_default = forma_recycler_default_height(recycler);
+	if (from == 0 && recycler->box.widget.window)
+		recycler->heights_metrics_gen = recycler->box.widget.window->fonts_metrics_generation;
 	return true;
 }
 
@@ -336,6 +338,8 @@ static bool forma_recycler_prefix_rebuild(FormaRecycler *recycler) {
 		recycler->heights_fn = recycler->height_fn;
 		recycler->heights_userdata = recycler->height_userdata;
 		recycler->heights_default = forma_recycler_default_height(recycler);
+		if (recycler->box.widget.window)
+			recycler->heights_metrics_gen = recycler->box.widget.window->fonts_metrics_generation;
 	}
 	return true;
 }
@@ -1450,6 +1454,10 @@ bool forma_recycler_set_count(FormaWidget *widget, uint64_t count) {
 	FORMA_THREAD_REJECT(false);
 	FormaRecycler *recycler = forma_recycler_from_widget(widget);
 	if (!recycler || !widget->window) return false;
+	/* Окно переживает мутацию (deferred destroy), сам recycler может быть
+	 * уничтожен колбэком и освобождён end_mutation'ом — метка по captured
+	 * указателю, не по widget->window после flush. */
+	FormaWindow *mark_window = widget->window;
 	/* Дерево под mutation scope: forma_widget_delete/recycler_destroy из
 	 * height_fn откладывается до конца операции, память не освобождается
 	 * посреди итерации. */
@@ -1500,6 +1508,9 @@ bool forma_recycler_set_count(FormaWidget *widget, uint64_t count) {
 	}
 	forma_recycler_end_mutation(recycler);
 	forma_tree_mutation_scope_end(tree);
+	/* Мутация датасета не затрагивает measure-кэш реквайринга: обязательная
+	 * метка окна открывает traversal спутника (dirty-гейт, этап 3). */
+	if (count != old_count) mark_window->needs_render = true;
 	return true;
 }
 
@@ -1514,6 +1525,8 @@ bool forma_recycler_notify_inserted(FormaWidget *widget, uint64_t index, uint64_
 	FormaRecycler *recycler = forma_recycler_from_widget(widget);
 	if (!recycler || !widget->window || count == 0 || index > recycler->item_count) return false;
 	if (count > UINT64_MAX - recycler->item_count) return false;
+	/* Окно переживает мутацию; recycler может быть освобождён end_mutation'ом. */
+	FormaWindow *mark_window = widget->window;
 	FormaTree *tree = &widget->window->tree;
 	forma_tree_mutation_scope_begin(tree);
 	/* S03: реентерабельный вызов из unbind/bind-колбэка отклоняется. */
@@ -1604,6 +1617,8 @@ bool forma_recycler_notify_inserted(FormaWidget *widget, uint64_t index, uint64_
 	}
 	forma_recycler_end_mutation(recycler);
 	forma_tree_mutation_scope_end(tree);
+	/* Мутация датасета не затрагивает measure-кэш: метка окна (dirty-гейт). */
+	mark_window->needs_render = true;
 	return true;
 }
 
@@ -1613,6 +1628,8 @@ bool forma_recycler_notify_removed(FormaWidget *widget, uint64_t index, uint64_t
 	if (!recycler || !widget->window || count == 0 || index >= recycler->item_count) return false;
 	if (count > recycler->item_count - index) count = recycler->item_count - index;
 	uint64_t removed_end = index + count;
+	/* Окно переживает мутацию; recycler может быть освобождён end_mutation'ом. */
+	FormaWindow *mark_window = widget->window;
 	FormaTree *tree = &widget->window->tree;
 	forma_tree_mutation_scope_begin(tree);
 	/* S03: реентерабельный вызов из unbind/bind-колбэка отклоняется. */
@@ -1709,6 +1726,8 @@ bool forma_recycler_notify_removed(FormaWidget *widget, uint64_t index, uint64_t
 	}
 	forma_recycler_end_mutation(recycler);
 	forma_tree_mutation_scope_end(tree);
+	/* Мутация датасета не затрагивает measure-кэш: метка окна (dirty-гейт). */
+	mark_window->needs_render = true;
 	return true;
 }
 
@@ -1718,6 +1737,8 @@ bool forma_recycler_notify_changed(FormaWidget *widget, uint64_t index, uint64_t
 	if (!recycler || !widget->window || count == 0 || index >= recycler->item_count) return false;
 	if (count > recycler->item_count - index) count = recycler->item_count - index;
 	uint64_t changed_end = index + count;
+	/* Окно переживает мутацию; recycler может быть освобождён end_mutation'ом. */
+	FormaWindow *mark_window = widget->window;
 	FormaTree *tree = &widget->window->tree;
 	forma_tree_mutation_scope_begin(tree);
 	/* S03: реентерабельный вызов из unbind/bind-колбэка отклоняется. */
@@ -1761,6 +1782,8 @@ bool forma_recycler_notify_changed(FormaWidget *widget, uint64_t index, uint64_t
 	}
 	forma_recycler_end_mutation(recycler);
 	forma_tree_mutation_scope_end(tree);
+	/* Перепривязка/геометрия не затрагивают measure-кэш: метка окна. */
+	mark_window->needs_render = true;
 	return true;
 }
 
@@ -1768,6 +1791,8 @@ bool forma_recycler_refresh(FormaWidget *widget) {
 	FORMA_THREAD_REJECT(false);
 	FormaRecycler *recycler = forma_recycler_from_widget(widget);
 	if (!recycler || !widget->window) return false;
+	/* Окно переживает мутацию; recycler может быть освобождён end_mutation'ом. */
+	FormaWindow *mark_window = widget->window;
 	FormaTree *tree = &widget->window->tree;
 	forma_tree_mutation_scope_begin(tree);
 	/* S03: реентерабельный вызов из unbind/bind-колбэка отклоняется. */
@@ -1803,6 +1828,8 @@ bool forma_recycler_refresh(FormaWidget *widget) {
 	}
 	forma_recycler_end_mutation(recycler);
 	forma_tree_mutation_scope_end(tree);
+	/* Перепривязка/геометрия не затрагивают measure-кэш: метка окна. */
+	mark_window->needs_render = true;
 	return true;
 }
 
@@ -1811,6 +1838,9 @@ bool forma_recycler_refresh(FormaWidget *widget) {
  * (forma_font_set_size/load): prefix и позиции перечитываются через
  * height_fn — колбэк пользователя читает уже новые метрики. Rebind не
  * выполняется: содержимое записей не менялось, меняется только геометрия.
+ * Кэш heights, заполненный после последнего изменения метрик (поколение
+ * совпадает), не перечитывается — heights уже актуальны (forma_font_load
+ * до set_count).
  * set_size из height_fn (перереентрабельно): begin_mutation отказывает и
  * recycler пропускается — apply_descriptions взводит fonts_metrics_dirty
  * повторно, пересчёт повторится в drain следующего кадра.
@@ -1829,8 +1859,14 @@ void forma_recycler_font_metrics_changed(FormaWindow *window) {
 		/* Uniform-режим (без height_fn): высоты арифметические, метрики
 		 * шрифтов на геометрию не влияют. */
 		if (recycler->height_fn) {
-			if (forma_recycler_prefix_rebuild(recycler)) {
-				forma_recycler_reposition_from(recycler, 0);
+			/* Кэш, заполненный после последнего изменения метрик (forma_font_load
+			 * до set_count), уже отражает актуальные шрифты — перезапрос height_fn
+			 * избыточен. Невалидный/устаревший кэш пересчитывается как прежде. */
+			if (!forma_recycler_heights_valid(recycler) ||
+				recycler->heights_metrics_gen != window->fonts_metrics_generation) {
+				if (forma_recycler_prefix_rebuild(recycler)) {
+					forma_recycler_reposition_from(recycler, 0);
+				}
 			}
 		}
 		forma_recycler_end_mutation(recycler);
@@ -1845,6 +1881,7 @@ bool forma_recycler_scroll_to(FormaWidget *widget, uint64_t index) {
 
 	recycler->pending_scroll_index = index;
 	recycler->pending_scroll_valid = true;
+	if (recycler->box.widget.window) recycler->box.widget.window->needs_render = true;
 	return true;
 }
 
@@ -1940,12 +1977,16 @@ static bool forma_recycler_item_store(FormaRecycler *recycler, uint64_t index, f
 		forma_recycler_item_height_stage(recycler, index);
 		return true;
 	}
+	/* Окно переживает мутацию; recycler может быть освобождён end_mutation'ом. */
+	FormaWindow *mark_window = recycler->box.widget.window;
 	FormaTree *tree = &recycler->box.widget.window->tree;
 	forma_tree_mutation_scope_begin(tree);
 	(void)forma_recycler_begin_mutation(recycler);
 	forma_recycler_item_height_stage(recycler, index);
 	forma_recycler_end_mutation(recycler);
 	forma_tree_mutation_scope_end(tree);
+	/* Override не затрагивает measure-кэш: метка окна (dirty-гейт). */
+	mark_window->needs_render = true;
 	return true;
 }
 

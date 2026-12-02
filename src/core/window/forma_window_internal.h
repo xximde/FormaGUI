@@ -218,6 +218,10 @@ struct FormaWindow {
 	 * (Recycler prefix) пересчитываются в drain-фазе следующего render,
 	 * до открытия кадра. */
 	bool fonts_metrics_dirty;
+	/* Счётчик изменений метрик, растёт вместе с флагом: кэш, заполненный
+	 * ПОСЛЕ изменения (forma_font_load до set_count), уже отражает актуальные
+	 * метрики — drain не пересчитывает его повторно (сравнение поколений). */
+	uint32_t fonts_metrics_generation;
 	bool destroy_pending;
 	bool open;
 	/* Скрытое окно (forma_window_hide): runtime жив, задачи и dispatch

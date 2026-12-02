@@ -84,6 +84,10 @@ typedef struct {
 	 * кэш невалидным (fallback-размеры устарели), даже если fn/userdata
 	 * не менялись. */
 	float heights_default;
+	/* Поколение метрик шрифтов окна при заполнении кэша: совпадение с
+	 * fonts_metrics_generation окна означает, что heights уже отражают
+	 * актуальные метрики — font_metrics_changed не перечитывает их. */
+	uint32_t heights_metrics_gen;
 
 	FormaMetric default_item_height;
 	FormaRecyclerHeightFn height_fn;

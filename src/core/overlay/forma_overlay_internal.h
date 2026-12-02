@@ -94,6 +94,11 @@ typedef struct {
 	FormaOverlay *open_head;
 	size_t open_count;
 	uint64_t order_counter;
+	/* Владелец-окно (обратный указатель, назначается при создании окна):
+	 * мутации визуального состояния overlay (open/bounds/anchor/area/promote/
+	 * remove) открывают traversal через центральный dirty-сигнал needs_render -
+	 * в спутнике без метки popup не открылся бы до следующей мутации. */
+	FormaWindow *window;
 } FormaOverlayManager;
 
 void forma_overlay_init(FormaOverlayManager *manager);

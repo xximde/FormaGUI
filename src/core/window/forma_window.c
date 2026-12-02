@@ -225,6 +225,7 @@ static FormaWindow *forma_window_create_impl(const FormaWindowConfig *config) {
 		return NULL;
 	}
 	forma_overlay_init(&window->overlays);
+	window->overlays.window = window;
 	forma_event_core_init(&window->event_core);
 	forma_focus_init(&window->focus);
 	if (!forma_tree_init(&window->tree)) {
@@ -256,8 +257,7 @@ fail:
  * UI-поток. Спутник получает собственные tree/overlay/event_core/focus/
  * task-очередь, platform-окно в share group root и шрифты root (adopt).
  * Рендер, ввод, destroy - те же публичные пути, что у root. Клавиатурная
- * политика фиксируется на создание (R-SDL-1); mouse_passthrough требует
- * API SDL, которого в 3.4.20 нет (см. forma_floatwin.h) - явный отказ.
+ * политика фиксируется на создание (R-SDL-1).
  */
 FormaWindow *forma_floatwin_create(FormaWindow *owner, const FormaFloatWinConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
@@ -266,9 +266,8 @@ FormaWindow *forma_floatwin_create(FormaWindow *owner, const FormaFloatWinConfig
 			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_INVALID_ARGS);
 		return NULL;
 	}
-	if (owner->floatwin_owner || config->mouse_passthrough) {
-		/* CAUSE_LIFECYCLE: owner - спутник либо passthrough не поддержан
-		 * платформенной версией SDL; состояние не изменяется. */
+	if (owner->floatwin_owner) {
+		/* CAUSE_LIFECYCLE: owner - спутник; состояние не изменяется. */
 		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
 			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
 		return NULL;
@@ -290,6 +289,7 @@ FormaWindow *forma_floatwin_create(FormaWindow *owner, const FormaFloatWinConfig
 		return NULL;
 	}
 	forma_overlay_init(&window->overlays);
+	window->overlays.window = window;
 	forma_event_core_init(&window->event_core);
 	forma_focus_init(&window->focus);
 	if (!forma_tree_init(&window->tree)) goto fail;
@@ -344,10 +344,13 @@ bool forma_window_is_rendering(const FormaWindow *window) { return window && win
 void forma_window_fonts_metrics_changed(FormaWindow *window) {
 	if (!window) return;
 	window->fonts_metrics_dirty = true;
+	window->fonts_metrics_generation++;
 	/* Этап 3 (FloatWin): групповые шрифты - метрики меняются у всех окон
 	 * группы (пересчёт кэшированных метрик Recycler в drain каждого окна). */
-	for (FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next)
+	for (FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next) {
 		sat->fonts_metrics_dirty = true;
+		sat->fonts_metrics_generation++;
+	}
 }
 
 void *(*forma_window_hit_region_alloc_hook)(void *ptr, size_t size) = NULL;

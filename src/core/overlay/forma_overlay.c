@@ -142,6 +142,14 @@ static bool forma_overlay_interest_link(FormaOverlayManager *manager, FormaOverl
 	return true;
 }
 
+/* Этап 3 (FloatWin): мутация визуального состояния overlay — центральный
+ * dirty-сигнал окна (needs_render). В спутнике без метки popup не открылся бы
+ * до следующей мутации; колбэки уже метит forma_event_emit — это программные
+ * пути между кадрами (forma_popup_open/close/set_bounds/..., tooltip close). */
+static void forma_overlay_dirty(const FormaOverlayManager *manager) {
+	if (manager && manager->window) manager->window->needs_render = true;
+}
+
 /* P10: все мутации флага open идут через этот хелпер, чтобы компактный
  * список открытых не расходился с флагами (render/disable-пути тоже). */
 static void forma_overlay_open_flag(FormaOverlayManager *manager, FormaOverlay *overlay, bool open) {
@@ -165,6 +173,7 @@ static void forma_overlay_open_flag(FormaOverlayManager *manager, FormaOverlay *
 	}
 	overlay->open = open;
 	if (!open) overlay->resolved_valid = false;
+	forma_overlay_dirty(manager);
 }
 
 void forma_overlay_init(FormaOverlayManager *manager) {
@@ -289,6 +298,7 @@ bool forma_overlay_set_bounds(FormaOverlayManager *manager, FormaOverlayId id, F
 	FormaOverlay *overlay = forma_overlay_find(manager, id);
 	if (!overlay || !forma_overlay_bounds_valid(bounds)) return false;
 	overlay->bounds = bounds;
+	forma_overlay_dirty(manager);
 	return true;
 }
 
@@ -307,6 +317,7 @@ bool forma_overlay_set_anchor(FormaOverlayManager *manager, FormaOverlayId id, F
 	forma_overlay_interest_unlink(manager, overlay, false);
 	overlay->anchor_id = anchor_id;
 	overlay->resolved_valid = false;
+	forma_overlay_dirty(manager);
 	return true;
 }
 
@@ -318,6 +329,7 @@ bool forma_overlay_set_area(FormaOverlayManager *manager, FormaOverlayId id, For
 	forma_overlay_interest_unlink(manager, overlay, true);
 	overlay->area_id = area_id;
 	overlay->resolved_valid = false;
+	forma_overlay_dirty(manager);
 	return true;
 }
 
@@ -328,6 +340,7 @@ bool forma_overlay_apply_anchor_bounds(FormaOverlayManager *manager, FormaOverla
 	if (!overlay) return false;
 	overlay->anchor_bounds = bounds;
 	overlay->anchor_seen = true;
+	forma_overlay_dirty(manager);
 	return true;
 }
 
@@ -337,6 +350,7 @@ bool forma_overlay_apply_area_bounds(FormaOverlayManager *manager, FormaOverlayI
 	if (!overlay) return false;
 	overlay->area_bounds = bounds;
 	overlay->area_seen = true;
+	forma_overlay_dirty(manager);
 	return true;
 }
 
@@ -377,6 +391,7 @@ bool forma_overlay_promote(FormaOverlayManager *manager, FormaOverlayId id) {
 	else manager->head = overlay;
 	manager->tail = overlay;
 	overlay->next = NULL;
+	forma_overlay_dirty(manager);
 	return true;
 }
 

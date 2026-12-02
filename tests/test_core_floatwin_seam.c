@@ -1,17 +1,16 @@
 /* Этап 3 (FloatWin): шов ядра через публичный API forma_floatwin_create -
  * владение root→спутники, guards, get_owner, общие ресурсы группы, каскад.
- * Проверяется: отказ создания без owner/config, с владельцем-спутником,
- * с mouse_passthrough (нет API в SDL 3.4.20 - false + диагностика); гейты
- * set_title/set_custom_titlebar на спутнике (false + диагностика);
- * forma_floatwin_get_owner; связность интрузивного списка владения; share
- * group через platform-окна ядра; рендер root и спутников тем же публичным
- * путём (каскад root + frame-epoch no-op прямых вызовов); шрифт root на
- * спутнике (window- и widget-уровень) и свип ссылок при forma_font_destroy;
- * image root в спутнике и image спутника в root (adopt в кадре потребителя)
- * и свип ссылок при destroy в обоих направлениях; прямое уничтожение
- * спутника обновляет список владельца; hide/show спутника; каскадное
- * уничтожение root удаляет все нативные окна и останавливает runtime;
- * повторный runtime после shutdown. */
+ * Проверяется: отказ создания без owner/config, с владельцем-спутником
+ * (false + диагностика); гейты set_title/set_custom_titlebar на спутнике
+ * (false + диагностика); forma_floatwin_get_owner; связность интрузивного
+ * списка владения; share group через platform-окна ядра; рендер root и
+ * спутников тем же публичным путём (каскад root + frame-epoch no-op прямых
+ * вызовов); шрифт root на спутнике (window- и widget-уровень) и свип ссылок
+ * при forma_font_destroy; image root в спутнике и image спутника в root
+ * (adopt в кадре потребителя) и свип ссылок при destroy в обоих направлениях;
+ * прямое уничтожение спутника обновляет список владельца; hide/show
+ * спутника; каскадное уничтожение root удаляет все нативные окна и
+ * останавливает runtime; повторный runtime после shutdown. */
 #include <SDL3/SDL.h>
 #include <stdio.h>
 
@@ -54,9 +53,6 @@ int main(void) {
 	CHECK(forma_floatwin_create(root, NULL) == NULL);
 	CHECK(forma_floatwin_create(sat1,
 		forma_floatwin_config(.window = {.width = 100, .height = 80, .title = "g"})) == NULL);
-	CHECK(forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120},
-			.mouse_passthrough = true)) == NULL);
 	FormaDiagError diag;
 	CHECK(forma_diag_error_last(&diag));
 	CHECK(diag.record.reason == FORMA_DIAG_REASON_INVALID_ARG &&

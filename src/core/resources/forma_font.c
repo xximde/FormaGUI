@@ -227,7 +227,18 @@ bool forma_font_rebuild_window(FormaWindow *window, bool force) {
 	if (!force && !stale) return true;
 
 	size_t count = forma_font_count(window);
-	if (!count) return forma_platform_fonts_rebuild(window->platform, NULL, NULL, 0);
+	if (!count) {
+		/* Пустой атлас (все шрифты группы удалены): та же обработка, что в
+		 * count>0 ветке — сброс fonts_stale (иначе каждый кадр повторяет bake)
+		 * и каскад метрик группы (иначе dirty-gate никогда не откроет
+		 * спутник после удаления последнего шрифта). */
+		bool result = forma_platform_fonts_rebuild(window->platform, NULL, NULL, 0);
+		if (result) {
+			window->fonts_stale = false;
+			forma_window_fonts_metrics_changed(window);
+		}
+		return result;
+	}
 	if (count > SIZE_MAX / sizeof(FormaPlatformFontConfig) || count > SIZE_MAX / sizeof(FormaPlatformFont *)) return false;
 	/* Плоские пары (first, last, ..., 0) — nk-формат диапазонов; копируются
 	 * платформой, pointer в конфигах доживает до конца rebuild. */

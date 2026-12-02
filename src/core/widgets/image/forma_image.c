@@ -166,10 +166,17 @@ static void forma_image_group_sweep_source(FormaWindow *window, const FormaImage
 	FormaWindow *root = window->floatwin_owner ? window->floatwin_owner : window;
 	FormaWindow *w = root;
 	while (w) {
+		bool cleared = false;
 		for (FormaWidget *widget = w->widgets_head; widget; widget = widget->owner_next) {
 			FormaImageWidget *image_widget = forma_image_from_widget(widget);
-			if (image_widget && image_widget->source == image) image_widget->source = NULL;
+			if (image_widget && image_widget->source == image) {
+				image_widget->source = NULL;
+				cleared = true;
+			}
 		}
+		/* Этап 3 (FloatWin): снятие ссылки — визуальная мутация; dirty-сигнал
+		 * открывает traversal спутника (root рендерится и без метки). */
+		if (cleared) w->needs_render = true;
 		w = (w == root) ? root->floatwins_head : w->floatwin_next;
 	}
 }

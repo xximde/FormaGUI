@@ -1,9 +1,13 @@
 /* Этап 3 (FloatWin): групповой цикл рендера, dirty rendering, эффективная
- * видимость, wait-пробуждение и групповые ресурсы через публичный API.
+ * видимость, wait-пробуждение, групповые ресурсы и центральные dirty-метки
+ * через публичный API.
  * Проверяется: frame-epoch (прямой render спутника — предвыполнение кадра
  * upcoming-цикла; no-op после каскада и повторного прямого вызова; принудительный
  * кадр группы — forma_window_invalidate); dirty-gate (чистый спутник не открывает
  * traversal в каскаде — layout_frame стоит, кадр root выполняется всегда);
+ * центральные dirty-метки (замечание 2 этапа 3): мутации config-сеттеров,
+ * топологии, ScreenManager, Popup, RecyclerView, свипа изображений, destroy
+ * шрифта и колбэка подписки открывают кадр спутника БЕЗ invalidate;
  * эффективная видимость (hide/show root синхронизирует нативную видимость
  * спутников; show спутника под скрытым root не делает поверхность видимой;
  * запрошенная видимость спутника не изменяется временной невидимостью root);
@@ -63,6 +67,28 @@ static void cb_set_size(FormaEvent *event, void *userdata) {
 	g_size_result = forma_font_set_size(g_size_font, 24.0f);
 }
 
+static FormaWindow *g_r_window;
+static FormaWidget *rtpl_create(unsigned template_id, void *userdata) {
+	(void)template_id; (void)userdata;
+	return forma_button_create(g_r_window, forma_button_config(
+		.text = "", .width = forma_size_fill(), .height = forma_size_fixed(24.0f)));
+}
+
+static void rtpl_bind(FormaWidget *item, uint64_t index, void *userdata) {
+	(void)userdata;
+	char text[32];
+	snprintf(text, sizeof(text), "r%llu", (unsigned long long)index);
+	forma_button_set(item, forma_button_config(.text = text));
+}
+
+static FormaWidget *g_mut_label;
+static int g_mut_cb_calls;
+static void cb_mutate_sat(FormaEvent *event, void *userdata) {
+	(void)event; (void)userdata;
+	g_mut_cb_calls++;
+	if (g_mut_label) forma_label_set(g_mut_label, forma_label_config(.text = "M-cb"));
+}
+
 static void push_focus(bool gained) {
 	SDL_Event event;
 	SDL_zero(event);
@@ -88,7 +114,33 @@ static int native_windows(void) {
 	return count;
 }
 
+/* Секция 6 (центральные dirty-метки): после кадра-мутации GATE_KEEP проверяет
+ * сходимость — мутация БЕЗ invalidate открыла traversal спутника, а кадры
+ * без мутаций держат dirty-gate. Легальная мутация ВНУТРИ кадра (attach
+ * экземпляров recycler, применение pending scroll) метит ещё на один кадр —
+ * допускается один дополнительный открывшийся кадр, далее гейт обязан
+ * держать. rl/sl — running-счётчики layout_frame. */
+#define GATE_KEEP() do { \
+	forma_window_render(root); \
+	CHECK(root->layout_frame == rl + 1); \
+	if (sat->layout_frame != sl) { \
+		sl = sat->layout_frame; \
+		forma_window_render(root); \
+		CHECK(root->layout_frame == rl + 2); \
+	} \
+	CHECK(sat->layout_frame == sl); \
+	rl = root->layout_frame; \
+} while (0)
+#define MUTATION_OPENS() do { \
+	forma_window_render(root); \
+	CHECK(root->layout_frame == rl + 1); \
+	CHECK(sat->layout_frame == sl + 1); \
+	rl = root->layout_frame; \
+	sl = sat->layout_frame; \
+} while (0)
+
 int main(void) {
+	setvbuf(stdout, NULL, _IONBF, 0);
 	/* --- 1: root + спутник, контент, начальный каскад ----------------------- */
 	forma_platform_fonts_build_hook = hook_count;
 	FormaWindow *root = forma_window_create(
@@ -239,7 +291,158 @@ int main(void) {
 		forma_window_render(sat);
 	}
 
-	/* --- 6: destroy из callback и post --------------------------------------- */
+	/* --- 6: центральные dirty-метки мутаторов (замечание 2) -------------------
+	 * Каждая категория: мутация содержимого спутника без invalidate обязана
+	 * открыть traversal спутника следующим render(root); чистый проход между
+	 * категориями держит dirty-gate. Posted-задачи покрыты секцией 4. */
+	{
+		uint64_t rl = root->layout_frame;
+		uint64_t sl = sat->layout_frame;
+		FormaWidget *sat_root = forma_window_get_root(sat);
+		CHECK(sat_root != NULL);
+
+		/* 6.0 шрифт спутника (нужен последующим виджетам; set_font — метка). */
+		FormaFont *sat_font = forma_font_load(sat, "fonts/text.ttf", 12.0f);
+		CHECK(sat_font != NULL);
+		CHECK(forma_window_set_font(sat, sat_font));
+		MUTATION_OPENS();
+		GATE_KEEP();
+
+		/* 6.1 config-сеттер: текст label (measure_cache_touch). */
+		FormaWidget *lbl = forma_label_create(sat, forma_label_config(
+			.text = "M", .width = forma_size_auto(), .height = forma_size_auto()));
+		CHECK(lbl != NULL);
+		CHECK(forma_widget_add(sat_root, lbl));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		g_mut_label = lbl;
+		CHECK(forma_label_set(lbl, forma_label_config(.text = "M2")));
+		MUTATION_OPENS();
+		GATE_KEEP();
+
+		/* 6.2 фон и радиус (setters touch). */
+		CHECK(forma_widget_set_background(sat_root, forma_rgb(24, 28, 34)));
+		CHECK(forma_widget_set_radius(sat_root, 4.0f));
+		MUTATION_OPENS();
+		GATE_KEEP();
+
+		/* 6.3 топология: add, detach, attach, destroy (tree hooks). */
+		FormaWidget *tmp = forma_label_create(sat, forma_label_config(
+			.text = "T", .width = forma_size_auto(), .height = forma_size_auto()));
+		CHECK(tmp != NULL);
+		CHECK(forma_widget_add(sat_root, tmp));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_widget_detach(tmp));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_widget_attach(tmp));
+		CHECK(forma_widget_delete(tmp));
+		MUTATION_OPENS();
+		GATE_KEEP();
+
+		/* 6.4 ScreenManager: register, switch, destroy — visibility-мутации. */
+		FormaWidget *container = forma_box_create(sat, forma_box_config(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
+		FormaWidget *scr_a = forma_box_create(sat, forma_box_config(
+			.width = forma_size_fill(), .height = forma_size_fill()));
+		FormaWidget *scr_b = forma_box_create(sat, forma_box_config(
+			.width = forma_size_fill(), .height = forma_size_fill()));
+		CHECK(container != NULL && scr_a != NULL && scr_b != NULL);
+		CHECK(forma_widget_add(sat_root, container));
+		CHECK(forma_widget_add(container, scr_a) && forma_widget_add(container, scr_b));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		FormaScreenManager *mgr = forma_screen_manager_create(sat);
+		CHECK(mgr != NULL);
+		CHECK(forma_screen_manager_register(mgr, "a", scr_a));
+		CHECK(forma_screen_manager_register(mgr, "b", scr_b));
+		MUTATION_OPENS();                        /* register скрывает неактивные */
+		GATE_KEEP();
+		CHECK(forma_screen_manager_switch(mgr, "b"));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_screen_manager_destroy(mgr)); /* attach всех экранов */
+		MUTATION_OPENS();
+		GATE_KEEP();
+
+		/* 6.5 Popup: set_bounds, open, close — overlay-мутации. */
+		FormaPopup *popup = forma_popup_create(sat, forma_popup_config());
+		CHECK(popup != NULL);
+		CHECK(forma_popup_set_bounds(popup, 10.0f, 10.0f, 80.0f, 40.0f));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_popup_open(popup));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_popup_close(popup));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_popup_destroy(popup));
+		GATE_KEEP();
+
+		/* 6.6 RecyclerView: set_count, notify_changed, refresh, scroll_to —
+		 * датасет-мутаторы не трогают measure-кэш, обязаны метить окно. */
+		g_r_window = sat;
+		FormaWidget *rec = forma_recycler_create(sat, forma_recycler_config(
+			.width = forma_size_fill(), .height = forma_size_fixed(60.0f)));
+		CHECK(rec != NULL);
+		CHECK(forma_widget_add(sat_root, rec));
+		FormaRecyclerTemplate rt = {
+			.template_id = 1, .create = rtpl_create, .bind = rtpl_bind};
+		CHECK(forma_recycler_add_template(rec, &rt));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_recycler_set_count(rec, 4));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_recycler_notify_changed(rec, 0, 1));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_recycler_refresh(rec));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_recycler_scroll_to(rec, 2));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_recycler_destroy(rec));
+		GATE_KEEP();
+
+		/* 6.7 destroy изображения: свип группы чистит источник виджета. */
+		FormaImage *img = forma_image_load(sat, "demos/assets/studio_image.png");
+		CHECK(img != NULL);
+		FormaWidget *imgw = forma_image_create(sat, forma_image_config(.source = img));
+		CHECK(imgw != NULL);
+		CHECK(forma_widget_add(sat_root, imgw));
+		MUTATION_OPENS();
+		GATE_KEEP();
+		CHECK(forma_image_destroy(img));
+		MUTATION_OPENS();                        /* свип снял источник у imgw */
+		GATE_KEEP();
+		CHECK(forma_widget_delete(imgw));
+		GATE_KEEP();
+
+		/* 6.8 destroy шрифта: fonts_stale → rebuild (пустой атлас: сброс
+		 * stale + каскад) → dirty-gate спутника открывает кадр. */
+		CHECK(forma_font_destroy(sat_font));
+		MUTATION_OPENS();
+		GATE_KEEP();
+
+		/* 6.9 мутация в callback подписки события: forma_event_emit метит
+		 * окно (P12) — потерянной инвалидации из callback нет. */
+		g_mut_cb_calls = 0;
+		FormaSubscription mut_sub =
+			forma_window_on(sat, FORMA_EVENT_WINDOW_FOCUS, cb_mutate_sat, NULL);
+		push_focus(true);
+		MUTATION_OPENS();
+		CHECK(g_mut_cb_calls == 1);
+		CHECK(forma_window_off(sat, mut_sub));
+		g_mut_label = NULL;
+		GATE_KEEP();
+	}
+
+	/* --- 7: destroy из callback и post --------------------------------------- */
 	{
 		FormaWindow *sat2 = forma_floatwin_create(root,
 			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-s2"}));
@@ -286,7 +489,7 @@ int main(void) {
 		CHECK(!forma_runtime_is_active());
 	}
 
-	/* --- 7: повторный runtime после shutdown ---------------------------------- */
+	/* --- 8: повторный runtime после shutdown ---------------------------------- */
 	{
 		FormaWindow *root2 = forma_window_create(
 			forma_window_config(.width = 320, .height = 240, .title = "group-root2"));

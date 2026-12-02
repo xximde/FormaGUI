@@ -49,9 +49,16 @@ typedef struct FormaWindow FormaWindow;
  * выполняет кадр root и каскадно кадры всех спутников (dirty rendering —
  * спутник без изменений кадр пропускает); forma_window_wait_event(root)
  * просыпается по вводу, задачам и tooltip-deadline любого окна группы.
- * Прямой forma_window_render(спутник) остаётся допустимым и не приводит к
- * повторному dispatch: кадр окна выполняется не чаще одного раза на цикл
- * root-рендера (frame-epoch).
+ * Главный цикл приложения обслуживает ВСЕ спутники через render(root) —
+ * отдельный цикл на спутник не нужен и не поддерживается.
+ *
+ * Контракт forma_window_render(спутник): это НЕ независимый рендеринг
+ * спутника. В steady-state (кадр текущего цикла уже выполнен каскадом)
+ * вызов — no-op; принудительный кадр всей группы выполняет только
+ * forma_window_render(root). До первого render(root) прямой вызов
+ * выполняет кадр upcoming-цикла (подготовительный рендер свежесозданного
+ * спутника). Повторный dispatch событий и задач окна в пределах цикла
+ * исключён (frame-epoch).
  */
 typedef struct {
 	/*
@@ -71,19 +78,6 @@ typedef struct {
 	 * перехватывает клавиатурный фокус у root.
 	 */
 	FormaBool focusable;
-
-	/*
-	 * «Click-through» (TOOLTIP-класс): окно не получает ни мышь, ни фокус —
-	 * все события проходят под ним. Независимо от focusable; не смешивать
-	 * с focusable.
-	 *
-	 * Ограничение этапа 3: SDL 3.4.20 не предоставляет API mouse-passthrough
-	 * (ни property создания, ни SDL_SetWindowMousePassthrough; WS_EX_TRANSPARENT
-	 * бэкендами не выставляется) — config.mouse_passthrough == true отклоняется
-	 * forma_floatwin_create с диагностикой. Поддержка появляется вместе с
-	 * соответствующим API SDL; платформенных вызовов в обход SDL3 нет.
-	 */
-	bool mouse_passthrough;
 } FormaFloatWinConfig;
 
 #ifdef __cplusplus
@@ -98,8 +92,7 @@ typedef struct {
  * вступает в его GL share group; создаётся скрытым.
  *
  * Возвращает спутник или NULL при отказе (NULL owner/config, owner не root
- * либо уничтожается, чужой поток, невалидный config.window,
- * config.mouse_passthrough == true — нет поддержки в SDL 3.4.20, OOM).
+ * либо уничтожается, чужой поток, невалидный config.window, OOM).
  * Диагностика — Diagnostic Journal. Отсутствие необязательных возможностей
  * (shaping и т.п.) созданию не препятствует.
  *
