@@ -70,11 +70,14 @@ void forma_platform_window_destroy(
  * Этап 2: создаёт спутниковое окно owner - нативную плавающую поверхность
  * (POPUP_MENU, без нативного титлбара), скрытую при создании; GL-контекст
  * вступает в share group контекста owner, шрифты adopt'ятся из owner.
- * Откатывает всё созданное при частичной инициализации.
+ * focusable=false создаёт окно с SDL_WINDOW_NOT_FOCUSABLE (R-SDL-1:
+ * клавиатурная политика задаётся только при создании). Откатывает всё
+ * созданное при частичной инициализации.
  */
 FormaPlatformWindow *forma_platform_window_create_satellite(
 	FormaPlatformWindow *owner,
-	const FormaWindowConfig *config
+	const FormaWindowConfig *config,
+	bool focusable
 );
 
 /*

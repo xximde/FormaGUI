@@ -271,6 +271,9 @@ bool forma_font_rebuild_window(FormaWindow *window, bool force) {
 			}
 			font->description_pending = false;
 		}
+		/* Этап 3 (FloatWin): новый атлас - сигнал dirty-gate спутников и
+		 * пересчёт Recycler-метрик всех окон группы (drain следующего кадра). */
+		forma_window_fonts_metrics_changed(window);
 	} else {
 		for (FormaFont *font = window->fonts_head; font; font = font->owner_next) {
 			forma_font_description_restore(font);
@@ -295,8 +298,10 @@ bool forma_font_apply_descriptions(FormaWindow *window) {
 		font->description_pending = false;
 	}
 	if (rebuilt) {
+		/* Перестроение atlas обновило метрики: forma_window_fonts_metrics_
+		 * changed выставляется в forma_font_rebuild_window (единая точка
+		 * для sync-загрузок, deferred-apply и destroy-перестроения). */
 		forma_widget_measure_cache_invalidate();
-		forma_window_fonts_metrics_changed(window);
 	}
 	return true;
 }
@@ -316,10 +321,30 @@ static bool forma_font_apply_deferred(FormaWindow *window) {
 	return false;
 }
 
+/* Этап 3 (FloatWin): окно группы в открытом кадре. Перестроение atlas на
+ * producer-контексте root при живом чужом кадре освобождает глифы под ним
+ * (UAF) - синхронные шрифтовые операции откладываются. Drain-фазы
+ * (render_depth == 0) безопасны: кадр ещё не открыт. */
+static bool forma_font_group_rendering(FormaWindow *window) {
+	FormaWindow *root = forma_window_resource_owner(window);
+	if (forma_window_is_rendering(root)) return true;
+	for (FormaWindow *sat = root->floatwins_head; sat; sat = sat->floatwin_next)
+		if (forma_window_is_rendering(sat)) return true;
+	return false;
+}
+
 /* P11: выделяет и регистрирует logical font без перестроения atlas. */
 static FormaFont *forma_font_stage(FormaWindow *window, const char *path, float size, FormaFontGlyphs glyphs, unsigned ranges, const FormaFontRangeSpan *spans, size_t span_count) {
 	if (glyphs != FORMA_FONT_GLYPHS_TEXT && glyphs != FORMA_FONT_GLYPHS_ICONS) return NULL;
-	if (!window || !window->platform || window->destroy_pending || forma_window_is_rendering(window) || !path || !path[0] || !isfinite(size) || size <= 0.0f) return NULL;
+	if (!window || !path || !path[0] || !isfinite(size) || size <= 0.0f) return NULL;
+	/* Вызов из открытого кадра окна-инициатора отклоняется до резолвера:
+	 * rebuild на producer-контексте при живом кадре невозможен. */
+	if (forma_window_is_rendering(window)) return NULL;
+	/* Этап 3 (FloatWin): групповые ресурсы - реестр шрифтов и bake живут
+	 * у root группы (producer атласа); forma_font_load через любое окно
+	 * группы (§6.2 API-DRAFT v2), без пер-окна параллельных реестров. */
+	window = forma_window_resource_owner(window);
+	if (!window->platform || window->destroy_pending || forma_window_is_rendering(window)) return NULL;
 	size_t resolved_count = 0;
 	FormaFontRangeSpan *resolved = forma_font_desc_spans(glyphs, ranges, spans, span_count, &resolved_count);
 	if (!resolved) return NULL;
@@ -349,7 +374,9 @@ FormaFont *forma_font_load_glyphs(FormaWindow *window, const char *path, float s
 	FORMA_THREAD_REJECT(NULL);
 	FormaFont *font = forma_font_stage(window, path, size, glyphs, 0, NULL, 0);
 	if (!font) return NULL;
-	if (!forma_font_rebuild_window(window, true)) {
+	/* Этап 3 (FloatWin): bake на producer-контексте группы - font->window
+	 * после резолвера stage всегда root группы. */
+	if (!forma_font_rebuild_window(font->window, true)) {
 		forma_font_unstage(font);
 		return NULL;
 	}
@@ -361,7 +388,7 @@ FormaFont *forma_font_load_ranges(FormaWindow *window, const char *path, float s
 	if (!ranges) return NULL; /* пустая маска — отказ, а не фолбэк на glyphs */
 	FormaFont *font = forma_font_stage(window, path, size, FORMA_FONT_GLYPHS_TEXT, ranges, NULL, 0);
 	if (!font) return NULL;
-	if (!forma_font_rebuild_window(window, true)) {
+	if (!forma_font_rebuild_window(font->window, true)) {
 		forma_font_unstage(font);
 		return NULL;
 	}
@@ -376,7 +403,7 @@ FormaFont *forma_font_load_spans(FormaWindow *window, const char *path, float si
 	if (!spans || !count) return NULL;
 	FormaFont *font = forma_font_stage(window, path, size, FORMA_FONT_GLYPHS_TEXT, 0, spans, count);
 	if (!font) return NULL;
-	if (!forma_font_rebuild_window(window, true)) {
+	if (!forma_font_rebuild_window(font->window, true)) {
 		forma_font_unstage(font);
 		return NULL;
 	}
@@ -388,7 +415,10 @@ static void forma_font_variants_purge_font(FormaWindow *window, const FormaFont 
 
 bool forma_font_load_many(FormaWindow *window, const FormaFontDesc *descs, size_t count, FormaFont **out_fonts) {
 	FORMA_THREAD_REJECT(false);
-	if (!window || !window->platform || window->destroy_pending || forma_window_is_rendering(window)) return false;
+	if (!window || forma_window_is_rendering(window)) return false;
+	/* Этап 3 (FloatWin): групповые ресурсы - реестр и bake у root группы. */
+	window = forma_window_resource_owner(window);
+	if (!window || !window->platform || window->destroy_pending) return false;
 	if (!count) return true;
 	if (!descs || !out_fonts || count > SIZE_MAX / sizeof(FormaFont *)) return false;
 	FormaFont **staged = calloc(count, sizeof(*staged));
@@ -477,8 +507,11 @@ void forma_font_destroy_all(FormaWindow *window) {
 
 /* --- Кэш size-вариантов (forma_widget_set_font_size) --- */
 
+/* Этап 3 (FloatWin): кэш вариантов - групповой ресурс; записи и создание
+ * вариантов резолвятся к root группы (как forma_font_load). */
 FormaFont *forma_font_variant_lookup(const FormaWindow *window, const FormaFont *base, float size) {
 	if (!window || !base) return NULL;
+	window = forma_window_resource_owner((FormaWindow *)window);
 	for (const FormaFontVariantEntry *entry = window->font_variants; entry; entry = entry->next)
 		if (entry->base == base && entry->size == size) return entry->font;
 	return NULL;
@@ -486,6 +519,7 @@ FormaFont *forma_font_variant_lookup(const FormaWindow *window, const FormaFont 
 
 FormaFont *forma_font_variant_get(FormaWindow *window, FormaFont *base, float size) {
 	if (!window || !base || !isfinite(size) || size <= 0.0f) return NULL;
+	window = forma_window_resource_owner(window);
 	FormaFont *cached = forma_font_variant_lookup(window, base, size);
 	if (cached) return cached;
 	/* Вариант — самостоятельный load из файла базового шрифта с его текущим
@@ -532,6 +566,9 @@ static void forma_font_variant_task_dtor(void *userdata) {
 
 bool forma_font_variant_post(FormaWindow *window, FormaFont *base, float size) {
 	if (!window || !base) return false;
+	/* Этап 3 (FloatWin): задача резолвится к root группы - проверка живости
+	 * base и кэш вариантов там же (см. forma_font_variant_get). */
+	window = forma_window_resource_owner(window);
 	FormaFontVariantRequest *request = malloc(sizeof(*request));
 	if (!request) return false;
 	request->base = base;
@@ -564,7 +601,7 @@ bool forma_font_set_size(FormaFont *font, float size) {
 	if (!font || !font->window || font->window->destroy_pending) return false;
 	if (!isfinite(size) || size <= 0.0f) return false;
 	FormaWindow *window = font->window;
-	if (!window->platform || forma_window_is_rendering(window) == false) {
+	if (!window->platform || !forma_font_group_rendering(window)) {
 		/* Синхронное применение. */
 		if (!font->description_pending && size == font->platform_size) return true;
 		font->size = size;
@@ -585,7 +622,7 @@ bool forma_font_set_ranges(FormaFont *font, unsigned ranges) {
 	FormaFontRangeSpan *resolved = forma_font_spans_from_mask(ranges, &count);
 	if (!resolved) return false;
 	FormaWindow *window = font->window;
-	if (!window->platform || forma_window_is_rendering(window) == false) {
+	if (!window->platform || !forma_font_group_rendering(window)) {
 		if (!font->description_pending && forma_font_spans_equal(resolved, count, font->platform_spans, font->platform_span_count)) {
 			free(resolved);
 			return true;
@@ -610,7 +647,7 @@ bool forma_font_set_spans(FormaFont *font, const FormaFontRangeSpan *spans, size
 	FormaFontRangeSpan *resolved = forma_font_spans_normalize(spans, count, &resolved_count);
 	if (!resolved) return false;
 	FormaWindow *window = font->window;
-	if (!window->platform || forma_window_is_rendering(window) == false) {
+	if (!window->platform || !forma_font_group_rendering(window)) {
 		if (!font->description_pending && forma_font_spans_equal(resolved, resolved_count, font->platform_spans, font->platform_span_count)) {
 			free(resolved);
 			return true;

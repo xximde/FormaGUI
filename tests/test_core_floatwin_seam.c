@@ -1,14 +1,17 @@
-/* Этап 2 (FloatWin): шов ядра - владение root→спутники, guards, общие
- * ресурсы группы, каскад.
- * Проверяется: отказ создания без owner, с владельцем-спутником, при NULL
- * config; связность интрузивного списка владения; share group через
- * platform-окна ядра; рендер root и спутников тем же публичным путём;
- * шрифт root на спутнике (window- и widget-уровень) и свип ссылок при
- * forma_font_destroy; image root в спутнике и image спутника в root
- * (adopt в кадре потребителя) и свип ссылок при destroy в обоих
- * направлениях; прямое уничтожение спутника обновляет список владельца;
- * hide/show спутника; каскадное уничтожение root удаляет все нативные
- * окна и останавливает runtime; повторный runtime после shutdown. */
+/* Этап 3 (FloatWin): шов ядра через публичный API forma_floatwin_create -
+ * владение root→спутники, guards, get_owner, общие ресурсы группы, каскад.
+ * Проверяется: отказ создания без owner/config, с владельцем-спутником,
+ * с mouse_passthrough (нет API в SDL 3.4.20 - false + диагностика); гейты
+ * set_title/set_custom_titlebar на спутнике (false + диагностика);
+ * forma_floatwin_get_owner; связность интрузивного списка владения; share
+ * group через platform-окна ядра; рендер root и спутников тем же публичным
+ * путём (каскад root + frame-epoch no-op прямых вызовов); шрифт root на
+ * спутнике (window- и widget-уровень) и свип ссылок при forma_font_destroy;
+ * image root в спутнике и image спутника в root (adopt в кадре потребителя)
+ * и свип ссылок при destroy в обоих направлениях; прямое уничтожение
+ * спутника обновляет список владельца; hide/show спутника; каскадное
+ * уничтожение root удаляет все нативные окна и останавливает runtime;
+ * повторный runtime после shutdown. */
 #include <SDL3/SDL.h>
 #include <stdio.h>
 
@@ -34,22 +37,48 @@ static FormaWidget *text_panel(FormaWindow *window, FormaWidget **out_button) {
 
 int main(void) {
 	/* --- 1: guard без runtime ---------------------------------------------- */
-	CHECK(forma_window_create_satellite(NULL,
-		forma_window_config(.width = 100, .height = 80, .title = "g")) == NULL);
+	CHECK(forma_floatwin_create(NULL,
+		forma_floatwin_config(.window = {.width = 100, .height = 80, .title = "g"})) == NULL);
 
-	/* --- 2: root + 2 спутника; guards; владение ---------------------------- */
+	/* --- 2: root + 2 спутника; guards; владение; get_owner; гейты ---------- */
 	FormaWindow *root = forma_window_create(
 		forma_window_config(.width = 320, .height = 240, .title = "seam-root"));
 	CHECK(root != NULL);
-	FormaWindow *sat1 = forma_window_create_satellite(root,
-		forma_window_config(.width = 160, .height = 120, .title = "seam-a"));
+	CHECK(forma_floatwin_create(root, NULL) == NULL);
+	FormaWindow *sat1 = forma_floatwin_create(root,
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "seam-a"}));
 	CHECK(sat1 != NULL);
-	FormaWindow *sat2 = forma_window_create_satellite(root,
-		forma_window_config(.width = 160, .height = 120, .title = "seam-b"));
+	FormaWindow *sat2 = forma_floatwin_create(root,
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "seam-b"}));
 	CHECK(sat2 != NULL);
-	CHECK(forma_window_create_satellite(root, NULL) == NULL);
-	CHECK(forma_window_create_satellite(sat1,
-		forma_window_config(.width = 100, .height = 80, .title = "g")) == NULL);
+	CHECK(forma_floatwin_create(root, NULL) == NULL);
+	CHECK(forma_floatwin_create(sat1,
+		forma_floatwin_config(.window = {.width = 100, .height = 80, .title = "g"})) == NULL);
+	CHECK(forma_floatwin_create(root,
+		forma_floatwin_config(.window = {.width = 160, .height = 120},
+			.mouse_passthrough = true)) == NULL);
+	FormaDiagError diag;
+	CHECK(forma_diag_error_last(&diag));
+	CHECK(diag.record.reason == FORMA_DIAG_REASON_INVALID_ARG &&
+		diag.record.category == FORMA_DIAG_CAT_LIFECYCLE);
+	forma_diag_error_clear();
+
+	CHECK(forma_floatwin_get_owner(root) == NULL);
+	CHECK(forma_floatwin_get_owner(sat1) == root && forma_floatwin_get_owner(sat2) == root);
+	CHECK(forma_floatwin_get_owner(NULL) == NULL);
+
+	/* popup-гейты: false + диагностика; на root работают штатно */
+	CHECK(forma_window_set_title(sat1, "x") == false);
+	CHECK(forma_diag_error_last(&diag));
+	CHECK(diag.record.reason == FORMA_DIAG_REASON_INVALID_ARG &&
+		diag.record.category == FORMA_DIAG_CAT_LIFECYCLE);
+	forma_diag_error_clear();
+	CHECK(forma_window_set_custom_titlebar(sat1, NULL) == false);
+	CHECK(forma_diag_error_last(&diag));
+	CHECK(diag.record.reason == FORMA_DIAG_REASON_INVALID_ARG &&
+		diag.record.category == FORMA_DIAG_CAT_LIFECYCLE);
+	forma_diag_error_clear();
+	CHECK(forma_window_set_title(root, "seam-root-2"));
 
 	CHECK(root->floatwin_owner == NULL);
 	CHECK(root->floatwins_head == sat1);
@@ -158,8 +187,8 @@ int main(void) {
 	FormaWindow *root2 = forma_window_create(
 		forma_window_config(.width = 320, .height = 240, .title = "seam-root2"));
 	CHECK(root2 != NULL);
-	FormaWindow *sat3 = forma_window_create_satellite(root2,
-		forma_window_config(.width = 160, .height = 120, .title = "seam-c"));
+	FormaWindow *sat3 = forma_floatwin_create(root2,
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "seam-c"}));
 	CHECK(sat3 != NULL);
 	CHECK(text_panel(root2, NULL) != NULL);
 	CHECK(text_panel(sat3, NULL) != NULL);

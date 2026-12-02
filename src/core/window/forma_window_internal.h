@@ -224,6 +224,16 @@ struct FormaWindow {
 	 * работают, traversal/отрисовка/swap пропускаются. */
 	bool hidden;
 
+	/* Этап 3 (FloatWin): frame-epoch — цикл (вход forma_window_render root)
+	 * последнего выполненного кадра окна; кадр окна выполняется не чаще
+	 * одного раза на цикл. UINT64_MAX — кадра ещё не было. */
+	uint64_t frame_cycle;
+	/* Этап 3 (FloatWin): эффективная видимость спутника (запрошенная И root
+	 * не скрыт и не свёрнут); отслеживает нативную видимость поверхности.
+	 * Библиотека — единственный авторитет: изменение только через sync
+	 * (forma_window_floatwin_sync_visible) с forma_platform_window_set_visible. */
+	bool floatwin_effective_visible;
+
 	/*
 	 * S07: глубина активной декларативной сборки (forma_ui_build/forma_ui_add/
 	 * forma_ui_popup). Общий бюджет рекурсии компонент-колбэков: вложенные
@@ -323,12 +333,30 @@ void forma_window_fonts_metrics_changed(FormaWindow *window);
 bool forma_window_post_with_dtor(FormaWindow *window, FormaWindowTaskFn task,
 	void (*dtor)(void *userdata), void *userdata);
 
-/* Этап 2 (FloatWin): создание спутникового окна owner (внутренняя точка -
- * тесты белого ящика; публичный декларативный API - этап 3). Owner - живое
- * root-окно активного runtime; UI-поток. Спутник наследует шрифты root
- * (adopt) и вступает в его share group; владение фиксируется в списке
- * floatwins root и каскадом уничтожается с ним. */
-FormaWindow *forma_window_create_satellite(FormaWindow *owner, const FormaWindowConfig *config);
+/* Этап 3 (FloatWin): резолвер владельца группового ресурсного реестра
+ * (шрифты, кэш size-вариантов) для окна share group: у root — само окно,
+ * у спутника — его root (producer атласа). forma_font_load через любое
+ * окно группы регистрирует ресурс у root; единая точка обобщения ресурсной
+ * архитектуры (§6.2 v2), без is_floatwin-разброса по API. */
+FormaWindow *forma_window_resource_owner(FormaWindow *window);
+
+/*
+ * Этап 3 (FloatWin): эффективная видимость спутника = запрошенная (window->hidden)
+ * И root не скрыт и не свёрнут. Синхронизирует нативную видимость поверхности
+ * спутника с эффективным состоянием (forma_platform_window_set_visible) и
+ * floatwin_effective_visible; запрошенное состояние не изменяется.
+ * Вызывается: из forma_window_hide/show root (немедленная синхронизация всех
+ * спутников), forma_window_show спутника и каскадного прохода render(root)
+ * (переходы minimize/restore между кадрами).
+ */
+void forma_window_floatwin_sync_visible(FormaWindow *root, FormaWindow *sat);
+
+/*
+ * Этап 3 (FloatWin): root эффективен (не скрыт forma_window_hide и не
+ * свёрнут) — база эффективной видимости спутников. SDL-флаги читаются
+ * на момент вызова (переходы minimize/restore асинхронны).
+ */
+bool forma_window_root_effectively_visible(FormaWindow *root);
 
 /* Этап 2 (FloatWin): ресурс шрифта чужого окна разрешён, если окна в одной
  * share group атласа (спутник и его root; критерий совпадает с image-путём).

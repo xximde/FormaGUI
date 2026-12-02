@@ -4,6 +4,7 @@
 #include "forma_api.h"
 #include "forma_version.h"
 #include "forma_window.h"
+#include "forma_floatwin.h"
 #include "forma_system.h"
 #include "forma_clipboard.h"
 #include "forma_dialog.h"

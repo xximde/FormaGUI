@@ -147,6 +147,7 @@ set(FORMA_TESTS_WHITEBOX
     test_box_fill_solver
     test_box_scroll_padding
     test_core_floatwin_seam
+    test_core_floatwin_group
     test_diag_integration
     test_diag_journal
     test_diag_phase2

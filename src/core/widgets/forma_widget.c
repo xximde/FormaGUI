@@ -836,6 +836,7 @@ bool forma_widget_set_background(FormaWidget *widget, FormaColor color) {
 	if (!widget || !forma_color_is_set(color)) return false;
 
 	widget->background = color;
+	if (widget->window) widget->window->needs_render = true;
 	return true;
 }
 
@@ -844,6 +845,7 @@ bool forma_widget_clear_background(FormaWidget *widget) {
 	if (!widget) return false;
 
 	widget->background = (FormaColor){0};
+	if (widget->window) widget->window->needs_render = true;
 	return true;
 }
 
@@ -852,6 +854,7 @@ bool forma_widget_set_radius(FormaWidget *widget, float radius) {
 	if (!widget || !forma_float_nonnegative_valid(radius)) return false;
 
 	widget->radius = radius;
+	if (widget->window) widget->window->needs_render = true;
 	return true;
 }
 
@@ -1156,6 +1159,9 @@ void forma_widget_measure_cache_reset(void) {
 
 void forma_widget_measure_cache_touch(struct FormaWidget *widget) {
 	if (!widget || !widget->window) return;
+	/* Этап 3 (FloatWin): мутация конфигурации widget — сигнал dirty-gate
+	 * спутников (forma_window_frame) и пробуждения wait_event(root). */
+	widget->window->needs_render = true;
 	if (widget->measure_revision == UINT32_MAX) {
 		/* uint32-исчерпание revisions одного виджета — практическая
 		 * недостижимость; страховка — полный сброс валидности. */
@@ -1185,6 +1191,8 @@ void forma_measure_cache_topology_changed(struct FormaTree *tree, uint32_t node)
 	FormaWidget *self = tree->nodes[node].widget;
 	if (self && self->measure_revision != UINT32_MAX)
 		self->measure_revision++;
+	/* Этап 3 (FloatWin): структурная мутация — сигнал dirty-gate спутников. */
+	if (self && self->window) self->window->needs_render = true;
 	for (FormaNodeIndex parent = tree->nodes[node].parent;
 		parent != FORMA_NODE_INVALID && parent < tree->nodes_count;
 		parent = tree->nodes[parent].parent) {
@@ -1236,6 +1244,9 @@ void forma_measure_cache_visibility_changed(struct FormaTree *tree, uint32_t nod
 	 * widget поддерева получает собственный bump — достаточно для
 	 * инвалидации записей: предки потомков лежат внутри поддерева. */
 	forma_measure_cache_subtree_touch(tree, (FormaNodeIndex)node);
+	/* Этап 3 (FloatWin): мутация видимости — сигнал dirty-gate спутников. */
+	FormaWidget *self = tree->nodes[node].widget;
+	if (self && self->window) self->window->needs_render = true;
 	/* Предки: агрегируют набор видимых children. */
 	for (FormaNodeIndex parent = tree->nodes[node].parent;
 		parent != FORMA_NODE_INVALID && parent < tree->nodes_count;

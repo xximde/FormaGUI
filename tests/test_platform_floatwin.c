@@ -37,6 +37,24 @@ static int render_frame(FormaPlatformWindow *window, const char *label) {
 
 static bool satellite_fail_hook(void) { return true; }
 
+/* Этап 3 (FloatWin): событие спутника из timer-потока будит блокирующее
+ * дежурство root (routed wake: чужой windowID уходит в очередь владельца,
+ * wait возвращает true немедленно). */
+typedef struct { SDL_WindowID id; } WakePayload;
+
+static Uint32 SDLCALL wake_timer_cb(void *userdata, SDL_TimerID timer, Uint32 interval) {
+	(void)interval;
+	WakePayload *payload = userdata;
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = SDL_EVENT_MOUSE_MOTION;
+	event.motion.windowID = payload->id;
+	event.motion.x = 555.0f;
+	SDL_PushEvent(&event);
+	SDL_RemoveTimer(timer);
+	return 0;
+}
+
 int main(void) {
 	CHECK(forma_platform_runtime_start());
 
@@ -51,7 +69,7 @@ int main(void) {
 	for (int i = 0; i < SATS; i++) {
 		snprintf(title, sizeof(title), "fw-s%02d", i);
 		sats[i] = forma_platform_window_create_satellite(root,
-			forma_window_config(.width = 160, .height = 120, .title = title));
+			forma_window_config(.width = 160, .height = 120, .title = title), true);
 		CHECK(sats[i] != NULL);
 		CHECK(forma_platform_same_share_group(root, sats[i]));
 	}
@@ -142,7 +160,7 @@ int main(void) {
 	/* --- 8: новый потребитель после нескольких публикаций ------------------ */
 	{
 		FormaPlatformWindow *late = forma_platform_window_create_satellite(root,
-			forma_window_config(.width = 160, .height = 120, .title = "fw-late"));
+			forma_window_config(.width = 160, .height = 120, .title = "fw-late"), true);
 		CHECK(late != NULL);
 		int lw = 0, lh = 0, rw = 0, rh = 0;
 		CHECK(forma_platform_font_atlas_size(late, &lw, &lh));
@@ -172,7 +190,7 @@ int main(void) {
 			forma_window_config(.width = 320, .height = 240, .title = "fw-r"));
 		CHECK(r != NULL);
 		FormaPlatformWindow *a = forma_platform_window_create_satellite(r,
-			forma_window_config(.width = 160, .height = 120, .title = "fw-ra"));
+			forma_window_config(.width = 160, .height = 120, .title = "fw-ra"), true);
 		CHECK(a != NULL);
 		CHECK(forma_platform_same_share_group(r, a));
 		CHECK(render_frame(r, "root") > 0);
@@ -189,16 +207,84 @@ int main(void) {
 		CHECK(r != NULL);
 		forma_platform_satellite_init_fail_hook = satellite_fail_hook;
 		CHECK(forma_platform_window_create_satellite(r,
-			forma_window_config(.width = 160, .height = 120, .title = "fw-fx")) == NULL);
+			forma_window_config(.width = 160, .height = 120, .title = "fw-fx"), true) == NULL);
 		forma_platform_satellite_init_fail_hook = NULL;
 		CHECK(render_frame(r, "root") > 0);
 		FormaPlatformWindow *a = forma_platform_window_create_satellite(r,
-			forma_window_config(.width = 160, .height = 120, .title = "fw-fy"));
+			forma_window_config(.width = 160, .height = 120, .title = "fw-fy"), true);
 		CHECK(a != NULL);
 		CHECK(render_frame(r, "root") > 0);
 		CHECK(render_frame(a, "sat") > 0);
 		forma_platform_window_destroy(a);
 		forma_platform_window_destroy(r);
+	}
+
+	/* --- 12: routed wake: событие спутника будит блокирующее дежурство root - */
+	{
+		FormaPlatformWindow *wr = forma_platform_window_create(
+			forma_window_config(.width = 320, .height = 240, .title = "fw-wr"));
+		CHECK(wr != NULL);
+		FormaPlatformWindow *ws = forma_platform_window_create_satellite(wr,
+			forma_window_config(.width = 160, .height = 120, .title = "fw-ws"), true);
+		CHECK(ws != NULL);
+		struct nk_context *cr = forma_platform_frame_begin(wr);
+		struct nk_context *cs = forma_platform_frame_begin(ws);
+		CHECK(cr != NULL && cs != NULL);
+
+		int count = 0;
+		SDL_Window **wins = SDL_GetWindows(&count);
+		CHECK(wins && count == 2);
+		SDL_WindowID ida = SDL_GetWindowID(wins[0]);
+		SDL_WindowID idb = SDL_GetWindowID(wins[1]);
+
+		/* Атрибуция по факту доставки: motion(ida) смещает ровно одно окно.
+		 * cr - ctx wr (root), cs - ctx ws (спутник); сдвиг указывает, какой
+		 * из id принадлежит спутнику. */
+		float a0 = cr->input.mouse.pos.x, b0 = cs->input.mouse.pos.x;
+		SDL_Event event;
+		SDL_zero(event);
+		event.type = SDL_EVENT_MOUSE_MOTION;
+		event.motion.windowID = ida;
+		event.motion.x = 111.0f;
+		CHECK(SDL_PushEvent(&event));
+		CHECK(forma_platform_frame_begin(wr) != NULL);
+		CHECK(forma_platform_frame_begin(ws) != NULL);
+		float a1 = cr->input.mouse.pos.x, b1 = cs->input.mouse.pos.x;
+		CHECK((a1 != a0) != (b1 != b0));
+		SDL_WindowID sat_id = (b1 != b0) ? ida : idb;
+		float sat_before = b1;
+		float root_before = a1;
+		struct nk_context *sat_ctx = cs;
+		struct nk_context *root_ctx = cr;
+
+		/* Стабильно пустая SDL-очередь перед блокирующим wait: device-churn
+		 * старта уже отработан кадрами, двойной дренаж ловит pump-хвосты. */
+		SDL_PumpEvents();
+		SDL_Event discard;
+		while (SDL_PollEvent(&discard)) {}
+		SDL_PumpEvents();
+		while (SDL_PollEvent(&discard)) {}
+
+		/* Очереди пусты; событие из timer-потока забирает блокирующий wait
+		 * (routed wake: чужой windowID - в очередь владельца, wait true). */
+		WakePayload payload = {.id = sat_id};
+		SDL_TimerID timer = SDL_AddTimer(80, wake_timer_cb, &payload);
+		CHECK(timer != 0);
+		CHECK(forma_platform_wait_event(wr, 500) == true);
+
+		/* Событие доставлено кадром спутника (если wait вернулся раньше
+		 * таймера по ambient-событию - доставку догоняет кадр спутника);
+		 * input root не тронут. */
+		for (int i = 0; i < 100 && sat_ctx->input.mouse.pos.x == sat_before; i++) {
+			CHECK(forma_platform_frame_begin(ws) != NULL);
+			if (sat_ctx->input.mouse.pos.x == sat_before) SDL_Delay(10);
+		}
+		CHECK(sat_ctx->input.mouse.pos.x != sat_before);
+		CHECK(forma_platform_frame_begin(wr) != NULL);
+		CHECK(root_ctx->input.mouse.pos.x == root_before);
+
+		forma_platform_window_destroy(ws);
+		forma_platform_window_destroy(wr);
 	}
 
 	forma_platform_runtime_stop();

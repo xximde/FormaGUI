@@ -753,7 +753,7 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 /* Тестовый шов (этап 2): см. platform.h. */
 bool (*forma_platform_satellite_init_fail_hook)(void) = NULL;
 
-FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow *owner, const FormaWindowConfig *config) {
+FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow *owner, const FormaWindowConfig *config, bool focusable) {
 	if (!owner || !owner->handle || !owner->context || !owner->gl_group || !config) return NULL;
 
 	/* R-SDL-1 (focus) + §3.1.1: контекст owner должен быть current при
@@ -786,7 +786,7 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 		SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_CONSTRAIN_POPUP_BOOLEAN, false) &&
 		/* R-SDL-1: SDL_SetWindowFocusable на видимом POPUP_MENU - SIGSEGV;
 		 * focusable задаётся только при создании. */
-		SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, true);
+		SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, focusable);
 	if (!props_ok) {
 		SDL_DestroyProperties(props);
 		goto fail;
@@ -1857,7 +1857,11 @@ bool forma_platform_wait_event(FormaPlatformWindow *window, uint32_t timeout_ms)
 			if (owner != window) {
 				if (owner && !forma_platform_sdl_queue_push(owner, &event))
 					owner->sdl_queue_oom = true;
-				continue;
+				/* Этап 3 (FloatWin): чужая активность будит дежурное окно
+				 * немедленно - дежурный root обязан открыть цикл рендера,
+				 * чтобы каскад дёрнул обработку очереди владельца; ожидание
+				 * deadline подвесило бы спутник до таймаута. */
+				return true;
 			}
 			window->pending_event = event;
 			window->pending_valid = true;
