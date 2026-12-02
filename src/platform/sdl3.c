@@ -152,6 +152,20 @@ struct FormaPlatformWindow {
 	bool raw_event_stream_last_move;
 
 	/*
+	 * Этап 1 (S7): per-window очередь SDL-событий. Единый pump (frame_begin
+	 * любого зарегистрированного окна) диспетчит события по реестру
+	 * windowID→window в очереди владельцев; окно обрабатывает свою очередь
+	 * в своём frame_begin внутри input-скобки. Хвостовая коалесценция
+	 * motion сохраняет семантику «последняя позиция в кадре». OOM записи
+	 * помечается sdl_queue_oom и в frame_begin окна сводится в
+	 * raw_event_oom (контракт неполного кадра).
+	 */
+	SDL_Event *sdl_queue;
+	size_t sdl_queue_count;
+	size_t sdl_queue_capacity;
+	bool sdl_queue_oom;
+
+	/*
 	 * Кадровое хранилище drop-строк (DROP_FILE/DROP_TEXT): SDL отдаёт
 	 * temporary string, действительный только во время PollEvent, поэтому
 	 * строка копируется при захвате и живёт до следующего frame_begin -
@@ -440,6 +454,53 @@ static bool forma_platform_apply_window_limits(FormaPlatformWindow *window, floa
 	return true;
 }
 
+/*
+ * Этап 1 (S7): реестр windowID→FormaPlatformWindow. Pump остаётся один —
+ * frame_begin любого окна опрашивает глобальную очередь SDL и диспетчит
+ * события владельцам; чужие windowID (не в реестре) отбрасываются.
+ */
+typedef struct {
+	SDL_WindowID id;
+	FormaPlatformWindow *window;
+} FormaPlatformWindowEntry;
+
+static FormaPlatformWindowEntry *g_forma_windows;
+static size_t g_forma_window_count;
+static size_t g_forma_window_capacity;
+
+static bool forma_platform_registry_add(FormaPlatformWindow *window) {
+	if (g_forma_window_count == g_forma_window_capacity) {
+		size_t new_capacity = g_forma_window_capacity ? g_forma_window_capacity * 2 : 8;
+		if (new_capacity > SIZE_MAX / sizeof(*g_forma_windows)) return false;
+		FormaPlatformWindowEntry *grown =
+			realloc(g_forma_windows, new_capacity * sizeof(*g_forma_windows));
+		if (!grown) return false;
+		g_forma_windows = grown;
+		g_forma_window_capacity = new_capacity;
+	}
+	g_forma_windows[g_forma_window_count].id = SDL_GetWindowID(window->handle);
+	g_forma_windows[g_forma_window_count].window = window;
+	g_forma_window_count++;
+	return true;
+}
+
+static void forma_platform_registry_remove(FormaPlatformWindow *window) {
+	for (size_t i = 0; i < g_forma_window_count; i++) {
+		if (g_forma_windows[i].window == window) {
+			g_forma_windows[i] = g_forma_windows[g_forma_window_count - 1];
+			g_forma_window_count--;
+			return;
+		}
+	}
+}
+
+static FormaPlatformWindow *forma_platform_registry_find(SDL_WindowID id) {
+	for (size_t i = 0; i < g_forma_window_count; i++) {
+		if (g_forma_windows[i].id == id) return g_forma_windows[i].window;
+	}
+	return NULL;
+}
+
 FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *config) {
 	if (!config) return NULL;
 
@@ -478,6 +539,9 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 
 	window->handle = SDL_CreateWindow(config->title, width, height, flags);
 	if (!window->handle) goto fail;
+	/* Этап 1 (S7): окно видно реестру сразу после создания — события,
+	 * пришедшие до первого frame_begin, не теряются. */
+	if (!forma_platform_registry_add(window)) goto fail;
 
 	window->ui_scale = forma_platform_get_ui_scale(window->handle);
 
@@ -550,6 +614,8 @@ fail:
 	if (window->context) SDL_GL_DestroyContext(window->context);
 	if (window->handle) SDL_DestroyWindow(window->handle);
 
+	forma_platform_registry_remove(window);
+	free(window->sdl_queue);
 	free(window->hit_regions);
 	free(window->raw_events);
 	forma_platform_font_configs_free(window->font_configs, window->font_count);
@@ -575,6 +641,8 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 	if (window->context) SDL_GL_DestroyContext(window->context);
 	if (window->handle) SDL_DestroyWindow(window->handle);
 
+	forma_platform_registry_remove(window);
+	free(window->sdl_queue);
 	free(window->hit_regions);
 	free(window->raw_events);
 	for (size_t i = 0; i < window->drop_count; i++) free(window->drop_items[i]);
@@ -1323,6 +1391,54 @@ static Uint32 forma_platform_event_window_id(const SDL_Event *event) {
 	}
 }
 
+/* Этап 1 (S7): запись события в очередь окна. Хвостовая коалесценция
+ * motion: промежуточные позиции в кадре не наблюдаемы (input_end видит
+ * последнюю), raw-поток коалесцирует смежные motion тем же правилом. */
+static bool forma_platform_sdl_queue_push(FormaPlatformWindow *window, const SDL_Event *event) {
+	if (event->type == SDL_EVENT_MOUSE_MOTION && window->sdl_queue_count > 0 &&
+		window->sdl_queue[window->sdl_queue_count - 1].type == SDL_EVENT_MOUSE_MOTION) {
+		window->sdl_queue[window->sdl_queue_count - 1] = *event;
+		return true;
+	}
+	if (window->sdl_queue_count == window->sdl_queue_capacity) {
+		size_t new_capacity = window->sdl_queue_capacity ? window->sdl_queue_capacity * 2 : 16;
+		if (new_capacity > SIZE_MAX / sizeof(*window->sdl_queue)) return false;
+		SDL_Event *grown = realloc(window->sdl_queue, new_capacity * sizeof(*window->sdl_queue));
+		if (!grown) return false;
+		window->sdl_queue = grown;
+		window->sdl_queue_capacity = new_capacity;
+	}
+	window->sdl_queue[window->sdl_queue_count++] = *event;
+	return true;
+}
+
+/* Этап 1 (S7): диспетчеризация одного события единого pump. События с
+ * windowID — только владельцу из реестра; чужие windowID — drop; QUIT и
+ * без-оконные глобальные события — всем зарегистрированным окнам (сохраняет
+ * семантику per-window pump одноконного режима). wakeup-события
+ * forma_platform_wakeup — чистый сигнал пробуждения wait_event, в очереди
+ * не хранятся. */
+static void forma_platform_dispatch_event(const SDL_Event *event) {
+	for (size_t i = 0; i < g_forma_window_count; i++) {
+		Uint32 wakeup = g_forma_windows[i].window->wakeup_event_type;
+		if (wakeup && event->type == wakeup) return;
+	}
+	SDL_WindowID id = forma_platform_event_window_id(event);
+	if (id != 0) {
+		FormaPlatformWindow *owner = forma_platform_registry_find(id);
+		if (owner && !forma_platform_sdl_queue_push(owner, event))
+			owner->sdl_queue_oom = true;
+		return;
+	}
+	/* Без-оконные события (QUIT, display/устройства): каждый window-pump
+	 * одноконного режима обрабатывал их в своей кадровой скобке —
+	 * диспетчеризация во все очереди сохраняет это поведение. */
+	for (size_t i = 0; i < g_forma_window_count; i++) {
+		FormaPlatformWindow *w = g_forma_windows[i].window;
+		if (!forma_platform_sdl_queue_push(w, event)) w->sdl_queue_oom = true;
+	}
+}
+
 /* Тело обработки одного SDL-события кадра (E1: общее для pending-слота и
  * poll-цикла, чтобы потреблённое wait_event событие шло первым без
  * пере-постановки). */
@@ -1396,12 +1512,22 @@ struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
 			forma_platform_frame_process_event(window, &pending, window_id);
 	}
 
-	while (SDL_PollEvent(&event)) {
-		/* E1: wakeup-событие forma_window_post — только пробуждение ожидания;
-		* в raw-поток и Nuklear не попадает. */
-		if (window->wakeup_event_type && event.type == window->wakeup_event_type) continue;
-		forma_platform_frame_process_event(window, &event, window_id);
+	/* Этап 1 (S7): единый pump. События диспетчится по реестру в очереди
+	 * владельцев — в том числе других окон; чужие windowID отбрасываются.
+	 * wakeup-события — только сигнал пробуждения. */
+	while (SDL_PollEvent(&event)) forma_platform_dispatch_event(&event);
+
+	/* Своя очередь: события этого окна, собранные этим и предыдущими pump
+	 * (в том числе чужими frame_begin), обрабатываются внутри input-скобки
+	 * окна. В одноконном режиме все события pump уходят в единственную
+	 * очередь и дренируются здесь же — поведение идентично прежнему. */
+	if (window->sdl_queue_oom) {
+		window->sdl_queue_oom = false;
+		window->raw_event_oom = true;
 	}
+	for (size_t i = 0; i < window->sdl_queue_count; i++)
+		forma_platform_frame_process_event(window, &window->sdl_queue[i], window_id);
+	window->sdl_queue_count = 0;
 
 	/* 2.0: программный запрос закрытия (forma_window_request_close) — после
 	 * poll: нативные запросы этого pump уже выставили close_requested, и
@@ -1433,7 +1559,9 @@ struct nk_context *forma_platform_nuklear(FormaPlatformWindow *window) {
  * опроса SDL_Delay(2): CPU простаивающего окна падает до нуля. Потреблённое
  * событие сохраняется в pending-слот и обрабатывается frame_begin первым —
  * порядок очереди сохраняется без пере-постановки (старое ограничение
- * WaitEventTimeout снято). */
+ * WaitEventTimeout снято). Этап 1 (S7): в multi-window runtime чужие
+ * windowID маршрутизируются в очереди владельцев, глобальные — всем окнам;
+ * pending-слот занимает только событие этого окна. */
 bool forma_platform_wait_event(FormaPlatformWindow *window, uint32_t timeout_ms) {
 	if (!window || !window->handle) return false;
 	if (window->pending_valid) return true;
@@ -1452,6 +1580,24 @@ bool forma_platform_wait_event(FormaPlatformWindow *window, uint32_t timeout_ms)
 			got = remaining > 0 && SDL_WaitEventTimeout(&event, remaining) != 0;
 		}
 		if (got) {
+			/* Этап 1 (S7): дежурство одного окна в multi-window runtime.
+			 * Без-оконные глобальные (QUIT, display) диспетчируются всем
+			 * очередям — иначе потребление wait'ом одного окна скрывает
+			 * событие от остальных; wakeup-события dispatch пропускает.
+			 * Чужое windowID уходит в очередь владельца и не занимает
+			 * pending-слот этого окна. Только своё событие ждёт обработки
+			 * первым в frame_begin. */
+			SDL_WindowID id = forma_platform_event_window_id(&event);
+			if (id == 0) {
+				forma_platform_dispatch_event(&event);
+				return true;
+			}
+			FormaPlatformWindow *owner = forma_platform_registry_find(id);
+			if (owner != window) {
+				if (owner && !forma_platform_sdl_queue_push(owner, &event))
+					owner->sdl_queue_oom = true;
+				continue;
+			}
 			window->pending_event = event;
 			window->pending_valid = true;
 			return true;

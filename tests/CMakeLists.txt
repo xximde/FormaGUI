@@ -193,6 +193,7 @@ set(FORMA_TESTS_WHITEBOX
     test_numeric_bounds
     test_overlay_bookkeeping
     test_padding_spacing
+    test_platform_event_router
     test_platform_system
     test_popup
     test_popup_focus
