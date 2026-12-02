@@ -1,14 +1,20 @@
 /* Этап 5 (FloatWin): Gaussian blur в спутниках, прозрачность и скругление.
  * Проверяется: (1) bit-exact паритет кадра blur-сцены root ↔ спутник (per-device
- * Gaussian-инстансы, один и тот же конвейер, share-group атлас); (2) erase-пасс
- * скругления прозрачного окна — альфа углов 0, альфа интерьера 255 (post-swap
- * readback, контекст окна остаётся current после forma_window_render);
- * (3) SDL_SetWindowShape: свойство SDL_PROP_WINDOW_SHAPE_POINTER содержит
- * маску с ожидаемыми альфами, re-apply при изменившемся пиксельном размере;
- * (4) изоляция инстансов: destroy спутника не влияет на blur root (GL-ошибок
- * нет, кадр бит-в-бит совпадает с до-destroy); (5) валидация конфига
+ * Gaussian-инстансы, один и тот же конвейер, share-group атлас); (2) гейт
+ * применимости скругления root: с системным титлбаром rounding игнорируется
+ * (INFO в journal один раз, форма прямоугольная), включение кастомного
+ * титлбара применяет скругление, отключение возвращает прямоугольную форму;
+ * у root без прозрачности при создании скругление неприменимо вовсе (SDL-прозрачность
+ * нельзя включить после создания); (3) erase-пасс скругления прозрачного окна —
+ * альфа углов 0, альфа интерьера 255 (post-swap readback, контекст окна остаётся
+ * current после forma_window_render); (4) SDL_SetWindowShape: свойство
+ * SDL_PROP_WINDOW_SHAPE_POINTER содержит маску с ожидаемыми альфами,
+ * re-apply при изменившемся пиксельном размере (кастомный титлбар активен);
+ * (5) изоляция инстансов: destroy спутника не влияет на blur root (GL-ошибок
+ * нет, кадр бит-в-бит совпадает с до-destroy); (6) валидация конфига
  * (невалидный rounding отвергает конфигурацию); transparent без rounding не
- * запускает erase (alpha=255 по всему кадру). Пиксельные пробы пропускаются,
+ * запускает erase (alpha=255 по всему кадру); (7) переход видимости root
+ * (hide/show) взводит dirty спутника — кадр с present после restore. Пиксельные пробы пропускаются,
  * если платформа не подтвердила прозрачность (getter). BMP-дампы кадров —
  * при FORMA_STAGE5_DUMP=<dir> (визуальная ревью владельца). */
 #include <SDL3/SDL.h>
@@ -213,13 +219,47 @@ static int test_blur_parity_root_satellite(void) {
 	return 0;
 }
 
-/* --- 2: erase-пасс + shape root ---------------------------------------------- */
+/* Количество записей с заданной причиной в журнале (кольцо 4096 > объёма
+ * всего прогона — счётчики надёжны). */
+static size_t count_diag_reason(uint16_t reason) {
+	static FormaDiagRecord recs[4096];
+	uint32_t n = forma_diag_journal_snapshot(recs, 4096);
+	size_t count = 0;
+	for (uint32_t i = 0; i < n; i++)
+		if (recs[i].reason == reason) count++;
+	return count;
+}
+
+/* Альфа-байт маски SDL_PROP_WINDOW_SHAPE_POINTER (SDL конвертирует в
+ * SDL_PIXELFORMAT_ARGB32 — на LE это BGRA8888, альфа в байте 0): смещение
+ * выводится из Amask формата, не из имени формата. */
+static int shape_alpha_byte(const SDL_Surface *shape) {
+	const SDL_PixelFormatDetails *fmt = SDL_GetPixelFormatDetails(shape->format);
+	if (!fmt) return -1;
+	switch (fmt->Amask) {
+		case 0x000000FFu: return 0;
+		case 0x0000FF00u: return 1;
+		case 0x00FF0000u: return 2;
+		default: return 3;
+	}
+}
+
+/* --- 2: rounding root — гейт по титлбару + recompute -------------------------- */
 static int test_rounding_root_erase_shape(void) {
+	/* Явный transparent: прозрачность активна независимо от применимости
+	 * rounding (системный титлбар). Окно прямоугольное: маски нет, erase
+	 * не выполняется, диаг ROUNDING_IGNORED — один раз на окно. */
+	size_t diag_before = count_diag_reason(FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED);
+	/* INFO-записи фильтруются на дефолтном FORMA_DIAG_ERRORS — поднимаем
+	 * уровень только внутри секции. */
+	forma_diag_set_level(FORMA_DIAG_FULL);
 	FormaWindow *window = forma_window_create(forma_window_config(
 		.title = "stage5 rounding root",
 		.width = 400, .height = 300,
-		.rounding = 24.0f /* transparent запрошен автоматически */));
+		.transparent = true,
+		.rounding = 24.0f));
 	CHECK(window != NULL);
+	CHECK(count_diag_reason(FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED) == diag_before + 1);
 
 	if (!forma_platform_window_is_transparent(window->platform)) {
 		/* Платформа без прозрачности: прямоугольный fallback (mandate) —
@@ -227,6 +267,7 @@ static int test_rounding_root_erase_shape(void) {
 		printf("stage5 rounding root: transparency unavailable, fallback OK\n");
 		CHECK(forma_platform_gl_error_check(window->platform));
 		forma_window_destroy(window);
+		forma_diag_set_level(FORMA_DIAG_ERRORS);
 		return 0;
 	}
 
@@ -246,70 +287,131 @@ static int test_rounding_root_erase_shape(void) {
 	forma_window_render(window);
 	forma_window_render(window);
 
-	/* Физический радиус из фактического пиксельного размера кадра. */
+	/* Системный титлбар: маски нет, erase не выполнялся (alpha 255). */
 	SDL_Window *sdl = find_sdl_window(400, 300);
 	CHECK(sdl != NULL);
-	int px_w = 0, px_h = 0;
-	CHECK(SDL_GetWindowSizeInPixels(sdl, &px_w, &px_h));
-	float scale = (float)px_w / 400.0f;
-	float radius = ceilf(24.0f * scale);
-	int r = (int)radius;
-
-	/* SDL_SetWindowShape: свойство хранит маску пиксельного размера окна
-	 * (SDL конвертирует в SDL_PIXELFORMAT_ARGB32 — на LE это BGRA8888,
-	 * альфа в байте 0). Смещение альфа-байта берём из Amask формата. */
-	SDL_PropertiesID props = SDL_GetWindowProperties(sdl);
-	SDL_Surface *shape = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_SHAPE_POINTER, NULL);
-	CHECK(shape != NULL);
-	CHECK(shape->w == px_w && shape->h == px_h);
-	const SDL_PixelFormatDetails *fmt = SDL_GetPixelFormatDetails(shape->format);
-	CHECK(fmt != NULL);
-	int alpha_byte;
-	switch (fmt->Amask) {
-		case 0x000000FFu: alpha_byte = 0; break;
-		case 0x0000FF00u: alpha_byte = 1; break;
-		case 0x00FF0000u: alpha_byte = 2; break;
-		default: alpha_byte = 3; break;
-	}
-	CHECK(SDL_LockSurface(shape) != 0);
-	{
-		const unsigned char *bytes = shape->pixels;
-		int center_alpha = bytes[(size_t)(px_h / 2) * shape->pitch + (size_t)(px_w / 2) * 4 + alpha_byte];
-		int corner_alpha = bytes[(size_t)1 * shape->pitch + 4 + alpha_byte];
-		int diag_alpha = bytes[(size_t)(r / 2) * shape->pitch + (size_t)(r / 2) * 4 + alpha_byte];
-		printf("stage5 shape mask: r=%d center=%d corner=%d diag=%d\n",
-			r, center_alpha, corner_alpha, diag_alpha);
-		CHECK(center_alpha == 255);
-		CHECK(corner_alpha == 0);
-		CHECK(diag_alpha == 255); /* внутри дуги */
-	}
-	SDL_UnlockSurface(shape);
-
-	/* Erase-пасс: альфа кадрового буфера после кадра. */
+	CHECK(SDL_GetPointerProperty(SDL_GetWindowProperties(sdl),
+		SDL_PROP_WINDOW_SHAPE_POINTER, NULL) == NULL);
 	int w = 0, h = 0;
 	unsigned char *pix = read_frame_pixels(&w, &h);
 	CHECK(pix != NULL);
-	dump_bmp("stage5-rounding-root", pix, w, h);
-	CHECK(pix_alpha(pix, w, 2, 2) == 0);                 /* угол за дугой */
-	CHECK(pix_alpha(pix, w, w / 2, 2) == 255);           /* середина верхней грани */
-	CHECK(pix_alpha(pix, w, w / 2, h / 2) == 255);       /* центр */
-	CHECK(pix_alpha(pix, w, 2, h - 3) == 0);             /* нижний левый угол за дугой */
+	CHECK(pix_alpha(pix, w, 2, 2) == 255);
+	CHECK(pix_alpha(pix, w, w / 2, h / 2) == 255);
+	free(pix);
+
+	/* Кастомный титлбар после создания: recompute применимости — маска
+	 * применяется немедленно (прозрачность доступна), erase-пасс включается
+	 * гейтом frame_end. Новых записей диаг нет (одна на окно). */
+	CHECK(forma_window_set_custom_titlebar(window, label));
+	CHECK(count_diag_reason(FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED) == diag_before + 1);
+	forma_window_render(window);
+	forma_window_render(window);
+
+	CHECK(SDL_GetWindowSizeInPixels(sdl, &w, &h));
+	int px_w = w;
+	float scale = (float)px_w / 400.0f;
+	int r = (int)ceilf(24.0f * scale);
+
+	SDL_Surface *shape = SDL_GetPointerProperty(SDL_GetWindowProperties(sdl),
+		SDL_PROP_WINDOW_SHAPE_POINTER, NULL);
+	CHECK(shape != NULL);
+	CHECK(shape->w == px_w);
+	CHECK(SDL_LockSurface(shape) != 0);
+	{
+		const unsigned char *bytes = shape->pixels;
+		int alpha_byte = shape_alpha_byte(shape);
+		CHECK(alpha_byte >= 0);
+		CHECK(bytes[(size_t)(shape->h / 2) * shape->pitch + (size_t)(shape->w / 2) * 4 + alpha_byte] == 255);
+		CHECK(bytes[4 + alpha_byte] == 0);
+		CHECK(bytes[(size_t)(r / 2) * shape->pitch + (size_t)(r / 2) * 4 + alpha_byte] == 255); /* внутри дуги */
+	}
+	SDL_UnlockSurface(shape);
+
+	/* Erase-пасс: углы за дугой затёрты. */
+	CHECK(SDL_GetWindowSizeInPixels(sdl, &px_w, &h));
+	unsigned char *pix2 = read_frame_pixels_ex(px_w, h, &w, &h);
+	CHECK(pix2 != NULL);
+	dump_bmp("stage5-rounding-root", pix2, w, h);
+	CHECK(pix_alpha(pix2, w, 2, 2) == 0);
+	CHECK(pix_alpha(pix2, w, w / 2, 2) == 255);
+	CHECK(pix_alpha(pix2, w, w / 2, h / 2) == 255);
+	CHECK(pix_alpha(pix2, w, 2, h - 3) == 0);
+	free(pix2);
+
+	/* Отключение титлбара: recompute в обратную сторону — окно снова
+	 * прямоугольное (маска полная), erase выключен. */
+	CHECK(forma_window_set_custom_titlebar(window, NULL));
+	CHECK(count_diag_reason(FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED) == diag_before + 1);
+	forma_window_render(window);
+	forma_window_render(window);
+	shape = SDL_GetPointerProperty(SDL_GetWindowProperties(sdl),
+		SDL_PROP_WINDOW_SHAPE_POINTER, NULL);
+	CHECK(shape != NULL);
+	CHECK(SDL_LockSurface(shape) != 0);
+	{
+		int alpha_byte = shape_alpha_byte(shape);
+		CHECK(alpha_byte >= 0);
+		CHECK(((const unsigned char *)shape->pixels)[4 + alpha_byte] == 255);
+	}
+	SDL_UnlockSurface(shape);
+	CHECK(SDL_GetWindowSizeInPixels(sdl, &px_w, &h));
+	unsigned char *pix3 = read_frame_pixels_ex(px_w, h, &w, &h);
+	CHECK(pix3 != NULL);
+	CHECK(pix_alpha(pix3, w, 2, 2) == 255);
+	CHECK(pix_alpha(pix3, w, w / 2, h / 2) == 255);
+	free(pix3);
 	CHECK(forma_platform_gl_error_check(window->platform));
 
-	free(pix);
 	forma_window_destroy(window);
+	forma_diag_set_level(FORMA_DIAG_ERRORS);
 	int tail = 0;
 	(void)SDL_GetWindows(&tail);
 	CHECK(tail == 0);
-	printf("stage5 rounding root erase+shape: OK\n");
+	printf("stage5 rounding root gate+recompute: OK\n");
 	return 0;
 }
 
-/* --- 3: resize → re-apply shape ---------------------------------------------- */
+/* --- 2b: root без transparent — rounding не включает прозрачность -------------
+ * Runtime допускает ровно один root: секция выполняется без живых окон.
+ * SDL-прозрачность нельзя включить после создания, поэтому поздний титлбар
+ * не даёт маски. */
+static int test_rounding_root_no_transparency(void) {
+	forma_diag_set_level(FORMA_DIAG_FULL);
+	size_t diag_before = count_diag_reason(FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED);
+	FormaWindow *opaque = forma_window_create(forma_window_config(
+		.title = "stage5 rounding opaque root",
+		.width = 300, .height = 200,
+		.rounding = 16.0f));
+	CHECK(opaque != NULL);
+	CHECK(count_diag_reason(FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED) == diag_before + 1);
+	CHECK(!forma_platform_window_is_transparent(opaque->platform));
+	FormaWidget *oroot = forma_box_create(opaque, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.background = forma_rgb(40, 44, 60)));
+	CHECK(oroot != NULL);
+	CHECK(forma_window_set_root(opaque, oroot));
+	forma_window_render(opaque);
+	forma_window_render(opaque);
+	SDL_Window *osdl = find_sdl_window(300, 200);
+	CHECK(osdl != NULL);
+	CHECK(forma_window_set_custom_titlebar(opaque, oroot));
+	forma_window_render(opaque);
+	forma_window_render(opaque);
+	CHECK(SDL_GetPointerProperty(SDL_GetWindowProperties(osdl),
+		SDL_PROP_WINDOW_SHAPE_POINTER, NULL) == NULL);
+	CHECK(forma_platform_gl_error_check(opaque->platform));
+	forma_window_destroy(opaque);
+	forma_diag_set_level(FORMA_DIAG_ERRORS);
+	printf("stage5 rounding root no-transparency: OK\n");
+	return 0;
+}
+
+/* --- 3: resize → re-apply shape (кастомный титлбар) --------------------------- */
 static int test_rounding_shape_reapply_resize(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
 		.title = "stage5 rounding resize",
 		.width = 360, .height = 280,
+		.transparent = true,
 		.rounding = 20.0f));
 	CHECK(window != NULL);
 
@@ -319,8 +421,20 @@ static int test_rounding_shape_reapply_resize(void) {
 		return 0;
 	}
 
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.background = forma_rgb(40, 44, 60)));
+	CHECK(root != NULL);
+	CHECK(forma_window_set_root(window, root));
+	forma_window_render(window);
+	forma_window_render(window);
+
 	SDL_Window *sdl = find_sdl_window(360, 280);
 	CHECK(sdl != NULL);
+	/* Скругление применимо только с кастомным титлбаром: включаем до resize. */
+	CHECK(forma_window_set_custom_titlebar(window, root));
+	forma_window_render(window);
+	forma_window_render(window);
 	SDL_PropertiesID props = SDL_GetWindowProperties(sdl);
 	SDL_Surface *shape = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_SHAPE_POINTER, NULL);
 	CHECK(shape != NULL);
@@ -335,17 +449,10 @@ static int test_rounding_shape_reapply_resize(void) {
 	shape = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_SHAPE_POINTER, NULL);
 	CHECK(shape != NULL);
 	CHECK(shape->w == px_w && shape->h == px_h);
-	const SDL_PixelFormatDetails *fmt = SDL_GetPixelFormatDetails(shape->format);
-	CHECK(fmt != NULL);
-	int alpha_byte;
-	switch (fmt->Amask) {
-		case 0x000000FFu: alpha_byte = 0; break;
-		case 0x0000FF00u: alpha_byte = 1; break;
-		case 0x00FF0000u: alpha_byte = 2; break;
-		default: alpha_byte = 3; break;
-	}
 	CHECK(SDL_LockSurface(shape) != 0);
 	{
+		int alpha_byte = shape_alpha_byte(shape);
+		CHECK(alpha_byte >= 0);
 		const unsigned char *bytes = shape->pixels;
 		CHECK(bytes[(size_t)(px_h / 2) * shape->pitch + (size_t)(px_w / 2) * 4 + alpha_byte] == 255);
 		CHECK(bytes[4 + alpha_byte] == 0);
@@ -462,6 +569,59 @@ static int test_rounding_satellite(void) {
 	return 0;
 }
 
+/* --- 7: пере-презентация спутника после перехода видимости root --------------
+ * Hide/show root (sync эффективной видимости) должен открывать кадр спутника:
+ * после OS-hide presented-буфер прозрачного окна не гарантирован, а dirty-gate
+ * без флага пропускает traversal/swap — окно видно, но без present до ввода.
+ * Прокси traversal — layout_frame спутника (инкремент на открытии). */
+static int test_satellite_represent_after_show(void) {
+	FormaWindow *root = forma_window_create(forma_window_config(
+		.title = "stage5 represent root",
+		.width = 400, .height = 300,
+		.root_color = forma_rgb(28, 30, 38)));
+	CHECK(root != NULL);
+	CHECK(build_blur_scene(root));
+
+	FormaWindow *sat = forma_floatwin_create(root, forma_floatwin_config(
+		.window = {.title = "stage5 represent sat", .width = 360, .height = 240,
+			.root_color = forma_rgb(28, 30, 38)}));
+	CHECK(sat != NULL);
+	CHECK(build_blur_scene(sat));
+	forma_window_show(sat);
+
+	forma_window_render(root);
+	forma_window_render(root);
+	uint64_t traversals_before = sat->layout_frame;
+	CHECK(traversals_before > 0); /* стартовые кадры прошли */
+
+	/* Минимизация root: sync скрывает спутник (эффективная видимость false). */
+	forma_window_hide(root);
+	CHECK(!sat->floatwin_effective_visible);
+
+	forma_window_show(root);
+	CHECK(sat->floatwin_effective_visible);
+	/* Переход к видимости обязан взвести dirty: ближайший каскад открывает
+	 * кадр спутника (traversal + swap), иначе окно без present до ввода. */
+	CHECK(sat->needs_render);
+	forma_window_render(root);
+	CHECK(sat->layout_frame == traversals_before + 1);
+	CHECK(!sat->needs_render); /* флаг потреблён на открытии traversal */
+
+	/* Повторный render без мутаций: dirty-gate снова пропускает спутник. */
+	forma_window_render(root);
+	CHECK(sat->layout_frame == traversals_before + 1);
+	CHECK(forma_platform_gl_error_check(sat->platform));
+	CHECK(forma_platform_gl_error_check(root->platform));
+
+	forma_window_destroy(sat);
+	forma_window_destroy(root);
+	int tail = 0;
+	(void)SDL_GetWindows(&tail);
+	CHECK(tail == 0);
+	printf("stage5 satellite re-present after visibility transition: OK\n");
+	return 0;
+}
+
 /* --- 6: изоляция per-device инстансов ----------------------------------------- */
 static int test_gaussian_instances_isolation(void) {
 	FormaWindow *root = forma_window_create(forma_window_config(
@@ -541,6 +701,8 @@ int main(void) {
 	if (status) { fprintf(stderr, "blur parity FAIL %d\n", status); return status; }
 	status = test_rounding_root_erase_shape();
 	if (status) { fprintf(stderr, "root erase+shape FAIL %d\n", status); return status; }
+	status = test_rounding_root_no_transparency();
+	if (status) { fprintf(stderr, "root no-transparency FAIL %d\n", status); return status; }
 	status = test_rounding_shape_reapply_resize();
 	if (status) { fprintf(stderr, "shape reapply FAIL %d\n", status); return status; }
 	status = test_transparent_no_rounding();
@@ -549,6 +711,8 @@ int main(void) {
 	if (status) { fprintf(stderr, "satellite rounding FAIL %d\n", status); return status; }
 	status = test_gaussian_instances_isolation();
 	if (status) { fprintf(stderr, "instance isolation FAIL %d\n", status); return status; }
+	status = test_satellite_represent_after_show();
+	if (status) { fprintf(stderr, "satellite re-present FAIL %d\n", status); return status; }
 	printf("stage5 floatwin visual: OK\n");
 	return 0;
 }

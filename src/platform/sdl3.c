@@ -239,14 +239,19 @@ struct FormaPlatformWindow {
 
 	/*
 	 * Этап 5: прозрачность и скругление окна (FormaWindowConfig.transparent /
-	 * .rounding). transparent_requested — запрос конфига (transparent или
-	 * rounding > 0); transparent_active — SDL_WINDOW_TRANSPARENT подтверждён
-	 * фактом создания (платформа дала прозрачное окно). shaped — регион
-	 * SDL_SetWindowShape применён успешно; shape_px_w/h — пиксельный размер
-	 * применённой маски (пере-применение в frame_end при изменившемся
-	 * размере: SDL сам растягивает сохранённую маску, точный радиус
-	 * восстанавливает библиотека). shape_gl — erase-пасс визуального
-	 * скругления, контейнерные GL-объекты живут в контексте этого окна.
+	 * .rounding). transparent_requested — запрос конфига; у root это только
+	 * явный transparent (rounding у окна с системным титлбаром неприменим
+	 * и прозрачность из-за него не запрашивается), у безрамочного спутника
+	 * transparent либо rounding > 0. transparent_active — SDL_WINDOW_TRANSPARENT
+	 * подтверждён фактом создания (SDL-прозрачность нельзя включить после
+	 * создания). shaped — регион SDL_SetWindowShape применён успешно;
+	 * shape_px_w/h — пиксельный размер применённой маски (пере-применение в
+	 * frame_end при изменившемся размере: SDL сам растягивает сохранённую
+	 * маску, точный радиус восстанавливает библиотека). shape_gl — erase-пасс
+	 * визуального скругления, контейнерные GL-объекты живут в контексте этого
+	 * окна. Скругление применимо безрамочным окнам (спутник; либо активный
+	 * кастомный титлбар — forma_platform_window_set_custom_titlebar
+	 * пере-применяет скругление при включении и снимает маску при выключении).
 	 */
 	bool transparent_requested;
 	bool transparent_active;
@@ -624,6 +629,15 @@ static void forma_platform_shape_clear_corners(SDL_Surface *surface, int px_w, i
 	}
 }
 
+/* Rounding-контракт: скругление всей поверхности окна применимо только
+ * безрамочным окнам — спутникам (popup-класс безрамочный всегда) и окнам
+ * с активным кастомным титлбаром. У root с системными декорациями клиентскую
+ * область отдельно не скругляем; включение кастомного титлбара после создания
+ * делает скругление применимым (forma_platform_window_set_custom_titlebar). */
+static bool forma_platform_rounding_applicable(const FormaPlatformWindow *window) {
+	return window->satellite_parent != NULL || window->custom_titlebar;
+}
+
 /* Требует SDL_WINDOW_TRANSPARENT (контракт SDL_SetWindowShape). Успех
  * запоминает размер: frame_end пере-применяет маску при изменившемся
  * пиксельном размере (SDL между кадрами растягивает сохранённую маску,
@@ -652,6 +666,23 @@ static bool forma_platform_window_apply_shape(FormaPlatformWindow *window) {
 	return ok;
 }
 
+/* Снятие shape-маски: SDL не имеет отдельной операции очистки, полная
+ * непрозрачная поверхность эквивалентна прямоугольному окну. */
+static void forma_platform_window_unshape(FormaPlatformWindow *window) {
+	if (!window->handle) return;
+	int px_w = 0, px_h = 0;
+	if (!SDL_GetWindowSizeInPixels(window->handle, &px_w, &px_h) || px_w <= 0 || px_h <= 0) return;
+	SDL_Surface *surface = SDL_CreateSurface(px_w, px_h, SDL_PIXELFORMAT_ABGR8888);
+	if (!surface) return;
+	if (SDL_FillSurfaceRect(surface, NULL, SDL_MapSurfaceRGB(surface, 255, 255, 255)) &&
+		SDL_SetWindowShape(window->handle, surface)) {
+		window->shaped = false;
+		window->shape_px_w = 0;
+		window->shape_px_h = 0;
+	}
+	SDL_DestroySurface(surface);
+}
+
 FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *config) {
 	if (!config) return NULL;
 
@@ -663,10 +694,14 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	window->min_height = config->min_height;
 	window->max_width = config->max_width;
 	window->max_height = config->max_height;
-	/* Этап 5: rounding > 0 автоматически запрашивает прозрачность (mandate).
-	 * Валидность rounding проверена forma_window_config_valid. */
+	/* Этап 5 + rounding-контракт: у root прозрачность — только явный
+	 * config->transparent; rounding>0 не складывается в запрос (окно с
+	 * системным титлбаром не скругляется, прозрачность из-за него не
+	 * запрашивается). rounding запоминается: включение кастомного титлбара
+	 * после создания пере-применяет скругление при доступной прозрачности.
+	 * Спутник (create_satellite) — безрамочный, складывает как раньше. */
 	window->rounding = config->rounding;
-	window->transparent_requested = config->transparent || config->rounding > 0.0f;
+	window->transparent_requested = config->transparent;
 	/* E1: тип wakeup-события для forma_platform_wakeup; 0 — регистрация
 	 * не удалась (wakeup не работает, wait_event деградирует к таймауту). */
 	window->wakeup_event_type = SDL_RegisterEvents(1);
@@ -723,7 +758,7 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	if (window->transparent_requested) {
 		window->transparent_active =
 			(SDL_GetWindowFlags(window->handle) & SDL_WINDOW_TRANSPARENT) != 0;
-		if (window->transparent_active && window->rounding > 0.0f)
+		if (window->transparent_active && forma_platform_rounding_applicable(window))
 			forma_platform_window_apply_shape(window);
 	}
 	/* Этап 1 (S7): окно видно реестру сразу после создания — события,
@@ -899,7 +934,10 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	 * что у root. SDL-атрибут альфы выставляется на время создания окна
 	 * (пиксельный формат спутника выбирается при создании) и восстанавливается
 	 * сразу после него; TRANSPARENT-свойство попап задан всегда (существующее
-	 * поведение) — visual-эффекты (erase-пасс, shape) gated на rounding > 0. */
+	 * поведение). Спутник безрамочный — rounding применим (см.
+	 * forma_platform_rounding_applicable), поэтому rounding>0 складывается в
+	 * transparent_requested; visual-эффекты (erase-пасс, shape) gated
+	 * применимостью и прозрачностью. */
 	window->rounding = config->rounding;
 	window->transparent_requested = config->transparent || config->rounding > 0.0f;
 
@@ -939,7 +977,7 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	if (window->transparent_requested) {
 		window->transparent_active =
 			(SDL_GetWindowFlags(window->handle) & SDL_WINDOW_TRANSPARENT) != 0;
-		if (window->transparent_active && window->rounding > 0.0f)
+		if (window->transparent_active && forma_platform_rounding_applicable(window))
 			forma_platform_window_apply_shape(window);
 	}
 
@@ -1492,16 +1530,31 @@ bool forma_platform_window_set_custom_titlebar(FormaPlatformWindow *window, bool
 		}
 
 		window->custom_titlebar = true;
+		/* Rounding-контракт: скругление стало применимым. Прозрачность
+		 * доступна только если была запрошена при создании
+		 * (SDL_WINDOW_TRANSPARENT после create включить нельзя) — при
+		 * transparent_active маска применяется немедленно, дальше её
+		 * пере-применяет frame_end; без прозрачности скругление остаётся
+		 * неактивным (диаг при создании окна). Повторной записи в журнал
+		 * нет: одна запись на окно. */
+		if (window->rounding > 0.0f && window->transparent_active)
+			forma_platform_window_apply_shape(window);
 		return true;
 	}
 
 	if (!SDL_SetWindowBordered(window->handle, true)) return false;
 
+	/* Rounding-контракт: скругление снова неприменимо — возвращаем окну
+	 * прямоугольную форму (полностью непрозрачная маска), erase-пасс
+	 * выключается гейтом frame_end. Best-effort: неудача не отменяет
+	 * включение системного титлбара. */
+	window->custom_titlebar = false;
+	if (window->shaped) forma_platform_window_unshape(window);
+
 	/*
 	 * Сначала делаем callback логически неактивным. Даже если SDL не сможет
 	 * снять callback, он больше не читает hit-region snapshot.
 	 */
-	window->custom_titlebar = false;
 	window->hit_region_count = 0;
 	SDL_SetWindowHitTest(window->handle, NULL, NULL);
 	return true;
@@ -2134,10 +2187,12 @@ void forma_platform_frame_end(FormaPlatformWindow *window) {
 
 	nk_sdl3_render(window->nksdl, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
 	/* Этап 5: erase-пасс визуального скругления поверх готового кадра, до
-	 * представления (прозрачное окно + rounding > 0). Регион shape при
-	 * изменившемся пиксельном размере пере-применяется с точным радиусом
-	 * до пасса: SDL между кадрами растягивает сохранённую маску. */
-	if (window->transparent_active && window->rounding > 0.0f) {
+	 * представления. Гейт: прозрачность + rounding > 0 + применимость
+	 * (безрамочное окно: спутник либо активный кастомный титлбар). Регион
+	 * shape при изменившемся пиксельном размере пере-применяется с точным
+	 * радиусом до пасса: SDL между кадрами растягивает сохранённую маску. */
+	if (window->transparent_active && window->rounding > 0.0f &&
+		forma_platform_rounding_applicable(window)) {
 		int px_w = 0, px_h = 0;
 		if (SDL_GetWindowSizeInPixels(window->handle, &px_w, &px_h) && px_w > 0 && px_h > 0) {
 			if (window->shaped && (px_w != window->shape_px_w || px_h != window->shape_px_h))

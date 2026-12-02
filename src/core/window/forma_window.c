@@ -42,15 +42,35 @@ static bool forma_window_config_valid(const FormaWindowConfig *config) {
 static void forma_window_destroy_remaining_widgets(FormaWindow *window) { while (window->widgets_head) forma_widget_destroy_unchecked(window->widgets_head); }
 
 /* Этап 5: запрошенная прозрачность не состоялась (платформа не дала
- * SDL_WINDOW_TRANSPARENT) — окно остаётся прямоугольным, скругление не
- * применяется. Предупреждение один раз на окно: записывается при создании,
- * других путей записи нет. KIND_INFO: создание и рендер не прерваны. */
+ * SDL_WINDOW_TRANSPARENT) — окно остаётся прямоугольным. Предупреждение
+ * один раз на окно: записывается при создании, других путей записи нет.
+ * KIND_INFO: создание и рендер не прерваны. Запрос прозрачности (и потому
+ * гейт диагностики) различен для root и спутника: у root это только явный
+ * config->transparent (rounding не применим к окну с системным титлбаром
+ * и прозрачность из-за него не запрашивается), у безрамочного спутника —
+ * transparent либо rounding > 0. */
 static void forma_window_transparency_diag(const FormaWindow *window, const FormaWindowConfig *config) {
 	if (!window || !window->platform) return;
-	if (!(config->transparent || config->rounding > 0.0f)) return;
+	bool transparency_requested = window->floatwin_owner
+		? (config->transparent || config->rounding > 0.0f)
+		: config->transparent;
+	if (!transparency_requested) return;
 	if (forma_platform_window_is_transparent(window->platform)) return;
 	forma_diag_record(0, 0, FORMA_DIAG_KIND_INFO, FORMA_DIAG_CAT_LIFECYCLE,
 		FORMA_DIAG_REASON_WINDOW_TRANSPARENCY_UNAVAILABLE, 0, 0);
+}
+
+/* Rounding-контракт: скругление применимо безрамочным окнам — спутникам
+ * (popup-класс) и основному окну с активным кастомным титлбаром. Основное
+ * окно создаётся с системным титлбаром (кастомный устанавливается только
+ * после создания), поэтому rounding при создании неприменим: INFO один
+ * раз на окно. Переключение титлбара позже пере-применяет скругление
+ * молча — повторных записей нет. */
+static void forma_window_rounding_diag(const FormaWindow *window, const FormaWindowConfig *config) {
+	if (!window || window->floatwin_owner) return;
+	if (!(config->rounding > 0.0f)) return;
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_INFO, FORMA_DIAG_CAT_LIFECYCLE,
+		FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED, 0, 0);
 }
 
 /* T1: снятие очереди без выполнения — window уничтожается. D07: задачи,
@@ -101,6 +121,10 @@ void forma_window_floatwin_sync_visible(FormaWindow *root, FormaWindow *sat) {
 	if (sat->floatwin_effective_visible == effective) return;
 	sat->floatwin_effective_visible = effective;
 	forma_platform_window_set_visible(sat->platform, effective);
+	/* Переход к видимости требует кадра: после OS-hide/restore presented-буфер
+	 * прозрачного окна не гарантирован, а dirty-gate кадра спутника иначе
+	 * пропустит traversal/swap — окно видимо, но без present до ввода. */
+	if (effective) sat->needs_render = true;
 }
 
 /* Этап 2: снятие спутника из интрузивного списка владения root. */
@@ -256,6 +280,7 @@ static FormaWindow *forma_window_create_impl(const FormaWindowConfig *config) {
 		goto fail;
 	}
 	forma_window_transparency_diag(window, config);
+	forma_window_rounding_diag(window, config);
 	window->open = true;
 	return window;
 fail:
@@ -563,7 +588,8 @@ static void forma_window_frame(FormaWindow *window) {
 	/* Этап 3 (FloatWin): dirty rendering видимого спутника. Pump, задачи и
 	 * dispatch кадра выполнены; traversal/swap пропускаются, пока нет
 	 * изменений (needs_render: мутации через touch/topology/visibility marks,
-	 * invalidate, post, tooltip-deadline, ввод этого кадра). Флаг потребляется
+	 * invalidate, post, tooltip-deadline, ввод этого кадра, переход
+	 * эффективной видимости из sync_visible). Флаг потребляется
 	 * ЗДЕСЬ - в момент открытия traversal - а не на входе кадра: иначе сигнал,
 	 * выставленный между кадрами, умирал до проверки. Hit-регионы прошлого
 	 * кадра остаются активными для hit-test по неизменному layout;

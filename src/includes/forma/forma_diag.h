@@ -140,6 +140,9 @@ typedef enum {
 	FORMA_DIAG_REASON_POST_EXECUTION_END = 73,      /* STEP (FULL): callback вернулся */
 	FORMA_DIAG_REASON_POST_TASK_DROPPED = 74,       /* STEP (FULL): задача отменена без
 	                                    выполнения (drop очереди, destroy_pending) */
+	FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED = 75, /* INFO: rounding у основного окна
+	                                    с системным титлбаром неприменим (кастомный
+	                                    титлбар не активен); один раз на окно */
 
 	/* Маркеры тестов; в production-кодах не используются. */
 	FORMA_DIAG_REASON_TEST_A = 100,
