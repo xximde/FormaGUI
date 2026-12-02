@@ -553,8 +553,17 @@ static void forma_window_frame(FormaWindow *window) {
 	 * layout_frame и focus-состояние не двигаются - stamps виджетов остаются
 	 * валидными. */
 	if (window->floatwin_owner && !window->needs_render) {
-		if (forma_platform_window_should_close(window->platform)) window->open = false;
-		goto finish;
+		if (forma_platform_window_should_close(window->platform)) {
+			window->open = false;
+			goto finish;
+		}
+		/* Tooltip-deadline спутника - работа кадра: pending показ с наступившим
+		 * сроком требует тика и traversal, иначе панель не показывается без
+		 * прочих изменений (wait_event пробуждает лишь event-driven цикл).
+		 * Не наступивший deadline не будит - timed wake остаётся за wait_event. */
+		uint64_t wake = forma_tooltip_next_wake_ms(window);
+		if (!wake || wake > forma_platform_now_ms()) goto finish;
+		window->needs_render = true;
 	}
 	window->needs_render = false;
 	forma_focus_reset_frame(window);
