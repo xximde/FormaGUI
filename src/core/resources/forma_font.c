@@ -430,6 +430,14 @@ bool forma_font_destroy(FormaFont *font) {
 	for (FormaWidget *widget = window->widgets_head; widget; widget = widget->owner_next) {
 		if (widget->font == font) widget->font = NULL;
 	}
+	/* Этап 2 (FloatWin): шрифт root разрешён спутникам группы (общий atlas);
+	 * ссылки спутников на удаляемый шрифт снимаются вместе с собственными. */
+	for (FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next) {
+		if (sat->font == font) sat->font = NULL;
+		for (FormaWidget *widget = sat->widgets_head; widget; widget = widget->owner_next) {
+			if (widget->font == font) widget->font = NULL;
+		}
+	}
 	/* MC3: font-identity события — глобальный measure-вход: сброс кэша
 	 * закрывает и direct-NULLing указателей выше, и смену эффективного
 	 * шрифта у владельцев удалённого шрифта (persistent-вариант:

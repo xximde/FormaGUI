@@ -216,6 +216,25 @@ struct FormaPlatformWindow {
 	SDL_Event pending_event;
 	bool pending_valid;
 	Uint32 wakeup_event_type;
+
+	/*
+	 * Этап 2 (§3.1.1): share group атласа. Root создаёт группу и владеет
+	 * ею (gl_group != NULL, satellite_parent == NULL); спутники ссылаются
+	 * на группу root (gl_group == NULL, satellite_parent != NULL) и
+	 * регистрируются в ней при nk_sdl3_init. GL-ресурсы атласа живут до
+	 * destroy root; frame-fence каждого устройства живёт в его device.
+	 */
+	struct nk_sdl3_share_group *gl_group;
+	FormaPlatformWindow *satellite_parent;
+
+	/*
+	 * Этап 2: идемпотентные adoption-записи shared image этого окна
+	 * (forma_platform_image_adopt); уникальны по указателю image. Записи
+	 * снимаются при forma_platform_image_destroy.
+	 */
+	FormaPlatformImage **image_adoptions;
+	size_t image_adopt_count;
+	size_t image_adopt_capacity;
 };
 
 struct FormaPlatformLock {
@@ -501,6 +520,53 @@ static FormaPlatformWindow *forma_platform_registry_find(SDL_WindowID id) {
 	return NULL;
 }
 
+/* Этап 2: группа публикации атласа окна (root - собственная; спутник - root). */
+static struct nk_sdl3_share_group *forma_platform_window_group(const FormaPlatformWindow *window) {
+	if (!window) return NULL;
+	return window->satellite_parent ? window->satellite_parent->gl_group : window->gl_group;
+}
+
+bool forma_platform_same_share_group(const FormaPlatformWindow *a, const FormaPlatformWindow *b) {
+	if (!a || !b) return false;
+	if (a == b) return true;
+	struct nk_sdl3_share_group *group = forma_platform_window_group(a);
+	return group && group == forma_platform_window_group(b);
+}
+
+/*
+ * Этап 2: adoption набора шрифтов root спутником. Спутник не печёт атлас -
+ * атлас общий (share group); копируются handles нового поколения, default
+ * font и генерация. Конфиги не копируются (спутник не rebuild'ит).
+ */
+static bool forma_platform_fonts_adopt(FormaPlatformWindow *window, const FormaPlatformWindow *root) {
+	FormaPlatformFont *fonts = NULL;
+	if (root->font_count) {
+		fonts = malloc(root->font_count * sizeof(*fonts));
+		if (!fonts) return false;
+		memcpy(fonts, root->fonts, root->font_count * sizeof(*fonts));
+	}
+	free(window->fonts);
+	window->fonts = fonts;
+	window->font_count = root->font_count;
+	window->default_font = root->default_font;
+	window->fonts_generation = root->fonts_generation;
+	window->font_raster_scale = root->font_raster_scale;
+	if (window->default_font && window->nk)
+		nk_style_set_font(window->nk, &window->default_font->handle);
+	return true;
+}
+
+/* Этап 2: синхронный пере-adopt шрифтов всех спутников root после успешного
+ * commit нового поколения (указатели nk_font сменились; старые освобождены
+ * при slot_clear в stash). Интервал между clear и re-adopt не содержит
+ * рендера спутника - однопоточный UI. */
+static void forma_platform_fonts_readopt_satellites(FormaPlatformWindow *root) {
+	for (size_t i = 0; i < g_forma_window_count; i++) {
+		FormaPlatformWindow *win = g_forma_windows[i].window;
+		if (win->satellite_parent == root) forma_platform_fonts_adopt(win, root);
+	}
+}
+
 FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *config) {
 	if (!config) return NULL;
 
@@ -529,7 +595,11 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) ||
 		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) ||
 		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) ||
-		!SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1))
+		!SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1) ||
+		/* Этап 2: root создаётся без current context -> контекст root не
+		 * шарится ни с кем; спутники создаются при current контексте owner
+		 * и транзитивно вступают в одну share group. */
+		!SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1))
 		goto fail;
 
 	float initial_scale = forma_platform_initial_ui_scale();
@@ -553,7 +623,11 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 
 	if (!gladLoadGL((GLADloadfunc)SDL_GL_GetProcAddress)) goto fail;
 
-	window->nksdl = nk_sdl3_init(window->handle);
+	/* Этап 2: группа публикации атласа, владелец - root. */
+	window->gl_group = nk_sdl3_share_group_create();
+	if (!window->gl_group) goto fail;
+
+	window->nksdl = nk_sdl3_init(window->handle, window->gl_group);
 	if (!window->nksdl) goto fail;
 	window->nk = nk_sdl3_context(window->nksdl);
 	if (!window->nk) goto fail;
@@ -611,6 +685,10 @@ fail:
 		window->nksdl = NULL;
 		window->nk = NULL;
 	}
+	if (window->gl_group && forma_platform_make_context_current(window)) {
+		nk_sdl3_share_group_destroy(window->gl_group);
+		window->gl_group = NULL;
+	}
 	if (window->context) SDL_GL_DestroyContext(window->context);
 	if (window->handle) SDL_DestroyWindow(window->handle);
 
@@ -638,6 +716,13 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 		window->nksdl = NULL;
 		window->nk = NULL;
 	}
+	/* Этап 2: группа атласа уничтожается владельцем (root) на своём
+	 * контексте; спутники (gl_group == NULL) сняли регистрацию из группы
+	 * root в device_destroy. */
+	if (window->gl_group && forma_platform_make_context_current(window)) {
+		nk_sdl3_share_group_destroy(window->gl_group);
+		window->gl_group = NULL;
+	}
 	if (window->context) SDL_GL_DestroyContext(window->context);
 	if (window->handle) SDL_DestroyWindow(window->handle);
 
@@ -649,7 +734,124 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 	free(window->drop_items);
 	forma_platform_font_configs_free(window->font_configs, window->font_count);
 	free(window->fonts);
+	free(window->image_adoptions);
 	free(window);
+}
+
+/*
+ * Этап 2: создание спутникового окна - нативной плавающей поверхности,
+ * привязанной к owner. POPUP_MENU без нативного титлбара, создаётся
+ * скрытой (позиционирование anchor+offset - этап 3); GL-контекст вступает
+ * в share group контекста owner (транзитивно одна группа на runtime),
+ * устройство регистрируется в общей группе публикации атласа, шрифты
+ * adopt'ятся из owner (без stash). Ввод маршрутизируется per-window
+ * (этап 1); кадры - тем же render-путём, что и root.
+ *
+ * Отказ на любом шаге откатывает всё созданное. Восстановление previous
+ * контекста сохраняет дисциплину MakeCurrent вызывающего кода.
+ */
+/* Тестовый шов (этап 2): см. platform.h. */
+bool (*forma_platform_satellite_init_fail_hook)(void) = NULL;
+
+FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow *owner, const FormaWindowConfig *config) {
+	if (!owner || !owner->handle || !owner->context || !owner->gl_group || !config) return NULL;
+
+	/* R-SDL-1 (focus) + §3.1.1: контекст owner должен быть current при
+	 * создании спутника, иначе контекст спутника не вступит в share group. */
+	SDL_Window *previous_window = SDL_GL_GetCurrentWindow();
+	SDL_GLContext previous_context = SDL_GL_GetCurrentContext();
+	if (!SDL_GL_MakeCurrent(owner->handle, owner->context)) return NULL;
+
+	FormaPlatformWindow *window = calloc(1, sizeof(*window));
+	if (!window) goto fail;
+	/* Этап 2: ссылка на owner - единственный источник группы для всех
+	 * последующих решений (window_group, rebuild-guard, font_set producer,
+	 * update_ui_scale guard, re-adopt matching). */
+	window->satellite_parent = owner;
+
+	window->wakeup_event_type = SDL_RegisterEvents(1);
+
+	SDL_PropertiesID props = SDL_CreateProperties();
+	if (!props) goto fail;
+	bool props_ok =
+		SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, config->title ? config->title : "") &&
+		SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, forma_platform_scale_dimension(config->width, owner->ui_scale)) &&
+		SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, forma_platform_scale_dimension(config->height, owner->ui_scale)) &&
+		SDL_SetPointerProperty(props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, owner->handle) &&
+		SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_MENU_BOOLEAN, true) &&
+		SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_OPENGL_BOOLEAN, true) &&
+		SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true) &&
+		SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, true) &&
+		SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true) &&
+		SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_CONSTRAIN_POPUP_BOOLEAN, false) &&
+		/* R-SDL-1: SDL_SetWindowFocusable на видимом POPUP_MENU - SIGSEGV;
+		 * focusable задаётся только при создании. */
+		SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, true);
+	if (!props_ok) {
+		SDL_DestroyProperties(props);
+		goto fail;
+	}
+
+	window->handle = SDL_CreateWindowWithProperties(props);
+	SDL_DestroyProperties(props);
+	if (!window->handle) goto fail;
+
+	if (!forma_platform_registry_add(window)) goto fail;
+
+	window->ui_scale = forma_platform_get_ui_scale(window->handle);
+
+	window->context = SDL_GL_CreateContext(window->handle);
+	if (!window->context) goto fail;
+	if (!SDL_GL_MakeCurrent(window->handle, window->context)) goto fail;
+	/* glad не перезаряжается: process-global функции GL те же (3.3 core). */
+
+	/* Самая глубокая точка частичной инициализации: окно и GL-контекст
+	 * созданы, реестр заполнен, устройство ещё нет — fail-path обязан
+	 * откатить всё и восстановить previous context. */
+	if (forma_platform_satellite_init_fail_hook &&
+		forma_platform_satellite_init_fail_hook()) goto fail;
+
+	window->nksdl = nk_sdl3_init(window->handle, owner->gl_group);
+	if (!window->nksdl) goto fail;
+	window->nk = nk_sdl3_context(window->nksdl);
+	if (!window->nk) goto fail;
+
+	/* Тот же мост эффектов, что и у root (P0 §3). */
+	struct nk_sdl3_hooks hooks = {0};
+	hooks.command_intercept = forma_nuklear_effect_bridge_draw;
+	hooks.regular_draw_begin = forma_nuklear_effect_bridge_before_regular;
+	hooks.frame_end = forma_nuklear_effect_bridge_clear;
+	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;
+	nk_sdl3_set_hooks(window->nksdl, &hooks);
+
+	nk_sdl3_set_ui_scale(window->nksdl, window->ui_scale);
+
+	forma_platform_apply_defaults(window->nk);
+
+	if (!forma_platform_fonts_adopt(window, owner)) goto fail;
+
+	window->last_frame_ticks = SDL_GetTicks();
+	if (previous_context) SDL_GL_MakeCurrent(previous_window, previous_context);
+	return window;
+
+fail:
+	if (window) {
+		if (window->nksdl && forma_platform_make_context_current(window)) {
+			nk_sdl3_shutdown(window->nksdl);
+			window->nksdl = NULL;
+			window->nk = NULL;
+		}
+		if (window->context) SDL_GL_DestroyContext(window->context);
+		if (window->handle) SDL_DestroyWindow(window->handle);
+		forma_platform_registry_remove(window);
+		free(window->sdl_queue);
+		free(window->hit_regions);
+		free(window->raw_events);
+		free(window->fonts);
+		free(window);
+	}
+	if (previous_context) SDL_GL_MakeCurrent(previous_window, previous_context);
+	return NULL;
 }
 
 /* P11: тестовый хук наблюдаемости — попытка перестроения atlas (успех или
@@ -730,6 +932,9 @@ abort:
 
 bool forma_platform_fonts_rebuild(FormaPlatformWindow *window, const FormaPlatformFontConfig *configs, FormaPlatformFont **fonts, size_t count) {
 	if (!window || !window->nk || !forma_platform_make_context_current(window)) return false;
+	/* Этап 2: спутник не печёт атлас - общий с root; rebuild'ится только root,
+	 * спутники синхронно пере-adopt'ят новое поколение. */
+	if (window->satellite_parent) return false;
 	if (count && (!configs || !fonts)) return false;
 	for (size_t i = 0; i < count; i++) {
 		if (!configs[i].path || !configs[i].path[0] || !isfinite(configs[i].size) || configs[i].size <= 0.0f) return false;
@@ -761,19 +966,29 @@ bool forma_platform_fonts_rebuild(FormaPlatformWindow *window, const FormaPlatfo
 	for (size_t i = 0; i < count; i++) fonts[i] = &new_fonts[i];
 	free(old_fonts);
 	forma_platform_font_configs_free(old_configs, old_count);
+	forma_platform_fonts_readopt_satellites(window);
 	return true;
 }
 
 static bool forma_platform_fonts_rebuild_dpi(FormaPlatformWindow *window, float raster_scale) {
 	if (!forma_platform_make_context_current(window)) return false;
 	/* Keep the FormaPlatformFont array allocated: Core holds pointers into it. */
-	return forma_platform_fonts_build(window, window->font_configs, window->fonts, window->font_count, raster_scale);
+	if (!forma_platform_fonts_build(window, window->font_configs, window->fonts, window->font_count, raster_scale)) return false;
+	forma_platform_fonts_readopt_satellites(window);
+	return true;
 }
 
 bool forma_platform_font_atlas_size(const FormaPlatformWindow *window, int *width, int *height) {
 	if (!window || !width || !height) return false;
 	(void)window;
 	return nk_sdl3_font_atlas_size(window->nksdl, width, height);
+}
+
+bool forma_platform_gl_error_check(FormaPlatformWindow *window) {
+	if (!window || !forma_platform_make_context_current(window)) return false;
+	bool ok = true;
+	while (glGetError() != GL_NO_ERROR) ok = false;
+	return ok;
 }
 
 bool forma_platform_font_set(FormaPlatformWindow *window, const FormaPlatformFont *font) {
@@ -787,12 +1002,17 @@ bool forma_platform_font_set(FormaPlatformWindow *window, const FormaPlatformFon
 	/* Членство в текущем наборе — сравнением указателей, без разыменования:
 	 * handle прежнего поколения (после destroy/load) указывает в
 	 * освобождённый calloc-массив (см. forma_platform_fonts_rebuild), чтение
-	 * его полей было бы use-after-free. DPI-rebuild сохраняет массив — те же
-	 * указатели проходят членство, а устаревший generation отклоняется.
-	 * Чужой window-handle не входит в этот набор и отсекается здесь же. */
+	 * его полей было бы use-after-free. Членство проверяется по массиву
+	 * ПРОИЗВОДИТЕЛЯ группы (root): спутник владеет копией набора (adopt),
+	 * а handle'ы core — указатели в массив root. DPI-rebuild сохраняет
+	 * массив — те же указатели проходят членство, а устаревший generation
+	 * отклоняется. Чужой window-handle не входит в этот набор и отсекается
+	 * здесь же. */
+	const FormaPlatformWindow *producer =
+		window->satellite_parent ? window->satellite_parent : window;
 	bool member = false;
-	for (size_t i = 0; i < window->font_count; i++) {
-		if (font == &window->fonts[i]) { member = true; break; }
+	for (size_t i = 0; i < producer->font_count; i++) {
+		if (font == &producer->fonts[i]) { member = true; break; }
 	}
 	if (!member) return false;
 	if (!font->font) return false;
@@ -887,18 +1107,56 @@ FormaPlatformImage *forma_platform_image_load(FormaPlatformWindow *window, const
 /*
  * Уничтожает backend image resource.
  *
- * Вызывается пока OpenGL context owning Window ещё существует.
+ * Вызывается пока OpenGL context owning Window ещё существует. Этап 2:
+ * перед удалением shared texture ожидается frame-fence всех устройств
+ * группы (GPU-side wait, мгновенно) - опасность переиспользования GL-имени
+ * следующей texture при незавершённых семплах (§3.1.1 п.6); adoption-
+ * записи image снимаются во всех окнах реестра.
  */
 void forma_platform_image_destroy(FormaPlatformWindow *window, FormaPlatformImage *image) {
 	if (!window || !image) return;
 	if (forma_platform_make_context_current(window)) {
+		nk_sdl3_group_wait_all_frame_fences(forma_platform_window_group(window));
 		if (image->publish_fence) {
 			glDeleteSync(image->publish_fence);
 			image->publish_fence = NULL;
 		}
 		if (image->texture) glDeleteTextures(1, &image->texture);
 	}
+	for (size_t w = 0; w < g_forma_window_count; w++) {
+		FormaPlatformWindow *win = g_forma_windows[w].window;
+		for (size_t i = 0; i < win->image_adopt_count; i++) {
+			if (win->image_adoptions[i] == image) {
+				win->image_adoptions[i] = win->image_adoptions[--win->image_adopt_count];
+				break;
+			}
+		}
+	}
 	free(image);
+}
+
+/*
+ * Этап 2: adoption shared image окном, отличным от окна-владельца.
+ * glWaitSync publish-fence в текущем контексте (в share group) фиксирует
+ * завершение upload до первого семпла; upload immutable, повторные draw
+ * того же image в том же окне - no-op. Запись хранится для снятия при
+ * destroy image.
+ */
+bool forma_platform_image_adopt(FormaPlatformWindow *window, FormaPlatformImage *image) {
+	if (!window || !image) return false;
+	for (size_t i = 0; i < window->image_adopt_count; i++)
+		if (window->image_adoptions[i] == image) return true;
+
+	if (window->image_adopt_count == window->image_adopt_capacity) {
+		size_t new_capacity = window->image_adopt_capacity ? window->image_adopt_capacity * 2 : 8;
+		if (new_capacity > SIZE_MAX / sizeof(*window->image_adoptions)) return false;
+		FormaPlatformImage **grown = realloc(window->image_adoptions, new_capacity * sizeof(*window->image_adoptions));
+		if (!grown) return false;
+		window->image_adoptions = grown;
+		window->image_adopt_capacity = new_capacity;
+	}
+	window->image_adoptions[window->image_adopt_count++] = image;
+	return true;
 }
 
 /* Возвращает натуральный размер decoded image. */
@@ -1124,6 +1382,9 @@ bool forma_platform_window_set_hit_regions(FormaPlatformWindow *window, const Fo
 }
 
 static void forma_platform_update_ui_scale(FormaPlatformWindow *window) {
+	/* Этап 2: спутник фиксирует масштаб при создании (anchor+offset - этап 3);
+	 * шрифты спутника пере-adopt'ятся при rebuild root. */
+	if (window->satellite_parent) return;
 	float scale = forma_platform_get_ui_scale(window->handle);
 	float raster_scale = forma_platform_font_raster_scale(window->handle);
 	bool geometry_changed = fabsf(scale - window->ui_scale) >= 0.0001f;

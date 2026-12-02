@@ -4,16 +4,34 @@
 #include "SDL3/SDL.h"
 
 struct nk_sdl3_device;
+struct nk_sdl3_share_group;
 
-/* Создаёт устройство backend (Nuklear context + GL renderer) для window.
- * Возвращает устройство или NULL (partial-init пути чистятся сами).
- * После nk_sdl3_shutdown(dev) указатель устройства недействителен. */
-NK_API struct nk_sdl3_device *nk_sdl3_init(SDL_Window *win);
+/*
+ * Share-group этапа 2 (§3.1.1 аудита FloatWin): одно состояние публикации
+ * атласа на все устройства группы. Владелец группы — root platform window:
+ * создаёт её перед nk_sdl3_init своего устройства и уничтожает при shutdown.
+ */
+NK_API struct nk_sdl3_share_group *nk_sdl3_share_group_create(void);
+
+/*
+ * Уничтожает share-group: GL-слоты атласа и publish-fence удаляются на
+ * ТЕКУЩЕМ контексте — контексте владельца группы (п.7 §3.1.1). Вызывать
+ * после shutdown всех устройств группы; пустая группа (без атласа) не
+ * делает GL-вызовов.
+ */
+NK_API void nk_sdl3_share_group_destroy(struct nk_sdl3_share_group *group);
+
+/* Создаёт устройство backend (Nuklear context + GL renderer) для window в
+ * share-group. Группа обязательна (NULL — отказ); устройство регистрируется
+ * потребителем группы. Возвращает устройство или NULL (partial-init пути
+ * чистятся сами). После nk_sdl3_shutdown(dev) указатель устройства
+ * недействителен. */
+NK_API struct nk_sdl3_device *nk_sdl3_init(SDL_Window *win,
+                                           struct nk_sdl3_share_group *group);
 NK_API struct nk_context *nk_sdl3_context(struct nk_sdl3_device *dev);
 NK_API bool nk_sdl3_font_stash_begin(struct nk_sdl3_device *dev, struct nk_font_atlas **atlas);
 NK_API bool nk_sdl3_font_stash_end(struct nk_sdl3_device *dev);
 NK_API void nk_sdl3_font_stash_abort(struct nk_sdl3_device *dev);
-NK_API void nk_sdl3_font_stash_clear(struct nk_sdl3_device *dev);
 /* Размер атласа текущего активного поколения (tex_width x tex_height);
  * 0x0 - активный atlas отсутствует. */
 NK_API bool nk_sdl3_font_atlas_size(struct nk_sdl3_device *dev, int *width, int *height);
@@ -24,6 +42,9 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev);
 NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev);
 NK_API void nk_sdl3_handle_grab(struct nk_sdl3_device *dev);
 NK_API void nk_sdl3_set_ui_scale(struct nk_sdl3_device *dev, float scale);
+/* Ждёт frame-fence всех устройств группы (GPU-side, мгновенно): перед
+ * уничтожением shared-ресурса владельцем (§3.1.1 п.6). */
+NK_API void nk_sdl3_group_wait_all_frame_fences(struct nk_sdl3_share_group *group);
 
 /* P3 §3: лабораторный A/B субпиксельной горизонтали текста. Определение —
  * в impl-регионе этого заголовка (standalone-TU компилируют бэкенд без
@@ -221,29 +242,109 @@ struct nk_sdl3_device {
     /* OpenGL-ресурсы renderer backend. */
     struct nk_buffer cmds;
     struct nk_buffer vertices, elements;
-    struct nk_draw_null_texture tex_null;
     GLuint vbo, vao, ebo;
     GLuint prog, vert_shdr, frag_shdr;
     GLint attrib_pos, attrib_uv, attrib_col;
     GLint uniform_tex, uniform_proj;
 
+    /* Этап 2 (§3.1.1): состояние публикации атласа живёт в share group;
+     * устройство хранит ссылку на группу, последнее увиденное поколение
+     * публикации (дисциплина bind покрывает скрытые/пропустившие/новые
+     * устройства) и per-кадровый consumer fence. */
+    struct nk_sdl3_share_group *group;
+    uint64_t atlas_seen_generation;
+    /* Fence текущего кадра (supersession: новый fence кадра заменяет и
+     * удаляет предыдущий). Ждётся другими устройствами группы перед
+     * переиспользованием опубликованных ресурсов. */
+    GLsync frame_fence;
+};
+
+/*
+ * Share-group этапа 2: одно состояние публикации атласа на все устройства
+ * группы (§3.1.1). Атлас запекает единственный производитель — устройство,
+ * создавшее его первым; остальные устройства группы — потребители
+ * (generation-дисциплина bind). Устройства регистрируются при nk_sdl3_init
+ * и снимаются при shutdown; frame-fence каждого потребителя живёт на самом
+ * устройстве, группа хранит только адреса для wait-all протокола п.4.
+ */
+struct nk_sdl3_share_group {
+    struct nk_sdl3_publish atlas_publish;
+    /* Поколение публикации, в котором каждый слот был active (п.4 §3.1.1). */
+    uint64_t slot_generation[2];
     struct nk_sdl3_font_slot fonts[2];
     int active_font_slot;
     int staging_font_slot;
-    /* Протокол публикации атласа (§3.1.1) и последнее поколение, увиденное
-     * потребителем этого устройства. В stage 0 потребитель = производитель
-     * (Rule 1 §5.3.3: wait вырожден, fence-оверхед ~0); дисциплина включена
-     * структурно и покрывает скрытые/пропустившие/новые устройства. */
-    struct nk_sdl3_publish atlas_publish;
-    uint64_t atlas_seen_generation;
-    /* Поколение публикации, в котором каждый слот был active (п.4 §3.1.1:
-     * переиспользование слота поколения <= N-2 требует consumer-fence wait;
-     * в stage 0 двухслотовый ping-pong для публикации N+1 пишет только слот
-     * поколения N-1, условие недостижимо). */
-    uint64_t slot_generation[2];
+    /* Адреса зарегистрированных устройств; владение устройствами — у их
+     * владельцев (platform windows), группа их не освобождает. */
+    struct nk_sdl3_device **consumers;
+    int consumer_count;
+    int consumer_capacity;
 };
 
 #define NK_SHADER_VERSION "#version 330 core\n"
+
+/* Регистрирует устройство в share group (вызов из nk_sdl3_init). */
+static bool
+nk_sdl3_group_register(struct nk_sdl3_share_group *group, struct nk_sdl3_device *dev)
+{
+    if (group->consumer_count == group->consumer_capacity) {
+        int cap = group->consumer_capacity ? group->consumer_capacity * 2 : 4;
+        struct nk_sdl3_device **grown = (struct nk_sdl3_device **)realloc(group->consumers, (size_t)cap * sizeof(*grown));
+        if (!grown) return false;
+        group->consumers = grown;
+        group->consumer_capacity = cap;
+    }
+    group->consumers[group->consumer_count++] = dev;
+    dev->group = group;
+    return true;
+}
+
+/* Снимает регистрацию устройства (вызов из nk_sdl3_device_destroy). */
+static void
+nk_sdl3_group_unregister(struct nk_sdl3_device *dev)
+{
+    struct nk_sdl3_share_group *group = dev->group;
+    int i;
+    if (!group) return;
+    for (i = 0; i < group->consumer_count; i++) {
+        if (group->consumers[i] == dev) {
+            group->consumers[i] = group->consumers[--group->consumer_count];
+            break;
+        }
+    }
+    dev->group = NULL;
+}
+
+/* Протокол п.4 §3.1.1 (wait-all): производитель ждёт fence ТЕКУЩЕГО кадра
+ * каждого потребителя группы (кроме себя). Старые кадры, семплировавшие
+ * слот N-1, покрыты FIFO только последним fence потребителя; условная
+ * выборка по frame_seen == slot_generation[S] оставляла гонку. Fence
+ * сигналятся мгновенно (фактически уже завершены), cost ~0. */
+static void
+nk_sdl3_group_wait_consumers(struct nk_sdl3_share_group *group, struct nk_sdl3_device *producer)
+{
+    int i;
+    for (i = 0; i < group->consumer_count; i++) {
+        struct nk_sdl3_device *consumer = group->consumers[i];
+        if (consumer != producer && consumer->frame_fence) {
+            glWaitSync(consumer->frame_fence, 0, GL_TIMEOUT_IGNORED);
+        }
+    }
+}
+
+/* Ждёт frame-fence всех зарегистрированных устройств группы (GPU-side,
+ * фактически мгновенно). Используется владельцем shared-ресурсов (image)
+ * перед уничтожением: fence каждого потребителя покрывает его последний
+ * кадр, семплировавший ресурс. Wait на собственном fence легален и
+ * вырожден. */
+NK_API void nk_sdl3_group_wait_all_frame_fences(struct nk_sdl3_share_group *group) {
+    int i;
+    if (!group) return;
+    for (i = 0; i < group->consumer_count; i++) {
+        if (group->consumers[i]->frame_fence)
+            glWaitSync(group->consumers[i]->frame_fence, 0, GL_TIMEOUT_IGNORED);
+    }
+}
 
 /* Освобождает OpenGL-ресурсы backend. */
 NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
@@ -258,6 +359,12 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     if (dev->vbo) glDeleteBuffers(1, &dev->vbo);
     if (dev->ebo) glDeleteBuffers(1, &dev->ebo);
     if (dev->vao) glDeleteVertexArrays(1, &dev->vao);
+    if (dev->frame_fence) {
+        glDeleteSync(dev->frame_fence);
+        dev->frame_fence = 0;
+    }
+    /* Адрес устройства больше не участвует в wait-all протоколе группы. */
+    nk_sdl3_group_unregister(dev);
 
     if (dev->hooks.frame_end)
         dev->hooks.frame_end(dev->hooks.userdata);
@@ -269,7 +376,6 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     memset(&dev->cmds, 0, sizeof(dev->cmds));
     memset(&dev->vertices, 0, sizeof(dev->vertices));
     memset(&dev->elements, 0, sizeof(dev->elements));
-    memset(&dev->tex_null, 0, sizeof(dev->tex_null));
     dev->vbo = dev->vao = dev->ebo = 0;
     dev->prog = dev->vert_shdr = dev->frag_shdr = 0;
     dev->attrib_pos = dev->attrib_uv = dev->attrib_col = 0;
@@ -461,17 +567,18 @@ NK_API void nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA,
 
     /*
      * §3.1.1 п.3: consumer-дисциплина по generation, до первого draw.
-     * Скрытые и временно не рендерящие устройства не ждут вовсе (нет
-     * кадра - нет wait) и корректно догоняют при пробуждении; пропущенные
-     * поколения покрываются одним wait на актуальном fence (производитель
-     * один - порядок транзитивен); новые устройства стартуют с seen=0 и
-     * проходят ту же ветку при первом кадре. В stage 0 потребитель равен
-     * производителю (Rule 1 §5.3.3): wait вырожден, оверхед ~0.
+     * Этап 2: состояние публикации общее для всех устройств share group —
+     * wait идёт на fence производителя актуального поколения. Скрытые и
+     * временно не рендерящие устройства не ждут вовсе (нет кадра - нет
+     * wait) и корректно догоняют при пробуждении; пропущенные поколения
+     * покрываются одним wait на актуальном fence (производитель один -
+     * порядок транзитивен); новые устройства стартуют с seen=0 и проходят
+     * ту же ветку при первом кадре.
      */
-    if (dev->atlas_seen_generation != dev->atlas_publish.generation) {
-        if (dev->atlas_publish.fence)
-            glWaitSync(dev->atlas_publish.fence, 0, GL_TIMEOUT_IGNORED);
-        dev->atlas_seen_generation = dev->atlas_publish.generation;
+    if (dev->atlas_seen_generation != dev->group->atlas_publish.generation) {
+        if (dev->group->atlas_publish.fence)
+            glWaitSync(dev->group->atlas_publish.fence, 0, GL_TIMEOUT_IGNORED);
+        dev->atlas_seen_generation = dev->group->atlas_publish.generation;
     }
 
     GLint old_program, old_vao, old_array_buffer;
@@ -531,7 +638,10 @@ NK_API void nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA,
     config.vertex_layout = vertex_layout;
     config.vertex_size = sizeof(struct nk_sdl3_vertex);
     config.vertex_alignment = NK_ALIGNOF(struct nk_sdl3_vertex);
-    config.tex_null = dev->tex_null;
+    /* null-область атласа общая на группу (текстура атласа одна); до
+     * первого stash config остаётся нулевым (memset выше). */
+    if (dev->group->active_font_slot >= 0)
+        config.tex_null = dev->group->fonts[dev->group->active_font_slot].tex_null;
     config.circle_segment_count = 32;
     config.curve_segment_count = 32;
     config.arc_segment_count = 32;
@@ -609,6 +719,15 @@ NK_API void nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA,
     if (dev->hooks.regular_draw_begin)
         dev->hooks.regular_draw_begin(dev->hooks.userdata);
 
+    /* §3.1.1 п.4: consumer fence текущего кадра. Supersession: новый fence
+     * заменяет и удаляет предыдущий (wait других устройств перед
+     * переиспользованием ресурсов идёт на ПОСЛЕДНЕМ fence потребителя -
+     * FIFO покрывает старые кадры). Путь goto cleanup (fail convert) не
+     * ставит fence: действителен fence предыдущего полного кадра. */
+    if (dev->frame_fence) glDeleteSync(dev->frame_fence);
+    dev->frame_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    glFlush();
+
 cleanup:
     glUseProgram((GLuint)old_program);
     glBindVertexArray((GLuint)old_vao);
@@ -664,15 +783,41 @@ static void nk_sdl3_clipboard_copy(nk_handle usr, const char *text, int len) {
     free(str);
 }
 
-/* Создаёт Nuklear context и renderer backend. */
-NK_API struct nk_sdl3_device *nk_sdl3_init(SDL_Window *win) {
-    if (!win) return NULL;
+/* Создаёт share group этапа 2: общее для всех устройств группы состояние
+ * публикации атласа (§3.1.1). Вызывается на контексте будущего владельца
+ * (root); пустая группа GL-вызовов не делает. */
+NK_API struct nk_sdl3_share_group *nk_sdl3_share_group_create(void) {
+    struct nk_sdl3_share_group *group = calloc(1, sizeof(*group));
+    if (!group) return NULL;
+    group->active_font_slot = -1;
+    group->staging_font_slot = -1;
+    return group;
+}
+
+/* Уничтожает share group. Вызывается на контексте владельца после shutdown
+ * всех устройств группы (регистрация снимается в device_destroy). Пустая
+ * группа без GL-ресурсов освобождается без GL-вызовов. */
+NK_API void nk_sdl3_share_group_destroy(struct nk_sdl3_share_group *group) {
+    if (!group) return;
+    nk_sdl3_font_slot_clear(&group->fonts[0]);
+    nk_sdl3_font_slot_clear(&group->fonts[1]);
+    group->active_font_slot = -1;
+    group->staging_font_slot = -1;
+    /* Уничтожение ресурса (§3.1.1 п.2/7): fence текущей публикации живёт
+     * до сюда - дальше ресурса нет. */
+    if (group->atlas_publish.fence) glDeleteSync(group->atlas_publish.fence);
+    free(group->consumers);
+    free(group);
+}
+
+/* Создаёт Nuklear context и renderer backend. Share group обязательна:
+ * устройство регистрируется в ней для протокола публикации атласа. */
+NK_API struct nk_sdl3_device *nk_sdl3_init(SDL_Window *win, struct nk_sdl3_share_group *group) {
+    if (!win || !group) return NULL;
 
     struct nk_sdl3_device *dev = calloc(1, sizeof(*dev));
     if (!dev) return NULL;
     dev->ui_scale = 1.0f;
-    dev->active_font_slot = -1;
-    dev->staging_font_slot = -1;
     dev->win = win;
 
     if (!nk_init_default(&dev->ctx, 0)) goto fail;
@@ -683,9 +828,11 @@ NK_API struct nk_sdl3_device *nk_sdl3_init(SDL_Window *win) {
 
     if (!nk_sdl3_device_create(dev)) goto fail_context;
     if (!SDL_StartTextInput(dev->win)) goto fail_device;
+    if (!nk_sdl3_group_register(group, dev)) goto fail_device;
     return dev;
 
 fail_device:
+    SDL_StopTextInput(dev->win); /* регистрация могла упасть после успешного Start */
     nk_sdl3_device_destroy(dev);
 fail_context:
     nk_free(&dev->ctx);
@@ -704,26 +851,9 @@ NK_API void nk_sdl3_set_ui_scale(struct nk_sdl3_device *dev, float scale) {
 }
 
 /*
- * Уничтожает оба поколения font atlas.
- *
- * Используется только при shutdown backend. Обычный rebuild управляет
- * active/staging slot независимо и не вызывает эту функцию.
- */
-NK_API void nk_sdl3_font_stash_clear(struct nk_sdl3_device *dev) {
-    nk_sdl3_font_slot_clear(&dev->fonts[0]);
-    nk_sdl3_font_slot_clear(&dev->fonts[1]);
-    dev->active_font_slot = -1;
-    dev->staging_font_slot = -1;
-    /* Уничтожение ресурса (§3.1.1 п.2/7): fence текущей публикации живёт
-     * до сюда - дальше ресурса нет. */
-    if (dev->atlas_publish.fence) glDeleteSync(dev->atlas_publish.fence);
-    memset(&dev->atlas_publish, 0, sizeof(dev->atlas_publish));
-    dev->atlas_seen_generation = 0;
-    memset(&dev->tex_null, 0, sizeof(dev->tex_null));
-}
-
-/*
- * Начинает transactional font atlas rebuild.
+ * Начинает transactional font atlas rebuild. Этап 2: атлас живёт в share
+ * group; begin может вызвать любое устройство группы (в platform-слое это
+ * делает root), группа хранит оба поколения.
  *
  * Active atlas остаётся полностью нетронутым. Новый atlas создаётся во
  * втором slot и становится staging generation.
@@ -731,32 +861,31 @@ NK_API void nk_sdl3_font_stash_clear(struct nk_sdl3_device *dev) {
  * Одновременно может существовать только один staging rebuild.
  */
 NK_API bool nk_sdl3_font_stash_begin(struct nk_sdl3_device *dev, struct nk_font_atlas **atlas) {
-    if (!atlas || dev->staging_font_slot >= 0) return false;
+    struct nk_sdl3_share_group *group = dev->group;
+    if (!atlas || !group || group->staging_font_slot >= 0) return false;
 
-    int slot_index = dev->active_font_slot == 0 ? 1 : 0;
-    struct nk_sdl3_font_slot *slot = &dev->fonts[slot_index];
+    int slot_index = group->active_font_slot == 0 ? 1 : 0;
+    struct nk_sdl3_font_slot *slot = &group->fonts[slot_index];
 
     /*
      * Неактивный slot обычно уже пуст после предыдущего commit.
      * Очистка здесь также делает begin устойчивым к ранее прерванной
      * незавершённой staging generation.
      *
-     * §3.1.1 п.4: staging-слот, бывший active поколением <= N-2,
-     * переписывается только после consumer-fence wait'а всех потребителей
-     * того поколения (wait вставляется в stream производителя, GPU-side).
-     * В stage 0 потребитель один - сам производитель (Rule 1 §5.3.3:
-     * тот же контекст всегда видит свои записи), а двухслотовый ping-pong
-     * для публикации N+1 пишет только слот поколения N-1, поэтому условие
-     * переиспользования недостижимо; список consumer-fence появляется
-     * вместе со спутниками (этап 2). slot_generation отслеживается уже
-     * здесь (stash_end).
+     * §3.1.1 п.4 (wait-all): staging-слот, бывший active поколением <= N-2,
+     * переписывается только после glWaitSync fence ТЕКУЩЕГО кадра каждого
+     * потребителя группы (кроме производителя): старые кадры, семплировавшие
+     * слот N-1, покрыты FIFO только последним fence потребителя; условная
+     * выборка по frame_seen == slot_generation[S] оставляла гонку. Fence
+     * сигналятся мгновенно (фактически уже завершены), cost ~0.
      */
+    nk_sdl3_group_wait_consumers(group, dev);
     nk_sdl3_font_slot_clear(slot);
     nk_font_atlas_init_default(&slot->atlas);
     nk_font_atlas_begin(&slot->atlas);
 
     slot->initialized = true;
-    dev->staging_font_slot = slot_index;
+    group->staging_font_slot = slot_index;
     *atlas = &slot->atlas;
     return true;
 }
@@ -768,9 +897,10 @@ NK_API bool nk_sdl3_font_stash_begin(struct nk_sdl3_device *dev, struct nk_font_
  * неизменными.
  */
 NK_API void nk_sdl3_font_stash_abort(struct nk_sdl3_device *dev) {
-    if (dev->staging_font_slot < 0) return;
-    nk_sdl3_font_slot_clear(&dev->fonts[dev->staging_font_slot]);
-    dev->staging_font_slot = -1;
+    struct nk_sdl3_share_group *group = dev->group;
+    if (!group || group->staging_font_slot < 0) return;
+    nk_sdl3_font_slot_clear(&group->fonts[group->staging_font_slot]);
+    group->staging_font_slot = -1;
 }
 
 /*
@@ -781,15 +911,19 @@ NK_API void nk_sdl3_font_stash_abort(struct nk_sdl3_device *dev) {
  *
  * 1. завершается новый Nuklear atlas;
  * 2. staging становится active;
- * 3. renderer получает новый tex_null;
- * 4. Nuklear style переключается на default нового atlas;
- * 5. только затем уничтожается старое поколение.
+ * 3. Nuklear style переключается на default нового atlas (у производителя);
+ * 4. только затем уничтожается старое поколение.
+ *
+ * Потребители группы догоняют новое поколение в nk_sdl3_render (дисциплина
+ * generation); спутники платформенного слоя дополнительно пере-adopt'ят
+ * шрифты root (forma_platform_fonts_rebuild, синхронно в том же кадре).
  */
 NK_API bool nk_sdl3_font_stash_end(struct nk_sdl3_device *dev) {
-    if (dev->staging_font_slot < 0) return false;
+    struct nk_sdl3_share_group *group = dev->group;
+    if (!group || group->staging_font_slot < 0) return false;
 
-    int new_index = dev->staging_font_slot;
-    struct nk_sdl3_font_slot *new_slot = &dev->fonts[new_index];
+    int new_index = group->staging_font_slot;
+    struct nk_sdl3_font_slot *new_slot = &group->fonts[new_index];
     const void *image;
     int width, height;
 
@@ -820,36 +954,37 @@ NK_API bool nk_sdl3_font_stash_end(struct nk_sdl3_device *dev) {
     {
         GLsync sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         glFlush();
-        if (dev->atlas_publish.fence) glDeleteSync(dev->atlas_publish.fence);
-        dev->atlas_publish.active_id = new_slot->texture;
-        dev->atlas_publish.staging_id = 0;
-        dev->atlas_publish.generation += 1;
-        dev->atlas_publish.fence = sync;
-        dev->slot_generation[new_index] = dev->atlas_publish.generation;
+        if (group->atlas_publish.fence) glDeleteSync(group->atlas_publish.fence);
+        group->atlas_publish.active_id = new_slot->texture;
+        group->atlas_publish.staging_id = 0;
+        group->atlas_publish.generation += 1;
+        group->atlas_publish.fence = sync;
+        group->slot_generation[new_index] = group->atlas_publish.generation;
     }
 
-    int old_index = dev->active_font_slot;
-    dev->active_font_slot = new_index;
-    dev->staging_font_slot = -1;
-    dev->tex_null = new_slot->tex_null;
+    int old_index = group->active_font_slot;
+    group->active_font_slot = new_index;
+    group->staging_font_slot = -1;
 
     if (new_slot->atlas.default_font) nk_style_set_font(&dev->ctx, &new_slot->atlas.default_font->handle);
 
     /*
      * Старое поколение уничтожается только после полного переключения
-     * renderer и Nuklear context на новое.
+     * renderer и Nuklear context на новое (wait-all уже был в begin;
+     * между begin и end никто не рендерил, однопоточный UI).
      */
-    if (old_index >= 0 && old_index != new_index) nk_sdl3_font_slot_clear(&dev->fonts[old_index]);
+    if (old_index >= 0 && old_index != new_index) nk_sdl3_font_slot_clear(&group->fonts[old_index]);
     return true;
 }
 
 NK_API bool nk_sdl3_font_atlas_size(struct nk_sdl3_device *dev, int *width, int *height) {
+    struct nk_sdl3_share_group *group = dev->group;
     if (!width || !height) return false;
     *width = 0;
     *height = 0;
-    if (dev->active_font_slot < 0) return true;
-    *width = dev->fonts[dev->active_font_slot].atlas_width;
-    *height = dev->fonts[dev->active_font_slot].atlas_height;
+    if (!group || group->active_font_slot < 0) return true;
+    *width = group->fonts[group->active_font_slot].atlas_width;
+    *height = group->fonts[group->active_font_slot].atlas_height;
     return true;
 }
 
@@ -1142,8 +1277,9 @@ NK_API int nk_sdl3_handle_event(struct nk_sdl3_device *dev, SDL_Event *evt) {
 NK_API void nk_sdl3_shutdown(struct nk_sdl3_device *dev) {
     if (!dev || !dev->win) return;
     SDL_StopTextInput(dev->win);
-    nk_sdl3_font_stash_clear(dev);
     nk_free(&dev->ctx);
+    /* Снятие регистрации из share group внутри device_destroy; атласные
+     * слоты группы живут до nk_sdl3_share_group_destroy. */
     nk_sdl3_device_destroy(dev);
     free(dev);
 }

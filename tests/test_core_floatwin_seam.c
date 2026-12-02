@@ -1,0 +1,177 @@
+/* Этап 2 (FloatWin): шов ядра - владение root→спутники, guards, общие
+ * ресурсы группы, каскад.
+ * Проверяется: отказ создания без owner, с владельцем-спутником, при NULL
+ * config; связность интрузивного списка владения; share group через
+ * platform-окна ядра; рендер root и спутников тем же публичным путём;
+ * шрифт root на спутнике (window- и widget-уровень) и свип ссылок при
+ * forma_font_destroy; image root в спутнике и image спутника в root
+ * (adopt в кадре потребителя) и свип ссылок при destroy в обоих
+ * направлениях; прямое уничтожение спутника обновляет список владельца;
+ * hide/show спутника; каскадное уничтожение root удаляет все нативные
+ * окна и останавливает runtime; повторный runtime после shutdown. */
+#include <SDL3/SDL.h>
+#include <stdio.h>
+
+#include <forma/forma.h>
+
+#include "core/forma_internal.h"
+#include "core/window/forma_window_internal.h"
+#include "core/widgets/forma_widget_internal.h"
+
+#define CHECK(cond) do { if (!(cond)) return __LINE__; } while (0)
+
+static FormaWidget *text_panel(FormaWindow *window, FormaWidget **out_button) {
+	FormaWidget *box = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
+	if (!box || !forma_window_set_root(window, box)) return NULL;
+	FormaWidget *btn = forma_button_create(window, forma_button_config(
+		.text = "S", .width = forma_size_fixed(80.0f), .height = forma_size_fixed(24.0f)));
+	if (!btn || !forma_widget_add(box, btn)) return NULL;
+	if (out_button) *out_button = btn;
+	return box;
+}
+
+int main(void) {
+	/* --- 1: guard без runtime ---------------------------------------------- */
+	CHECK(forma_window_create_satellite(NULL,
+		forma_window_config(.width = 100, .height = 80, .title = "g")) == NULL);
+
+	/* --- 2: root + 2 спутника; guards; владение ---------------------------- */
+	FormaWindow *root = forma_window_create(
+		forma_window_config(.width = 320, .height = 240, .title = "seam-root"));
+	CHECK(root != NULL);
+	FormaWindow *sat1 = forma_window_create_satellite(root,
+		forma_window_config(.width = 160, .height = 120, .title = "seam-a"));
+	CHECK(sat1 != NULL);
+	FormaWindow *sat2 = forma_window_create_satellite(root,
+		forma_window_config(.width = 160, .height = 120, .title = "seam-b"));
+	CHECK(sat2 != NULL);
+	CHECK(forma_window_create_satellite(root, NULL) == NULL);
+	CHECK(forma_window_create_satellite(sat1,
+		forma_window_config(.width = 100, .height = 80, .title = "g")) == NULL);
+
+	CHECK(root->floatwin_owner == NULL);
+	CHECK(root->floatwins_head == sat1);
+	CHECK(root->floatwins_tail == sat2);
+	CHECK(sat1->floatwin_owner == root && sat1->floatwin_next == sat2);
+	CHECK(sat2->floatwin_owner == root && sat2->floatwin_next == NULL);
+	CHECK(forma_window_is_open(root) && forma_window_is_open(sat1) &&
+	      forma_window_is_open(sat2));
+	CHECK(forma_platform_same_share_group(root->platform, sat1->platform));
+	CHECK(forma_platform_same_share_group(sat1->platform, sat2->platform));
+
+	/* --- 3: деревья и рендер тем же публичным путём ------------------------ */
+	FormaWidget *root_box = text_panel(root, NULL);
+	FormaWidget *sat1_btn = NULL;
+	FormaWidget *sat1_box = text_panel(sat1, &sat1_btn);
+	FormaWidget *sat2_box = text_panel(sat2, NULL);
+	CHECK(root_box != NULL && sat1_box != NULL && sat2_box != NULL);
+	for (int f = 0; f < 3; f++) {
+		forma_window_render(root);
+		forma_window_render(sat1);
+		forma_window_render(sat2);
+	}
+
+	/* --- 4: шрифт root на спутнике (window- и widget-уровень) -------------- */
+	FormaFont *font = forma_font_load(root, "fonts/text.ttf", 13.0f);
+	CHECK(font != NULL);
+	CHECK(forma_window_set_font(root, font));
+	CHECK(forma_window_set_font(sat1, font));
+	CHECK(forma_window_set_font(sat2, font));
+	CHECK(forma_widget_set_font(sat1_btn, font));
+	forma_window_render(root);
+	forma_window_render(sat1);
+	forma_window_render(sat2);
+
+	/* --- 5: destroy шрифта root: ссылки спутников сняты --------------------- */
+	CHECK(forma_font_destroy(font));
+	CHECK(root->font == NULL && sat1->font == NULL && sat2->font == NULL);
+	CHECK(sat1_btn->font == NULL);
+	forma_window_render(root);
+	forma_window_render(sat1);
+	forma_window_render(sat2);
+
+	/* --- 6: image root в спутнике; image спутника в root -------------------- */
+	FormaImage *root_img = forma_image_load(root, "demos/assets/studio_image.png");
+	CHECK(root_img != NULL);
+	FormaImage *sat_img = forma_image_load(sat2, "demos/assets/studio_image.png");
+	CHECK(sat_img != NULL);
+	FormaWidget *sat1_imgw = forma_image_create(sat1,
+		forma_image_config(.source = root_img));
+	CHECK(sat1_imgw != NULL);
+	CHECK(forma_widget_add(sat1_box, sat1_imgw));
+	FormaWidget *root_imgw = forma_image_create(root,
+		forma_image_config(.source = sat_img));
+	CHECK(root_imgw != NULL);
+	CHECK(forma_widget_add(root_box, root_imgw));
+	for (int f = 0; f < 2; f++) {
+		forma_window_render(root);
+		forma_window_render(sat1);
+		forma_window_render(sat2);
+	}
+
+	/* --- 7: destroy image обоих направлений: свип группы ------------------- */
+	CHECK(forma_image_destroy(root_img));   /* owner root, ссылка в спутнике */
+	forma_window_render(sat1);
+	forma_window_render(root);
+	CHECK(forma_image_destroy(sat_img));    /* owner спутник, ссылка в root */
+	forma_window_render(root);
+	forma_window_render(sat2);
+
+	/* --- 8: прямое уничтожение спутника; список владельца ------------------ */
+	{
+		int count = 0;
+		SDL_Window **wins = SDL_GetWindows(&count);
+		CHECK(wins && count == 3);
+	}
+	forma_window_destroy(sat2);
+	{
+		int count = 0;
+		SDL_Window **wins = SDL_GetWindows(&count);
+		CHECK(wins && count == 2);
+	}
+	CHECK(root->floatwins_head == sat1 && root->floatwins_tail == sat1);
+	CHECK(sat1->floatwin_next == NULL);
+	forma_window_render(root);
+	forma_window_render(sat1);
+
+	/* --- 9: hide/show спутника ---------------------------------------------- */
+	forma_window_hide(sat1);
+	CHECK(forma_window_is_hidden(sat1));
+	forma_window_render(sat1);
+	forma_window_render(root);
+	forma_window_show(sat1);
+	CHECK(!forma_window_is_hidden(sat1));
+	forma_window_render(sat1);
+
+	/* --- 10: каскад root удаляет все нативные окна, останавливает runtime -- */
+	forma_window_destroy(root);
+	{
+		int count = 0;
+		(void)SDL_GetWindows(&count);   /* при нуле окон SDL возвращает NULL */
+		CHECK(count == 0);
+	}
+	CHECK(!forma_runtime_is_active());
+
+	/* --- 11: повторный runtime после shutdown ------------------------------- */
+	FormaWindow *root2 = forma_window_create(
+		forma_window_config(.width = 320, .height = 240, .title = "seam-root2"));
+	CHECK(root2 != NULL);
+	FormaWindow *sat3 = forma_window_create_satellite(root2,
+		forma_window_config(.width = 160, .height = 120, .title = "seam-c"));
+	CHECK(sat3 != NULL);
+	CHECK(text_panel(root2, NULL) != NULL);
+	CHECK(text_panel(sat3, NULL) != NULL);
+	forma_window_render(root2);
+	forma_window_render(sat3);
+	forma_window_destroy(root2);
+	{
+		int count = 0;
+		(void)SDL_GetWindows(&count);
+		CHECK(count == 0);
+	}
+
+	printf("test_core_floatwin_seam: PASS\n");
+	return 0;
+}

@@ -67,6 +67,36 @@ void forma_platform_window_destroy(
 );
 
 /*
+ * Этап 2: создаёт спутниковое окно owner - нативную плавающую поверхность
+ * (POPUP_MENU, без нативного титлбара), скрытую при создании; GL-контекст
+ * вступает в share group контекста owner, шрифты adopt'ятся из owner.
+ * Откатывает всё созданное при частичной инициализации.
+ */
+FormaPlatformWindow *forma_platform_window_create_satellite(
+	FormaPlatformWindow *owner,
+	const FormaWindowConfig *config
+);
+
+/*
+ * Test seam (этап 2): подмена результата инициализации GL-устройства
+ * спутника. Если установлен и возвращает true, forma_platform_window_create_satellite
+ * имитирует отказ nk_sdl3_init на самой глубокой точке частичной
+ * инициализации (окно и контекст созданы, реестр заполнен) и выполняет
+ * полный rollback. Production-код шов не задаёт.
+ */
+extern bool (*forma_platform_satellite_init_fail_hook)(void);
+
+/*
+ * Этап 2: окна в одной share group атласа (само окно; либо спутник и его
+ * root). Обязательное условие использования window-owned ресурса (image,
+ * font) чужого окна.
+ */
+bool forma_platform_same_share_group(
+	const FormaPlatformWindow *a,
+	const FormaPlatformWindow *b
+);
+
+/*
  * Транзакционно перестраивает полный набор platform fonts Window.
  *
  * При успехе fonts получает handles нового поколения в том же порядке,
@@ -91,6 +121,14 @@ bool forma_platform_font_atlas_size(
 	int *width,
 	int *height
 );
+
+/*
+ * Проверка отсутствия неотработанных GL-ошибок на контексте окна
+ * (drain glGetError до GL_NO_ERROR). Контекст окна делается текущим.
+ * Возвращает false при ошибке контекста или наличии GL-ошибок.
+ */
+bool forma_platform_gl_error_check(FormaPlatformWindow *window);
+
 
 /*
  * Устанавливает font для последующих Nuklear операций.
@@ -201,6 +239,16 @@ int forma_platform_image_height(
  */
 const struct nk_image *forma_platform_image_nuklear(
 	const FormaPlatformImage *image
+);
+
+/*
+ * Этап 2: adoption shared image окном, отличным от окна-владельца - wait
+ * publish-fence в текущем контексте (в share group) до первого семпла.
+ * Идемпотентно по указателю image.
+ */
+bool forma_platform_image_adopt(
+	FormaPlatformWindow *window,
+	FormaPlatformImage *image
 );
 
 bool forma_platform_window_size(

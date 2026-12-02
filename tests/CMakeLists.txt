@@ -146,6 +146,7 @@ set(FORMA_TESTS_WHITEBOX
     test_box_cross_positions
     test_box_fill_solver
     test_box_scroll_padding
+    test_core_floatwin_seam
     test_diag_integration
     test_diag_journal
     test_diag_phase2
@@ -194,6 +195,7 @@ set(FORMA_TESTS_WHITEBOX
     test_overlay_bookkeeping
     test_padding_spacing
     test_platform_event_router
+    test_platform_floatwin
     test_platform_system
     test_popup
     test_popup_focus
@@ -471,6 +473,16 @@ target_link_libraries(bench_b3 PRIVATE forma_test_instrumented_oom)
 forma_target_flags(bench_b3)
 forma_link_sanitizers(bench_b3)
 forma_copy_runtime_dlls(bench_b3)
+
+# --- Этап 2 (FloatWin): стоимость спутников. Ручной запуск из корня в
+# Release; в CTest не регистрируется (времена зависят от машины). RSS -
+# GetProcessMemoryInfo (psapi на Windows) / getrusage.
+add_executable(bench_floatwin bench_floatwin.c)
+target_link_libraries(bench_floatwin PRIVATE forma_test_instrumented
+    $<$<PLATFORM_ID:Windows>:psapi>)
+forma_target_flags(bench_floatwin)
+forma_link_sanitizers(bench_floatwin)
+forma_copy_runtime_dlls(bench_floatwin)
 
 # --- FONT-04: замер стоимости покрытия Unicode-диапазонов. Ручной запуск
 # из корня репозитория, в CTest не регистрируется: времена зависят от машины.

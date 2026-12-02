@@ -863,7 +863,8 @@ float forma_widget_get_radius(const FormaWidget *widget) {
 bool forma_widget_set_font(FormaWidget *widget, FormaFont *font) {
 	FORMA_THREAD_REJECT(false);
 	if (!widget || !widget->window || widget->window->destroy_pending) return false;
-	if (font && font->window != widget->window) return false;
+	if (font && font->window != widget->window &&
+	    !forma_window_font_cross_group_allowed(widget->window, font)) return false;
 
 	widget->font = font;
 	/* Size-override привязан к базовому шрифту: смена font сбрасывает его —

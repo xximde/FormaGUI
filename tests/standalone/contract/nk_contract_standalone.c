@@ -163,7 +163,9 @@ int main(int argc, char **argv) {
 
     SDL_GLContext gl_ctx = NULL;
     SDL_Window *win = make_window(&gl_ctx);
-    struct nk_sdl3_device *dev = nk_sdl3_init(win);
+    struct nk_sdl3_share_group *group = nk_sdl3_share_group_create();
+    CK(group != NULL);
+    struct nk_sdl3_device *dev = nk_sdl3_init(win, group);
     CK(dev != NULL);
     struct nk_context *ctx = nk_sdl3_context(dev);
     CK(ctx != NULL);
@@ -251,7 +253,7 @@ int main(int argc, char **argv) {
     CK(g_state.destroy_begin_calls == 1);
     CK(g_state.userdata_seen == &g_state);
 
-    dev = nk_sdl3_init(win);
+    dev = nk_sdl3_init(win, group);
     CK(dev != NULL);
     ctx = nk_sdl3_context(dev);
     CK(ctx != NULL);
@@ -268,6 +270,7 @@ int main(int argc, char **argv) {
     printf("ok T6 re-init clears hooks\n");
 
     nk_sdl3_shutdown(dev);
+    nk_sdl3_share_group_destroy(group);
     SDL_GL_DestroyContext(gl_ctx);
     SDL_DestroyWindow(win);
     SDL_Quit();

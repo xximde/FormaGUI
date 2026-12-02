@@ -94,7 +94,9 @@ static void render_widgets(struct nk_sdl3_device *dev, struct nk_context *ctx, S
 static void test_lifecycle(const char *font_path, int round) {
     SDL_GLContext gl_ctx = NULL;
     SDL_Window *win = make_window("standalone-backend", 320, 240, &gl_ctx);
-    struct nk_sdl3_device *dev = nk_sdl3_init(win);
+    struct nk_sdl3_share_group *group = nk_sdl3_share_group_create();
+    CK(group != NULL);
+    struct nk_sdl3_device *dev = nk_sdl3_init(win, group);
     CK(dev != NULL);
     struct nk_context *ctx = nk_sdl3_context(dev);
     CK(ctx != NULL);
@@ -177,6 +179,7 @@ static void test_lifecycle(const char *font_path, int round) {
        viewport_resized[3] == viewport_before[3]);
 
     nk_sdl3_shutdown(dev);
+    nk_sdl3_share_group_destroy(group);
     SDL_GL_DestroyContext(gl_ctx);
     SDL_DestroyWindow(win);
     printf("ok backend lifecycle round %d\n", round);

@@ -18,6 +18,7 @@
 typedef struct {
     SDL_Window *window;
     struct nk_sdl3_device *nksdl;
+    struct nk_sdl3_share_group *group;
     struct nk_context *ctx;
     struct nk_font *font;
     const char *out;
@@ -48,7 +49,12 @@ static bool raw_setup(RawEnv *env, SDL_Window *window, const VqlabArgs *args,
         fprintf(stderr, "gladLoadGL failed\n");
         return false;
     }
-    env->nksdl = nk_sdl3_init(window);
+    env->group = nk_sdl3_share_group_create();
+    if (!env->group) {
+        fprintf(stderr, "share group create failed\n");
+        return false;
+    }
+    env->nksdl = nk_sdl3_init(window, env->group);
     if (!env->nksdl) {
         fprintf(stderr, "nk_sdl3_init failed\n");
         return false;
@@ -463,5 +469,6 @@ bool vqlab_scene_raw(const char *scene, void *sdl_window, const VqlabArgs *args,
         SDL_GL_SwapWindow(sdl_window);
     }
     nk_sdl3_shutdown(env.nksdl);
+    nk_sdl3_share_group_destroy(env.group);
     return ok;
 }

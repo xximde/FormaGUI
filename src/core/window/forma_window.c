@@ -56,11 +56,53 @@ static void forma_window_tasks_drop(FormaWindow *window) {
 	window->task_tail = NULL;
 }
 
+static void forma_window_cleanup(FormaWindow *window);
+
+/* Этап 2: снятие спутника из интрузивного списка владения root. */
+static void forma_window_floatwin_unlink(FormaWindow *window) {
+	FormaWindow *owner = window->floatwin_owner;
+	if (!owner) return;
+	FormaWindow **link = &owner->floatwins_head;
+	FormaWindow *prev = NULL;
+	while (*link && *link != window) {
+		prev = *link;
+		link = &(*link)->floatwin_next;
+	}
+	if (*link) {
+		*link = window->floatwin_next;
+		if (owner->floatwins_tail == window) owner->floatwins_tail = prev;
+	}
+	window->floatwin_owner = NULL;
+	window->floatwin_next = NULL;
+}
+
+/*
+ * Этап 2: root каскадит спутников ДО собственного teardown (иначе platform
+ * destroy root уничтожил бы share group при живых устройствах спутников).
+ * Ссылки next/owner снимаются заранее - cleanup спутника не мутирует
+ * уничтожаемый список.
+ */
+static void forma_window_floatwins_cascade(FormaWindow *window) {
+	FormaWindow *sat = window->floatwins_head;
+	window->floatwins_head = NULL;
+	window->floatwins_tail = NULL;
+	while (sat) {
+		FormaWindow *next = sat->floatwin_next;
+		sat->floatwin_next = NULL;
+		sat->floatwin_owner = NULL;
+		forma_window_cleanup(sat);
+		sat = next;
+	}
+}
+
 static void forma_window_cleanup(FormaWindow *window) {
 	if (!window) return;
+	bool satellite = window->floatwin_owner != NULL;
 	/* Порядок: сначала destroyed-метки диалогов (SDL callback перестаёт
 	 * постить), затем drop очереди - поставленная доставка снимается, а
 	 * pending-ref'ы уже отпущены forma_dialog_window_cleanup. */
+	if (satellite) forma_window_floatwin_unlink(window);
+	else forma_window_floatwins_cascade(window);
 	forma_dialog_window_cleanup(window);
 	if (window->task_lock) {
 		forma_platform_lock_acquire(window->task_lock);
@@ -93,11 +135,13 @@ static void forma_window_cleanup(FormaWindow *window) {
 	free(window->event_core.dirty_widgets);
 	forma_event_window_clear(window);
 	forma_focus_cleanup(&window->focus);
-	/* Хранилище measure-кэша привязано к окну (ключи без nk-контекста):
-	 * teardown обязан освободить его, иначе память живёт дольше runtime. */
-	forma_widget_measure_cache_reset();
+	/* Этап 2: хранилище measure-кэша глобально - сбрасывает teardown root
+	 * (спутники каскадом раньше него); forma_runtime_stop также один. */
+	if (!satellite) {
+		forma_widget_measure_cache_reset();
+	}
 	if (window->platform) forma_platform_window_destroy(window->platform);
-	forma_runtime_stop();
+	if (!satellite) forma_runtime_stop();
 	free(window);
 }
 
@@ -172,6 +216,47 @@ fail:
 	 * journal — после него запись уже не принимается. */
 	forma_diag_record(0, 0, FORMA_DIAG_KIND_SECONDARY, FORMA_DIAG_CAT_LIFECYCLE,
 		FORMA_DIAG_REASON_WINDOW_CLEANUP_SECONDARY, 0, 0);
+	forma_window_cleanup(window);
+	return NULL;
+}
+
+/*
+ * Этап 2 (FloatWin): создание спутникового окна - внутренняя точка (тесты
+ * белого ящика; публичный декларативный API - этап 3). Owner - живое root-
+ * окно активного runtime (у owner нет floatwin_owner); UI-поток. Спутник
+ * получает собственные tree/overlay/event_core/focus/task-очередь,
+ * platform-окно в share group root и шрифты root (adopt). Рендер, ввод,
+ * destroy - те же публичные пути, что у root.
+ */
+FormaWindow *forma_window_create_satellite(FormaWindow *owner, const FormaWindowConfig *config) {
+	FORMA_THREAD_REJECT(NULL);
+	if (!owner || !config || owner->floatwin_owner) return NULL;
+	if (!forma_window_config_valid(config)) return NULL;
+	if (!forma_runtime_is_active() || owner->destroy_pending) return NULL;
+
+	FormaWindow *window = calloc(1, sizeof(*window));
+	if (!window) return NULL;
+	window->floatwin_owner = owner;
+	window->task_lock = forma_platform_lock_create();
+	if (!window->task_lock) {
+		free(window);
+		return NULL;
+	}
+	forma_overlay_init(&window->overlays);
+	forma_event_core_init(&window->event_core);
+	forma_focus_init(&window->focus);
+	if (!forma_tree_init(&window->tree)) goto fail;
+	window->root_color = forma_color_is_set(config->root_color) ? config->root_color : FORMA_WINDOW_DEFAULT_BACKGROUND;
+	window->platform = forma_platform_window_create_satellite(owner->platform, config);
+	if (!window->platform) goto fail;
+	/* Владение root (список списку задним числом не восстановить при
+	 * параллельных созданиях - однопоточный UI, порядок очереди устойчив). */
+	if (owner->floatwins_tail) owner->floatwins_tail->floatwin_next = window;
+	else owner->floatwins_head = window;
+	owner->floatwins_tail = window;
+	window->open = true;
+	return window;
+fail:
 	forma_window_cleanup(window);
 	return NULL;
 }
@@ -618,10 +703,17 @@ bool forma_window_set_root(FormaWindow *window, FormaWidget *root) {
 	return true;
 }
 
+bool forma_window_font_cross_group_allowed(const FormaWindow *window, const FormaFont *font) {
+	return window && window->platform && font && font->window &&
+		font->window->platform &&
+		forma_platform_same_share_group(window->platform, font->window->platform);
+}
+
 bool forma_window_set_font(FormaWindow *window, FormaFont *font) {
 	FORMA_THREAD_REJECT(false);
 	if (!window || window->destroy_pending) return false;
-	if (font && font->window != window) return false;
+	if (font && font->window != window &&
+	    !forma_window_font_cross_group_allowed(window, font)) return false;
 	window->font = font;
 	forma_widget_measure_cache_invalidate();
 	return true;

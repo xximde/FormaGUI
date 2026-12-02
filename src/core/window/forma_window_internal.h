@@ -6,6 +6,7 @@
 
 #include <forma/forma_types.h>
 #include <forma/forma_tooltip.h>
+#include <forma/forma_window.h>
 
 #include "core/overlay/forma_overlay_internal.h"
 #include "core/events/forma_event_internal.h"
@@ -134,6 +135,17 @@ struct FormaWindow {
 	 * задачи не выполнятся, tray освобождается принудительно. */
 	FormaTray *trays_head;
 	FormaTray *trays_tail;
+
+	/*
+	 * Этап 2 (FloatWin): спутниковые окна. У root - голова/хвост
+	 * интрузивного списка владения; у спутника - floatwin_owner и ссылка
+	 * следующего. Порядок списка фиксирует порядок каскадного уничтожения
+	 * (раньше platform destroy root) и синхронного скрытия/уничтожения.
+	 */
+	FormaWindow *floatwins_head;
+	FormaWindow *floatwins_tail;
+	FormaWindow *floatwin_owner;
+	FormaWindow *floatwin_next;
 
 	FormaColor root_color;
 
@@ -310,5 +322,18 @@ void forma_window_fonts_metrics_changed(FormaWindow *window);
  * отмене (tasks_drop, остаток flush с destroy_pending). */
 bool forma_window_post_with_dtor(FormaWindow *window, FormaWindowTaskFn task,
 	void (*dtor)(void *userdata), void *userdata);
+
+/* Этап 2 (FloatWin): создание спутникового окна owner (внутренняя точка -
+ * тесты белого ящика; публичный декларативный API - этап 3). Owner - живое
+ * root-окно активного runtime; UI-поток. Спутник наследует шрифты root
+ * (adopt) и вступает в его share group; владение фиксируется в списке
+ * floatwins root и каскадом уничтожается с ним. */
+FormaWindow *forma_window_create_satellite(FormaWindow *owner, const FormaWindowConfig *config);
+
+/* Этап 2 (FloatWin): ресурс шрифта чужого окна разрешён, если окна в одной
+ * share group атласа (спутник и его root; критерий совпадает с image-путём).
+ * Спутник не владеет шрифтами (rebuild на нём невозможен) - потребляет
+ * шрифты root; destroy шрифта свипает ссылки по спутникам владельца. */
+bool forma_window_font_cross_group_allowed(const FormaWindow *window, const FormaFont *font);
 
 #endif

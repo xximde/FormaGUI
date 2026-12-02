@@ -100,7 +100,17 @@ static bool forma_image_region_valid(FormaImageRegion region) {
 	return region.x + region.width <= 1.0f && region.y + region.height <= 1.0f;
 }
 
-static bool forma_image_source_valid(const FormaWidget *widget, const FormaImage *source) { return !source || source->window == widget->window; }
+/* Этап 2: source окна root разрешён виджетам спутника той же share group
+ * (и наоборот) - draw в чужом окне выполняет forma_platform_image_adopt. */
+static bool forma_image_cross_window_allowed(const FormaWindow *draw_window, const FormaWindow *source_window) {
+	return draw_window && source_window &&
+		forma_platform_same_share_group(draw_window->platform, source_window->platform);
+}
+
+static bool forma_image_source_valid(const FormaWidget *widget, const FormaImage *source) {
+	return !source || source->window == widget->window ||
+		forma_image_cross_window_allowed(widget->window, source->window);
+}
 
 static float forma_image_horizontal_factor(FormaImageHorizontalAlign alignment) {
 	switch (alignment) {
@@ -149,15 +159,27 @@ FormaImage *forma_image_load(FormaWindow *window, const char *path) {
 int forma_image_get_width(const FormaImage *image) { FORMA_THREAD_REJECT(0); return image ? image->width : 0; }
 int forma_image_get_height(const FormaImage *image) { FORMA_THREAD_REJECT(0); return image ? image->height : 0; }
 
+/* Этап 2 (FloatWin): image создан в любом окне группы (root либо спутник),
+ * ссылки - в любом другом; свип source по всем окнам группы (root и его
+ * спутники). Запускается из forma_image_destroy на живом runtime. */
+static void forma_image_group_sweep_source(FormaWindow *window, const FormaImage *image) {
+	FormaWindow *root = window->floatwin_owner ? window->floatwin_owner : window;
+	FormaWindow *w = root;
+	while (w) {
+		for (FormaWidget *widget = w->widgets_head; widget; widget = widget->owner_next) {
+			FormaImageWidget *image_widget = forma_image_from_widget(widget);
+			if (image_widget && image_widget->source == image) image_widget->source = NULL;
+		}
+		w = (w == root) ? root->floatwins_head : w->floatwin_next;
+	}
+}
+
 bool forma_image_destroy(FormaImage *image) {
 	FORMA_THREAD_REJECT(false);
 	if (!image || !image->window) return false;
 	FormaWindow *window = image->window;
 	if (!window->platform || window->destroy_pending || window->render_depth) return false;
-	for (FormaWidget *widget = window->widgets_head; widget; widget = widget->owner_next) {
-		FormaImageWidget *image_widget = forma_image_from_widget(widget);
-		if (image_widget && image_widget->source == image) image_widget->source = NULL;
-	}
+	forma_image_group_sweep_source(window, image);
 	forma_image_unregister(image);
 	if (image->platform) forma_platform_image_destroy(window->platform, image->platform);
 	free(image);
@@ -166,6 +188,22 @@ bool forma_image_destroy(FormaImage *image) {
 
 void forma_image_destroy_all(FormaWindow *window) {
 	if (!window) return;
+
+	/* Этап 2 (FloatWin): виджеты чужих окон группы могут ссылаться на image
+	 * этого окна (встречное направление). Ссылки группы снимаются до
+	 * освобождения - свипа виджетов собственного окна недостаточно. */
+	{
+		FormaWindow *root = window->floatwin_owner ? window->floatwin_owner : window;
+		FormaWindow *w = root;
+		while (w) {
+			for (FormaWidget *widget = w->widgets_head; widget; widget = widget->owner_next) {
+				FormaImageWidget *image_widget = forma_image_from_widget(widget);
+				if (image_widget && image_widget->source &&
+					image_widget->source->window == window) image_widget->source = NULL;
+			}
+			w = (w == root) ? root->floatwins_head : w->floatwin_next;
+		}
+	}
 
 	FormaImage *image = window->images_head;
 	while (image) {
@@ -301,6 +339,15 @@ static bool forma_image_nuklear_subimage(const FormaImage *source, const struct 
 static void forma_image_draw(const FormaImageWidget *image_widget, struct nk_context *nk, struct nk_rect bounds) {
 	if (!image_widget->source || !image_widget->source->platform || bounds.w <= 0.0f || bounds.h <= 0.0f) return;
 
+	/* Этап 2: draw в окне, отличном от окна-владельца shared image, требует
+	 * adoption (wait publish-fence в контексте текущего окна). Принадлежность
+	 * одной share group гарантирована валидацией source (set/create).
+	 * Идемпотентно: повторный draw того же image в том же окне - no-op;
+	 * отказ adoption (OOM записи) пропускает draw кадра. */
+	if (image_widget->source->window != image_widget->widget.window &&
+		!forma_platform_image_adopt(image_widget->widget.window->platform, image_widget->source->platform))
+		return;
+
 	const struct nk_image *image = forma_platform_image_nuklear(image_widget->source->platform);
 	if (!image) return;
 
@@ -362,7 +409,8 @@ FormaWidget *forma_image_create(FormaWindow *window, const FormaImageConfig *con
 			FORMA_DIAG_REASON_INVALID_ARG, 0, (uint32_t)FORMA_DIAG_CAUSE_INVALID_ARGS);
 		return NULL;
 	}
-	if (initial.source && initial.source->window != window) return NULL;
+	if (initial.source && initial.source->window != window &&
+		!forma_image_cross_window_allowed(window, initial.source->window)) return NULL;
 
 	FormaConstraints constraints = {
 		.min_width = initial.min_width,
