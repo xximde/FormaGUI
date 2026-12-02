@@ -115,11 +115,16 @@ struct FormaPlatformImage {
 	struct nk_image image;
 	int width;
 	int height;
+	/* §3.1.1: заголовок публикации. Upload immutable, re-publish нет -
+	 * fence живёт до уничтожения ресурса (п.2/5/6 §3.1.1). */
+	GLsync publish_fence;
+	uint64_t publish_generation;
 };
 
 struct FormaPlatformWindow {
 	SDL_Window *handle;
 	SDL_GLContext context;
+	struct nk_sdl3_device *nksdl;
 	struct nk_context *nk;
 
 	float ui_scale;
@@ -484,7 +489,9 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 
 	if (!gladLoadGL((GLADloadfunc)SDL_GL_GetProcAddress)) goto fail;
 
-	window->nk = nk_sdl3_init(window->handle);
+	window->nksdl = nk_sdl3_init(window->handle);
+	if (!window->nksdl) goto fail;
+	window->nk = nk_sdl3_context(window->nksdl);
 	if (!window->nk) goto fail;
 
 	/* P0 §3: расширение бэкенда — мост эффектов устанавливается как хуки;
@@ -494,14 +501,14 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	hooks.regular_draw_begin = forma_nuklear_effect_bridge_before_regular;
 	hooks.frame_end = forma_nuklear_effect_bridge_clear;
 	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;
-	nk_sdl3_set_hooks(&hooks);
+	nk_sdl3_set_hooks(window->nksdl, &hooks);
 
-	nk_sdl3_set_ui_scale(window->ui_scale);
+	nk_sdl3_set_ui_scale(window->nksdl, window->ui_scale);
 
 	forma_platform_apply_defaults(window->nk);
 
 	struct nk_font_atlas *atlas = NULL;
-	if (!nk_sdl3_font_stash_begin(&atlas)) goto fail;
+	if (!nk_sdl3_font_stash_begin(window->nksdl, &atlas)) goto fail;
 
 	window->font_raster_scale = forma_platform_font_raster_scale(window->handle);
 	struct nk_font_config default_config = nk_font_config(13.0f * window->font_raster_scale);
@@ -514,11 +521,11 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	}
 	window->default_font = nk_font_atlas_add_default(atlas, 13.0f * window->font_raster_scale, &default_config);
 	if (!window->default_font) {
-		nk_sdl3_font_stash_abort();
+		nk_sdl3_font_stash_abort(window->nksdl);
 		goto fail;
 	}
 
-	if (!nk_sdl3_font_stash_end()) {
+	if (!nk_sdl3_font_stash_end(window->nksdl)) {
 		window->default_font = NULL;
 		goto fail;
 	}
@@ -535,7 +542,11 @@ fail:
 		SDL_SetWindowHitTest(window->handle, NULL, NULL);
 	}
 
-	if (window->nk && forma_platform_make_context_current(window)) nk_sdl3_shutdown();
+	if (window->nksdl && forma_platform_make_context_current(window)) {
+		nk_sdl3_shutdown(window->nksdl);
+		window->nksdl = NULL;
+		window->nk = NULL;
+	}
 	if (window->context) SDL_GL_DestroyContext(window->context);
 	if (window->handle) SDL_DestroyWindow(window->handle);
 
@@ -556,7 +567,11 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 		SDL_SetWindowHitTest(window->handle, NULL, NULL);
 	}
 
-	if (window->nk && forma_platform_make_context_current(window)) nk_sdl3_shutdown();
+	if (window->nksdl && forma_platform_make_context_current(window)) {
+		nk_sdl3_shutdown(window->nksdl);
+		window->nksdl = NULL;
+		window->nk = NULL;
+	}
 	if (window->context) SDL_GL_DestroyContext(window->context);
 	if (window->handle) SDL_DestroyWindow(window->handle);
 
@@ -580,7 +595,7 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 	struct nk_font **built = count ? calloc(count, sizeof(*built)) : NULL;
 	if (count && !built) return false;
 	struct nk_font_atlas *atlas = NULL;
-	if (!nk_sdl3_font_stash_begin(&atlas)) { free(built); return false; }
+	if (!nk_sdl3_font_stash_begin(window->nksdl, &atlas)) { free(built); return false; }
 
 	struct nk_font_config default_config = nk_font_config(13.0f * raster_scale);
 	/* P3 §2/§5: адаптивный клэмп oversampling по растровому размеру
@@ -621,7 +636,7 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 		built[i] = nk_font_atlas_add_from_file(atlas, configs[i].path, bake_size, &config);
 		if (!built[i]) goto abort;
 	}
-	if (!nk_sdl3_font_stash_end()) { free(built); return false; }
+	if (!nk_sdl3_font_stash_end(window->nksdl)) { free(built); return false; }
 
 	forma_platform_font_apply_scale(default_font, 13.0f, raster_scale);
 	/* P11: штамп поколения ставится только после успешного commit — при
@@ -640,7 +655,7 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 	free(built);
 	return true;
 abort:
-	nk_sdl3_font_stash_abort();
+	nk_sdl3_font_stash_abort(window->nksdl);
 	free(built);
 	return false;
 }
@@ -690,7 +705,7 @@ static bool forma_platform_fonts_rebuild_dpi(FormaPlatformWindow *window, float 
 bool forma_platform_font_atlas_size(const FormaPlatformWindow *window, int *width, int *height) {
 	if (!window || !width || !height) return false;
 	(void)window;
-	return nk_sdl3_font_atlas_size(width, height);
+	return nk_sdl3_font_atlas_size(window->nksdl, width, height);
 }
 
 bool forma_platform_font_set(FormaPlatformWindow *window, const FormaPlatformFont *font) {
@@ -779,12 +794,25 @@ FormaPlatformImage *forma_platform_image_load(FormaPlatformWindow *window, const
 		return NULL;
 	}
 
+	GLsync image_fence = NULL;
+	/* §3.1.1: неизменяемый image публикуется один раз - fence гарантирует
+	 * завершение upload до bind в любом потребляющем device. Удаляется при
+	 * уничтожении ресурса, не по концу кадра. */
+	image_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+	glFlush();
+
 	FormaPlatformImage *image = calloc(1, sizeof(*image));
-	if (!image) { glDeleteTextures(1, &texture); return NULL; }
+	if (!image) {
+		if (image_fence) glDeleteSync(image_fence);
+		glDeleteTextures(1, &texture);
+		return NULL;
+	}
 	image->texture = texture;
 	image->width = width;
 	image->height = height;
 	image->image = nk_image_id((int)texture);
+	image->publish_fence = image_fence;
+	image->publish_generation = 1;
 	return image;
 }
 
@@ -795,7 +823,13 @@ FormaPlatformImage *forma_platform_image_load(FormaPlatformWindow *window, const
  */
 void forma_platform_image_destroy(FormaPlatformWindow *window, FormaPlatformImage *image) {
 	if (!window || !image) return;
-	if (image->texture && forma_platform_make_context_current(window)) glDeleteTextures(1, &image->texture);
+	if (forma_platform_make_context_current(window)) {
+		if (image->publish_fence) {
+			glDeleteSync(image->publish_fence);
+			image->publish_fence = NULL;
+		}
+		if (image->texture) glDeleteTextures(1, &image->texture);
+	}
 	free(image);
 }
 
@@ -1031,7 +1065,7 @@ static void forma_platform_update_ui_scale(FormaPlatformWindow *window) {
 	if (geometry_changed) {
 		if (!forma_platform_apply_window_limits(window, scale)) return;
 		window->ui_scale = scale;
-		nk_sdl3_set_ui_scale(scale);
+		nk_sdl3_set_ui_scale(window->nksdl, scale);
 	}
 }
 
@@ -1317,7 +1351,7 @@ static void forma_platform_frame_process_event(FormaPlatformWindow *window, SDL_
 	bool stream_motion = event->type == SDL_EVENT_MOUSE_MOTION;
 	bool captured = forma_platform_raw_event_capture(window, event);
 	forma_platform_input_text_stage(window, event, captured);
-	nk_sdl3_handle_event(event);
+	nk_sdl3_handle_event(window->nksdl, event);
 	window->raw_event_stream_last_move = stream_motion;
 }
 
@@ -1387,7 +1421,7 @@ struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
 	forma_platform_update_ui_scale(window);
 
 	nk_input_end(window->nk);
-	nk_sdl3_handle_grab();
+	nk_sdl3_handle_grab(window->nksdl);
 	return window->nk;
 }
 
@@ -1531,7 +1565,7 @@ bool forma_platform_tls_set(FormaPlatformTlsSlot slot, void *value) {
 void forma_platform_frame_end(FormaPlatformWindow *window) {
 	if (!window || !window->nk || !forma_platform_make_context_current(window)) return;
 
-	nk_sdl3_render(NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+	nk_sdl3_render(window->nksdl, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
 	SDL_GL_SwapWindow(window->handle);
 }
 

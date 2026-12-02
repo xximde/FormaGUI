@@ -17,6 +17,7 @@
 
 typedef struct {
     SDL_Window *window;
+    struct nk_sdl3_device *nksdl;
     struct nk_context *ctx;
     struct nk_font *font;
     const char *out;
@@ -47,11 +48,12 @@ static bool raw_setup(RawEnv *env, SDL_Window *window, const VqlabArgs *args,
         fprintf(stderr, "gladLoadGL failed\n");
         return false;
     }
-    env->ctx = nk_sdl3_init(window);
-    if (!env->ctx) {
+    env->nksdl = nk_sdl3_init(window);
+    if (!env->nksdl) {
         fprintf(stderr, "nk_sdl3_init failed\n");
         return false;
     }
+    env->ctx = nk_sdl3_context(env->nksdl);
     /* Synthetic scale (FORMA_UI_SCALE): the backend defaults to 1.0 and the
      * production wrapper is bypassed here, so apply the override directly.
      * The window is cap = logical * scale device pixels; events, rendering
@@ -60,7 +62,7 @@ static bool raw_setup(RawEnv *env, SDL_Window *window, const VqlabArgs *args,
         const char *raw = SDL_getenv("FORMA_UI_SCALE");
         if (raw && *raw) {
             float s = (float)SDL_atof(raw);
-            if (s > 0.0f && s < 64.0f) nk_sdl3_set_ui_scale(s);
+            if (s > 0.0f && s < 64.0f) nk_sdl3_set_ui_scale(env->nksdl, s);
         }
     }
     /* nk_begin asserts a style font even for pure primitive scenes; bake
@@ -71,7 +73,7 @@ static bool raw_setup(RawEnv *env, SDL_Window *window, const VqlabArgs *args,
     }
     {
         struct nk_font_atlas *atlas = NULL;
-        if (!nk_sdl3_font_stash_begin(&atlas)) return false;
+        if (!nk_sdl3_font_stash_begin(env->nksdl, &atlas)) return false;
         struct nk_font_config cfg = nk_font_config(13.0f);
         cfg.oversample_h = 1;
         cfg.oversample_v = 1;
@@ -80,10 +82,10 @@ static bool raw_setup(RawEnv *env, SDL_Window *window, const VqlabArgs *args,
         env->font = nk_font_atlas_add_from_file(atlas, path, 13.0f, &cfg);
         if (!env->font) {
             fprintf(stderr, "font load failed: %s\n", path);
-            nk_sdl3_font_stash_abort();
+            nk_sdl3_font_stash_abort(env->nksdl);
             return false;
         }
-        if (!nk_sdl3_font_stash_end()) return false;
+        if (!nk_sdl3_font_stash_end(env->nksdl)) return false;
         /* add_from_file does not set atlas.default_font; FormaGUI's own flow
          * adds the embedded default first — here the loaded font is set
          * explicitly instead. */
@@ -95,7 +97,7 @@ static bool raw_setup(RawEnv *env, SDL_Window *window, const VqlabArgs *args,
 static void raw_pump(RawEnv *env) {
     nk_input_begin(env->ctx);
     SDL_Event event;
-    while (SDL_PollEvent(&event)) nk_sdl3_handle_event(&event);
+    while (SDL_PollEvent(&event)) nk_sdl3_handle_event(env->nksdl, &event);
     nk_input_end(env->ctx);
 }
 
@@ -110,7 +112,7 @@ static void raw_frame_begin(RawEnv *env, float bg_r, float bg_g, float bg_b) {
 
 static void raw_frame_end(RawEnv *env) {
     nk_end(env->ctx);
-    nk_sdl3_render(NK_ANTI_ALIASING_ON, 1024 * 1024, 1024 * 1024);
+    nk_sdl3_render(env->nksdl, NK_ANTI_ALIASING_ON, 1024 * 1024, 1024 * 1024);
     /* No swap here: capture reads the back buffer before presentation. */
 }
 
@@ -460,6 +462,6 @@ bool vqlab_scene_raw(const char *scene, void *sdl_window, const VqlabArgs *args,
         ok = vqlab_capture_gl_backbuffer(args->out, env.cap_w, env.cap_h);
         SDL_GL_SwapWindow(sdl_window);
     }
-    nk_sdl3_shutdown();
+    nk_sdl3_shutdown(env.nksdl);
     return ok;
 }

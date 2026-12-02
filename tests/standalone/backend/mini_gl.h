@@ -25,6 +25,9 @@ typedef char GLchar;
 typedef float GLfloat;
 typedef ptrdiff_t GLsizeiptr;
 typedef ptrdiff_t GLintptr;
+typedef unsigned int GLbitfield;
+typedef unsigned long long GLuint64;
+typedef struct __GLsync *GLsync;
 
 #define GL_FALSE 0
 #define GL_TRUE 1
@@ -85,6 +88,9 @@ typedef ptrdiff_t GLintptr;
 #define GL_UNPACK_SKIP_PIXELS 0x0CF4
 #define GL_UNPACK_SKIP_ROWS 0x0CF3
 #define GL_UNPACK_SWAP_BYTES 0x0CF0
+/* sync primitives (publish protocol: fence + consumer wait) */
+#define GL_SYNC_GPU_COMMANDS_COMPLETE 0x9117
+#define GL_TIMEOUT_IGNORED 0xFFFFFFFFFFFFFFFFull
 
 static void (NK_GL_APIENTRY *mgl_glActiveTexture)(GLenum);
 static void (NK_GL_APIENTRY *mgl_glAttachShader)(GLuint, GLuint);
@@ -102,6 +108,7 @@ static GLuint (NK_GL_APIENTRY *mgl_glCreateShader)(GLenum);
 static void (NK_GL_APIENTRY *mgl_glDeleteBuffers)(GLsizei, const GLuint *);
 static void (NK_GL_APIENTRY *mgl_glDeleteProgram)(GLuint);
 static void (NK_GL_APIENTRY *mgl_glDeleteShader)(GLuint);
+static void (NK_GL_APIENTRY *mgl_glDeleteSync)(GLsync);
 static void (NK_GL_APIENTRY *mgl_glDeleteTextures)(GLsizei, const GLuint *);
 static void (NK_GL_APIENTRY *mgl_glDeleteVertexArrays)(GLsizei, const GLuint *);
 static void (NK_GL_APIENTRY *mgl_glDetachShader)(GLuint, GLuint);
@@ -109,6 +116,8 @@ static void (NK_GL_APIENTRY *mgl_glDisable)(GLenum);
 static void (NK_GL_APIENTRY *mgl_glDrawElements)(GLenum, GLsizei, GLenum, const void *);
 static void (NK_GL_APIENTRY *mgl_glEnable)(GLenum);
 static void (NK_GL_APIENTRY *mgl_glEnableVertexAttribArray)(GLuint);
+static GLsync (NK_GL_APIENTRY *mgl_glFenceSync)(GLenum, GLbitfield);
+static void (NK_GL_APIENTRY *mgl_glFlush)(void);
 static void (NK_GL_APIENTRY *mgl_glGenBuffers)(GLsizei, GLuint *);
 static void (NK_GL_APIENTRY *mgl_glGenTextures)(GLsizei, GLuint *);
 static void (NK_GL_APIENTRY *mgl_glGenVertexArrays)(GLsizei, GLuint *);
@@ -131,6 +140,7 @@ static void (NK_GL_APIENTRY *mgl_glUniformMatrix4fv)(GLint, GLboolean, GLsizei, 
 static void (NK_GL_APIENTRY *mgl_glUseProgram)(GLuint);
 static void (NK_GL_APIENTRY *mgl_glVertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void *);
 static void (NK_GL_APIENTRY *mgl_glViewport)(GLint, GLint, GLsizei, GLsizei);
+static void (NK_GL_APIENTRY *mgl_glWaitSync)(GLsync, GLbitfield, GLuint64);
 
 #define glActiveTexture mgl_glActiveTexture
 #define glAttachShader mgl_glAttachShader
@@ -148,6 +158,7 @@ static void (NK_GL_APIENTRY *mgl_glViewport)(GLint, GLint, GLsizei, GLsizei);
 #define glDeleteBuffers mgl_glDeleteBuffers
 #define glDeleteProgram mgl_glDeleteProgram
 #define glDeleteShader mgl_glDeleteShader
+#define glDeleteSync mgl_glDeleteSync
 #define glDeleteTextures mgl_glDeleteTextures
 #define glDeleteVertexArrays mgl_glDeleteVertexArrays
 #define glDetachShader mgl_glDetachShader
@@ -155,6 +166,8 @@ static void (NK_GL_APIENTRY *mgl_glViewport)(GLint, GLint, GLsizei, GLsizei);
 #define glDrawElements mgl_glDrawElements
 #define glEnable mgl_glEnable
 #define glEnableVertexAttribArray mgl_glEnableVertexAttribArray
+#define glFenceSync mgl_glFenceSync
+#define glFlush mgl_glFlush
 #define glGenBuffers mgl_glGenBuffers
 #define glGenTextures mgl_glGenTextures
 #define glGenVertexArrays mgl_glGenVertexArrays
@@ -177,6 +190,7 @@ static void (NK_GL_APIENTRY *mgl_glViewport)(GLint, GLint, GLsizei, GLsizei);
 #define glUseProgram mgl_glUseProgram
 #define glVertexAttribPointer mgl_glVertexAttribPointer
 #define glViewport mgl_glViewport
+#define glWaitSync mgl_glWaitSync
 
 static int mini_gl_load(void *(*proc)(const char *)) {
     /* void* -> function pointer roundtrip is legal on all supported
@@ -202,6 +216,7 @@ static int mini_gl_load(void *(*proc)(const char *)) {
     MGL_LOAD(glDeleteBuffers);
     MGL_LOAD(glDeleteProgram);
     MGL_LOAD(glDeleteShader);
+    MGL_LOAD(glDeleteSync);
     MGL_LOAD(glDeleteTextures);
     MGL_LOAD(glDeleteVertexArrays);
     MGL_LOAD(glDetachShader);
@@ -209,6 +224,8 @@ static int mini_gl_load(void *(*proc)(const char *)) {
     MGL_LOAD(glDrawElements);
     MGL_LOAD(glEnable);
     MGL_LOAD(glEnableVertexAttribArray);
+    MGL_LOAD(glFenceSync);
+    MGL_LOAD(glFlush);
     MGL_LOAD(glGenBuffers);
     MGL_LOAD(glGenTextures);
     MGL_LOAD(glGenVertexArrays);
@@ -231,6 +248,7 @@ static int mini_gl_load(void *(*proc)(const char *)) {
     MGL_LOAD(glUseProgram);
     MGL_LOAD(glVertexAttribPointer);
     MGL_LOAD(glViewport);
+    MGL_LOAD(glWaitSync);
 #undef MGL_LOAD
     return 1;
 }

@@ -56,9 +56,9 @@ static SDL_Window *make_window(const char *title, int w, int h,
     return win;
 }
 
-static void bake_font(struct nk_context *ctx, const char *font_path) {
+static void bake_font(struct nk_sdl3_device *dev, struct nk_context *ctx, const char *font_path) {
     struct nk_font_atlas *atlas = NULL;
-    CK(nk_sdl3_font_stash_begin(&atlas));
+    CK(nk_sdl3_font_stash_begin(dev, &atlas));
     struct nk_font_config cfg = nk_font_config(13.0f);
     cfg.oversample_h = 1;
     cfg.oversample_v = 1;
@@ -68,11 +68,11 @@ static void bake_font(struct nk_context *ctx, const char *font_path) {
         fprintf(stderr, "font load failed: %s\n", font_path);
         exit(1);
     }
-    CK(nk_sdl3_font_stash_end());
+    CK(nk_sdl3_font_stash_end(dev));
     nk_style_set_font(ctx, &font->handle);
 }
 
-static void render_widgets(struct nk_context *ctx, SDL_Window *win,
+static void render_widgets(struct nk_sdl3_device *dev, struct nk_context *ctx, SDL_Window *win,
                            int with_image, GLuint image_tex) {
     if (nk_begin(ctx, "standalone", nk_rect(0, 0, 300, 220), 0)) {
         nk_layout_row_static(ctx, 22, 80, 2);
@@ -87,17 +87,19 @@ static void render_widgets(struct nk_context *ctx, SDL_Window *win,
         }
         nk_end(ctx);
     }
-    nk_sdl3_render(NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+    nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
     SDL_GL_SwapWindow(win);
 }
 
 static void test_lifecycle(const char *font_path, int round) {
     SDL_GLContext gl_ctx = NULL;
     SDL_Window *win = make_window("standalone-backend", 320, 240, &gl_ctx);
-    struct nk_context *ctx = nk_sdl3_init(win);
+    struct nk_sdl3_device *dev = nk_sdl3_init(win);
+    CK(dev != NULL);
+    struct nk_context *ctx = nk_sdl3_context(dev);
     CK(ctx != NULL);
 
-    bake_font(ctx, font_path);
+    bake_font(dev, ctx, font_path);
 
     int viewport_before[4];
     glGetIntegerv(GL_VIEWPORT, viewport_before);
@@ -106,9 +108,9 @@ static void test_lifecycle(const char *font_path, int round) {
     for (int i = 0; i < 4; i++) {
         nk_input_begin(ctx);
         SDL_Event evt;
-        while (SDL_PollEvent(&evt)) nk_sdl3_handle_event(&evt);
+        while (SDL_PollEvent(&evt)) nk_sdl3_handle_event(dev, &evt);
         nk_input_end(ctx);
-        render_widgets(ctx, win, 0, 0);
+        render_widgets(dev, ctx, win, 0, 0);
     }
     CK(glGetError() == GL_NO_ERROR);
 
@@ -129,7 +131,7 @@ static void test_lifecycle(const char *font_path, int round) {
     for (int i = 0; i < 2; i++) {
         nk_input_begin(ctx);
         nk_input_end(ctx);
-        render_widgets(ctx, win, 1, tex);
+        render_widgets(dev, ctx, win, 1, tex);
     }
     CK(glGetError() == GL_NO_ERROR);
 
@@ -141,10 +143,10 @@ static void test_lifecycle(const char *font_path, int round) {
     ev.motion.y = 77.0f;
     SDL_PushEvent(&ev);
     nk_input_begin(ctx);
-    while (SDL_PollEvent(&ev)) nk_sdl3_handle_event(&ev);
+    while (SDL_PollEvent(&ev)) nk_sdl3_handle_event(dev, &ev);
     nk_input_end(ctx);
     CK(ctx->input.mouse.pos.x == 123.0f && ctx->input.mouse.pos.y == 77.0f);
-    render_widgets(ctx, win, 0, 0);
+    render_widgets(dev, ctx, win, 0, 0);
 
     /* Resize: the backend recomputes display size per render; it must not
      * disturb the caller's GL state across the call (viewport restored).
@@ -154,8 +156,8 @@ static void test_lifecycle(const char *font_path, int round) {
     ev.type = SDL_EVENT_WINDOW_RESIZED;
     ev.window.data1 = 400;
     ev.window.data2 = 300;
-    nk_sdl3_handle_event(&ev);
-    render_widgets(ctx, win, 0, 0);
+    nk_sdl3_handle_event(dev, &ev);
+    render_widgets(dev, ctx, win, 0, 0);
     /* X11 applies resizes asynchronously: SDL's size updates only when the
      * ConfigureNotify is pumped (Windows does it synchronously), so wait
      * until the window actually reaches the requested size. */
@@ -174,7 +176,7 @@ static void test_lifecycle(const char *font_path, int round) {
        viewport_resized[2] == viewport_before[2] &&
        viewport_resized[3] == viewport_before[3]);
 
-    nk_sdl3_shutdown();
+    nk_sdl3_shutdown(dev);
     SDL_GL_DestroyContext(gl_ctx);
     SDL_DestroyWindow(win);
     printf("ok backend lifecycle round %d\n", round);

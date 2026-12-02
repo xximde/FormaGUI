@@ -114,14 +114,14 @@ static SDL_Window *make_window(SDL_GLContext *out_ctx) {
     return win;
 }
 
-static int bake_font(struct nk_context *ctx, const char *font_path) {
+static int bake_font(struct nk_sdl3_device *dev, struct nk_context *ctx, const char *font_path) {
     struct nk_font_atlas *atlas = NULL;
-    if (!nk_sdl3_font_stash_begin(&atlas)) return 0;
+    if (!nk_sdl3_font_stash_begin(dev, &atlas)) return 0;
     struct nk_font_config cfg = nk_font_config(13.0f);
     struct nk_font *font =
         nk_font_atlas_add_from_file(atlas, font_path, 13.0f, &cfg);
     if (!font) return 0;
-    if (!nk_sdl3_font_stash_end()) return 0;
+    if (!nk_sdl3_font_stash_end(dev)) return 0;
     nk_style_set_font(ctx, &font->handle);
     return 1;
 }
@@ -163,9 +163,11 @@ int main(int argc, char **argv) {
 
     SDL_GLContext gl_ctx = NULL;
     SDL_Window *win = make_window(&gl_ctx);
-    struct nk_context *ctx = nk_sdl3_init(win);
+    struct nk_sdl3_device *dev = nk_sdl3_init(win);
+    CK(dev != NULL);
+    struct nk_context *ctx = nk_sdl3_context(dev);
     CK(ctx != NULL);
-    if (!bake_font(ctx, font_path)) {
+    if (!bake_font(dev, ctx, font_path)) {
         fprintf(stderr, "font bake failed\n");
         return 1;
     }
@@ -174,7 +176,7 @@ int main(int argc, char **argv) {
     build_frame(ctx);
     int stream_cmds = count_stream_commands(ctx);
     CK(stream_cmds > 0);
-    nk_sdl3_render(NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+    nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
     SDL_GL_SwapWindow(win);
     CK(glGetError() == GL_NO_ERROR);
     CK(g_state.intercept_calls == 0 && g_state.frame_end_calls == 0);
@@ -193,10 +195,10 @@ int main(int argc, char **argv) {
     hooks.regular_draw_begin = cb_regular_begin;
     hooks.frame_end = cb_frame_end;
     hooks.device_destroy_begin = cb_destroy_begin;
-    nk_sdl3_set_hooks(&hooks);
+    nk_sdl3_set_hooks(dev, &hooks);
 
     build_frame(ctx);
-    nk_sdl3_render(NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+    nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
     SDL_GL_SwapWindow(win);
     CK(glGetError() == GL_NO_ERROR);
     CK(g_state.intercept_calls > 0);
@@ -214,12 +216,12 @@ int main(int argc, char **argv) {
     memset(&g_state, 0, sizeof(g_state));
     hooks.userdata = &g_state;
     g_state.poison_gl = 1;
-    nk_sdl3_set_hooks(&hooks);
+    nk_sdl3_set_hooks(dev, &hooks);
     for (int i = 0; i < 3; i++) {
         nk_input_begin(ctx);
         nk_input_end(ctx);
         build_frame(ctx);
-        nk_sdl3_render(NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+        nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
         SDL_GL_SwapWindow(win);
         CK(glGetError() == GL_NO_ERROR);
     }
@@ -232,10 +234,10 @@ int main(int argc, char **argv) {
     printf("ok T4 GL-state poison tolerated (%d frames)\n", 3);
 
     /* T5: detach hooks mid-life; nothing fires afterwards. */
-    nk_sdl3_set_hooks(NULL);
+    nk_sdl3_set_hooks(dev, NULL);
     memset(&g_state, 0, sizeof(g_state));
     build_frame(ctx);
-    nk_sdl3_render(NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+    nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
     SDL_GL_SwapWindow(win);
     CK(g_state.intercept_calls == 0 && g_state.frame_end_calls == 0);
     printf("ok T5 detach\n");
@@ -244,26 +246,28 @@ int main(int argc, char **argv) {
      * re-init does not resurrect them. */
     memset(&g_state, 0, sizeof(g_state));
     hooks.userdata = &g_state;
-    nk_sdl3_set_hooks(&hooks);
-    nk_sdl3_shutdown();
+    nk_sdl3_set_hooks(dev, &hooks);
+    nk_sdl3_shutdown(dev);
     CK(g_state.destroy_begin_calls == 1);
     CK(g_state.userdata_seen == &g_state);
 
-    ctx = nk_sdl3_init(win);
+    dev = nk_sdl3_init(win);
+    CK(dev != NULL);
+    ctx = nk_sdl3_context(dev);
     CK(ctx != NULL);
-    if (!bake_font(ctx, font_path)) {
+    if (!bake_font(dev, ctx, font_path)) {
         fprintf(stderr, "font bake failed after re-init\n");
         return 1;
     }
     memset(&g_state, 0, sizeof(g_state));
     build_frame(ctx);
-    nk_sdl3_render(NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+    nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
     SDL_GL_SwapWindow(win);
     CK(g_state.intercept_calls == 0 && g_state.regular_begin_calls == 0);
     CK(g_state.frame_end_calls == 0 && g_state.destroy_begin_calls == 0);
     printf("ok T6 re-init clears hooks\n");
 
-    nk_sdl3_shutdown();
+    nk_sdl3_shutdown(dev);
     SDL_GL_DestroyContext(gl_ctx);
     SDL_DestroyWindow(win);
     SDL_Quit();

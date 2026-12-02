@@ -12,9 +12,8 @@
 
 #include <forma/forma.h>
 
-/* Lab seam: FormaWindow is opaque here; the accessor only forwards. */
-extern bool forma_platform_font_atlas_size(const void *window, int *width,
-                                           int *height);
+#include "platform/platform.h"
+#include "core/window/forma_window_internal.h"
 
 #include <SDL3/SDL.h>
 
@@ -875,7 +874,7 @@ bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
     {
         /* Lab probe: atlas dims after scene fonts are baked (stdout). */
         int aw = 0, ah = 0;
-        if (forma_platform_font_atlas_size(window, &aw, &ah))
+        if (forma_platform_font_atlas_size(window->platform, &aw, &ah))
             printf("[atlas] %dx%d (%.2fMB rgba32)\n", aw, ah,
                    (double)aw * (double)ah * 4.0 / (1024.0 * 1024.0));
     }

@@ -35,7 +35,8 @@ if(FORMA_VQLAB_PROF_DISABLED)
 endif()
 target_include_directories(forma_vqlab PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${PROJECT_SOURCE_DIR}/src/includes)
+    ${PROJECT_SOURCE_DIR}/src/includes
+    ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(forma_vqlab PRIVATE forma_test_instrumented
     $<$<PLATFORM_ID:Windows>:psapi>)
 forma_target_flags(forma_vqlab)
