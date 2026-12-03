@@ -253,7 +253,7 @@ int main(void) {
 		FormaFont *font = forma_font_load(sat, "fonts/sharetech.otf", 18.0f);
 		CHECK(font != NULL);
 		CHECK(font->window == root);                 /* ресурс зарегистрирован у root */
-		CHECK(g_builds == 1);                        /* атлас испечён на producer root */
+		CHECK(g_builds == 2);                        /* root-атлас + приватная перезапечка спутника (этап 7: readopt после rebuild producer'а) */
 		CHECK(forma_window_set_font(root, font));
 		CHECK(forma_window_set_font(sat, font));
 		forma_window_render(root);
@@ -275,7 +275,7 @@ int main(void) {
 		CHECK(font->size == 24.0f && font->platform_size == 18.0f);
 		CHECK(font->description_pending);
 		forma_window_render(root);                   /* drain применяет описание */
-		CHECK(g_builds == 1);
+		CHECK(g_builds == 2);                        /* rebuild root + readopt-перезапечка приватного набора спутника */
 		CHECK(font->platform_size == 24.0f && !font->description_pending);
 		forma_window_render(sat);                    /* спутник на новом атласе */
 

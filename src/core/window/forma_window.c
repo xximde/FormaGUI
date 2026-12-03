@@ -790,7 +790,8 @@ static void forma_window_frame(FormaWindow *window) {
 	 * спутника контрольный кадр даёт dirty-флаг: мутации из колбэков проходят
 	 * через central marks (measure cache touch/topology/visibility) и заново
 	 * открывают traversal. */
-	if (forma_platform_raw_events(window->platform).count) window->needs_render = true;
+	bool frame_had_input = forma_platform_raw_events(window->platform).count > 0;
+	if (frame_had_input) window->needs_render = true;
 	/* Этап 3 (FloatWin): dirty rendering видимого спутника. Pump, задачи и
 	 * dispatch кадра выполнены; traversal/swap пропускаются, пока нет
 	 * изменений (needs_render: мутации через touch/topology/visibility marks,
@@ -815,6 +816,11 @@ static void forma_window_frame(FormaWindow *window) {
 		window->needs_render = true;
 	}
 	window->needs_render = false;
+	/* P12: потребление в момент открытия traversal не съедает марку
+	 * контрольного кадра - кадр с вводом обязан быть повторён без ввода,
+	 * иначе колбэки этого кадра рисуются по старому состоянию и серия
+	 * завершается раньше contract'а (test_window_wait event_wake). */
+	if (frame_had_input) window->needs_render = true;
 	forma_focus_reset_frame(window);
 	window->hit_region_count = 0;
 	window->scroll_routing = (FormaWindowScrollRouting){0};
