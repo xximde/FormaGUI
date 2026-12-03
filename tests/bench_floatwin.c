@@ -102,7 +102,7 @@ static void pacing_stats(const double *frames_ms, double *p50, double *p95, doub
 }
 
 int main(void) {
-	static const int counts[] = {0, 1, 4, 8, 32};
+	static const int counts[] = {0, 1, 4, 8, 16, 32};
 	static const char *fmt =
 		"N=%2d  create %7.1f ms  active %7.3f ms/frame (%6.3f/window)  "
 		"dirty %7.3f ms/frame  hidden %7.3f ms/frame  RSS %8zu KB\n";

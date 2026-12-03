@@ -49,6 +49,7 @@ add_subdirectory(showcase)
 
 add_subdirectory(declarative)
 add_subdirectory(forma_studio)
+add_subdirectory(floatwin)
 
 # Четыре демки копируют один и тот же fonts/ (и demos/assets/) в общий bin/
 # POST_BUILD-шагом. Параллельные copy_directory в один каталог гоняются на
@@ -60,3 +61,4 @@ add_subdirectory(forma_studio)
 add_dependencies(forma_demo_declarative forma_demo_showcase)
 add_dependencies(forma_demo_drag_studio forma_demo_declarative)
 add_dependencies(forma_demo_studio forma_demo_drag_studio)
+add_dependencies(forma_demo_floatwin forma_demo_studio)
