@@ -910,6 +910,56 @@ FormaPopup *forma_ui_popup(FormaWindow *window, const FormaPopupConfig *config,
 	return popup;
 }
 
+FormaWindow *forma_ui_floatwin(FormaWindow *owner, const FormaFloatWinConfig *config,
+	const FormaUINode *content, FormaUIResult *out_error) {
+	/* Чужой поток: пользовательские указатели (out_error) не
+	 * разыменовываются — контракт thread-guard не трогает аргументы. */
+	FORMA_THREAD_REJECT(NULL);
+	if (out_error) *out_error = forma_ui_fail(FORMA_UI_NONE, 0, 0, FORMA_UI_ERR_NULL);
+	if (!owner || !config || !content) return NULL;
+	if (owner->destroy_pending) {
+		if (out_error) *out_error = forma_ui_fail(content->kind, 0, 0, FORMA_UI_ERR_ADD);
+		return NULL;
+	}
+	/* S07: паритет popup — budget его окна; сборка контента ведётся в
+	 * свежий спутник (своя build-сессия), цепочки через component-колбэки
+	 * ограничены общим бюджетом рекурсии колбэков. */
+	if (owner->ui_build_depth >= FORMA_UI_MAX_DEPTH) {
+		if (out_error) *out_error = forma_ui_fail(content->kind, 0, 0, FORMA_UI_ERR_DEPTH);
+		return NULL;
+	}
+	/* Preflight содержания до создания поверхности: те же отказы, что у
+	 * forma_ui_build, не оставляют после себя одноразовый спутник. */
+	if (content->kind != FORMA_UI_BOX && content->kind != FORMA_UI_FLOAT) {
+		if (out_error) *out_error = forma_ui_fail(content->kind, 0, 0, FORMA_UI_ERR_ROOT_KIND);
+		return NULL;
+	}
+	bool titlebar_claimed = false;
+	FormaUIResult precheck = forma_ui_validate_titlebar(content, 0, 0, &titlebar_claimed);
+	if (!forma_ui_ok(precheck)) {
+		forma_ui_clear_out(content, 0);
+		if (out_error) *out_error = precheck;
+		return NULL;
+	}
+
+	FormaWindow *floatwin = forma_floatwin_create(owner, config);
+	if (!floatwin) {
+		if (out_error) *out_error = forma_ui_fail(content->kind, 0, 0, FORMA_UI_ERR_CREATE);
+		return NULL;
+	}
+	/* Свежий спутник принимает root-сборку и в dispatch-фазе владельца:
+	 * forma_ui_build валидирует только своё окно (render_depth/build-сессия
+	 * спутника нулевые); неудача сама откатывает root и очищает .out. */
+	FormaUIResult result = forma_ui_build(floatwin, content);
+	if (!forma_ui_ok(result)) {
+		(void)forma_window_destroy(floatwin);
+		if (out_error) *out_error = result;
+		return NULL;
+	}
+	if (out_error) *out_error = forma_ui_pass();
+	return floatwin;
+}
+
 const char *forma_ui_error_name(FormaUIError error) {
 	switch (error) {
 		case FORMA_UI_OK: return "FORMA_UI_OK";

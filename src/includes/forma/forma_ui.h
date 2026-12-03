@@ -10,6 +10,7 @@
 #include "forma_checkbox.h"
 #include "forma_event.h"
 #include "forma_float.h"
+#include "forma_floatwin.h"
 #include "forma_image.h"
 #include "forma_input.h"
 #include "forma_label.h"
@@ -802,6 +803,25 @@ FORMA_API FormaUIResult forma_ui_add(FormaWidget *parent, const FormaUINode *nod
  * отклоняется как forma_widget_add.
  */
 FORMA_API FormaPopup *forma_ui_popup(FormaWindow *window, const FormaPopupConfig *config,
+	const FormaUINode *content, FormaUIResult *out_error);
+
+/*
+ * Декларативное содержимое FloatingWindow: создаёт скрытый спутник owner по
+ * config (forma_floatwin_create) и материализует content как корень его
+ * дерева — семантика forma_ui_build на новом окне. Спутник НЕ показывается:
+ * видимость — forma_window_show (позиционирование — отдельный floatwin API,
+ * этап 7). content — единственный корневой узел, Box или FloatLayout;
+ * несколько виджетов оборачивайте в FUI_BOX. Дескриптора окна в декларативном
+ * слое не существует: спутник — полноценное FormaWindow, а не виджет.
+ *
+ * Отказ: preflight содержания (ROOT_KIND/titlebar) выполняется до создания
+ * поверхности; после создания спутник уничтожается вместе с частичным
+ * содержимым (forma_ui_build откатывает root и очищает .out), возвращается
+ * NULL; при передаче out_error туда пишется диагностика (NULL допустим).
+ * Во время dispatch событий создание допустимо (паритет forma_ui_popup):
+ * сборка ведётся в свежий спутник, чья build-сессия пуста.
+ */
+FORMA_API FormaWindow *forma_ui_floatwin(FormaWindow *owner, const FormaFloatWinConfig *config,
 	const FormaUINode *content, FormaUIResult *out_error);
 
 /* Имя кода ошибки для диагностических сообщений; не NULL. */

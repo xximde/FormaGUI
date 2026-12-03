@@ -239,6 +239,7 @@ set(FORMA_TESTS_WHITEBOX
     test_text_ellipsize
     test_tooltip_geometry
     test_ui
+    test_ui_floatwin
     test_ui_meta
     test_widget_bounds
     test_widget_names
