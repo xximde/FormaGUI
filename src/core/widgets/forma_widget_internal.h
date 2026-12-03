@@ -261,6 +261,9 @@ bool forma_pos_resolve(FormaPos pos, float available, float child_size, float *o
  * на pivot * child_size; CENTER/END несут собственные pivot и применяют
  * только базовое разрешение. */
 bool forma_pos_resolve_pivot(FormaPos pos, float available, float child_size, float pivot, float *offset);
+/* Валидность hint позиции (unset — валиден; set — конечное значение и
+ * известный режим). Общий для set_position виджетов и спутников (этап 7). */
+bool forma_widget_position_valid(FormaPos pos);
 
 bool forma_widget_constraints_valid(const FormaWidget *widget, const FormaConstraints *constraints);
 void forma_widget_constraints_apply(FormaWidget *widget, const FormaConstraints *constraints);

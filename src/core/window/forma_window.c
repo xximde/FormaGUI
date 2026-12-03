@@ -118,6 +118,21 @@ bool forma_window_root_effectively_visible(FormaWindow *root) {
 void forma_window_floatwin_sync_visible(FormaWindow *root, FormaWindow *sat) {
 	if (!root || !sat || !sat->platform) return;
 	bool effective = !sat->hidden && forma_window_root_effectively_visible(root);
+	/* Этап 7: скрытие/закрытие anchor-виджета временно скрывает спутник;
+	 * восстановление anchor восстанавливает запрошенную приложением
+	 * видимость (§6.5 API-DRAFT: запрошенная vs эффективная). Лес-принадлежность
+	 * (widget_effectively_visible) не видит detach-флаги - они проверяются
+	 * цепочкой предков, как в forma_widget_get_bounds. */
+	if (effective && sat->floatwin_anchor) {
+		FormaObjectId anchor_id = forma_object_id(&sat->floatwin_anchor->object);
+		effective = forma_window_widget_effectively_visible(root, anchor_id);
+		if (effective) {
+			const FormaTree *anchor_tree = &root->tree;
+			FormaNodeIndex anchor_node = forma_tree_find(anchor_tree, anchor_id);
+			effective = anchor_node != FORMA_NODE_INVALID &&
+				forma_tree_is_visible(anchor_tree, anchor_node);
+		}
+	}
 	if (sat->floatwin_effective_visible == effective) return;
 	sat->floatwin_effective_visible = effective;
 	/* Нативное состояние может уже совпадать: ОС сама скрывает/показывает
@@ -132,6 +147,19 @@ void forma_window_floatwin_sync_visible(FormaWindow *root, FormaWindow *sat) {
 	 * прозрачного окна не гарантирован, а dirty-gate кадра спутника иначе
 	 * пропустит traversal/swap — окно видимо, но без present до ввода. */
 	if (effective) sat->needs_render = true;
+}
+
+/* Этап 7 (FloatWin): DPI-смена поверхности спутника меняет нативный размер
+ * при прежнем логическом; запрошенный set_size пере-применяется в масштабе
+ * новой поверхности (пере-применение идентифемпотентно по кэшу масштаба). */
+static void forma_window_floatwin_sync_scaled_size(FormaWindow *sat) {
+	if (!sat->floatwin_size_w) return;
+	float scale = forma_platform_window_scale(sat->platform);
+	if (!(scale > 0.0f) || sat->floatwin_applied_scale == scale) return;
+	if (!forma_platform_window_set_logical_size(sat->platform,
+			sat->floatwin_size_w, sat->floatwin_size_h)) return;
+	sat->floatwin_applied_scale = scale;
+	sat->needs_render = true;
 }
 
 /* Этап 2: снятие спутника из интрузивного списка владения root. */
@@ -375,6 +403,166 @@ FormaWindow *forma_floatwin_get_owner(const FormaWindow *window) {
 	return window ? window->floatwin_owner : NULL;
 }
 
+/*
+ * Этап 7 (FloatWin): геометрия спутника. Координаты — логические px
+ * поверхности-источника: клиентская область root (set_position) либо bounds
+ * anchor-виджета (set_anchor, смещение добавляется к origin bounds);
+ * конверсия в native rel — масштаб root. CENTER/END учитывают логический
+ * размер спутника (единый резолвер forma_pos_resolve с виджетами).
+ */
+
+static bool forma_floatwin_satellite_valid(FormaWindow *window) {
+	return window && !window->destroy_pending && window->floatwin_owner;
+}
+
+bool forma_floatwin_set_position(FormaWindow *floatwin, FormaPos x, FormaPos y) {
+	FORMA_THREAD_REJECT(false);
+	if (!floatwin || floatwin->destroy_pending || !forma_widget_position_valid(x) ||
+		!forma_widget_position_valid(y)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_INVALID_ARGS);
+		return false;
+	}
+	if (!forma_floatwin_satellite_valid(floatwin)) {
+		/* Строго для спутников: живое основное окно — состояние не меняется. */
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
+		return false;
+	}
+	if (!forma_pos_is_set(x) && !forma_pos_is_set(y)) return true;
+	if (forma_pos_is_set(x)) floatwin->floatwin_pos_x = x;
+	if (forma_pos_is_set(y)) floatwin->floatwin_pos_y = y;
+	/* Позиционные hints вытесняют anchor: пересчёт следующего каскада
+	 * разрешает позицию от клиентской области root. */
+	floatwin->floatwin_anchor = NULL;
+	floatwin->floatwin_anchor_x = (FormaPos){0};
+	floatwin->floatwin_anchor_y = (FormaPos){0};
+	return true;
+}
+
+bool forma_floatwin_set_size(FormaWindow *floatwin, int width, int height) {
+	FORMA_THREAD_REJECT(false);
+	if (!floatwin || floatwin->destroy_pending || width < 1 || height < 1) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_INVALID_ARGS);
+		return false;
+	}
+	if (!forma_floatwin_satellite_valid(floatwin)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
+		return false;
+	}
+	floatwin->floatwin_size_w = width;
+	floatwin->floatwin_size_h = height;
+	/* Нативная клампа min/max (config.window) применяется SDL;
+	 * FORMA_EVENT_WINDOW_RESIZED доставляется raw-потоком после фактического
+	 * применения. Повтор при смене масштаба поверхности — per-surface DPI
+	 * (forma_platform_update_ui_scale читает floatwin_size). */
+	return forma_platform_window_set_logical_size(floatwin->platform, width, height);
+}
+
+bool forma_floatwin_set_anchor(FormaWindow *floatwin, const FormaWidget *anchor, FormaPos x, FormaPos y) {
+	FORMA_THREAD_REJECT(false);
+	if (!floatwin || floatwin->destroy_pending || !forma_widget_position_valid(x) ||
+		!forma_widget_position_valid(y)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_INVALID_ARGS);
+		return false;
+	}
+	if (!forma_floatwin_satellite_valid(floatwin)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
+		return false;
+	}
+	if (!anchor) {
+		/* Отвязка: спутник остаётся на последней эффективной позиции — hints
+		 * очищаются, следующий каскад не двигает спутник. */
+		floatwin->floatwin_anchor = NULL;
+		floatwin->floatwin_anchor_x = (FormaPos){0};
+		floatwin->floatwin_anchor_y = (FormaPos){0};
+		return true;
+	}
+	if (anchor->window != floatwin->floatwin_owner) {
+		/* anchor обязан быть виджетом дерева основного окна. */
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
+		return false;
+	}
+	floatwin->floatwin_anchor = anchor;
+	floatwin->floatwin_anchor_x = forma_pos_is_set(x) ? x : (FormaPos){0};
+	floatwin->floatwin_anchor_y = forma_pos_is_set(y) ? y : (FormaPos){0};
+	/* Anchor вытесняет позиционные hints: отвязка оставляет спутник на
+	 * последней эффективной позиции, а не на давнем hint. */
+	floatwin->floatwin_pos_x = (FormaPos){0};
+	floatwin->floatwin_pos_y = (FormaPos){0};
+	return true;
+}
+
+void forma_window_floatwin_on_widget_destroy(FormaWindow *window, const FormaWidget *widget) {
+	if (!window || !widget) return;
+	for (FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next) {
+		if (sat->floatwin_anchor != widget) continue;
+		/* Уничтожение anchor: спутник открепляется с сохранением последней
+		 * эффективной позиции; ссылка снимается до освобождения widget. */
+		sat->floatwin_anchor = NULL;
+		sat->floatwin_anchor_x = (FormaPos){0};
+		sat->floatwin_anchor_y = (FormaPos){0};
+	}
+}
+
+void forma_window_floatwin_resolve_geometry(FormaWindow *root, FormaWindow *sat) {
+	if (!root || !sat || root->destroy_pending || sat->destroy_pending) return;
+	if (!root->platform || !sat->platform) return;
+
+	/* Источник области разрешения: bounds anchor-виджета (логическое
+	 * пространство root) либо клиентская область root. Геометрия anchor
+	 * недостоверна до первого layout — спутник остаётся на текущей позиции. */
+	float area_x = 0.0f, area_y = 0.0f, area_w = 0.0f, area_h = 0.0f;
+	if (sat->floatwin_anchor) {
+		FormaRect bounds;
+		if (!forma_widget_get_bounds(sat->floatwin_anchor, &bounds)) return;
+		area_x = bounds.x;
+		area_y = bounds.y;
+		area_w = bounds.width;
+		area_h = bounds.height;
+	} else if (!forma_platform_window_logical_size(root->platform, &area_w, &area_h)) {
+		return;
+	}
+
+	const FormaPos *pos_x = sat->floatwin_anchor ? &sat->floatwin_anchor_x : &sat->floatwin_pos_x;
+	const FormaPos *pos_y = sat->floatwin_anchor ? &sat->floatwin_anchor_y : &sat->floatwin_pos_y;
+	if (!forma_pos_is_set(*pos_x) && !forma_pos_is_set(*pos_y)) return;
+
+	float scale = forma_platform_window_scale(root->platform);
+	if (!(scale > 0.0f)) return;
+
+	/* Логический размер спутника — для CENTER/END; неудача чтения даёт нули
+	 * (спутник ещё без кадра) и разрешается заново следующим каскадом. */
+	float sat_w = 0.0f, sat_h = 0.0f;
+	(void)forma_platform_window_logical_size(sat->platform, &sat_w, &sat_h);
+
+	int rel_x = 0, rel_y = 0;
+	if (forma_pos_is_set(*pos_x)) {
+		float offset = 0.0f;
+		if (!forma_pos_resolve(*pos_x, area_w, sat_w, &offset)) return;
+		rel_x = (int)lround(((double)area_x + (double)offset) * (double)scale);
+	}
+	if (forma_pos_is_set(*pos_y)) {
+		float offset = 0.0f;
+		if (!forma_pos_resolve(*pos_y, area_h, sat_h, &offset)) return;
+		rel_y = (int)lround(((double)area_y + (double)offset) * (double)scale);
+	}
+	/* Unset-ось сохраняет последнее применённое значение; до первого
+	 * позиционирования значения нет — спутник остаётся на позиции создания. */
+	if (!forma_pos_is_set(*pos_x) || !forma_pos_is_set(*pos_y)) {
+		int current_x = 0, current_y = 0;
+		if (!forma_platform_window_position(sat->platform, &current_x, &current_y)) return;
+		if (!forma_pos_is_set(*pos_x)) rel_x = current_x;
+		if (!forma_pos_is_set(*pos_y)) rel_y = current_y;
+	}
+	(void)forma_platform_window_set_position(sat->platform, rel_x, rel_y);
+}
+
 void forma_window_destroy(FormaWindow *window) {
 	FORMA_THREAD_REJECT_VOID();
 	if (!window) return;
@@ -536,6 +724,11 @@ void forma_window_render(FormaWindow *window) {
 	forma_window_frame(window);
 	for (FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next) {
 		forma_window_floatwin_sync_visible(window, sat);
+		/* Этап 7: пересчёт геометрии спутника каждый цикл, вне dirty-gate:
+		 * resize/DPI root, движение anchor-виджета — спутник следует без
+		 * изменений содержимого (кадр спутника при этом не нужен). */
+		forma_window_floatwin_resolve_geometry(window, sat);
+		forma_window_floatwin_sync_scaled_size(sat);
 		if (sat->frame_cycle == cycle) continue;
 		sat->frame_cycle = cycle;
 		forma_window_frame(sat);

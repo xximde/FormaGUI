@@ -245,6 +245,9 @@ void forma_widget_destroy_unchecked(FormaWidget *widget) {
 	forma_overlay_on_widget_destroy(&window->overlays, id);
 	forma_screen_manager_on_widget_destroy(window, id);
 	forma_focus_on_widget_destroy(window, id);
+	/* Этап 7 (FloatWin): anchor-ссылки спутников owner снимаются до
+	 * освобождения widget — небезопасных указателей не остаётся. */
+	forma_window_floatwin_on_widget_destroy(window, widget);
 
 	if (window->custom_titlebar == widget) {
 		window->custom_titlebar = NULL;
@@ -623,14 +626,15 @@ FormaLayout forma_widget_get_layout(const FormaWidget *widget) {
 	};
 }
 
-static bool forma_widget_position_valid(FormaPos pos) {
+bool forma_widget_position_valid(FormaPos pos) {
 	if (!pos.set) return true;
 	if (!isfinite(pos.value)) return false;
 	switch (pos.mode) {
 		case FORMA_POS_PX:
 		case FORMA_POS_PERCENT:
 		case FORMA_POS_CENTER:
-		case FORMA_POS_END: return true;
+		case FORMA_POS_END:
+		case FORMA_POS_OUTSET: return true;
 		default: return false;
 	}
 }
@@ -1493,6 +1497,9 @@ bool forma_pos_resolve(FormaPos pos, float available, float child_size, float *o
 		case FORMA_POS_PERCENT: result = value * area; break;
 		case FORMA_POS_CENTER: result = value * area - size * 0.5; break;
 		case FORMA_POS_END: result = area - value - size; break;
+		/* OUTSET: начало child на value за концевым краем области;
+		 * child_size не участвует — отступ сохраняется при resize child. */
+		case FORMA_POS_OUTSET: result = area + value; break;
 		default: return false;
 	}
 	if (!isfinite(result) || result > FLT_MAX || result < -FLT_MAX) return false;
@@ -1501,9 +1508,9 @@ bool forma_pos_resolve(FormaPos pos, float available, float child_size, float *o
 }
 
 /*
- * PX/PERCENT ставят в разрешённую координату начальный край child; pivot
- * переносит эту точку внутрь child (pivot·S от края). CENTER и END уже
- * фиксируют центр/конец child, поэтому pivot не применяется.
+ * PX/PERCENT/OUTSET ставят в разрешённую координату начальный край child;
+ * pivot переносит эту точку внутрь child (pivot·S от края). CENTER и END
+ * уже фиксируют центр/конец child, поэтому pivot не применяется.
  */
 bool forma_pos_resolve_pivot(FormaPos pos, float available, float child_size, float pivot, float *offset) {
 	if (!forma_pos_resolve(pos, available, child_size, offset)) return false;
@@ -1511,7 +1518,8 @@ bool forma_pos_resolve_pivot(FormaPos pos, float available, float child_size, fl
 	if (!isfinite(pivot) || pivot < 0.0f) return false;
 	switch (pos.mode) {
 		case FORMA_POS_PX:
-		case FORMA_POS_PERCENT: {
+		case FORMA_POS_PERCENT:
+		case FORMA_POS_OUTSET: {
 			double shifted = (double)*offset - (double)pivot * (double)child_size;
 			if (!isfinite(shifted) || shifted > FLT_MAX || shifted < -FLT_MAX) return false;
 			*offset = (float)shifted;

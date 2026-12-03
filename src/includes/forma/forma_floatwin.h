@@ -117,6 +117,50 @@ FORMA_API FormaWindow *forma_floatwin_create(FormaWindow *owner,
  */
 FORMA_API FormaWindow *forma_floatwin_get_owner(const FormaWindow *window);
 
+/*
+ * Этап 7: геометрия спутника. Координаты — логические px поверхности-
+ * источника (клиентская область root либо bounds anchor-виджета); пересчёт
+ * каждый кадр каскада render(root): move/resize/DPI root и движение
+ * anchor-виджета — спутник следует без действий приложения. Конверсия в
+ * native — масштабом root; выход за клиентскую область допустим там, где
+ * позволяет платформа (Windows: без клампы; Wayland клампит WM).
+ *
+ * Функции строго для спутников: вызов с живым основным окном возвращает
+ * false с диагностикой, состояние не изменяется. Также false: NULL,
+ * уничтожаемое окно, чужой поток, невалидные аргументы.
+ */
+
+/*
+ * Позиционирует спутник относительно клиентской области основного окна.
+ * Режимы FormaPos: PX/PERCENT/OUTSET ставят начальный край спутника
+ * (OUTSET — на value за концевым краем области: value > 0 — снаружи, отступ
+ * сохраняется при любом размере спутника), CENTER — центр, END — концевой
+ * край. Unset-ось (FormaPos{0}) сохраняет своё значение; вызов с обеими
+ * осями unset — no-op. Установленный anchor снимается.
+ */
+FORMA_API bool forma_floatwin_set_position(FormaWindow *floatwin, FormaPos x, FormaPos y);
+
+/*
+ * Программный размер спутника в логических px его поверхности; клампится
+ * min/max из config.window (нативная WM-клампа popup). width/height < 1 —
+ * отказ. FORMA_EVENT_WINDOW_RESIZED доставляется после фактического
+ * применения; совпадающий размер не переотправляется.
+ */
+FORMA_API bool forma_floatwin_set_size(FormaWindow *floatwin, int width, int height);
+
+/*
+ * Привязывает спутник к виджету основного окна: x/y разрешаются относительно
+ * bounds anchor-виджета (те же режимы FormaPos; unset-ось сохраняет своё
+ * значение) и пересчитываются каждый кадр. Скрытие anchor временно скрывает
+ * спутник (forma_window_is_hidden не меняется); восстановление восстанавливает
+ * запрошенную видимость; уничтожение anchor открепляет спутник с сохранением
+ * последней эффективной позиции. anchor == NULL — явная отвязка (x/y не
+ * применяются); anchor другого окна — отказ. Установленные позиционные hints
+ * (set_position) снимаются.
+ */
+FORMA_API bool forma_floatwin_set_anchor(FormaWindow *floatwin, const FormaWidget *anchor,
+	FormaPos x, FormaPos y);
+
 FORMA_EXTERN_C_END
 
 #endif

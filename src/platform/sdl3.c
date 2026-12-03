@@ -130,6 +130,12 @@ struct FormaPlatformWindow {
 
 	float ui_scale;
 	int min_width, min_height, max_width, max_height;
+	/* Этап 7 (FloatWin): последняя применённая native-позиция спутника
+	 * относительно parent (координаты SDL popup). Дифф против intended
+	 * каждый кадр каскада; root-переезды SDL отрабатывает сам, сохраняя
+	 * rel — хранимое значение меняется только нашими вызовами. */
+	int position_x, position_y;
+	bool position_applied;
 
 	FormaPlatformFont *fonts;
 	size_t font_count;
@@ -260,6 +266,13 @@ struct FormaPlatformWindow {
 	int shape_px_w, shape_px_h;
 	FormaWindowShapeGL shape_gl;
 };
+
+#ifdef FORMA_TEST_WINDOWS_HIDDEN
+void *forma_platform_test_window_handle(const FormaPlatformWindow *window)
+{
+	return window && window->handle ? (void *)window->handle : NULL;
+}
+#endif
 
 struct FormaPlatformLock {
 	SDL_Mutex *mutex;
@@ -557,33 +570,53 @@ bool forma_platform_same_share_group(const FormaPlatformWindow *a, const FormaPl
 	return group && group == forma_platform_window_group(b);
 }
 
+/* Commit only after atlas upload succeeds; the old generation stays live on failure. */
+static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaPlatformFontConfig *configs, FormaPlatformFont *target, size_t count, float raster_scale);
+
 /*
- * Этап 2: adoption набора шрифтов root спутником. Спутник не печёт атлас -
- * атлас общий (share group); копируются handles нового поколения, default
- * font и генерация. Конфиги не копируются (спутник не rebuild'ит).
+ * Этап 7 (FloatWin): per-surface DPI. Спутник печёт СВОЙ набор шрифтов из
+ * конфигов root в собственном stash (контекст спутника в share group): масштаб
+ * спутника больше не заморожен (этап 2), растеризация текста выполняется в
+ * масштабе поверхности спутника. Публичные handles core остаются указателями
+ * в массив root; приватный набор спутника штампуется поколением producer'а
+ * (font_set сверяет с window->fonts_generation и маппит индекс в приватный
+ * набор). Отказ перестроения оставляет прежний валидный набор спутника -
+ * dangling-указателей на атлас root не возникает в принципе (атлас свой).
  */
 static bool forma_platform_fonts_adopt(FormaPlatformWindow *window, const FormaPlatformWindow *root) {
+	if (!forma_platform_make_context_current(window)) return false;
+	FormaPlatformFontConfig *configs = NULL;
 	FormaPlatformFont *fonts = NULL;
 	if (root->font_count) {
-		fonts = malloc(root->font_count * sizeof(*fonts));
-		if (!fonts) return false;
-		memcpy(fonts, root->fonts, root->font_count * sizeof(*fonts));
+		configs = forma_platform_font_configs_copy(root->font_configs, root->font_count);
+		if (!configs) return false;
+		fonts = calloc(root->font_count, sizeof(*fonts));
+		if (!fonts) {
+			forma_platform_font_configs_free(configs, root->font_count);
+			return false;
+		}
 	}
-	free(window->fonts);
-	window->fonts = fonts;
-	window->font_count = root->font_count;
-	window->default_font = root->default_font;
+	float raster_scale = forma_platform_font_raster_scale(window->handle);
+	if (!forma_platform_fonts_build(window, configs, fonts, root->font_count, raster_scale)) {
+		free(fonts);
+		forma_platform_font_configs_free(configs, root->font_count);
+		return false;
+	}
+	for (size_t i = 0; i < root->font_count; i++)
+		fonts[i].generation = root->fonts_generation;
 	window->fonts_generation = root->fonts_generation;
-	window->font_raster_scale = root->font_raster_scale;
-	if (window->default_font && window->nk)
-		nk_style_set_font(window->nk, &window->default_font->handle);
+	free(window->fonts);
+	forma_platform_font_configs_free(window->font_configs, window->font_count);
+	window->fonts = fonts;
+	window->font_configs = configs;
+	window->font_count = root->font_count;
 	return true;
 }
 
-/* Этап 2: синхронный пере-adopt шрифтов всех спутников root после успешного
- * commit нового поколения (указатели nk_font сменились; старые освобождены
- * при slot_clear в stash). Интервал между clear и re-adopt не содержит
- * рендера спутника - однопоточный UI. */
+/* Этап 7: синхронный пере-adopt (перепечёт приватных наборов) всех спутников
+ * root после успешного commit нового поколения конфигов root. Интервал между
+ * commit и re-adopt не содержит рендера спутника - однопоточный UI; отказ
+ * re-adopt оставляет спутнику прежний валидный набор (атлас спутника свой). */
 static void forma_platform_fonts_readopt_satellites(FormaPlatformWindow *root) {
 	for (size_t i = 0; i < g_forma_window_count; i++) {
 		FormaPlatformWindow *win = g_forma_windows[i].window;
@@ -985,6 +1018,15 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 
 	window->ui_scale = forma_platform_get_ui_scale(window->handle);
 
+	/* Этап 7: min/max конфига спутника — та же нативная WM-клампа, что у
+	 * root (контракт forma_floatwin_set_size: SDL_SetWindowMinimumSize/
+	 * MaximumSize popup не отвергают). */
+	window->min_width = config->min_width;
+	window->min_height = config->min_height;
+	window->max_width = config->max_width;
+	window->max_height = config->max_height;
+	if (!forma_platform_apply_window_limits(window, window->ui_scale)) goto fail;
+
 	window->context = SDL_GL_CreateContext(window->handle);
 	if (!window->context) goto fail;
 	if (!SDL_GL_MakeCurrent(window->handle, window->context)) goto fail;
@@ -1000,6 +1042,11 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	if (!window->nksdl) goto fail;
 	window->nk = nk_sdl3_context(window->nksdl);
 	if (!window->nk) goto fail;
+
+	/* Этап 7 (per-surface DPI): спутник печёт приватный набор шрифтов
+	 * (forma_platform_fonts_adopt ниже) в собственных атласных слотах
+	 * устройства; слоты группы не трогаются (там - handles root). */
+	nk_sdl3_set_private_fonts(window->nksdl, true);
 
 	/* Тот же мост эффектов, что и у root (P0 §3); userdata = спутник. */
 	struct nk_sdl3_hooks hooks = {0};
@@ -1119,8 +1166,9 @@ abort:
 
 bool forma_platform_fonts_rebuild(FormaPlatformWindow *window, const FormaPlatformFontConfig *configs, FormaPlatformFont **fonts, size_t count) {
 	if (!window || !window->nk || !forma_platform_make_context_current(window)) return false;
-	/* Этап 2: спутник не печёт атлас - общий с root; rebuild'ится только root,
-	 * спутники синхронно пере-adopt'ят новое поколение. */
+	/* Этап 2/7: rebuild'ится только producer группы; спутники синхронно
+	 * пере-adopt'ят новое поколение конфигов (перепечёт приватных наборов
+	 * в собственном масштабе каждого спутника). */
 	if (window->satellite_parent) return false;
 	if (count && (!configs || !fonts)) return false;
 	for (size_t i = 0; i < count; i++) {
@@ -1161,6 +1209,17 @@ static bool forma_platform_fonts_rebuild_dpi(FormaPlatformWindow *window, float 
 	if (!forma_platform_make_context_current(window)) return false;
 	/* Keep the FormaPlatformFont array allocated: Core holds pointers into it. */
 	if (!forma_platform_fonts_build(window, window->font_configs, window->fonts, window->font_count, raster_scale)) return false;
+	/* Этап 7: спутник пере-печёт приватный набор в своём масштабе; поколение
+	 * штампуется producer'ом - публичные handles core остаются валидными для
+	 * font_set (сверка с window->fonts_generation). Root изменяет поколение
+	 * и синхронно пере-adopt'ит спутники (перепечёт их приватных наборов). */
+	if (window->satellite_parent) {
+		const FormaPlatformWindow *producer = window->satellite_parent;
+		for (size_t i = 0; i < window->font_count; i++)
+			window->fonts[i].generation = producer->fonts_generation;
+		window->fonts_generation = producer->fonts_generation;
+		return true;
+	}
 	forma_platform_fonts_readopt_satellites(window);
 	return true;
 }
@@ -1190,21 +1249,27 @@ bool forma_platform_font_set(FormaPlatformWindow *window, const FormaPlatformFon
 	 * handle прежнего поколения (после destroy/load) указывает в
 	 * освобождённый calloc-массив (см. forma_platform_fonts_rebuild), чтение
 	 * его полей было бы use-after-free. Членство проверяется по массиву
-	 * ПРОИЗВОДИТЕЛЯ группы (root): спутник владеет копией набора (adopt),
-	 * а handle'ы core — указатели в массив root. DPI-rebuild сохраняет
-	 * массив — те же указатели проходят членство, а устаревший generation
-	 * отклоняется. Чужой window-handle не входит в этот набор и отсекается
-	 * здесь же. */
+	 * ПРОИЗВОДИТЕЛЯ группы (root): публичные handles core — указатели в
+	 * массив root. Этап 7: у спутника приватный набор своего масштаба
+	 * (per-surface DPI) — стиль ставится по индексу публичного handle в
+	 * приватном массиве. DPI-rebuild сохраняет массивы — те же указатели
+	 * проходят членство, а устаревшее поколение отклоняется. Чужой
+	 * window-handle не входит в этот набор и отсекается здесь же. */
 	const FormaPlatformWindow *producer =
 		window->satellite_parent ? window->satellite_parent : window;
-	bool member = false;
+	size_t member_index = producer->font_count;
 	for (size_t i = 0; i < producer->font_count; i++) {
-		if (font == &producer->fonts[i]) { member = true; break; }
+		if (font == &producer->fonts[i]) { member_index = i; break; }
 	}
-	if (!member) return false;
-	if (!font->font) return false;
-	if (font->generation != window->fonts_generation) return false;
-	nk_style_set_font(window->nk, &font->font->handle);
+	if (member_index == producer->font_count) return false;
+	const FormaPlatformFont *variant = font;
+	if (window->satellite_parent) {
+		if (member_index >= window->font_count) return false;
+		variant = &window->fonts[member_index];
+	}
+	if (!variant->font) return false;
+	if (variant->generation != window->fonts_generation) return false;
+	nk_style_set_font(window->nk, &variant->font->handle);
 	return true;
 }
 
@@ -1378,6 +1443,38 @@ bool forma_platform_window_logical_size(const FormaPlatformWindow *window, float
 	if (width) *width = (float)current_width / window->ui_scale;
 	if (height) *height = (float)current_height / window->ui_scale;
 	return true;
+}
+
+float forma_platform_window_scale(const FormaPlatformWindow *window) {
+	return window ? window->ui_scale : 0.0f;
+}
+
+bool forma_platform_window_set_position(FormaPlatformWindow *window, int rel_x, int rel_y) {
+	if (!window || !window->handle) return false;
+	if (window->position_applied && window->position_x == rel_x && window->position_y == rel_y) return true;
+	if (!SDL_SetWindowPosition(window->handle, rel_x, rel_y)) return false;
+	window->position_x = rel_x;
+	window->position_y = rel_y;
+	window->position_applied = true;
+	return true;
+}
+
+bool forma_platform_window_position(const FormaPlatformWindow *window, int *rel_x, int *rel_y) {
+	if (!window || !window->handle || !window->position_applied) return false;
+	if (rel_x) *rel_x = window->position_x;
+	if (rel_y) *rel_y = window->position_y;
+	return true;
+}
+
+bool forma_platform_window_set_logical_size(FormaPlatformWindow *window, int width, int height) {
+	if (!window || !window->handle || window->ui_scale <= 0.0f) return false;
+	if (width < 1 || height < 1) return false;
+	int native_width = forma_platform_scale_dimension(width, window->ui_scale);
+	int native_height = forma_platform_scale_dimension(height, window->ui_scale);
+	int current_width, current_height;
+	if (!SDL_GetWindowSize(window->handle, &current_width, &current_height)) return false;
+	if (native_width == current_width && native_height == current_height) return true;
+	return SDL_SetWindowSize(window->handle, native_width, native_height);
 }
 
 void forma_platform_window_set_title(FormaPlatformWindow *window, const char *title) {
@@ -1597,9 +1694,12 @@ bool forma_platform_window_set_hit_regions(FormaPlatformWindow *window, const Fo
 }
 
 static void forma_platform_update_ui_scale(FormaPlatformWindow *window) {
-	/* Этап 2: спутник фиксирует масштаб при создании (anchor+offset - этап 3);
-	 * шрифты спутника пере-adopt'ятся при rebuild root. */
-	if (window->satellite_parent) return;
+	/* Этап 7 (FloatWin): масштаб разморожен - спутник читает его с
+	 * собственной поверхности. Растеризация: приватный набор шрифтов
+	 * спутника пере-печётся в новом масштабе (adopt держит копию конфигов);
+	 * логический размер set_size пере-применяется ядром в каскаде
+	 * (floatwin_applied_scale). Отказ перестроения оставляет прежний
+	 * масштаб до следующего кадра. */
 	float scale = forma_platform_get_ui_scale(window->handle);
 	float raster_scale = forma_platform_font_raster_scale(window->handle);
 	bool geometry_changed = fabsf(scale - window->ui_scale) >= 0.0001f;

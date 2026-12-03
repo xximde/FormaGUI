@@ -162,6 +162,13 @@ void forma_platform_test_set_oversample(int oversample_h, int oversample_v);
  * A/B (vqlab). Только в тестовых копиях библиотеки.
  */
 void forma_platform_test_set_text_subpixel(int enabled);
+
+/*
+ * Этап 7: SDL_Window* поверхности окна (спутника или root) для нативных
+ * проб геометрии в test_floatwin_geometry (Win32 GetWindowRect,
+ * SDL_SetWindowSize root). NULL при отказе.
+ */
+void *forma_platform_test_window_handle(const FormaPlatformWindow *window);
 #endif
 
 /*
@@ -376,6 +383,31 @@ unsigned forma_platform_input_text_overflow(const FormaPlatformWindow *window);
 size_t forma_platform_key_nk_mask(uint32_t keycode, uint32_t mods, int *out_keys);
 
 bool forma_platform_window_logical_size(const FormaPlatformWindow *window, float *width, float *height);
+
+/*
+ * Этап 7 (FloatWin): масштаб отображения поверхности (ui_scale), для
+ * core-конверсии логических координат root в native rel спутника.
+ */
+float forma_platform_window_scale(const FormaPlatformWindow *window);
+
+/*
+ * Этап 7 (FloatWin): позиция спутника в native px относительно parent
+ * (координатное пространство SDL popup). Совпадающая позиция не
+ * переотправляется: дифф против последней применённой; root-переезды SDL
+ * отрабатывает сам, сохраняя rel.
+ */
+bool forma_platform_window_set_position(FormaPlatformWindow *window, int rel_x, int rel_y);
+
+/* Последняя применённая set_position позиция (rel к parent); false —
+ * позиционирования ещё не было. */
+bool forma_platform_window_position(const FormaPlatformWindow *window, int *rel_x, int *rel_y);
+
+/*
+ * Этап 7 (FloatWin): программный логический размер спутника. Конверсия в
+ * native — масштабом поверхности; нативная клампа min/max окна применяется
+ * SDL. Совпадающий размер не переотправляется.
+ */
+bool forma_platform_window_set_logical_size(FormaPlatformWindow *window, int width, int height);
 
 /* Window: заголовок, прогресс панели задач, иконка, flash, видимость. */
 void forma_platform_window_set_title(FormaPlatformWindow *window, const char *title);

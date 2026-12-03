@@ -42,6 +42,11 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev);
 NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev);
 NK_API void nk_sdl3_handle_grab(struct nk_sdl3_device *dev);
 NK_API void nk_sdl3_set_ui_scale(struct nk_sdl3_device *dev, float scale);
+/* Этап 7 (per-surface DPI): включает приватные атласные слоты устройства.
+ * Спутник печёт свой набор шрифтов в масштабе своей поверхности, не трогая
+ * слоты share group (переворот слота группы инвалидирует handles root).
+ * Вызывать после nk_sdl3_init и до любых stash-путей. */
+NK_API void nk_sdl3_set_private_fonts(struct nk_sdl3_device *dev, bool enabled);
 /* Ждёт frame-fence всех устройств группы (GPU-side, мгновенно): перед
  * уничтожением shared-ресурса владельцем (§3.1.1 п.6). */
 NK_API void nk_sdl3_group_wait_all_frame_fences(struct nk_sdl3_share_group *group);
@@ -257,6 +262,18 @@ struct nk_sdl3_device {
      * удаляет предыдущий). Ждётся другими устройствами группы перед
      * переиспользованием опубликованных ресурсов. */
     GLsync frame_fence;
+
+    /* Этап 7 (per-surface DPI): приватные атласные слоты спутника. Два
+     * слота и transactional rebuild — как в группе, но без публикации:
+     * набор печётся и потребляется одним устройством, generation-протокол
+     * группы не задействуется. Публикация группы при этом остаётся для
+     * потребления изображений root (tex_null картинок идёт через
+     * cmd->texture.id, текст — из приватного слота). Индексы -1 = пусто;
+     * инициализируются при set_private_fonts(true) (calloc-нуль невалиден). */
+    struct nk_sdl3_font_slot private_fonts[2];
+    int private_active_slot;
+    int private_staging_slot;
+    bool private_fonts_enabled;
 };
 
 /*
@@ -347,6 +364,8 @@ NK_API void nk_sdl3_group_wait_all_frame_fences(struct nk_sdl3_share_group *grou
 }
 
 /* Освобождает OpenGL-ресурсы backend. */
+NK_INTERN void nk_sdl3_font_slot_clear(struct nk_sdl3_font_slot *slot);
+
 NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
 
     if (dev->hooks.device_destroy_begin)
@@ -363,6 +382,12 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
         glDeleteSync(dev->frame_fence);
         dev->frame_fence = 0;
     }
+    /* Этап 7: приватные атласные слоты device-owned, освобождаются вместе
+     * с GL-ресурсами устройства (слоты группы живут до share_group_destroy). */
+    for (int i = 0; i < 2; i++)
+        nk_sdl3_font_slot_clear(&dev->private_fonts[i]);
+    dev->private_active_slot = -1;
+    dev->private_staging_slot = -1;
     /* Адрес устройства больше не участвует в wait-all протоколе группы. */
     nk_sdl3_group_unregister(dev);
 
@@ -638,9 +663,14 @@ NK_API void nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA,
     config.vertex_layout = vertex_layout;
     config.vertex_size = sizeof(struct nk_sdl3_vertex);
     config.vertex_alignment = NK_ALIGNOF(struct nk_sdl3_vertex);
-    /* null-область атласа общая на группу (текстура атласа одна); до
-     * первого stash config остаётся нулевым (memset выше). */
-    if (dev->group->active_font_slot >= 0)
+    /* null-область атласа для текстовых команд (конвертация embed-ит её в
+     * draw list): спутник с приватным набором рендерит текст из собственного
+     * атласа, остальные потребляют активный слот группы. Картинки root идут
+     * через cmd->texture.id по каждому command bind и не зависят от выбора
+     * здесь. До первого stash config остаётся нулевым (memset выше). */
+    if (dev->private_fonts_enabled && dev->private_active_slot >= 0)
+        config.tex_null = dev->private_fonts[dev->private_active_slot].tex_null;
+    else if (dev->group->active_font_slot >= 0)
         config.tex_null = dev->group->fonts[dev->group->active_font_slot].tex_null;
     config.circle_segment_count = 32;
     config.curve_segment_count = 32;
@@ -850,6 +880,18 @@ NK_API void nk_sdl3_set_ui_scale(struct nk_sdl3_device *dev, float scale) {
     dev->ui_scale = isfinite(scale) && scale > 0.0f ? scale : 1.0f;
 }
 
+NK_API void nk_sdl3_set_private_fonts(struct nk_sdl3_device *dev, bool enabled) {
+    if (!dev || dev->private_fonts_enabled == enabled) return;
+    dev->private_fonts_enabled = enabled;
+    if (enabled) {
+        /* Свежие слоты и валидные индексы на включение: calloc-нуль оставил
+         * бы active_slot = 0 (ссылка на незапечённый слот). */
+        memset(dev->private_fonts, 0, sizeof(dev->private_fonts));
+        dev->private_active_slot = -1;
+        dev->private_staging_slot = -1;
+    }
+}
+
 /*
  * Начинает transactional font atlas rebuild. Этап 2: атлас живёт в share
  * group; begin может вызвать любое устройство группы (в platform-слое это
@@ -861,8 +903,31 @@ NK_API void nk_sdl3_set_ui_scale(struct nk_sdl3_device *dev, float scale) {
  * Одновременно может существовать только один staging rebuild.
  */
 NK_API bool nk_sdl3_font_stash_begin(struct nk_sdl3_device *dev, struct nk_font_atlas **atlas) {
+    if (!atlas) return false;
+
+    /*
+     * Этап 7 (per-surface DPI): приватный путь спутника. Transactional
+     * rebuild — как в группе (active нетронут до успешного end), но без
+     * wait потребителей и без слота группы: набор никем не потребляется,
+     * а переписываемый слот семплируется только этим же контекстом, где
+     * удаление GL-текстуры отложено до конца использования (нет
+     * межконтекстной гонки, ради которой в группе ставится wait-all).
+     */
+    if (dev->private_fonts_enabled) {
+        if (dev->private_staging_slot >= 0) return false;
+        int slot_index = dev->private_active_slot == 0 ? 1 : 0;
+        struct nk_sdl3_font_slot *slot = &dev->private_fonts[slot_index];
+        nk_sdl3_font_slot_clear(slot);
+        nk_font_atlas_init_default(&slot->atlas);
+        nk_font_atlas_begin(&slot->atlas);
+        slot->initialized = true;
+        dev->private_staging_slot = slot_index;
+        *atlas = &slot->atlas;
+        return true;
+    }
+
     struct nk_sdl3_share_group *group = dev->group;
-    if (!atlas || !group || group->staging_font_slot >= 0) return false;
+    if (!group || group->staging_font_slot >= 0) return false;
 
     int slot_index = group->active_font_slot == 0 ? 1 : 0;
     struct nk_sdl3_font_slot *slot = &group->fonts[slot_index];
@@ -897,6 +962,12 @@ NK_API bool nk_sdl3_font_stash_begin(struct nk_sdl3_device *dev, struct nk_font_
  * неизменными.
  */
 NK_API void nk_sdl3_font_stash_abort(struct nk_sdl3_device *dev) {
+    if (dev->private_fonts_enabled) {
+        if (dev->private_staging_slot < 0) return;
+        nk_sdl3_font_slot_clear(&dev->private_fonts[dev->private_staging_slot]);
+        dev->private_staging_slot = -1;
+        return;
+    }
     struct nk_sdl3_share_group *group = dev->group;
     if (!group || group->staging_font_slot < 0) return;
     nk_sdl3_font_slot_clear(&group->fonts[group->staging_font_slot]);
@@ -915,10 +986,45 @@ NK_API void nk_sdl3_font_stash_abort(struct nk_sdl3_device *dev) {
  * 4. только затем уничтожается старое поколение.
  *
  * Потребители группы догоняют новое поколение в nk_sdl3_render (дисциплина
- * generation); спутники платформенного слоя дополнительно пере-adopt'ят
- * шрифты root (forma_platform_fonts_rebuild, синхронно в том же кадре).
+ * generation); спутники платформенного слоя синхронно пере-adopt'ят шрифты
+ * root — этап 7: пере-пекут свои ПРИВАТНЫЕ наборы (stash-путь выше), группа
+ * используется ими только для потребления изображений.
  */
 NK_API bool nk_sdl3_font_stash_end(struct nk_sdl3_device *dev) {
+    if (dev->private_fonts_enabled) {
+        if (dev->private_staging_slot < 0) return false;
+        int new_index = dev->private_staging_slot;
+        struct nk_sdl3_font_slot *new_slot = &dev->private_fonts[new_index];
+        const void *image;
+        int width, height;
+
+        image = nk_font_atlas_bake(&new_slot->atlas, &width, &height, NK_FONT_ATLAS_ALPHA8);
+        if (!image || width <= 0 || height <= 0) {
+            nk_sdl3_font_stash_abort(dev);
+            return false;
+        }
+
+        GLuint texture = nk_sdl3_device_create_atlas_texture(image, width, height);
+        if (!texture) {
+            nk_sdl3_font_stash_abort(dev);
+            return false;
+        }
+
+        new_slot->texture = texture;
+        new_slot->atlas_width = width;
+        new_slot->atlas_height = height;
+        nk_font_atlas_end(&new_slot->atlas, nk_handle_id((int)new_slot->texture), &new_slot->tex_null);
+
+        int old_index = dev->private_active_slot;
+        dev->private_active_slot = new_index;
+        dev->private_staging_slot = -1;
+        if (new_slot->atlas.default_font)
+            nk_style_set_font(&dev->ctx, &new_slot->atlas.default_font->handle);
+        if (old_index >= 0 && old_index != new_index)
+            nk_sdl3_font_slot_clear(&dev->private_fonts[old_index]);
+        return true;
+    }
+
     struct nk_sdl3_share_group *group = dev->group;
     if (!group || group->staging_font_slot < 0) return false;
 
@@ -982,6 +1088,12 @@ NK_API bool nk_sdl3_font_atlas_size(struct nk_sdl3_device *dev, int *width, int 
     if (!width || !height) return false;
     *width = 0;
     *height = 0;
+    if (dev->private_fonts_enabled) {
+        if (dev->private_active_slot < 0) return true;
+        *width = dev->private_fonts[dev->private_active_slot].atlas_width;
+        *height = dev->private_fonts[dev->private_active_slot].atlas_height;
+        return true;
+    }
     if (!group || group->active_font_slot < 0) return true;
     *width = group->fonts[group->active_font_slot].atlas_width;
     *height = group->fonts[group->active_font_slot].atlas_height;

@@ -239,6 +239,29 @@ struct FormaWindow {
 	bool floatwin_effective_visible;
 
 	/*
+	 * Этап 7 (FloatWin): геометрия спутника. Позиционные hints разрешаются
+	 * каждый кадр каскада render(root) вне dirty-gate: unset-ось сохраняет
+	 * последнее применённое значение; set_position вытесняет anchor,
+	 * set_anchor вытесняет позиционные hints. floatwin_anchor — виджет
+	 * дерева owner; ссылка снимается при уничтожении виджета
+	 * (forma_window_floatwin_on_widget_destroy) с сохранением последней
+	 * эффективной позиции. floatwin_size — последний запрошенный логический
+	 * размер спутника (0 = не задан); переприменяется при смене масштаба
+	 * поверхности (per-surface DPI).
+	 */
+	FormaPos floatwin_pos_x;
+	FormaPos floatwin_pos_y;
+	const FormaWidget *floatwin_anchor;
+	FormaPos floatwin_anchor_x;
+	FormaPos floatwin_anchor_y;
+	int floatwin_size_w;
+	int floatwin_size_h;
+	/* Этап 7: масштаб поверхности, при котором floatwin_size применён
+	 * последний раз; расхождение с платформенным масштабом триггерит
+	 * пере-применение логического размера после DPI-смены спутника. */
+	float floatwin_applied_scale;
+
+	/*
 	 * S07: глубина активной декларативной сборки (forma_ui_build/forma_ui_add/
 	 * forma_ui_popup). Общий бюджет рекурсии компонент-колбэков: вложенные
 	 * сборки продолжают счёт вместо перезапуска с нуля, само-рекурсия
@@ -361,6 +384,23 @@ void forma_window_floatwin_sync_visible(FormaWindow *root, FormaWindow *sat);
  * на момент вызова (переходы minimize/restore асинхронны).
  */
 bool forma_window_root_effectively_visible(FormaWindow *root);
+
+/*
+ * Этап 7 (FloatWin): пересчёт геометрии спутника в каскаде render(root),
+ * вне dirty-gate спутника. Источник области — bounds anchor-виджета либо
+ * клиентская область root (логическое пространство root); разрешение
+ * forma_pos_resolve (CENTER/END учитывают логический размер спутника),
+ * конверсия в native rel — масштаб root. Совпадающая позиция не
+ * переотправляется (дифф в forma_platform_window_set_position).
+ */
+void forma_window_floatwin_resolve_geometry(FormaWindow *root, FormaWindow *sat);
+
+/*
+ * Этап 7 (FloatWin): хук уничтожения виджета owner. Снимает anchor-ссылки
+ * спутников: спутник открепляется с сохранением последней эффективной
+ * позиции (hints очищаются — каскад больше не двигает спутник).
+ */
+void forma_window_floatwin_on_widget_destroy(FormaWindow *window, const FormaWidget *widget);
 
 /* Этап 2 (FloatWin): ресурс шрифта чужого окна разрешён, если окна в одной
  * share group атласа (спутник и его root; критерий совпадает с image-путём).

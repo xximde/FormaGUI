@@ -146,13 +146,17 @@ typedef struct {
 /* Позиционный hint по одной оси относительно content area родителя.
  * PX задаёт начало, PERCENT — начало как долю area, CENTER — центр child
  * как долю area, END — правый/нижний край child на расстоянии value от
- * правого/нижнего края area (привязка к концу). Значения percent/center
+ * правого/нижнего края area (привязка к концу), OUTSET — начало child на
+ * value (px) за концевым краем area: value > 0 — снаружи области,
+ * value < 0 — внутрь от концевого края; размер child не участвует, отступ
+ * сохраняется при любом изменении размера child. Значения percent/center
  * не ограничиваются диапазоном 0..1. */
 typedef enum {
 	FORMA_POS_PX,
 	FORMA_POS_PERCENT,
 	FORMA_POS_CENTER,
-	FORMA_POS_END
+	FORMA_POS_END,
+	FORMA_POS_OUTSET
 } FormaPosMode;
 
 typedef struct {
@@ -166,6 +170,7 @@ static inline FormaPos forma_pos_px(float value) { FormaPos pos = {.mode = FORMA
 static inline FormaPos forma_pos_percent(float value) { FormaPos pos = {.mode = FORMA_POS_PERCENT, .value = value, .set = true}; return pos; }
 static inline FormaPos forma_pos_center(float value) { FormaPos pos = {.mode = FORMA_POS_CENTER, .value = value, .set = true}; return pos; }
 static inline FormaPos forma_pos_end(float value) { FormaPos pos = {.mode = FORMA_POS_END, .value = value, .set = true}; return pos; }
+static inline FormaPos forma_pos_outset(float value) { FormaPos pos = {.mode = FORMA_POS_OUTSET, .value = value, .set = true}; return pos; }
 
 /* Фактический прямоугольник widget в координатах клиентской области окна
  * (logical space), вычисленный layout-проходом. Начало — левый верхний угол;

@@ -276,6 +276,15 @@ static int test_float_positions_and_auto_measure(void) {
 	FormaWidget *huge = forma_button_create(window, forma_button_config(
 		.text = "OFFSCREEN", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(32.0f)
 	));
+	/* OUTSET: начало child на value за концевым краем area (этап 7 FloatWin);
+	 * child_size не участвует. Положительный outset (вне области) в float-
+	 * группе невидим — клип группы режет hit-регион целиком, поэтому формула
+	 * area + value проверяется отрицательным значением (внутрь): x = 400-60 =
+	 * 340, правый край 440 клипится границей frame → видимая ширина 60.
+	 * Позитивный случай проверяется нативно в test_floatwin_geometry. */
+	FormaWidget *outset = forma_button_create(window, forma_button_config(
+		.text = "OUTSET", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(32.0f)
+	));
 	FormaWidget *auto_a = forma_float_create(window, NULL);
 	FormaWidget *auto_b = forma_float_create(window, NULL);
 	FormaWidget *auto_c = forma_float_create(window, NULL);
@@ -289,7 +298,7 @@ static int test_float_positions_and_auto_measure(void) {
 		.text = "C", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)
 	));
 	FormaPos stored_x = {0}, stored_y = {0};
-	if (!root || !frame || !percent || !center || !end || !fill || !fill_center_end || !center_start || !huge ||
+	if (!root || !frame || !percent || !center || !end || !fill || !fill_center_end || !center_start || !huge || !outset ||
 		!auto_a || !auto_b || !auto_c || !auto_child_a || !auto_child_b || !auto_child_c ||
 		!forma_window_set_root(window, root) ||
 		!forma_widget_add(root, frame) || !forma_widget_add(root, auto_a) ||
@@ -301,6 +310,7 @@ static int test_float_positions_and_auto_measure(void) {
 		!forma_widget_set_position(fill_center_end, forma_pos_center(1.0f), forma_pos_px(200.0f)) ||
 		!forma_widget_set_position(center_start, forma_pos_center(0.0f), forma_pos_px(160.0f)) ||
 		!forma_widget_set_position(huge, forma_pos_px(FLT_MAX), forma_pos_px(FLT_MAX)) ||
+		!forma_widget_set_position(outset, forma_pos_outset(-60.0f), forma_pos_px(0.0f)) ||
 		!forma_widget_set_position(auto_child_a, forma_pos_px(-1000.0f), forma_pos_px(0.0f)) ||
 		!forma_widget_set_position(auto_child_b, forma_pos_px(1000.0f), forma_pos_px(0.0f)) ||
 		!forma_widget_set_position(auto_child_c, forma_pos_percent(2.0f), forma_pos_px(0.0f)) ||
@@ -309,14 +319,14 @@ static int test_float_positions_and_auto_measure(void) {
 		!forma_widget_add(frame, percent) || !forma_widget_add(frame, center) ||
 		!forma_widget_add(frame, end) || !forma_widget_add(frame, fill) ||
 		!forma_widget_add(frame, fill_center_end) || !forma_widget_add(frame, center_start) ||
-		!forma_widget_add(frame, huge) || !forma_widget_add(auto_a, auto_child_a) ||
+		!forma_widget_add(frame, huge) || !forma_widget_add(frame, outset) || !forma_widget_add(auto_a, auto_child_a) ||
 		!forma_widget_add(auto_b, auto_child_b) || !forma_widget_add(auto_c, auto_child_c)) {
 		forma_window_destroy(window);
 		return 12;
 	}
 
 	forma_window_render(window);
-	if (window->hit_region_count != 11) {
+	if (window->hit_region_count != 12) {
 		forma_window_destroy(window);
 		return 13;
 	}
@@ -326,14 +336,16 @@ static int test_float_positions_and_auto_measure(void) {
 	const FormaPlatformHitRegion *fill_region = &window->hit_regions[5];
 	const FormaPlatformHitRegion *fill_center_end_region = &window->hit_regions[6];
 	const FormaPlatformHitRegion *center_start_region = &window->hit_regions[7];
-	const FormaPlatformHitRegion *auto_region_a = &window->hit_regions[8];
-	const FormaPlatformHitRegion *auto_region_b = &window->hit_regions[9];
-	const FormaPlatformHitRegion *auto_region_c = &window->hit_regions[10];
+	const FormaPlatformHitRegion *outset_region = &window->hit_regions[8];
+	const FormaPlatformHitRegion *auto_region_a = &window->hit_regions[9];
+	const FormaPlatformHitRegion *auto_region_b = &window->hit_regions[10];
+	const FormaPlatformHitRegion *auto_region_c = &window->hit_regions[11];
 	int ok = percent_region->x == 400.0f && center_region->x == 350.0f &&
 		end_region->x == 550.0f && fill_region->x == 200.0f &&
 		fill_region->width == 360.0f &&
 		fill_center_end_region->x == 400.0f && fill_center_end_region->width == 200.0f &&
 		center_start_region->x == 200.0f && center_start_region->width == 50.0f &&
+		outset_region->x == 540.0f && outset_region->width == 60.0f &&
 		auto_region_a->x == auto_region_b->x &&
 		auto_region_a->width == auto_region_b->width &&
 		auto_region_a->height == auto_region_b->height &&
@@ -341,9 +353,10 @@ static int test_float_positions_and_auto_measure(void) {
 		auto_region_a->width == auto_region_c->width &&
 		auto_region_a->height == auto_region_c->height;
 	if (!ok) {
-		fprintf(stderr, "unexpected FormaPos geometry: percent x=%.2f center x=%.2f end x=%.2f fill=(%.2f,%.2f) auto=(%.2f,%.2f)/(%.2f,%.2f)\n",
+		fprintf(stderr, "unexpected FormaPos geometry: percent x=%.2f center x=%.2f end x=%.2f fill=(%.2f,%.2f) outset=(%.2f,%.2f) auto=(%.2f,%.2f)/(%.2f,%.2f)\n",
 			percent_region->x, center_region->x, end_region->x,
 			fill_region->x, fill_region->width,
+			outset_region->x, outset_region->width,
 			auto_region_a->x, auto_region_a->width,
 			auto_region_b->x, auto_region_b->width);
 	}
