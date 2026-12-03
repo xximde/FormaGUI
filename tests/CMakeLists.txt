@@ -150,6 +150,7 @@ set(FORMA_TESTS_WHITEBOX
     test_core_floatwin_group
     test_core_floatwin_input
     test_floatwin_visual
+    test_floatwin_restore
     test_diag_integration
     test_diag_journal
     test_diag_phase2

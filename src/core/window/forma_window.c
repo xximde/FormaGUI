@@ -120,7 +120,14 @@ void forma_window_floatwin_sync_visible(FormaWindow *root, FormaWindow *sat) {
 	bool effective = !sat->hidden && forma_window_root_effectively_visible(root);
 	if (sat->floatwin_effective_visible == effective) return;
 	sat->floatwin_effective_visible = effective;
-	forma_platform_window_set_visible(sat->platform, effective);
+	/* Нативное состояние может уже совпадать: ОС сама скрывает/показывает
+	 * owned popup при minimize/restore root, а SDL_HideWindow(root) сам
+	 * скрывает детей (restore_on_show). Лишний set_visible гонится с
+	 * WM_SHOWWINDOW и портит Win32-книгу ShowOwnedPopups - при следующих
+	 * циклах popup остаётся видимым. Нативный вызов только при расхождении
+	 * (свежий show, явный hide/show спутника). */
+	if (forma_platform_window_get_visible(sat->platform) != effective)
+		forma_platform_window_set_visible(sat->platform, effective);
 	/* Переход к видимости требует кадра: после OS-hide/restore presented-буфер
 	 * прозрачного окна не гарантирован, а dirty-gate кадра спутника иначе
 	 * пропустит traversal/swap — окно видимо, но без present до ввода. */
@@ -345,6 +352,12 @@ FormaWindow *forma_floatwin_create(FormaWindow *owner, const FormaFloatWinConfig
 		goto fail;
 	}
 	forma_window_transparency_diag(window, &config->window);
+	/* Запрошенная видимость согласована с нативной: popup создаётся
+	 * SDL-скрытым (HIDDEN в create_satellite), forma-состояние обязано
+	 * совпадать, иначе forma_window_show до первого каскада - no-op
+	 * (ранний выход по !hidden) и первый переход видимости делает
+	 * sync_visible, а не show(). */
+	window->hidden = true;
 	/* Владение root (список списку задним числом не восстановить при
 	 * параллельных созданиях - однопоточный UI, порядок очереди устойчив). */
 	if (owner->floatwins_tail) owner->floatwins_tail->floatwin_next = window;

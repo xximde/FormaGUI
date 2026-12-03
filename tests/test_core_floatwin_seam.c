@@ -85,6 +85,10 @@ int main(void) {
 	      forma_window_is_open(sat2));
 	CHECK(forma_platform_same_share_group(root->platform, sat1->platform));
 	CHECK(forma_platform_same_share_group(sat1->platform, sat2->platform));
+	/* Created-hidden контракт: show() выполняет переход видимости; далее
+	 * рендеры идут по видимому пути, hide/show в секции 9 реальны. */
+	forma_window_show(sat1);
+	forma_window_show(sat2);
 
 	/* --- 3: деревья и рендер тем же публичным путём ------------------------ */
 	FormaWidget *root_box = text_panel(root, NULL);

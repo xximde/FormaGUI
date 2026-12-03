@@ -239,6 +239,8 @@ int main(void) {
 	FormaWindow *sat = forma_floatwin_create(root, forma_floatwin_config(
 		.window = {.width = 160, .height = 120, .title = "input-sat"}));
 	CHECK(sat != NULL && forma_floatwin_get_owner(sat) == root);
+	/* Created-hidden контракт: интерактивный спутник показывает приложение. */
+	forma_window_show(sat);
 	FormaWidget *sat_box = panel(sat, "sat");
 	CHECK(sat_box != NULL);
 	FormaWidget *sat_button = forma_button_create(sat, forma_button_config(
@@ -333,6 +335,7 @@ int main(void) {
 		.window = {.width = 120, .height = 100, .title = "input-sat2"},
 		.focusable = forma_bool(false)));
 	CHECK(sat2 != NULL);
+	forma_window_show(sat2);
 	FormaWidget *sat2_box = panel(sat2, "sat2");
 	CHECK(sat2_box != NULL);
 	FormaWidget *sat2_button = forma_button_create(sat2, forma_button_config(
@@ -436,6 +439,7 @@ int main(void) {
 		FormaWindow *sat3 = forma_floatwin_create(root, forma_floatwin_config(
 			.window = {.width = 120, .height = 100, .title = "input-sat3"}));
 		CHECK(sat3 != NULL);
+		forma_window_show(sat3);
 		FormaWidget *box3 = panel(sat3, "sat3");
 		CHECK(box3 != NULL);
 		/* Mouse-move подписка виджета: hide из колбэка ввода. */
@@ -471,6 +475,7 @@ int main(void) {
 		FormaWindow *sat4 = forma_floatwin_create(root, forma_floatwin_config(
 			.window = {.width = 120, .height = 100, .title = "input-sat4"}));
 		CHECK(sat4 != NULL);
+		forma_window_show(sat4);
 		FormaWidget *box4 = panel(sat4, "sat4");
 		CHECK(box4 != NULL);
 		FormaWidget *button4 = forma_button_create(sat4, forma_button_config(

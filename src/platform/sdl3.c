@@ -1438,9 +1438,15 @@ bool forma_platform_window_flash(FormaPlatformWindow *window, FormaFlashOperatio
 	return SDL_FlashWindow(window->handle, sdl_operation);
 }
 
+bool forma_platform_window_get_visible(const FormaPlatformWindow *window) {
+	if (!window || !window->handle) return false;
+	return !(SDL_GetWindowFlags(window->handle) & SDL_WINDOW_HIDDEN);
+}
+
 bool forma_platform_window_set_visible(FormaPlatformWindow *window, bool visible) {
 	if (!window || !window->handle) return false;
-	return visible ? SDL_ShowWindow(window->handle) : SDL_HideWindow(window->handle);
+	bool ok = visible ? SDL_ShowWindow(window->handle) : SDL_HideWindow(window->handle);
+	return ok;
 }
 
 /*

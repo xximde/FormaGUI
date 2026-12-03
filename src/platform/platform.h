@@ -384,6 +384,11 @@ bool forma_platform_window_set_progress_value(FormaPlatformWindow *window, float
 bool forma_platform_window_set_icon(FormaPlatformWindow *window, const char *path);
 bool forma_platform_window_flash(FormaPlatformWindow *window, FormaFlashOperation operation);
 bool forma_platform_window_set_visible(FormaPlatformWindow *window, bool visible);
+/* Актуальная SDL-видимость окна (флаг HIDDEN, не «запрошенная» forma-стором).
+ * Для sync-переходов спутников: owned popup ОС скрывает/показывает сам при
+ * minimize/restore/hide root - лишний set_visible гонится с WM_SHOWWINDOW и
+ * портит Win32-книгу ShowOwnedPopups; вызывать только при расхождении. */
+bool forma_platform_window_get_visible(const FormaPlatformWindow *window);
 
 /*
  * 2.0: состояние окна. set_state — request/ack SDL: запрос асинхронен, WM

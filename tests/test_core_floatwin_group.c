@@ -202,10 +202,11 @@ int main(void) {
 		forma_window_render(root);
 		CHECK(fresh->layout_frame == 1);              /* каскад: уже в кадре */
 		forma_window_render(root);
-		/* Переход эффективной видимости в каскаде :202 (книга догоняет
-		 * нативно показанный при создании popup) по контракту требует кадра:
-		 * needs_render выжил через пропуск :202 и открыл traversal здесь. */
-		CHECK(fresh->layout_frame == 2);              /* кадр sync-перехода */
+		/* Created-hidden контракт: show() сам выполняет переход видимости
+		 * (hidden=false + sync + set_visible) до render'а, первый кадр
+		 * исполняет прямой render(fresh); переходов в каскаде не осталось,
+		 * чистый спутник гейт держит. */
+		CHECK(fresh->layout_frame == 1);
 		forma_window_destroy(fresh);
 		forma_window_render(root);
 	}
