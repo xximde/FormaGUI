@@ -158,8 +158,9 @@ FormaWidget *fs_overview_build(FormaWidget *host)
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(18.0f)))));
 	if (!s.hero || !forma_widget_add(s.root, s.hero)) return NULL;
 
+	char hero_path[1024];
 	s.hero_image = forma_image_create(g_app.win, forma_image_config(
-		.source = forma_image_load(g_app.win, "forma_studio/assets/hero_nebula.png"),
+		.source = forma_image_load(g_app.win, fs_asset_path("forma_studio/assets/hero_nebula.png", hero_path, sizeof hero_path)),
 		.width = forma_size_fill(), .height = forma_size_fixed(168.0f),
 		.fit = FORMA_IMAGE_FIT_COVER));
 	if (s.hero_image) forma_widget_add(s.hero, s.hero_image);

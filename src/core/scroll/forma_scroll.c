@@ -48,6 +48,12 @@ void forma_scroll_update_geometry(FormaScrollState *state, float viewport_width,
 	forma_scroll_set_offset(state, FORMA_SCROLL_Y, state->offset.y);
 }
 
+void forma_scroll_include_trailing_padding(FormaScrollState *state, float pad_right, float pad_bottom) {
+	if (!state) return;
+	if (state->content.y > state->content_rect.h) state->content.y += forma_scroll_sanitize(pad_bottom);
+	if (state->content.x > state->content_rect.w) state->content.x += forma_scroll_sanitize(pad_right);
+}
+
 bool forma_scroll_has_overflow(const FormaScrollState *state, FormaScrollAxis axis) {
 	if (!state) return false;
 	return forma_scroll_axis_max(state, axis) > 0.0f;

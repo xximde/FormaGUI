@@ -21,6 +21,12 @@ NK_API struct nk_sdl3_share_group *nk_sdl3_share_group_create(void);
  */
 NK_API void nk_sdl3_share_group_destroy(struct nk_sdl3_share_group *group);
 
+/* GFX-03: heap-only release группы для отказного teardown (make-current не
+ * удался): heap атласных слотов и deferred-массив освобождается, GL-объекты
+ * умирают вместе с контекстом владельца, который уничтожается сразу после.
+ * Вызывать после снятия регистрации всех устройств группы. */
+NK_API void nk_sdl3_share_group_release_heap(struct nk_sdl3_share_group *group);
+
 /* Создаёт устройство backend (Nuklear context + GL renderer) для window в
  * share-group. Группа обязательна (NULL — отказ); устройство регистрируется
  * потребителем группы. Возвращает устройство или NULL (partial-init пути
@@ -36,9 +42,58 @@ NK_API void nk_sdl3_font_stash_abort(struct nk_sdl3_device *dev);
  * 0x0 - активный atlas отсутствует. */
 NK_API bool nk_sdl3_font_atlas_size(struct nk_sdl3_device *dev, int *width, int *height);
 NK_API int nk_sdl3_handle_event(struct nk_sdl3_device *dev, SDL_Event *evt);
-NK_API void nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA, int max_vertex_buffer, int max_element_buffer);
+/* GFX-13: возвращает false, если nk_convert отказал (переполнение/отказ
+ * аллокации одного из трёх буферов вывода либо invalid param): геометрия
+ * кадра не эмитировалась и не рисовалась, frame-fence не обновлён, и
+ * вызывающий НЕ должен представлять кадр (SDL_GL_SwapWindow). Нулевой
+ * размер окна и отказ SDL_GetWindowSize - не отказ отрисовки (истика:
+ * кадр пуст по внешним причинам), возвращают true. Причины отказа —
+ * nk_sdl3_render_fail_info. Ранее присутствовавшие параметры
+ * max_vertex_buffer/max_element_buffer никогда не использовались бэкендом
+ * (декоративный контракт) и удалены; реальные пределы — сеттер ниже. */
+NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA);
+
+/* GFX-13: технические потолки динамического роста буферов вывода кадра
+ * (байты). Превышение — отказ с сигналом (Q8: сигнал вместо тихой
+ * потери), а не неограниченный рост или молчаливая потеря геометрии.
+ * 16-битных индексов в конфигурации нет (NK_UINT_DRAW_INDEX), поэтому
+ * отдельный класс «индексное переполнение» структурно недостижим:
+ * упирается раньше в потолок элементов. */
+#define NK_SDL3_VERTEX_BUFFER_CEILING  ((nk_size)64u * 1024u * 1024u)
+#define NK_SDL3_ELEMENT_BUFFER_CEILING ((nk_size)16u * 1024u * 1024u)
+#define NK_SDL3_COMMAND_BUFFER_CEILING ((nk_size)16u * 1024u * 1024u)
+
+/* Применяет собственные пределы буферов устройства (0 = потолок по
+ * умолчанию, значения выше технического потолка понижаются до него). Действуют на
+ * следующий рост буфера в nk_convert; уже существующий блок не сжимается.
+ * Вызывать после nk_sdl3_init (до create аллокаций нет). Тестовая точка
+ * стресс-проверок отказа и восстановления. */
+NK_API void nk_sdl3_set_buffer_caps(struct nk_sdl3_device *dev, nk_size max_vertices,
+                                    nk_size max_elements, nk_size max_commands);
+
+/* Состояние последнего nk_sdl3_render: convert_result — биты
+ * nk_convert_result (0 — предыдущий кадр успешен либо ранний выход без
+ * конвертации); alloc_cause — причина отказа аллокации в этом кадре:
+ * 0 нет, 1 технический потолок, 2 host OOM (первая установленная причина
+ * сохраняется). NULL-аргументы пропускаются. */
+NK_API void nk_sdl3_render_fail_info(const struct nk_sdl3_device *dev,
+                                     unsigned *convert_result, int *alloc_cause);
+
+/* GFX-13 (тестовый шов): подмена malloc для аллокаций трёх буферов вывода
+ * (cmds/vertices/elements). NULL — обычный malloc. Возврат NULL из хука —
+ * моделирование host OOM. Вне тестов не устанавливается. */
+extern void *(*nk_sdl3_test_buffer_alloc_hook)(nk_size size);
 NK_API void nk_sdl3_shutdown(struct nk_sdl3_device *dev);
 NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev);
+/* GFX-02: heap-снятие регистрации устройства в его share group (без GL). */
+NK_API void nk_sdl3_device_unregister_group(void *device);
+/* GFX-03: heap-only release устройства для отказного teardown, на котором
+ * make-current не удался: registration/group_unregister, nk_free контекста,
+ * nk_buffer_free и free(dev) исполняются; GL-объекты устройства НЕ
+ * удаляются (владелец уничтожает контекст сразу после, объекты умирают с
+ * ним). device_release_heap_begin hook (heap-only counterpart) вызывается;
+ * GL-coupled device_destroy_begin НЕ вызывается. */
+NK_API void nk_sdl3_device_release_heap(struct nk_sdl3_device *dev);
 NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev);
 NK_API void nk_sdl3_handle_grab(struct nk_sdl3_device *dev);
 NK_API void nk_sdl3_set_ui_scale(struct nk_sdl3_device *dev, float scale);
@@ -50,6 +105,19 @@ NK_API void nk_sdl3_set_private_fonts(struct nk_sdl3_device *dev, bool enabled);
 /* Ждёт frame-fence всех устройств группы (GPU-side, мгновенно): перед
  * уничтожением shared-ресурса владельцем (§3.1.1 п.6). */
 NK_API void nk_sdl3_group_wait_all_frame_fences(struct nk_sdl3_share_group *group);
+/* GFX-02 (test seam): число устройств, зарегистрированных в группе. */
+NK_API int nk_sdl3_group_consumer_count(const struct nk_sdl3_share_group *group);
+/* GFX-03: отложенные удаления shared-объектов (image texture/fence), чей
+ * destroy попал на недоступный контекст. Владелец push'ает пару на группу;
+ * drain исполняется при первом успешном make-current любого устройства
+ * группы: wait-all frame-fence (протокол §3.1.1 п.6) + glDeleteSync/
+ * glDeleteTextures. nk_sdl3_share_group_destroy drains перед GL-очисткой;
+ * release_heap (отказной teardown группы) освобождает массив без GL. */
+NK_API void nk_sdl3_group_defer_object_delete(struct nk_sdl3_share_group *group,
+                                              GLuint texture, GLsync fence);
+NK_API void nk_sdl3_group_drain_deferred(struct nk_sdl3_share_group *group);
+/* GFX-03 (test seam): число отложенных удалений группы (0 при NULL). */
+NK_API int nk_sdl3_group_deferred_count(const struct nk_sdl3_share_group *group);
 
 /* P3 §3: лабораторный A/B субпиксельной горизонтали текста. Определение —
  * в impl-регионе этого заголовка (standalone-TU компилируют бэкенд без
@@ -84,6 +152,10 @@ struct nk_sdl3_hooks {
     void (*regular_draw_begin)(void *userdata);
     void (*frame_end)(void *userdata);
     void (*device_destroy_begin)(void *userdata);
+    /* GFX-03: heap-only counterpart device_destroy_begin, вызывается из
+     * nk_sdl3_device_release_heap (отказной teardown без контекста); обязан
+     * освобождать heap-состояние расширения, не трогая GL. */
+    void (*device_release_heap_begin)(void *userdata);
 };
 
 /* Устанавливает таблицу хуков устройства (копируется) или снимает все
@@ -117,6 +189,7 @@ int nk_sdl3_key_map(int keycode, unsigned int mod, int down,
  * декларационной части). Definition живёт здесь: impl-регион компилируется
  * в одном TU на сборку (бэкенд-фork или standalone-тест). */
 int nk_sdl3_text_subpixel_x = 0;
+
 
 /* Сатурация float→int при конверсии координат клипа (анти-UB). C17 6.3.1.4p2:
  * конверсия float вне диапазона int не определена, а валидная геометрия
@@ -274,6 +347,24 @@ struct nk_sdl3_device {
     int private_active_slot;
     int private_staging_slot;
     bool private_fonts_enabled;
+
+    /* GFX-13: аллокация трёх буферов вывода (cmds/vertices/elements) идёт
+     * через собственный пул устройства с техническим потолком. Контексты
+     * живут в устройстве: b->pool.userdata указывает на них, а буферы
+     * device_create/shutdown существуют в парах с устройством (после
+     * shutdown буферы обнулены, персистирующего pool.userdata нет — на
+     * следующем create пул перепривязывается). cap: 0 = потолок по
+     * умолчанию, иначе собственный предел (сеттер понижает до потолка).
+     * fail_convert/fail_cause: результат последнего nk_convert и причина
+     * отказа аллокации (см. nk_sdl3_render_fail_info); обнуляются на
+     * входе каждого nk_sdl3_render. */
+    struct nk_sdl3_buf_ctx {
+        struct nk_sdl3_device *dev;
+        nk_size cap;
+        int which; /* 0 cmds, 1 vertices, 2 elements */
+    } buf_cmd, buf_vtx, buf_elem;
+    unsigned fail_convert;
+    int fail_cause;
 };
 
 /*
@@ -296,6 +387,15 @@ struct nk_sdl3_share_group {
     struct nk_sdl3_device **consumers;
     int consumer_count;
     int consumer_capacity;
+    /* GFX-03: shared-объекты (image texture/fence), чей destroy попал на
+     * недоступный контекст; удаляются drain'ом при первом успешном
+     * make-current (см. nk_sdl3_group_defer_object_delete). */
+    struct nk_sdl3_deferred_object {
+        GLuint texture;
+        GLsync fence;
+    } *deferred;
+    int deferred_count;
+    int deferred_capacity;
 };
 
 #define NK_SHADER_VERSION "#version 330 core\n"
@@ -330,6 +430,20 @@ nk_sdl3_group_unregister(struct nk_sdl3_device *dev)
         }
     }
     dev->group = NULL;
+}
+
+/* GFX-02: heap-снятие регистрации устройства в его share group без GL-вызовов.
+ * Путь отказа или уничтожения, на котором контекст недоступен (make-current
+ * не удался), обязан убрать устройство из consumers[] до освобождения его
+ * памяти - иначе ближайший wait-all протокол производителя читает висячий
+ * указатель и frame-fence освобождённого устройства. GL-объекты устройства
+ * при этом не затрагиваются: их освобождение остаётся обязанностью
+ * nk_sdl3_shutdown на доступном контексте. */
+NK_API void
+nk_sdl3_device_unregister_group(void *device)
+{
+    struct nk_sdl3_device *dev = (struct nk_sdl3_device *)device;
+    if (dev) nk_sdl3_group_unregister(dev);
 }
 
 /* Протокол п.4 §3.1.1 (wait-all): производитель ждёт fence ТЕКУЩЕГО кадра
@@ -408,6 +522,61 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
 }
 
 /* Создаёт shader program и OpenGL buffers. */
+/* GFX-13 (тестовый шов): определение живёт в impl-регионе (один TU на
+ * сборку), декларация — в интерфейсной части. */
+void *(*nk_sdl3_test_buffer_alloc_hook)(nk_size size) = NULL;
+
+/*
+ * GFX-13: собственный аллокатор буферов вывода устройства. Контракт
+ * pool.alloc — realloc-подобный: вернуть блок новых size байт со
+ * сохранением old содержимым ИЛИ (как nk_malloc) новый malloc-блок, пока
+ * old жив: nk_buffer_realloc сам копирует memory.size байт и освобождает
+ * old при temp != old. Поэтому здесь именно malloc(old не трогаем) —
+ * raw realloc двигал бы блок и освобождал old до копирования (UB).
+ * Отказ: превышение технического потолка -> cause=1 (LIMIT), malloc
+ * вернул NULL -> cause=2 (OOM); первая установленная в кадре причина
+ * сохраняется. cause обнуляется на входе nk_sdl3_render.
+ */
+static void *nk_sdl3_buf_alloc(nk_handle usr, void *old, nk_size size) {
+	struct nk_sdl3_buf_ctx *ctx = (struct nk_sdl3_buf_ctx *)usr.ptr;
+	struct nk_sdl3_device *dev = ctx->dev;
+	nk_size cap = ctx->cap;
+	void *mem;
+	(void)old;
+	if (!cap)
+		cap = ctx->which == 1 ? NK_SDL3_VERTEX_BUFFER_CEILING
+		    : ctx->which == 2 ? NK_SDL3_ELEMENT_BUFFER_CEILING
+		                      : NK_SDL3_COMMAND_BUFFER_CEILING;
+	if (size > cap) {
+		if (!dev->fail_cause) dev->fail_cause = 1;
+		return 0;
+	}
+	mem = nk_sdl3_test_buffer_alloc_hook
+	    ? nk_sdl3_test_buffer_alloc_hook(size) : malloc((size_t)size);
+	if (!mem) { if (!dev->fail_cause) dev->fail_cause = 2; return 0; }
+	return mem;
+}
+
+static void nk_sdl3_buf_free(nk_handle usr, void *ptr) {
+	(void)usr;
+	free(ptr);
+}
+
+/* Инициализация буфера вывода с потолочным пулом. Начальный размер —
+ * NK_BUFFER_DEFAULT_INITIAL_SIZE, как у nk_buffer_init_default (битовая
+ * совместимость траектории роста; see comment in nk_sdl3_render upload). */
+static void nk_sdl3_buffer_init_capped(struct nk_sdl3_device *dev, struct nk_buffer *b,
+                                       struct nk_sdl3_buf_ctx *ctx, int which) {
+	struct nk_allocator alloc;
+	ctx->dev = dev;
+	ctx->which = which;
+	ctx->cap = 0;
+	alloc.userdata.ptr = ctx;
+	alloc.alloc = nk_sdl3_buf_alloc;
+	alloc.free = nk_sdl3_buf_free;
+	nk_buffer_init(b, &alloc, NK_BUFFER_DEFAULT_INITIAL_SIZE);
+}
+
 NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev) {
     static const GLchar *vertex_shader =
         NK_SHADER_VERSION
@@ -438,10 +607,11 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev) {
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_array_buffer);
 
     /* Вызывается один раз из nk_sdl3_init на calloc-нулевом устройстве:
-     * GL-поля уже нулевые, ctx/win/hooks не затрагиваются. */
-    nk_buffer_init_default(&dev->cmds);
-    nk_buffer_init_default(&dev->vertices);
-    nk_buffer_init_default(&dev->elements);
+     * GL-поля уже нулевые, ctx/win/hooks не затрагиваются. GFX-13: буферы
+     * вывода получают потолочный пул вместо default-аллокатора. */
+    nk_sdl3_buffer_init_capped(dev, &dev->cmds, &dev->buf_cmd, 0);
+    nk_sdl3_buffer_init_capped(dev, &dev->vertices, &dev->buf_vtx, 1);
+    nk_sdl3_buffer_init_capped(dev, &dev->elements, &dev->buf_elem, 2);
 
     dev->prog = glCreateProgram();
     if (!dev->prog) goto fail;
@@ -563,10 +733,11 @@ NK_INTERN void nk_sdl3_font_slot_clear(struct nk_sdl3_font_slot *slot) {
     memset(slot, 0, sizeof(*slot));
 }
 
-/* Конвертирует command queue Nuklear и рисует её через OpenGL. */
-NK_API void nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA, int max_vertex_buffer, int max_element_buffer) {
-    (void)max_vertex_buffer;
-    (void)max_element_buffer;
+/* Конвертирует command queue Nuklear и рисует её через OpenGL.
+ * GFX-13: false = кадр не эмитирован целиком (см. декларацию); буферы после
+ * отказа сохраняют согласованное состояние (очистка в clear-ветке штатная),
+ * следующий кадр повторяет конвертацию с нуля — восстановление прозрачно. */
+NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA) {
     int width, height, display_width, display_height;
     float logical_width, logical_height;
     struct nk_vec2 scale;
@@ -576,6 +747,20 @@ NK_API void nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA,
         { 0.0f, 0.0f, -1.0f, 0.0f },
         { -1.0f, 1.0f, 0.0f, 1.0f },
     };
+
+    /* GFX-13: пер-кадровый сброс состояния отказа. */
+    dev->fail_convert = 0u;
+    dev->fail_cause = 0;
+    /* Восстановление после init-time OOM: отказ пула в nk_buffer_init
+     * оставляет буфер обнулённым (тип fixed) и каждая конвертация падала
+     * бы навсегда; повторная попытка аллокации — здесь, латча нет, а
+     * повторный отказ штатно виден по битам nk_convert_result. */
+    if (!dev->cmds.memory.ptr)
+        nk_sdl3_buffer_init_capped(dev, &dev->cmds, &dev->buf_cmd, 0);
+    if (!dev->vertices.memory.ptr)
+        nk_sdl3_buffer_init_capped(dev, &dev->vertices, &dev->buf_vtx, 1);
+    if (!dev->elements.memory.ptr)
+        nk_sdl3_buffer_init_capped(dev, &dev->elements, &dev->buf_elem, 2);
 
     if (!SDL_GetWindowSize(dev->win, &width, &height)) goto clear;
     if (!SDL_GetWindowSizeInPixels(dev->win, &display_width, &display_height)) goto clear;
@@ -600,7 +785,10 @@ NK_API void nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA,
      * порядок транзитивен); новые устройства стартуют с seen=0 и проходят
      * ту же ветку при первом кадре.
      */
-    if (dev->atlas_seen_generation != dev->group->atlas_publish.generation) {
+    /* GFX-26: группа может быть отсоединена из-под устройства (detach_all
+     * при нарушении контракта destroy) - деградированный рендер без
+     * wait-протокола и atlas-слотов, без deref freed-группы. */
+    if (dev->group && dev->atlas_seen_generation != dev->group->atlas_publish.generation) {
         if (dev->group->atlas_publish.fence)
             glWaitSync(dev->group->atlas_publish.fence, 0, GL_TIMEOUT_IGNORED);
         dev->atlas_seen_generation = dev->group->atlas_publish.generation;
@@ -670,7 +858,7 @@ NK_API void nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA,
      * здесь. До первого stash config остаётся нулевым (memset выше). */
     if (dev->private_fonts_enabled && dev->private_active_slot >= 0)
         config.tex_null = dev->private_fonts[dev->private_active_slot].tex_null;
-    else if (dev->group->active_font_slot >= 0)
+    else if (dev->group && dev->group->active_font_slot >= 0)
         config.tex_null = dev->group->fonts[dev->group->active_font_slot].tex_null;
     config.circle_segment_count = 32;
     config.curve_segment_count = 32;
@@ -689,7 +877,13 @@ NK_API void nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA,
     nk_buffer_clear(&dev->vertices);
     nk_buffer_clear(&dev->elements);
     convert_result = nk_convert(&dev->ctx, &dev->cmds, &dev->vertices, &dev->elements, &config);
-    if (convert_result != NK_CONVERT_SUCCESS) goto cleanup;
+    if (convert_result != NK_CONVERT_SUCCESS) {
+        /* GFX-13: отказ — рисунок не начинается (частичная геометрия не
+         * попадает в GL), fence остаётся от последнего полного кадра;
+         * причина (buffer/limit/oom) зафиксирована для вызывающего. */
+        dev->fail_convert = (unsigned)convert_result;
+        goto cleanup;
+    }
 
     glBindVertexArray(dev->vao);
     glBindBuffer(GL_ARRAY_BUFFER, dev->vbo);
@@ -782,6 +976,27 @@ clear:
     nk_buffer_clear(&dev->cmds);
     nk_buffer_clear(&dev->vertices);
     nk_buffer_clear(&dev->elements);
+    return dev->fail_convert == 0u;
+}
+
+/* GFX-13: см. декларацию. ctx->cap — единственный источник предела:
+ * nk_buffer хранит копию пула с userdata на контекст внутри устройства,
+ * поэтому сеттер влияет на все последующие росты без пересоздания буфера. */
+NK_API void nk_sdl3_set_buffer_caps(struct nk_sdl3_device *dev, nk_size max_vertices,
+                                    nk_size max_elements, nk_size max_commands) {
+    if (!dev) return;
+    dev->buf_vtx.cap = max_vertices > NK_SDL3_VERTEX_BUFFER_CEILING
+        ? NK_SDL3_VERTEX_BUFFER_CEILING : max_vertices;
+    dev->buf_elem.cap = max_elements > NK_SDL3_ELEMENT_BUFFER_CEILING
+        ? NK_SDL3_ELEMENT_BUFFER_CEILING : max_elements;
+    dev->buf_cmd.cap = max_commands > NK_SDL3_COMMAND_BUFFER_CEILING
+        ? NK_SDL3_COMMAND_BUFFER_CEILING : max_commands;
+}
+
+NK_API void nk_sdl3_render_fail_info(const struct nk_sdl3_device *dev,
+                                     unsigned *convert_result, int *alloc_cause) {
+    if (convert_result) *convert_result = dev ? dev->fail_convert : 0u;
+    if (alloc_cause) *alloc_cause = dev ? dev->fail_cause : 0;
 }
 
 NK_API void nk_sdl3_set_hooks(struct nk_sdl3_device *dev, const struct nk_sdl3_hooks *hooks) {
@@ -824,11 +1039,31 @@ NK_API struct nk_sdl3_share_group *nk_sdl3_share_group_create(void) {
     return group;
 }
 
+/* GFX-26: контракт destroy/release группы - все устройства сняты до вызова.
+ * Enforcement: живые потребители (нарушение контракта прямым platform-вызовом
+ * или будущим кодом) отсоединяются - group pointer обнуляется, устройства
+ * продолжают рендерить деградированно (без wait-протокола публикации и без
+ * atlas-слотов группы), UAF на freed-группе исключён. Render-пути устройств
+ * NULL-безопасны по group. */
+static void
+nk_sdl3_group_detach_all(struct nk_sdl3_share_group *group)
+{
+    for (int i = 0; i < group->consumer_count; i++) {
+        if (group->consumers[i]) group->consumers[i]->group = NULL;
+    }
+    group->consumer_count = 0;
+}
+
 /* Уничтожает share group. Вызывается на контексте владельца после shutdown
  * всех устройств группы (регистрация снимается в device_destroy). Пустая
  * группа без GL-ресурсов освобождается без GL-вызовов. */
 NK_API void nk_sdl3_share_group_destroy(struct nk_sdl3_share_group *group) {
     if (!group) return;
+    /* GFX-26: enforcement контракта (см. detach_all). */
+    nk_sdl3_group_detach_all(group);
+    /* GFX-03: shared-объекты, отложенные из-за недоступного контекста,
+     * удаляются на этом (теперь доступном) контексте до разрушения группы. */
+    nk_sdl3_group_drain_deferred(group);
     nk_sdl3_font_slot_clear(&group->fonts[0]);
     nk_sdl3_font_slot_clear(&group->fonts[1]);
     group->active_font_slot = -1;
@@ -836,8 +1071,67 @@ NK_API void nk_sdl3_share_group_destroy(struct nk_sdl3_share_group *group) {
     /* Уничтожение ресурса (§3.1.1 п.2/7): fence текущей публикации живёт
      * до сюда - дальше ресурса нет. */
     if (group->atlas_publish.fence) glDeleteSync(group->atlas_publish.fence);
+    free(group->deferred);
     free(group->consumers);
     free(group);
+}
+
+/* GFX-03: heap-only release группы для отказного teardown, где make-current
+ * не удался: heap атласных слотов и deferred-массив освобождается, GL-объекты
+ * (текстуры слотов, publish-fence, отложенные удаления) умирают вместе с
+ * контекстом владельца, который уничтожается сразу после. Вызывать после
+ * снятия регистрации всех устройств группы. */
+NK_API void nk_sdl3_share_group_release_heap(struct nk_sdl3_share_group *group) {
+    if (!group) return;
+    /* GFX-26: enforcement контракта (см. detach_all). */
+    nk_sdl3_group_detach_all(group);
+    for (int i = 0; i < 2; i++)
+        if (group->fonts[i].initialized) nk_font_atlas_clear(&group->fonts[i].atlas);
+    group->active_font_slot = -1;
+    group->staging_font_slot = -1;
+    free(group->deferred);
+    free(group->consumers);
+    free(group);
+}
+
+/* GFX-03: отложить удаление shared-объекта до доступного контекста группы. */
+NK_API void nk_sdl3_group_defer_object_delete(struct nk_sdl3_share_group *group,
+                                              GLuint texture, GLsync fence) {
+    if (!group) return;
+    if (group->deferred_count == group->deferred_capacity) {
+        int cap = group->deferred_capacity ? group->deferred_capacity * 2 : 4;
+        struct nk_sdl3_deferred_object *grown =
+            (struct nk_sdl3_deferred_object *)realloc(group->deferred, (size_t)cap * sizeof(*grown));
+        if (!grown) return; /* объекты умирают с контекстом владельца */
+        group->deferred = grown;
+        group->deferred_capacity = cap;
+    }
+    group->deferred[group->deferred_count].texture = texture;
+    group->deferred[group->deferred_count].fence = fence;
+    group->deferred_count++;
+}
+
+/* GFX-03 (test seam): число отложенных удалений группы (0 при NULL). */
+NK_API int nk_sdl3_group_deferred_count(const struct nk_sdl3_share_group *group) {
+    return group ? group->deferred_count : 0;
+}
+
+/* GFX-03: исполнить отложенные удаления (wait-all frame-fence протокол
+ * §3.1.1 п.6 - переиспользование GL-имени безопасно). Вызывается при
+ * успешном make-current устройства группы или при destroy группы. */
+NK_API void nk_sdl3_group_drain_deferred(struct nk_sdl3_share_group *group) {
+    if (!group || group->deferred_count == 0) return;
+    nk_sdl3_group_wait_all_frame_fences(group);
+    for (int i = 0; i < group->deferred_count; i++) {
+        if (group->deferred[i].fence) glDeleteSync(group->deferred[i].fence);
+        if (group->deferred[i].texture) glDeleteTextures(1, &group->deferred[i].texture);
+    }
+    group->deferred_count = 0;
+}
+
+/* GFX-02 (test seam): число зарегистрированных устройств группы. */
+NK_API int nk_sdl3_group_consumer_count(const struct nk_sdl3_share_group *group) {
+    return group ? group->consumer_count : 0;
 }
 
 /* Создаёт Nuklear context и renderer backend. Share group обязательна:
@@ -1267,6 +1561,20 @@ NK_API int nk_sdl3_handle_event(struct nk_sdl3_device *dev, SDL_Event *evt) {
             nk_sdl3_release_input(dev, ctx);
             return 1;
 
+        /* FormaGUI fork (EVT-13): WM объявил не-NORMAL hit-test (draggable
+         * strip / resize border) при удерживаемой кнопке - это момент
+         * перехвата ввода системой: тот же путь release_input, что и при
+         * потере фокуса, не даёт widget-press залипнуть через системный
+         * move/resize (UP приходит в смещённых координатах или не
+         * приходит вовсе). Без нажатой кнопки событие - штатный hover по
+         * strip - ничего не меняет. */
+        case SDL_EVENT_WINDOW_HIT_TEST:
+            if (ctx->input.mouse.buttons[NK_BUTTON_LEFT].down ||
+                ctx->input.mouse.buttons[NK_BUTTON_RIGHT].down ||
+                ctx->input.mouse.buttons[NK_BUTTON_MIDDLE].down)
+                nk_sdl3_release_input(dev, ctx);
+            return 1;
+
         case SDL_EVENT_KEY_UP:
         case SDL_EVENT_KEY_DOWN: {
             int keys[2], downs[2] = {0, 0};
@@ -1393,6 +1701,25 @@ NK_API void nk_sdl3_shutdown(struct nk_sdl3_device *dev) {
     /* Снятие регистрации из share group внутри device_destroy; атласные
      * слоты группы живут до nk_sdl3_share_group_destroy. */
     nk_sdl3_device_destroy(dev);
+    free(dev);
+}
+
+/* GFX-03: heap-only release устройства, когда make-current недоступен и
+ * GL-половина device_destroy исполнена быть не может. Heap устройства
+ * (контекст, командные буферы, регистрация в группе, heap расширения через
+ * device_release_heap_begin hook) освобождается полностью; GL-объекты
+ * (program/buffers/VAO/fence/приватные слоты) умирают вместе с контекстом,
+ * который владелец уничтожает сразу после отказного teardown. */
+NK_API void nk_sdl3_device_release_heap(struct nk_sdl3_device *dev) {
+    if (!dev || !dev->win) return;
+    SDL_StopTextInput(dev->win);
+    if (dev->hooks.device_release_heap_begin)
+        dev->hooks.device_release_heap_begin(dev->hooks.userdata);
+    nk_free(&dev->ctx);
+    nk_sdl3_group_unregister(dev);
+    nk_buffer_free(&dev->cmds);
+    nk_buffer_free(&dev->vertices);
+    nk_buffer_free(&dev->elements);
     free(dev);
 }
 

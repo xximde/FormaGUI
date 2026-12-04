@@ -769,10 +769,11 @@ static int test_keyboard_not_delivered(void) {
 	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 151; }
 
 	forma_window_render(window);
-	/* 0.9.1: widget-level подписка на window-level тип отклоняется;
-	 * клавиатура доставляется window-подпискам forma_window_on. */
-	if (forma_widget_on(rows[0], FORMA_EVENT_KEY_DOWN, forma_test_record_cb, (void *)1) ||
-		forma_widget_on(rows[0], FORMA_EVENT_KEY_UP, forma_test_record_cb, (void *)1)) {
+	/* EVT-30: подписка KEY_* на виджете допустима (доставка — только
+	 * виджету с keyboard-фокусом после window-подписок); без фокуса
+	 * доставок нет. */
+	if (!forma_widget_on(rows[0], FORMA_EVENT_KEY_DOWN, forma_test_record_cb, (void *)1) ||
+		!forma_widget_on(rows[0], FORMA_EVENT_KEY_UP, forma_test_record_cb, (void *)1)) {
 		forma_window_destroy(window);
 		return 152;
 	}
@@ -782,7 +783,7 @@ static int test_keyboard_not_delivered(void) {
 	forma_test_push_key(SDLK_A, true);
 	forma_test_push_key(SDLK_A, false);
 	forma_window_render(window);
-	/* Подписки отклонены, window-level подписок нет: доставок нет. */
+	/* Фокус не установлен: fan-out фокус-виджету не идёт. */
 	if (g_call_count != 0) { forma_window_destroy(window); return 153; }
 
 	forma_window_destroy(window);
@@ -1005,7 +1006,7 @@ int main(void) {
 	if ((code = test_wheel_subscription())) { fprintf(stderr, "test_wheel_subscription: FAIL %d\n", code); return code; }
 	printf("OK wheel: delivered to hover target with exact fields\n");
 	if ((code = test_keyboard_not_delivered())) { fprintf(stderr, "test_keyboard_not_delivered: FAIL %d\n", code); return code; }
-	printf("OK keyboard: window-level, no widget delivery, no broadcast\n");
+	printf("OK keyboard: widget subs accepted, delivery only via focus fan-out, no broadcast\n");
 	if ((code = test_on_click_compat())) { fprintf(stderr, "test_on_click_compat: FAIL %d\n", code); return code; }
 	printf("OK on_click compat: single click, no duplication with subscriptions\n");
 	if ((code = test_no_duplicates())) { fprintf(stderr, "test_no_duplicates: FAIL %d\n", code); return code; }

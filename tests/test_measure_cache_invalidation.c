@@ -679,6 +679,115 @@ static int test_tree_shrink_keeps_correct(void) {
 	return 0;
 }
 
+/* ---- LAY-04/05: weight/position/pivot mutators touch the cache ---- */
+
+static int test_geometry_setters_touch(void) {
+	int code = 700;
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = "FormaGUI lay04 setters", .width = 800, .height = 600
+	));
+	if (!window) return step_failed(code + 0, "window_create");
+	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
+	if (!font || !forma_window_set_font(window, font)) {
+		forma_window_destroy(window); return step_failed(code + 1, "font");
+	}
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
+	));
+	FormaWidget *hb = forma_box_create(window, forma_box_config(
+		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+		.width = forma_size_fill(), .height = forma_size_auto(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
+	));
+	/* Те же условия, что в репродукторе lay04: wrap-оверфлов и min_width,
+	 * иначе перенос (и функциональный след веса) ненаблюдаем. */
+	FormaWidget *a = forma_label_create(window, forma_label_config(
+		.text = "aaaa bbbb cccc dddd eeee ffff", .width = forma_size_fill(),
+		.height = forma_size_auto(), .min_width = forma_metric(40.0f),
+		.overflow = FORMA_TEXT_OVERFLOW_WRAP));
+	FormaWidget *b = forma_label_create(window, forma_label_config(
+		.text = "BBBB", .width = forma_size_fill(),
+		.height = forma_size_auto(), .min_width = forma_metric(40.0f),
+		.overflow = FORMA_TEXT_OVERFLOW_WRAP));
+	FormaWidget *next = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fixed(20.0f)));
+	if (!root || !hb || !a || !b || !next || !forma_window_set_root(window, root) ||
+		!forma_widget_add(root, hb) || !forma_widget_add(hb, a) ||
+		!forma_widget_add(hb, b) || !forma_widget_add(root, next)) {
+		forma_window_destroy(window); return step_failed(code + 2, "build");
+	}
+	for (int i = 0; i < 3; i++) forma_window_render(window);
+
+	FormaRect next0 = {0};
+	if (!forma_widget_get_bounds(next, &next0) || next0.y <= 0.0f) {
+		forma_window_destroy(window); return step_failed(code + 3, "bounds T0");
+	}
+
+	uint32_t rev_b = b->measure_revision, rev_hb = hb->measure_revision, rev_root = root->measure_revision;
+	window->needs_render = false;
+	if (!forma_widget_set_weight(b, 12.0f)) {
+		forma_window_destroy(window); return step_failed(code + 4, "set_weight");
+	}
+	/* touch: свои revisions + цепочка предков, и dirty-gate окна. */
+	if (b->measure_revision == rev_b || hb->measure_revision == rev_hb ||
+		root->measure_revision == rev_root) {
+		forma_window_destroy(window); return step_failed(code + 5, "weight revisions");
+	}
+	if (!window->needs_render) {
+		forma_window_destroy(window); return step_failed(code + 6, "weight needs_render");
+	}
+	forma_window_render(window);
+	/* Функциональный след: у́же A -> перенос -> высота HBox и NEXT.y живут. */
+	FormaRect next1 = {0};
+	if (!forma_widget_get_bounds(next, &next1) || next1.y == next0.y) {
+		printf("lay04: next.y stale %g -> %g\n", (double)next0.y, (double)next1.y);
+		forma_window_destroy(window); return step_failed(code + 7, "weight functional");
+	}
+
+	/* position/pivot: тот же механизм инвалидации. */
+	uint32_t rev_a2 = a->measure_revision;
+	window->needs_render = false;
+	if (!forma_widget_set_position(a, forma_pos_px(10.0f), forma_pos_px(5.0f)) ||
+		a->measure_revision == rev_a2 || !window->needs_render) {
+		forma_window_destroy(window); return step_failed(code + 8, "position touch");
+	}
+	rev_a2 = a->measure_revision;
+	window->needs_render = false;
+	if (!forma_widget_set_pivot(a, 0.5f, 0.5f) ||
+		a->measure_revision == rev_a2 || !window->needs_render) {
+		forma_window_destroy(window); return step_failed(code + 9, "pivot touch");
+	}
+
+	/* Отклонённые значения не инвалидируют кэш и не трогают свойства. */
+	FormaPos px0, py0;
+	if (!forma_widget_get_position(a, &px0, &py0)) {
+		forma_window_destroy(window); return step_failed(code + 10, "get_position");
+	}
+	rev_a2 = a->measure_revision;
+	window->needs_render = false;
+	if (forma_widget_set_position(a, forma_pos_px(40000.0f), forma_pos_px(0.0f)) ||
+		forma_widget_set_pivot(a, 40000.0f, 0.0f) ||
+		forma_widget_set_weight(a, -1.0f)) {
+		forma_window_destroy(window); return step_failed(code + 11, "invalid accepted");
+	}
+	if (a->measure_revision != rev_a2 || window->needs_render) {
+		forma_window_destroy(window); return step_failed(code + 12, "rejected mutated state");
+	}
+	FormaPos px1, py1;
+	if (!forma_widget_get_position(a, &px1, &py1) ||
+		px1.value != px0.value || py1.value != py0.value) {
+		forma_window_destroy(window); return step_failed(code + 13, "position overwritten");
+	}
+	if (a->pivot_x != 0.5f || a->weight == -1.0f) {
+		forma_window_destroy(window); return step_failed(code + 14, "pivot/weight overwritten");
+	}
+
+	forma_window_destroy(window);
+	return 0;
+}
+
 int main(void) {
 	int fails = 0;
 	fails += test_cache_survives_enter();
@@ -687,6 +796,7 @@ int main(void) {
 	fails += test_teardown_release_and_reinit();
 	fails += test_oom_growth_keeps_working();
 	fails += test_tree_shrink_keeps_correct();
+	fails += test_geometry_setters_touch();
 	if (fails) {
 		printf("test_measure_cache_invalidation: FAILED\n");
 		return fails;

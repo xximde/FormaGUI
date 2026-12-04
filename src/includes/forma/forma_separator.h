@@ -25,6 +25,13 @@ typedef enum {
 } FormaSeparatorStyle;
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_separator_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaSize width;
 	FormaSize height;
 
@@ -57,9 +64,14 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_separator_config(...) (&static_cast<const FormaSeparatorConfig&>(FormaSeparatorConfig{__VA_ARGS__}))
 #else
-#define forma_separator_config(...) (&(FormaSeparatorConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaSeparatorConfig.forma_reserved): пустой
+ * вызов forma_separator_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_separator_config(...) (&(FormaSeparatorConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
+/* LAY-33: AUTO-размер имеет intrinsic минимум = толщина по обеим осям;
+ * протяжённость линии задавайте FILL/FIXED/PERCENT. */
 FORMA_API FormaWidget *forma_separator_create(FormaWindow *window, const FormaSeparatorConfig *config);
 FORMA_API bool forma_separator_set(FormaWidget *widget, const FormaSeparatorConfig *config);
 FORMA_API bool forma_separator_get(const FormaWidget *widget, FormaSeparatorConfig *config);

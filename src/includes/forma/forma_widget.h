@@ -184,6 +184,13 @@ FORMA_API bool forma_widget_get_position(const FormaWidget *widget, FormaPos *x,
  * Чтение O(1), без аллокаций и без повторного layout. Вызов разрешён из
  * callback. false для NULL widget, NULL out_bounds, widget вне owning
  * FormaTree, отсутствия геометрии и недостоверного snapshot.
+ *
+ * LAY-38: причины false неразличимы в текущем контракте. Детерминированная
+ * классификация без новой API: forma_widget_is_detached()==true — виджет
+ * (или предок) detached; widget создан и в дереве, но false перед первым
+ * завершённым render — геометрия ещё не построена; иначе — виджет пропущен
+ * последним проходом layout (culled/невидимая ветвь/SKIP_CHILDREN предка).
+ * Аддитивный API кодов состояния отложен до волны документирования API.
  */
 FORMA_API bool forma_widget_get_bounds(const FormaWidget *widget, FormaRect *out_bounds);
 

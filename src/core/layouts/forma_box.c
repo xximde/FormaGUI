@@ -9,6 +9,7 @@
 #include <forma/forma_box.h>
 
 #include "core/layouts/forma_box_internal.h"
+#include "core/diag/forma_diag_internal.h"
 #include "rendering/forma_effect_state_internal.h"
 #include "core/forma_validate_internal.h"
 #include "core/scroll/forma_scroll_internal.h"
@@ -117,6 +118,22 @@ static bool forma_box_prepare_state(FormaBoxState *state, const FormaBoxConfig *
 		forma_float_nonnegative_valid(state->radius);
 }
 
+/* LAY-10: перекрёстная компонента FormaSpacing (y у горизонтального Box,
+ * x у вертикального) layout'ом не применяется. Значение не отклоняется
+ * (контракт конфига сохранён), но молча игнорировать его нельзя —
+ * INFO-запись одна на значение до обнуления. */
+static void forma_box_report_cross_spacing(FormaBox *box) {
+	float cross = box->direction == FORMA_BOX_VERTICAL ? box->spacing.x : box->spacing.y;
+	if (!(cross > 0.0f)) {
+		box->cross_spacing_reported = 0.0f;
+		return;
+	}
+	if (cross == box->cross_spacing_reported) return;
+	box->cross_spacing_reported = cross;
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_INFO, FORMA_DIAG_CAT_UI,
+		FORMA_DIAG_REASON_SPACING_CROSS_IGNORED, forma_object_id(&box->widget.object), 0);
+}
+
 static void forma_box_commit_state(FormaBox *box, const FormaBoxState *state) {
 	bool disable_scroll = box->scrollable && !state->scrollable;
 	box->direction = state->direction;
@@ -129,6 +146,7 @@ static void forma_box_commit_state(FormaBox *box, const FormaBoxState *state) {
 	box->effects = state->effects;
 	box->justify = state->justify;
 	forma_widget_constraints_apply(&box->widget, &state->constraints);
+	forma_box_report_cross_spacing(box);
 	if (disable_scroll) {
 		/* Отключение прокрутки сбрасывает offset в ноль; native-представление
 		 * синхронизируется в следующем enter(). */
@@ -750,12 +768,29 @@ void forma_box_before_child(FormaWidget *widget, FormaWidget *child, void *conte
 		if (box->direction == FORMA_BOX_VERTICAL) rect = nk_rect(cross_offset + box->pad_offset_x, box->main_cursor, cross_size, main_size);
 		else rect = nk_rect(box->main_cursor + box->pad_offset_x, cross_offset, main_size, cross_size);
 
-		/* Content extent для scroll core: правый/нижний край child в
-		 * координатах content area (layout space минус pad_offset_x —
-		 * константный сдвиг не влияет на прокрутку, но FILL-children
-		 * обязаны давать extent ровно viewport: иначе асимметрия
-		 * left > right дала бы фантомный scroll_max). */
+		/* LAY-42: источник истины слота — контейнер: unsafe-rect (inf/NaN/
+		 * выход child-размера из домена кастов Nuklear) заменяется пустым
+		 * слотом до учёта extent и до сдвига курсора — иначе курсор сохраняет
+		 * unsafe main_size и сдвигает всех последующих детей. Проверка
+		 * берёт РЕЗОЛВЕННЫЕ (viewport-относительные) координаты: в
+		 * прокручиваемом контейнере main_cursor — контентная координата
+		 * (в Recycler до десятков миллионов px) и вне вычитания offset
+		 * ложно попадала бы в SHRT-домен-гейт, хотя итоговый widget-bound
+		 * мал (тот же домен, что проверяет forma_widget.c before-child). */
+		struct nk_rect resolved = rect;
 		if (box->scrollable) {
+			if (box->direction == FORMA_BOX_VERTICAL) resolved.y -= box->scroll.offset.y;
+			else resolved.x -= box->scroll.offset.x;
+		}
+		if (!forma_widget_nuklear_bounds_safe(resolved)) {
+			rect = nk_rect(0.0f, 0.0f, 0.0f, 0.0f);
+			main_size = 0.0f;
+		} else if (box->scrollable) {
+			/* Content extent для scroll core: правый/нижний край child в
+			 * координатах content area (layout space минус pad_offset_x —
+			 * константный сдвиг не влияет на прокрутку, но FILL-children
+			 * обязаны давать extent ровно viewport: иначе асимметрия
+			 * left > right дала бы фантомный scroll_max). */
 			float right = rect.x + rect.w - box->pad_offset_x;
 			float bottom = rect.y + rect.h;
 			if (isfinite(right) && right > box->scroll.content.x) box->scroll.content.x = right;
@@ -783,6 +818,7 @@ void forma_box_leave(FormaWidget *widget, void *context) {
 	struct nk_context *nk = context;
 
 	if (box->scrollable) {
+		forma_scroll_include_trailing_padding(&box->scroll, box->padding.right, box->padding.bottom);
 		forma_scrollbar_leave(widget->window, nk, widget, &box->scroll);
 		forma_scroll_update_steps(&box->scroll);
 	}

@@ -48,13 +48,19 @@ typedef enum {
 	 * Payload не несут. */
 	FORMA_RAW_EVENT_WINDOW_MINIMIZED,
 	FORMA_RAW_EVENT_WINDOW_MAXIMIZED,
-	FORMA_RAW_EVENT_WINDOW_RESTORED
+	FORMA_RAW_EVENT_WINDOW_RESTORED,
+	/* WIN-16: курсор ушёл с нативной поверхности окна. Потребитель - hover/
+	 * tooltip-инвалидация (корень мог потерять cursor на спутник, не теряя
+	 * фокуса: спутники NOT_FOCUSABLE). Захваты кнопок не сбрасываются. */
+	FORMA_RAW_EVENT_WINDOW_MOUSE_LEAVE
 } FormaRawEventType;
 
-/* Максимальный размер копии text в raw-событии (с завершающим NUL).
- * Более длинные TEXT_INPUT не записываются в снапшот: Nuklear получает
- * полный текст штатно, подписчикам такие события не доставляются. */
-#define FORMA_RAW_EVENT_TEXT_MAX 128
+/* Максимальный размер копии text в raw-событии (с завершающим NUL). EVT-07:
+ * единый кап снапшота и кадрового стейджинга (FORMA_TEXT_STAGE_BYTES):
+ * более длинный TEXT_INPUT усекается по границе UTF-8 в обоих представлениях
+ * с journal-записью EVENT_TEXT_TRUNCATED — подписчики видят тот же префикс,
+ * что получает Nuklear (тихое выпадение записи из снапшота запрещено). */
+#define FORMA_RAW_EVENT_TEXT_MAX 256
 
 typedef struct {
 	FormaRawEventType type;
@@ -66,7 +72,11 @@ typedef struct {
 			float x, y;
 			unsigned clicks;
 		} mouse_button;
-		struct { float x, y; bool flipped; } mouse_wheel;
+		/* EVT-16: mouse_x/mouse_y - позиция курсора на момент колеса в logical
+		 * space (SDL wheel.mouse_x/y); has_position=false - позиция недоступна
+		 * (синтетические события), потребитель резолвит target по последней
+		 * известной позиции как прежде. */
+		struct { float x, y; bool flipped; float mouse_x, mouse_y; bool has_position; } mouse_wheel;
 		struct {
 			unsigned keycode;
 			int scancode;
@@ -95,7 +105,7 @@ typedef struct {
  * 1. Относительный порядок записанных значимых событий сохраняется
  *    (единый FIFO).
  * 2. MOUSE_BUTTON (down/up), KEY (down/up), MOUSE_WHEEL, WINDOW_FOCUS,
- *    TEXT_INPUT (в пределах лимита копии), WINDOW_RESIZED,
+ *    TEXT_INPUT (единый префикс по границе UTF-8, EVT-07), WINDOW_RESIZED,
  *    WINDOW_CLOSE_REQUESTED, DROP_FILE, DROP_TEXT и события состояния окна
  *    (WINDOW_MINIMIZED/MAXIMIZED/RESTORED) записываются все и не
  *    объединяются и не вытесняются (кроме OOM). CLOSE_REQUESTED пишется на
@@ -111,6 +121,10 @@ typedef struct {
  *    прочие события окна, неизвестные типы) - разрывает серию: позиция
  *    мыши между такими событиями сохраняется.
  * 4. Координаты событий уже в logical space; ui_scale снимка - batch.ui_scale.
+ *    EVT-05: смена масштаба применяется на границе DPI-edge (события до
+ *    DISPLAY_SCALE_CHANGED/DISPLAY_CHANGED в старой шкале, после - в новой,
+ *    серия motion-коалесценции на границе разорвана); batch.ui_scale -
+ *    шкала хвоста пакета.
  * 5. При OOM: префикс последовательности валиден и упорядочен, ни одно
  *    записанное событие не вытеснено, complete == false.
  */

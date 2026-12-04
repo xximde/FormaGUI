@@ -188,7 +188,9 @@ static int test_box_huge_extent_keeps_group_offset(void) {
 	FormaWidget *second = forma_button_create(window, forma_button_config(
 		.text = "B", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(60.0f)
 	));
-	/* Высота вне int-домена: до ограничения scroll target считается через UB-cast. */
+	/* LAY-42: высота вне домена кастов Nuklear — слот небезопасен, контейнер
+	 * обнуляет его ДО учёта extent: такой ребёнок не создаёт scroll-ёмкость
+	 * (ранее extent строился через UB-cast и курсор уезжал на 3e9). */
 	FormaWidget *huge = forma_button_create(window, forma_button_config(
 		.text = "H", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(3000000000.0f)
 	));
@@ -209,24 +211,26 @@ static int test_box_huge_extent_keeps_group_offset(void) {
 
 	forma_test_inject_offset(scroller, true, 20.0f);
 	forma_window_render(window);
-	if (window->hit_region_count != 4 || window->hit_regions[3].y != base_second - 20.0f ||
+	/* Ёмкости нет (scroll_max = 0): offset клампится в ноль, позиции
+	 * стабильны, регион небезопасного ребёнка не публикуется. */
+	if (window->hit_region_count != 4 || window->hit_regions[3].y != base_second ||
 		!forma_test_regions_finite(window)) {
-		fprintf(stderr, "huge Box extent lost the group offset: count=%zu second y=%.2f expected %.2f\n",
+		fprintf(stderr, "huge Box extent escaped the swallowed slot: count=%zu second y=%.2f expected %.2f\n",
 			window->hit_region_count,
 			window->hit_region_count >= 4 ? window->hit_regions[3].y : 0.0f,
-			base_second - 20.0f);
+			base_second);
 		forma_window_destroy(window);
 		return 34;
 	}
 
 	/* Детерминированность последующих frames: extent не накапливает ошибку. */
 	forma_window_render(window);
-	if (window->hit_region_count != 4 || window->hit_regions[3].y != base_second - 20.0f ||
+	if (window->hit_region_count != 4 || window->hit_regions[3].y != base_second ||
 		!forma_test_regions_finite(window)) {
-		fprintf(stderr, "unclamped Box extent wiped the group offset in the next frame: count=%zu second y=%.2f expected %.2f\n",
+		fprintf(stderr, "swallowed Box extent drifted the group offset in the next frame: count=%zu second y=%.2f expected %.2f\n",
 			window->hit_region_count,
 			window->hit_region_count >= 4 ? window->hit_regions[3].y : 0.0f,
-			base_second - 20.0f);
+			base_second);
 		forma_window_destroy(window);
 		return 35;
 	}
@@ -309,7 +313,9 @@ static int test_float_positions_and_auto_measure(void) {
 		!forma_widget_set_position(fill, forma_pos_px(-40.0f), forma_pos_px(120.0f)) ||
 		!forma_widget_set_position(fill_center_end, forma_pos_center(1.0f), forma_pos_px(200.0f)) ||
 		!forma_widget_set_position(center_start, forma_pos_center(0.0f), forma_pos_px(160.0f)) ||
-		!forma_widget_set_position(huge, forma_pos_px(FLT_MAX), forma_pos_px(FLT_MAX)) ||
+		/* LAY-03: FLT_MAX вне origin-домена Nuklear — сеттер отклоняет,
+		 * позиция остаётся unset, widget регистрируется на natural-месте. */
+		forma_widget_set_position(huge, forma_pos_px(FLT_MAX), forma_pos_px(FLT_MAX)) ||
 		!forma_widget_set_position(outset, forma_pos_outset(-60.0f), forma_pos_px(0.0f)) ||
 		!forma_widget_set_position(auto_child_a, forma_pos_px(-1000.0f), forma_pos_px(0.0f)) ||
 		!forma_widget_set_position(auto_child_b, forma_pos_px(1000.0f), forma_pos_px(0.0f)) ||
@@ -326,7 +332,7 @@ static int test_float_positions_and_auto_measure(void) {
 	}
 
 	forma_window_render(window);
-	if (window->hit_region_count != 12) {
+	if (window->hit_region_count != 13) {
 		forma_window_destroy(window);
 		return 13;
 	}
@@ -336,10 +342,10 @@ static int test_float_positions_and_auto_measure(void) {
 	const FormaPlatformHitRegion *fill_region = &window->hit_regions[5];
 	const FormaPlatformHitRegion *fill_center_end_region = &window->hit_regions[6];
 	const FormaPlatformHitRegion *center_start_region = &window->hit_regions[7];
-	const FormaPlatformHitRegion *outset_region = &window->hit_regions[8];
-	const FormaPlatformHitRegion *auto_region_a = &window->hit_regions[9];
-	const FormaPlatformHitRegion *auto_region_b = &window->hit_regions[10];
-	const FormaPlatformHitRegion *auto_region_c = &window->hit_regions[11];
+	const FormaPlatformHitRegion *outset_region = &window->hit_regions[9];
+	const FormaPlatformHitRegion *auto_region_a = &window->hit_regions[10];
+	const FormaPlatformHitRegion *auto_region_b = &window->hit_regions[11];
+	const FormaPlatformHitRegion *auto_region_c = &window->hit_regions[12];
 	int ok = percent_region->x == 400.0f && center_region->x == 350.0f &&
 		end_region->x == 550.0f && fill_region->x == 200.0f &&
 		fill_region->width == 360.0f &&
@@ -446,7 +452,10 @@ int main(void) {
 	const FormaPlatformHitRegion *vertical_fill_b = &window->hit_regions[4];
 	const FormaPlatformHitRegion *horizontal_fixed = &window->hit_regions[6];
 	const FormaPlatformHitRegion *horizontal_fill = &window->hit_regions[7];
-	if ((int)(round->height - plain->height) != 16 || plain->x != 200.0f || plain->y != 0.0f ||
+	/* K3 (owner Q1): верхняя граница первой строки = padding 0.5, а не 0 —
+	 * edge-snap округляет от нуля (0.5 → 1), как draw-list бэкенда; при
+	 * прежнем int-truncate было 0. x = percent 0.25*799 = 199.75 → 200. */
+	if ((int)(round->height - plain->height) != 16 || plain->x != 200.0f || plain->y != 1.0f ||
 		fabsf((round->x + round->width * 0.5f) - 400.0f) > 1.0f ||
 		!is_integer(plain->x) || !is_integer(plain->y) ||
 		!is_integer(plain->width) || !is_integer(plain->height) ||

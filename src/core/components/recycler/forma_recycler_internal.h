@@ -21,6 +21,14 @@ typedef struct {
 	 * (позиция в instance-массиве); вне sync значения не имеет, в
 	 * fallback-пути sync используется как marker «уже переставлен». */
 	uint32_t next_free;
+	/* LAY-23: учёт осей, которые recycler перезаписал у корня экземпляра
+	 * (главная — fixed-размер строки, поперечная — AUTO→FILL, при смене
+	 * direction — бывшая главная). При unbind оси возвращаются к
+	 * оригиналу, только если текущее значение всё ещё записано recycler —
+	 * правки bind/unbind колбэков сохраняются. [0]=width, [1]=height. */
+	FormaSize lay_orig[2];
+	FormaSize lay_applied[2];
+	uint8_t lay_mask;
 } FormaRecyclerInstance;
 
 /*

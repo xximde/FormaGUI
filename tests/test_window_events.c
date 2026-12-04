@@ -228,15 +228,20 @@ static int test_text_input_delivery(void) {
 		event->as.text_input.length != 2 ||
 		memcmp(event->as.text_input.text, "hi", 2) != 0) { forma_window_destroy(window); return 14; }
 
-	/* Строка длиннее FORMA_RAW_EVENT_TEXT_MAX не записывается и не
-	 * доставляется (платформенный слой отбрасывает). */
+	/* EVT-07: строка длиннее FORMA_RAW_EVENT_TEXT_MAX-1 (кап со NUL) не
+	 * выпадает молча — доставляется UTF-8-префикс 255 байт, усечение
+	 * журналируется EVENT_TEXT_TRUNCATED. */
 	forma_test_calls_reset();
 	static char oversized[300];
 	memset(oversized, 'x', sizeof(oversized) - 1);
 	oversized[sizeof(oversized) - 1] = '\0';
 	forma_test_push_text(oversized);
 	forma_window_render(window);
-	if (g_call_count != 0) { forma_window_destroy(window); return 15; }
+	if (g_call_count != 1) { forma_window_destroy(window); return 15; }
+	if (g_calls[0].event.as.text_input.length != 255 ||
+		memcmp(g_calls[0].event.as.text_input.text, oversized, 255) != 0) {
+		forma_window_destroy(window); return 16;
+	}
 
 	forma_window_destroy(window);
 	return 0;
@@ -916,10 +921,12 @@ static int test_level_rejections(void) {
 		forma_window_destroy(window);
 		return 92;
 	}
-	/* window-level типы forma_widget_on отклоняет. */
-	if (forma_widget_on(rows[0], FORMA_EVENT_KEY_DOWN, forma_test_record_cb, (void *)1) != 0 ||
-		forma_widget_on(rows[0], FORMA_EVENT_KEY_UP, forma_test_record_cb, (void *)1) != 0 ||
-		forma_widget_on(rows[0], FORMA_EVENT_TEXT_INPUT, forma_test_record_cb, (void *)1) != 0 ||
+	/* EVT-30: KEY_DOWN/KEY_UP/TEXT_INPUT допускаются на виджете (доставка —
+	 * фокус-виджету после window-подписок); остальные window-level типы
+	 * forma_widget_on по-прежнему отклоняет. */
+	if (forma_widget_on(rows[0], FORMA_EVENT_KEY_DOWN, forma_test_record_cb, (void *)1) == 0 ||
+		forma_widget_on(rows[0], FORMA_EVENT_KEY_UP, forma_test_record_cb, (void *)1) == 0 ||
+		forma_widget_on(rows[0], FORMA_EVENT_TEXT_INPUT, forma_test_record_cb, (void *)1) == 0 ||
 		forma_widget_on(rows[0], FORMA_EVENT_WINDOW_RESIZED, forma_test_record_cb, (void *)1) != 0 ||
 		forma_widget_on(rows[0], FORMA_EVENT_WINDOW_MINIMIZED, forma_test_record_cb, (void *)1) != 0 ||
 		forma_widget_on(rows[0], FORMA_EVENT_WINDOW_MAXIMIZED, forma_test_record_cb, (void *)1) != 0 ||

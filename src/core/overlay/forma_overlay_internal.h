@@ -28,6 +28,9 @@ typedef struct FormaOverlay FormaOverlay;
 /* Предел spill-буфера deferred-free при OOM роста очереди (см. manager). */
 #define FORMA_OVERLAY_DEFERRED_SPILL_MAX 8
 
+/* WIN-17: предел раундов render-обхода (см. forma_overlay_render). */
+#define FORMA_OVERLAY_RENDER_ROUNDS_MAX 64
+
 typedef struct FormaOverlayInterest {
 	FormaOverlay *overlay;
 	struct FormaOverlayInterest *next;
@@ -56,6 +59,12 @@ typedef struct FormaOverlay {
 	bool resolved_valid;
 	bool open;
 	bool pending_remove;
+	/* WIN-17: epoch последнего render-прохода (manager->render_epoch).
+	 * Обход форма_overlay_render идёт раундами по актуальному списку:
+	 * promote/insert из колбэка меняет связи/состав, уже обработанные
+	 * панели помечены epoch и не рисуются повторно, пропущенные/новые
+	 * добираются следующим раундом. */
+	uint64_t render_seq;
 	/* Tooltip-режим (forma_tooltip): панель прозрачна для ввода — подложка
 	 * (id==0 BLOCKED-регион) не добавляется, traversal контента не
 	 * регистрирует hit-регионы. Обычные overlay (popup) не выставляют. */
@@ -71,6 +80,13 @@ typedef struct {
 	void (*destructor)(void *);
 } FormaOverlayDeferredFree;
 
+/* WIN-18: узел overflow-цепочки deferred-free (аллокация через
+ * forma_overlay_alloc_hook, штатный free при дропе). */
+typedef struct FormaOverlayDeferredOverflow {
+	struct FormaOverlayDeferredOverflow *next;
+	FormaOverlayDeferredFree entry;
+} FormaOverlayDeferredOverflow;
+
 typedef struct {
 	FormaOverlay *head;
 	FormaOverlay *tail;
@@ -83,6 +99,15 @@ typedef struct {
 	 * доживает до ближайшего flush вместо потери объекта. */
 	FormaOverlayDeferredFree deferred_spill[FORMA_OVERLAY_DEFERRED_SPILL_MAX];
 	size_t deferred_spill_count;
+	/* WIN-18/MEM-07: переполнение spill больше не теряет объект — записи
+	 * уходят в grow-цепочку узлов (аллокация на запись). Только когда и она
+	 * не может вырасти (каскадный OOM), объект теряется со signal:
+	 * journal-запись OVERLAY_DEFERRED_DROPPED один раз на streak и
+	 * суммарный счётчик deferred_drop_count. */
+	FormaOverlayDeferredOverflow *deferred_overflow;
+	size_t deferred_overflow_count;
+	unsigned long long deferred_drop_count;
+	bool deferred_drop_reported;
 	/* P10: индексы. overlay_map — id -> FormaOverlay* (поиск set_open,
 	 * is_open, get_resolved_bounds без прохода по списку). interest_map —
 	 * anchor/area widget_id -> цепочка FormaOverlayInterest (capture_anchor
@@ -94,6 +119,8 @@ typedef struct {
 	FormaOverlay *open_head;
 	size_t open_count;
 	uint64_t order_counter;
+	/* WIN-17: монотонный epoch раунда render-обхода (см. FormaOverlay.render_seq). */
+	uint64_t render_epoch;
 	/* Владелец-окно (обратный указатель, назначается при создании окна):
 	 * мутации визуального состояния overlay (open/bounds/anchor/area/promote/
 	 * remove) открывают traversal через центральный dirty-сигнал needs_render -

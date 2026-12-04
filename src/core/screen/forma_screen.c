@@ -42,8 +42,17 @@ static void forma_screen_manager_unregister_owner(FormaScreenManager *manager) {
 static bool forma_screen_manager_same_parent(const FormaScreenManager *manager, FormaNodeIndex node) {
 	if (!manager->screens_head) return true;
 	FormaTree *tree = &manager->window->tree;
-	FormaNodeIndex existing = forma_tree_find(tree, manager->screens_head->root_id);
-	return existing != FORMA_NODE_INVALID && forma_tree_parent(tree, existing) == forma_tree_parent(tree, node);
+	FormaNodeIndex parent = forma_tree_parent(tree, node);
+	/* LAY-30: сравниваем с КАЖДЫМ живым screen-узлом: проверка только
+	 * головы пропускала страницу под другим родителем при >=2 записях.
+	 * Мёртвый id (дерево рассинхронизировано разрушением виджета) не
+	 * блокирует регистрацию — он не является экраном до reconcile. */
+	for (FormaScreenEntry *entry = manager->screens_head; entry; entry = entry->next) {
+		FormaNodeIndex existing = forma_tree_find(tree, entry->root_id);
+		if (existing == FORMA_NODE_INVALID) continue;
+		if (forma_tree_parent(tree, existing) != parent) return false;
+	}
+	return true;
 }
 
 static bool forma_screen_manager_contiguous_with(const FormaScreenManager *manager, FormaNodeIndex node) {
@@ -71,15 +80,26 @@ static bool forma_screen_manager_switch_now(FormaScreenManager *manager, FormaOb
 	FormaTree *tree = &manager->window->tree;
 	FormaNodeIndex target = forma_tree_find(tree, target_id);
 	if (target == FORMA_NODE_INVALID) return false;
-	if (manager->active_root_id == target_id) return true;
-	FormaNodeIndex active = forma_tree_find(tree, manager->active_root_id);
-	if (active != FORMA_NODE_INVALID && !forma_tree_detach(tree, active)) return false;
-	if (!forma_tree_attach_node(tree, target)) {
-		if (active != FORMA_NODE_INVALID) (void)forma_tree_attach_node(tree, active);
-		return false;
+	if (manager->active_root_id == target_id) {
+		/* LAY-30: id совпадает, но узел могли отцепить в обход менеджера
+		 * (ручной detach/разрушение пережившее on_widget_destroy). Без
+		 * reconcile ранний возврат оставлял экран невидимым при active. */
+		if (forma_tree_node_active(tree, target)) return true;
+		return forma_tree_attach_node(tree, target);
 	}
-	manager->active_root_id = target_id;
-	return true;
+	/* LAY-29: detach+attach — атомарная пара; без mutation scope отложенные
+	 * освобождения дерева могли вклиниться между ними из callback'а. */
+	forma_tree_mutation_scope_begin(tree);
+	FormaNodeIndex active = forma_tree_find(tree, manager->active_root_id);
+	bool ok = true;
+	if (active != FORMA_NODE_INVALID && !forma_tree_detach(tree, active)) ok = false;
+	if (ok && !forma_tree_attach_node(tree, target)) {
+		if (active != FORMA_NODE_INVALID) (void)forma_tree_attach_node(tree, active);
+		ok = false;
+	}
+	forma_tree_mutation_scope_end(tree);
+	if (ok) manager->active_root_id = target_id;
+	return ok;
 }
 
 static void forma_screen_manager_release_entries(FormaScreenManager *manager) {
@@ -98,6 +118,10 @@ static void forma_screen_manager_remove_entry(FormaScreenManager *manager, Forma
 	FormaTree *tree = &manager->window->tree;
 	bool was_active = manager->active_root_id == entry->root_id;
 	FormaObjectId replacement = entry->next ? entry->next->root_id : previous ? previous->root_id : 0;
+	/* LAY-29: возврат видимости удалённой страницы и выбор замены — одна
+	 * атомарная последовательность; callback-мутации дерева не вправе
+	 * вклиниться между снятием active-флага и переключением. */
+	forma_tree_mutation_scope_begin(tree);
 	if (previous) previous->next = entry->next;
 	else manager->screens_head = entry->next;
 	if (manager->screens_tail == entry) manager->screens_tail = previous;
@@ -110,6 +134,7 @@ static void forma_screen_manager_remove_entry(FormaScreenManager *manager, Forma
 	free(entry->name);
 	free(entry);
 	if (was_active && replacement) (void)forma_screen_manager_switch_now(manager, replacement);
+	forma_tree_mutation_scope_end(tree);
 }
 
 FormaScreenManager *forma_screen_manager_create(FormaWindow *window) {
@@ -126,10 +151,12 @@ bool forma_screen_manager_destroy(FormaScreenManager *manager) {
 	FORMA_THREAD_REJECT(false);
 	if (!manager || !manager->window || manager->window->render_depth || manager->window->destroy_pending) return false;
 	FormaTree *tree = &manager->window->tree;
+	forma_tree_mutation_scope_begin(tree); /* LAY-29: возврат всех страниц — одна атомарная серия */
 	for (FormaScreenEntry *entry = manager->screens_head; entry; entry = entry->next) {
 		FormaNodeIndex node = forma_tree_find(tree, entry->root_id);
 		if (node != FORMA_NODE_INVALID) (void)forma_tree_attach_node(tree, node);
 	}
+	forma_tree_mutation_scope_end(tree);
 	forma_screen_manager_unregister_owner(manager);
 	forma_screen_manager_release_entries(manager);
 	free(manager);
@@ -163,10 +190,19 @@ bool forma_screen_manager_register(FormaScreenManager *manager, const char *name
 	if (manager->screens_tail) manager->screens_tail->next = entry;
 	else manager->screens_head = entry;
 	manager->screens_tail = entry;
+	/* LAY-29: активация первой страницы и спрята остальных — одна атомарная
+	 * пара attach/detach; отложенные освобождения дерева не вправе
+	 * вклиниться между регистрацией записи и её видимым состоянием. */
+	forma_tree_mutation_scope_begin(tree);
+	bool ok;
 	if (!manager->active_root_id) {
-		if (!forma_tree_attach_node(tree, node)) goto rollback;
-		manager->active_root_id = id;
-	} else if (!forma_tree_detach(tree, node)) goto rollback;
+		ok = forma_tree_attach_node(tree, node);
+		if (ok) manager->active_root_id = id;
+	} else {
+		ok = forma_tree_detach(tree, node);
+	}
+	forma_tree_mutation_scope_end(tree);
+	if (!ok) goto rollback;
 	return true;
 rollback:
 	if (manager->screens_head == entry) manager->screens_head = NULL;
@@ -198,7 +234,11 @@ bool forma_screen_manager_switch(FormaScreenManager *manager, const char *name) 
 	if (!manager || !manager->window || !name || !*name || manager->window->destroy_pending) return false;
 	FormaScreenEntry *entry = forma_screen_manager_find(manager, name);
 	if (!entry) return false;
-	if (manager->window->render_depth) {
+	if (manager->window->render_depth || manager->window->event_core.dispatching) {
+		/* LAY-29: switch из callback'а внутри dispatch (клик → активация
+		 * экрана) переносится на commit_pending_all после кадра — прямая
+		 * мутация дерева во время обхода событий недопустима. Возврат
+		 * true = «запланировано», как уже принято для render_depth. */
 		manager->pending_root_id = entry->root_id;
 		manager->switch_pending = true;
 		return true;

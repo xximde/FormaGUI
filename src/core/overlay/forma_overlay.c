@@ -6,6 +6,7 @@
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
 #include "core/overlay/forma_overlay_internal.h"
+#include "core/diag/forma_diag_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/window/forma_window_internal.h"
 
@@ -215,27 +216,57 @@ void forma_overlay_defer_free(FormaOverlayManager *manager, void *object, void (
 		if (!grown) {
 			/* OOM в defer: освободить немедленно нельзя — render-фаза ещё
 			 * дерзит userdata. Владение переносится в spill-буфер (без
-			 * аллокации) и доживает до ближайшего flush; потеря объекта —
-			 * только при переполнении spill в одной render-фазе. */
-			if (manager->deferred_spill_count < FORMA_OVERLAY_DEFERRED_SPILL_MAX)
+			 * аллокации), затем — в overflow-цепочку (WIN-18: переполнение
+			 * spill больше не теряет запись). Потеря объекта — только при
+			 * отказе узла цепочки, и это больше не тихо: journal
+			 * OVERLAY_DEFERRED_DROPPED на streak + deferred_drop_count. */
+			if (manager->deferred_spill_count < FORMA_OVERLAY_DEFERRED_SPILL_MAX) {
 				manager->deferred_spill[manager->deferred_spill_count++] = (FormaOverlayDeferredFree){.object = object, .destructor = destructor};
+				manager->deferred_drop_reported = false;
+				return;
+			}
+			FormaOverlayDeferredOverflow *node = alloc_fn(NULL, sizeof(*node));
+			if (!node) {
+				if (!manager->deferred_drop_reported) {
+					manager->deferred_drop_reported = true;
+					forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_POPUP,
+						FORMA_DIAG_REASON_OVERLAY_DEFERRED_DROPPED, 0,
+						(unsigned long long)(manager->deferred_drop_count + 1));
+				}
+				manager->deferred_drop_count++;
+				return;
+			}
+			node->entry = (FormaOverlayDeferredFree){.object = object, .destructor = destructor};
+			node->next = manager->deferred_overflow;
+			manager->deferred_overflow = node;
+			manager->deferred_overflow_count++;
+			manager->deferred_drop_reported = false;
 			return;
 		}
 		manager->deferred = grown;
 		manager->deferred_capacity = capacity;
 	}
 	manager->deferred[manager->deferred_count++] = (FormaOverlayDeferredFree){.object = object, .destructor = destructor};
+	manager->deferred_drop_reported = false;
 }
 
 static void forma_overlay_flush_deferred(FormaOverlayManager *manager) {
-	/* Основная очередь и spill обрабатываются одним циклом: деструктор может
-	 * поставить в очередь новые записи — цикл обрабатывает и их. */
+	/* Основная очередь, spill и overflow-цепочка обрабатываются одним
+	 * циклом: деструктор может поставить в очередь новые записи — цикл
+	 * обрабатывает и их. */
 	for (;;) {
 		FormaOverlayDeferredFree entry;
 		if (manager->deferred_count > 0)
 			entry = manager->deferred[--manager->deferred_count];
 		else if (manager->deferred_spill_count > 0)
 			entry = manager->deferred_spill[--manager->deferred_spill_count];
+		else if (manager->deferred_overflow) {
+			FormaOverlayDeferredOverflow *node = manager->deferred_overflow;
+			manager->deferred_overflow = node->next;
+			manager->deferred_overflow_count--;
+			entry = node->entry;
+			free(node);
+		}
 		else
 			break;
 		entry.destructor(entry.object);
@@ -407,6 +438,10 @@ bool forma_overlay_pointer_blocked(const FormaWindow *window, float x, float y) 
 	/* P10: компактный список открытых — гейтинг не проходит по закрытым. */
 	for (const FormaOverlay *overlay = window->overlays.open_head; overlay; overlay = overlay->open_next) {
 		if (overlay->pending_remove || !overlay->resolved_valid) continue;
+		/* EVT-31 (variant A): non_interactive слои (tooltips) не блокируют
+		 * pointer-ввод — не рвут scrollbar drag, hover, press, wheel.
+		 * Интерактивные popup/modal блокируют как раньше. */
+		if (overlay->non_interactive) continue;
 		if (!forma_overlay_widget_valid(&window->tree, overlay->owner_id) || !forma_overlay_widget_valid(&window->tree, overlay->anchor_id)) continue;
 		FormaOverlayBounds b = overlay->resolved_bounds;
 		if (x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height) return true;
@@ -460,6 +495,10 @@ bool forma_overlay_input_blocked_for(const FormaWindow *window, FormaObjectId wi
 	 * совпадает со старой семантикой последнего совпадения в head->next. */
 	for (const FormaOverlay *overlay = window->overlays.open_head; overlay; overlay = overlay->open_next) {
 		if (overlay->pending_remove || !overlay->resolved_valid) continue;
+		/* EVT-31 (variant A): non_interactive слои не участвуют и в
+		 * выборке topmost для widget-гейта (tooltip не гасит press/hover
+		 * виджета под собой). */
+		if (overlay->non_interactive) continue;
 		if (!forma_overlay_widget_valid(&window->tree, overlay->owner_id) || !forma_overlay_widget_valid(&window->tree, overlay->anchor_id)) continue;
 		FormaOverlayBounds b = overlay->resolved_bounds;
 		if (x >= b.x && y >= b.y && x < b.x + b.width && y < b.y + b.height) topmost = overlay;
@@ -570,52 +609,82 @@ void forma_overlay_render(FormaWindow *window, struct nk_context *nk) {
 	FormaOverlayManager *manager = &window->overlays;
 	if (manager->rendering) return;
 	manager->rendering = true;
-	for (FormaOverlay *overlay = manager->head; overlay && !window->destroy_pending;) {
-		FormaOverlay *next = overlay->next;
-		if (overlay->open && !overlay->pending_remove) {
-			bool owner_valid = forma_overlay_widget_valid(&window->tree, overlay->owner_id);
-			bool anchor_valid = forma_overlay_widget_valid(&window->tree, overlay->anchor_id);
-			bool area_valid = forma_overlay_widget_valid(&window->tree, overlay->area_id);
-			if (!owner_valid || !anchor_valid || !area_valid ||
-				(overlay->anchor_id && !overlay->anchor_seen) ||
-				(overlay->area_id && !overlay->area_seen)) {
-				forma_overlay_open_flag(manager, overlay, false);
-			} else if (forma_overlay_bounds_valid(overlay->bounds)) {
-				FormaOverlayBounds bounds;
-				if (overlay->area_id) bounds = forma_overlay_place_in_area(overlay);
-				else {
-					bounds = overlay->bounds;
-					if (overlay->anchor_id) { bounds.x += overlay->anchor_bounds.x; bounds.y += overlay->anchor_bounds.y; }
-				}
-				if (forma_overlay_bounds_valid(bounds)) {
-					char name[64];
-					snprintf(name, sizeof(name), "FormaOverlay:%" PRIu64, overlay->id);
-					/* Регион-подложка панели добавляется ДО render: регионы
-					 * контента (регистрируются traversal внутри render) ложатся
-					 * поверх и выигрывают hit-test; подложка перекрывает основное
-					 * дерево на площади панели, где контента нет. Неинтерактивным
-					 * панелям (tooltip) подложка не нужна: панель прозрачна для
-					 * ввода целиком. */
-					if (!overlay->non_interactive)
-						(void)forma_window_add_hit_region(window, bounds.x, bounds.y, bounds.width, bounds.height, false, 0);
-					if (overlay->before_begin) overlay->before_begin(window, nk, overlay->userdata);
-					if (nk_begin(nk, name, nk_rect(bounds.x, bounds.y, bounds.width, bounds.height), overlay->flags)) {
-						if (!overlay->pending_remove && overlay->open && !window->destroy_pending) overlay->render(window, nk, overlay->userdata);
+	/* WIN-17: promote/insert из колбэков панели меняют связи и состав списка
+	 * во время прохода - сохранённый next пропускал последующие оверлеи
+	 * (кадровая дыра hit-регионов, фликер). Обход раундами: раунд идёт по
+	 * актуальному списку и помечает обработанные панели render_seq эпохи
+	 * кадра; пропущенные (перелинковка) и новые (insert в хвост) добираются
+	 * следующим раундом. Каждый продуктивный раунд помечает минимум одну
+	 * панель; по достижении предела раундов непройденные считаются с
+	 * ERROR-журналом (тихая пропускка кадра запрещена, Q8). */
+	uint64_t epoch = ++manager->render_epoch;
+	bool round_processed = true;
+	for (unsigned round = 0; round < FORMA_OVERLAY_RENDER_ROUNDS_MAX && round_processed &&
+		!window->destroy_pending; round++) {
+		round_processed = false;
+		for (FormaOverlay *overlay = manager->head; overlay && !window->destroy_pending; overlay = overlay->next) {
+			if (overlay->render_seq == epoch) continue;
+			overlay->render_seq = epoch;
+			round_processed = true;
+			if (overlay->open && !overlay->pending_remove) {
+				bool owner_valid = forma_overlay_widget_valid(&window->tree, overlay->owner_id);
+				bool anchor_valid = forma_overlay_widget_valid(&window->tree, overlay->anchor_id);
+				bool area_valid = forma_overlay_widget_valid(&window->tree, overlay->area_id);
+				if (!owner_valid || !anchor_valid || !area_valid ||
+					(overlay->anchor_id && !overlay->anchor_seen) ||
+					(overlay->area_id && !overlay->area_seen)) {
+					forma_overlay_open_flag(manager, overlay, false);
+				} else if (forma_overlay_bounds_valid(overlay->bounds)) {
+					FormaOverlayBounds bounds;
+					if (overlay->area_id) bounds = forma_overlay_place_in_area(overlay);
+					else {
+						bounds = overlay->bounds;
+						if (overlay->anchor_id) { bounds.x += overlay->anchor_bounds.x; bounds.y += overlay->anchor_bounds.y; }
 					}
-					nk_end(nk);
-					if (overlay->after_end) overlay->after_end(window, nk, overlay->userdata);
-					if (!overlay->pending_remove && overlay->open && !window->destroy_pending) {
-						overlay->resolved_bounds = bounds;
-						overlay->resolved_valid = true;
-					} else overlay->resolved_valid = false;
+					if (forma_overlay_bounds_valid(bounds)) {
+						char name[64];
+						snprintf(name, sizeof(name), "FormaOverlay:%" PRIu64, overlay->id);
+						/* Регион-подложка панели добавляется ДО render: регионы
+						 * контента (регистрируются traversal внутри render) ложатся
+						 * поверх и выигрывают hit-test; подложка перекрывает основное
+						 * дерево на площади панели, где контента нет. Неинтерактивным
+						 * панелям (tooltip) подложка не нужна: панель прозрачна для
+						 * ввода целиком. */
+						if (!overlay->non_interactive)
+							(void)forma_window_add_hit_region(window, bounds.x, bounds.y, bounds.width, bounds.height, false, 0);
+						if (overlay->before_begin) overlay->before_begin(window, nk, overlay->userdata);
+						/* EVT-31 (variant A): non_interactive панелям ставится
+						 * NK_WINDOW_NO_INPUT — иначе сама панель-окно участвует в
+						 * activation-перекладывании Nuklear (ctx->active) и съедает
+						 * нажатия виджетов под ней, независимо от гейтинга Forma. */
+						nk_flags panel_flags = overlay->flags |
+							(overlay->non_interactive ? (nk_flags)NK_WINDOW_NO_INPUT : 0);
+						if (nk_begin(nk, name, nk_rect(bounds.x, bounds.y, bounds.width, bounds.height), panel_flags)) {
+							if (!overlay->pending_remove && overlay->open && !window->destroy_pending) overlay->render(window, nk, overlay->userdata);
+						}
+						nk_end(nk);
+						if (overlay->after_end) overlay->after_end(window, nk, overlay->userdata);
+						if (!overlay->pending_remove && overlay->open && !window->destroy_pending) {
+							overlay->resolved_bounds = bounds;
+							overlay->resolved_valid = true;
+						} else overlay->resolved_valid = false;
+					} else {
+						forma_overlay_open_flag(manager, overlay, false);
+					}
 				} else {
 					forma_overlay_open_flag(manager, overlay, false);
 				}
-			} else {
-				forma_overlay_open_flag(manager, overlay, false);
-			}
-		} else overlay->resolved_valid = false;
-		overlay = next;
+			} else overlay->resolved_valid = false;
+		}
+	}
+	if (round_processed && !window->destroy_pending) {
+		/* Предел раундов: колбэки продолжали плодить/пропускать панели.
+		 * Необработанные в этом кадре остались - сигнал вместо тихой дыры. */
+		size_t skipped = 0;
+		for (FormaOverlay *overlay = manager->head; overlay; overlay = overlay->next)
+			if (overlay->render_seq != epoch) skipped++;
+		if (skipped) forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_POPUP,
+			FORMA_DIAG_REASON_OVERLAY_RENDER_ROUNDS_EXCEEDED, 0, (unsigned long long)skipped);
 	}
 	for (FormaOverlay *overlay = manager->head; overlay; overlay = overlay->next) {
 		overlay->anchor_seen = false;

@@ -57,6 +57,21 @@ if(NOT _nk_hooks_pos EQUAL -1)
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     set_tests_properties(nk_contract_standalone PROPERTIES TIMEOUT 300)
 
+    # GFX-13: потолок роста буферов вывода, классификация отказа, восстановление.
+    add_executable(nk_gfx13_standalone backend/test_nuklear_gfx13_buffers.c)
+    target_include_directories(nk_gfx13_standalone PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/backend"
+        "${PROJECT_SOURCE_DIR}/src/includes/nuklear")
+    target_link_libraries(nk_gfx13_standalone PRIVATE
+        ${FORMA_SDL_TARGET}
+        $<$<PLATFORM_ID:Windows>:opengl32>
+        $<$<NOT:$<PLATFORM_ID:Windows>>:GL>
+        $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
+    add_test(NAME nk_gfx13_standalone
+        COMMAND nk_gfx13_standalone fonts/text.ttf
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(nk_gfx13_standalone PROPERTIES TIMEOUT 300)
+
     add_executable(standalone_backend_guard EXCLUDE_FROM_ALL
         backend/guard_probe.c)
     target_include_directories(standalone_backend_guard PRIVATE

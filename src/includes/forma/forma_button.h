@@ -22,6 +22,13 @@ typedef enum {
 } FormaButtonAlign;
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_button_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	const char *text;
 
 	FormaSize width;
@@ -70,7 +77,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_button_config(...) (&static_cast<const FormaButtonConfig&>(FormaButtonConfig{__VA_ARGS__}))
 #else
-#define forma_button_config(...) (&(FormaButtonConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaButtonConfig.forma_reserved): пустой
+ * вызов forma_button_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_button_config(...) (&(FormaButtonConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 FORMA_API FormaWidget *forma_button_create(FormaWindow *window, const FormaButtonConfig *config);

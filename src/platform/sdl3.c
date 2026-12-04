@@ -3,9 +3,11 @@
 #include <math.h>
 #include <limits.h>
 #include <stdint.h>
+#include <stdatomic.h>
 
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
+#include "core/diag/forma_diag_internal.h"
 #include "platform/forma_gl_unpack_internal.h"
 #include "rendering/forma_nuklear_effect_bridge_internal.h"
 #include "shaders/forma_window_shape_gl_internal.h"
@@ -94,15 +96,29 @@ void forma_platform_test_set_text_subpixel(int enabled)
 #define FORMA_SLIDER_DEFAULT_TRACK_RADIUS 4.0f
 
 /* Кадровый staging текстового события (0.9.1 §1): полный текст целиком в
- * границах FORMA_TEXT_STAGE_BYTES (raw-снапшот режет длинные тексты),
- * captured - вошла ли запись в снапшот. Усечение длинных коммитов - только
- * по границе UTF-8 (R04). */
-#define FORMA_TEXT_STAGE_BYTES 256
+ * границах единого капа (EVT-07: FORMA_TEXT_STAGE_BYTES == копия raw-снапшота,
+ * один усечённый префикс и подписчикам, и Nuklear), captured - вошла ли
+ * запись в снапшот. Усечение длинных коммитов - только по границе UTF-8 (R04)
+ * с journal-сигналом EVENT_TEXT_TRUNCATED (не молча). */
+#define FORMA_TEXT_STAGE_BYTES FORMA_RAW_EVENT_TEXT_MAX
 typedef struct {
 	char text[FORMA_TEXT_STAGE_BYTES];
 	unsigned length;
 	bool captured;
 } FormaStagedText;
+
+/* EVT-07: единая политика длины текста на пути от SDL до потребителей.
+ * Префикс не длиннее capacity-1 байт, срез отступает к началу UTF-8
+ * последовательности (продолжающие байты 10xxxxxx). Возвращает итоговую
+ * длину; отсечённые байты прибавляются к кадровому счётчику. */
+static size_t forma_text_utf8_prefix(const char *text, size_t length, size_t capacity,
+	unsigned *truncated_bytes) {
+	if (length < capacity) return length;
+	size_t cut = capacity - 1;
+	while (cut > 0 && ((unsigned char)text[cut] & 0xC0) == 0x80) cut--;
+	if (truncated_bytes && cut < length) *truncated_bytes += (unsigned)(length - cut);
+	return cut;
+}
 
 struct FormaPlatformFont {
 	struct nk_font *font;
@@ -141,6 +157,11 @@ struct FormaPlatformWindow {
 	size_t font_count;
 	FormaPlatformFontConfig *font_configs;
 	float font_raster_scale;
+	/* GFX-10: latch детерминированного отказа DPI-перепечения. Повтор
+	 * той же шкалы не ретраится каждый кадр (полный rebuild атласа на
+	 * отказном пути дорог); новая шкала даёт новую попытку. */
+	bool font_raster_fail_latched;
+	float font_raster_fail_scale;
 	struct nk_font *default_font;
 	/* P11: поколение набора fonts — растёт на каждом успешном build. */
 	uint64_t fonts_generation;
@@ -157,6 +178,12 @@ struct FormaPlatformWindow {
 	 * только для смежных в SDL-потоке motion; любое другое событие
 	 * (записываемое или нет) разрывает серию. */
 	bool raw_event_stream_last_move;
+	/* EVT-07: байты, отсечённые на едином капе текста этого кадра; одна
+	 * journal-запись в хвосте pump. */
+	unsigned text_truncated_bytes;
+	/* GFX-21: latch streak-а потери контекста — одна ERROR-запись до
+	 * первого успешного frame_end. */
+	bool context_lost_reported;
 
 	/*
 	 * Этап 1 (S7): per-window очередь SDL-событий. Единый pump (frame_begin
@@ -225,6 +252,15 @@ struct FormaPlatformWindow {
 	Uint32 wakeup_event_type;
 
 	/*
+	 * EVT-01/EVT-02: запрос ядра «держит ли это окно захват мыши» (pointer
+	 * capture). SDL3 отдаёт zero-id mouse-события и чужие BUTTON_UP без
+	 * привязки к окну; routing использует этот предикат для переэкранирования
+	 * координат в локальные окна-держатели захвата.
+	 */
+	bool (*capture_query)(void *userdata);
+	void *capture_query_userdata;
+
+	/*
 	 * Этап 2 (§3.1.1): share group атласа. Root создаёт группу и владеет
 	 * ею (gl_group != NULL, satellite_parent == NULL); спутники ссылаются
 	 * на группу root (gl_group == NULL, satellite_parent != NULL) и
@@ -261,6 +297,10 @@ struct FormaPlatformWindow {
 	 */
 	bool transparent_requested;
 	bool transparent_active;
+	/* GFX-13: подряд идущие кадры с отказом nk_convert (0 = предыдущий
+	 * кадр представлен). Одна ERROR-запись на streak — как при потере
+	 * контекста; журнал не тонет в пер-кадровом шуме устойчивого OOM. */
+	int render_fail_streak;
 	bool shaped;
 	float rounding;
 	int shape_px_w, shape_px_h;
@@ -285,10 +325,22 @@ struct FormaPlatformLock {
  * font, массив caller'а действует только на время rebuild.
  */
 
+/* Тестовый шов (GFX-02): инъекция отказа make-current. NULL - штатное
+ * поведение; сценарий обязан снять шов после проверки. */
+bool (*forma_platform_make_context_fail_hook)(void) = NULL;
+
+/* GFX-03: drain отложенных удалений группы окна (форвард: определение ниже). */
+static struct nk_sdl3_share_group *forma_platform_window_group(const FormaPlatformWindow *window);
+
 static bool forma_platform_make_context_current(FormaPlatformWindow *window) {
 	if (!window || !window->handle || !window->context) return false;
-	if (SDL_GL_GetCurrentWindow() == window->handle && SDL_GL_GetCurrentContext() == window->context) return true;
-	return SDL_GL_MakeCurrent(window->handle, window->context);
+	if (forma_platform_make_context_fail_hook && forma_platform_make_context_fail_hook()) return false;
+	bool ok = (SDL_GL_GetCurrentWindow() == window->handle && SDL_GL_GetCurrentContext() == window->context) ||
+		SDL_GL_MakeCurrent(window->handle, window->context);
+	/* GFX-03: первый доступный контекст группы исполняет отложенные удаления
+	 * (wait-all протокол §3.1.1 п.6 внутри drain). */
+	if (ok) nk_sdl3_group_drain_deferred(forma_platform_window_group(window));
+	return ok;
 }
 
 /*
@@ -369,21 +421,22 @@ static void forma_platform_font_apply_scale(struct nk_font *font, float logical_
 	font->handle.height = logical_size;
 }
 
-static SDL_HitTestResult SDLCALL forma_platform_hit_test(SDL_Window *handle, const SDL_Point *point, void *userdata) {
-	FormaPlatformWindow *window = userdata;
-	if (!window || !window->custom_titlebar || !point) return SDL_HITTEST_NORMAL;
-
+/* Единый критерий WM-перехвата для данной точки: физическая пара - для
+ * полосы resize (WM мыслит физическими пикселями), логическая - для
+ * региона walk. Возвращает результат, который forma_platform_hit_test
+ * отдал бы WM для этих координат. */
+static SDL_HitTestResult forma_platform_hit_result(FormaPlatformWindow *window, int px, int py, float x, float y) {
 	if (window->resizable) {
 		int width;
 		int height;
 
-		if (SDL_GetWindowSize(handle, &width, &height)) {
+		if (SDL_GetWindowSize(window->handle, &width, &height)) {
 			const int border = FORMA_WINDOW_RESIZE_BORDER;
 
-			bool left = point->x >= 0 && point->x < border;
-			bool right = point->x >= width - border && point->x < width;
-			bool top = point->y >= 0 && point->y < border;
-			bool bottom = point->y >= height - border && point->y < height;
+			bool left = px >= 0 && px < border;
+			bool right = px >= width - border && px < width;
+			bool top = py >= 0 && py < border;
+			bool bottom = py >= height - border && py < height;
 
 			if (top && left) return SDL_HITTEST_RESIZE_TOPLEFT;
 			if (top && right) return SDL_HITTEST_RESIZE_TOPRIGHT;
@@ -396,10 +449,6 @@ static SDL_HitTestResult SDLCALL forma_platform_hit_test(SDL_Window *handle, con
 		}
 	}
 
-	float x = (float)point->x / window->ui_scale;
-	float y = (float)point->y / window->ui_scale;
-
-
 	for (size_t i = window->hit_region_count; i > 0; i--) {
 		const FormaPlatformHitRegion *region = &window->hit_regions[i - 1];
 
@@ -408,6 +457,38 @@ static SDL_HitTestResult SDLCALL forma_platform_hit_test(SDL_Window *handle, con
 	}
 
 	return SDL_HITTEST_NORMAL;
+}
+
+/*
+ * EVT-13: «заберёт ли WM этот press» - тот же критерий и тот же приоритет,
+ * что у WM-callback (полоса resize перекрывает регионы, выше - верхний
+ * draggable-регион). Координаты логические (raw-пространство Event Core).
+ * dispatch DOWN помечает такую точку BLOCKED: виджет не активируется
+ * параллельно с системным move/resize (двойное потребление).
+ */
+bool forma_platform_os_captures_press(FormaPlatformWindow *window, float x, float y) {
+	if (!window || !window->custom_titlebar) return false;
+	float scale = window->handle ? SDL_GetWindowDisplayScale(window->handle) : 0.0f;
+	if (!(scale > 0.0f)) scale = window->ui_scale;
+	if (!(scale > 0.0f)) scale = 1.0f;
+	return forma_platform_hit_result(window, (int)(x * scale), (int)(y * scale), x, y) != SDL_HITTEST_NORMAL;
+}
+
+static SDL_HitTestResult SDLCALL forma_platform_hit_test(SDL_Window *handle, const SDL_Point *point, void *userdata) {
+	FormaPlatformWindow *window = userdata;
+	if (!window || !window->custom_titlebar || !point) return SDL_HITTEST_NORMAL;
+
+	/* WIN-22: hit-test вызывается WM асинхронно (drag титлбара), кэш ui_scale
+	 * обновляется только в хвосте frame_begin - на DPI-ребре внутри drag'а
+	 * физическая точка уже в новой шкале, а кэш ещё в старой (границы drag'а
+	 * смещены на кадр). Делим на фактический текущий scale окна, кэш -
+	 * только когда SDL не отдал валидный. */
+	float scale = SDL_GetWindowDisplayScale(handle);
+	if (!(scale > 0.0f)) scale = window->ui_scale;
+	float x = (float)point->x / scale;
+	float y = (float)point->y / scale;
+
+	return forma_platform_hit_result(window, point->x, point->y, x, y);
 }
 
 static void forma_platform_apply_scrollbar_defaults(struct nk_style_scrollbar *style, struct nk_vec2 padding) {
@@ -476,7 +557,18 @@ static void forma_platform_apply_defaults(struct nk_context *nk) {
 
 bool forma_platform_runtime_start(void) { return SDL_InitSubSystem(SDL_INIT_VIDEO); }
 
-void forma_platform_runtime_stop(void) { SDL_QuitSubSystem(SDL_INIT_VIDEO); }
+/* EVT-01: фактическое глобальное положение курсора, выведенное из потока
+ * mouse-событий (см. forma_platform_track_mouse_global). Живёт всю жизнь
+ * процесса; сбрасывается на stop, чтобы новый runtime не наследовал
+ * позицию прежнего. */
+static float g_mouse_global_x;
+static float g_mouse_global_y;
+static bool g_mouse_global_valid;
+
+void forma_platform_runtime_stop(void) {
+	g_mouse_global_valid = false;
+	SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
 
 uint64_t forma_platform_current_thread_id(void) { return (uint64_t)SDL_GetCurrentThreadID(); }
 
@@ -497,8 +589,14 @@ static int forma_platform_scale_dimension(int value, float scale) {
 }
 
 
+/* GFX-11: тестовый шов отказа - true принудительно валит применение limits
+ * до SDL-вызовов (смешанное состояние шкалы при отказе воспроизводимо
+ * только через инжекцию). NULL - отказ не инжектируется. */
+bool (*forma_platform_apply_window_limits_fail_hook)(void) = NULL;
+
 static bool forma_platform_apply_window_limits(FormaPlatformWindow *window, float scale) {
 	if (!window || !window->handle) return false;
+	if (forma_platform_apply_window_limits_fail_hook && forma_platform_apply_window_limits_fail_hook()) return false;
 	int min_width = forma_platform_scale_dimension(window->min_width, scale);
 	int min_height = forma_platform_scale_dimension(window->min_height, scale);
 	int max_width = forma_platform_scale_dimension(window->max_width, scale);
@@ -643,6 +741,16 @@ static void forma_platform_shape_clear_corners(SDL_Surface *surface, int px_w, i
 	int pitch = surface->pitch;
 	int r = (int)radius;
 	if (r <= 0 || r * 2 > px_w || r * 2 > px_h) return;
+	/* PLAT-19: смещение байта альфы берётся из маски формата, а не константой
+	 * «3»: константа верна для ABGR8888 только на little-endian, тогда как
+	 * остальной файл пользуется endian-маппингом RGBA32. */
+	const SDL_PixelFormatDetails *details = SDL_GetPixelFormatDetails(surface->format);
+	Uint32 amask = details ? details->Amask : 0;
+	int alpha_off = -1;
+	for (int off = 0; off < 4; off++) {
+		if (((amask >> (off * 8)) & 0xFFu) != 0) { alpha_off = off; break; }
+	}
+	if (alpha_off < 0) return; /* формата без альфы: маска неприменима */
 	float rr = radius * radius;
 	for (int corner_y = 0; corner_y < 2; corner_y++) {
 		int y0 = corner_y ? px_h - r : 0;
@@ -655,7 +763,7 @@ static void forma_platform_shape_clear_corners(SDL_Surface *surface, int px_w, i
 				for (int x = x0; x < x0 + r; x++) {
 					float dx = (float)x + 0.5f - cx;
 					if (dx * dx + dy * dy > rr)
-						pixels[(size_t)y * (size_t)pitch + (size_t)x * 4 + 3] = 0;
+						pixels[(size_t)y * (size_t)pitch + (size_t)x * 4 + (size_t)alpha_off] = 0;
 				}
 			}
 		}
@@ -738,6 +846,12 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	/* E1: тип wakeup-события для forma_platform_wakeup; 0 — регистрация
 	 * не удалась (wakeup не работает, wait_event деградирует к таймауту). */
 	window->wakeup_event_type = SDL_RegisterEvents(1);
+	if (!window->wakeup_event_type) {
+		/* WIN-10: тихая деградация к таймауту запрещена (K2) — одна запись
+		 * на окно при создании. */
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_EVENT,
+			FORMA_DIAG_REASON_WINDOW_WAKEUP_UNAVAILABLE, 0, FORMA_DIAG_CAUSE_OOM);
+	}
 
 	SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 	if (config->resizable) flags |= SDL_WINDOW_RESIZABLE;
@@ -827,6 +941,7 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	hooks.regular_draw_begin = forma_nuklear_effect_bridge_before_regular;
 	hooks.frame_end = forma_nuklear_effect_bridge_clear;
 	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;
+	hooks.device_release_heap_begin = forma_nuklear_effect_bridge_release_heap;
 	nk_sdl3_set_hooks(window->nksdl, &hooks);
 
 	nk_sdl3_set_ui_scale(window->nksdl, window->ui_scale);
@@ -868,13 +983,28 @@ fail:
 		SDL_SetWindowHitTest(window->handle, NULL, NULL);
 	}
 
-	if (window->nksdl && forma_platform_make_context_current(window)) {
-		nk_sdl3_shutdown(window->nksdl);
+	if (window->nksdl) {
+		if (forma_platform_make_context_current(window)) {
+			nk_sdl3_shutdown(window->nksdl);
+		} else {
+			/* GFX-02/03: контекст недоступен - GL-половина shutdown не
+			 * исполняется (объекты умирают с контекстом ниже), но heap
+			 * устройства обязана освободиться до free(window): регистрация
+			 * в share group и heap расширения (эффекты). */
+			nk_sdl3_device_release_heap(window->nksdl);
+		}
 		window->nksdl = NULL;
 		window->nk = NULL;
 	}
-	if (window->gl_group && forma_platform_make_context_current(window)) {
-		nk_sdl3_share_group_destroy(window->gl_group);
+	if (window->gl_group) {
+		if (forma_platform_make_context_current(window)) {
+			nk_sdl3_share_group_destroy(window->gl_group);
+		} else {
+			/* GFX-03: heap группы (атласные слоты, deferred-массив)
+			 * освобождается без GL; GL-объекты слотов и publish-fence
+			 * умирают с контекстом владельца, который удаляется ниже. */
+			nk_sdl3_share_group_release_heap(window->gl_group);
+		}
 		window->gl_group = NULL;
 	}
 	if (window->context) SDL_GL_DestroyContext(window->context);
@@ -899,8 +1029,17 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 		SDL_SetWindowHitTest(window->handle, NULL, NULL);
 	}
 
-	if (window->nksdl && forma_platform_make_context_current(window)) {
-		nk_sdl3_shutdown(window->nksdl);
+	if (window->nksdl) {
+		if (forma_platform_make_context_current(window)) {
+			nk_sdl3_shutdown(window->nksdl);
+		} else {
+			/* GFX-02/03: контекст недоступен - nk_sdl3_shutdown не исполняется
+			 * (GL-объекты умирают с контекстом ниже), но heap устройства —
+			 * регистрация в share group и heap расширения (эффекты) —
+			 * освобождается до free(window): wait-all протокол читает
+			 * consumers[], heap не должна пережить владельца. */
+			nk_sdl3_device_release_heap(window->nksdl);
+		}
 		window->nksdl = NULL;
 		window->nk = NULL;
 	}
@@ -911,12 +1050,28 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 	/* Этап 2: группа атласа уничтожается владельцем (root) на своём
 	 * контексте; спутники (gl_group == NULL) сняли регистрацию из группы
 	 * root в device_destroy. */
-	if (window->gl_group && forma_platform_make_context_current(window)) {
-		nk_sdl3_share_group_destroy(window->gl_group);
+	if (window->gl_group) {
+		if (forma_platform_make_context_current(window)) {
+			nk_sdl3_share_group_destroy(window->gl_group);
+		} else {
+			/* GFX-03: heap группы освобождается без GL; GL-объекты слотов
+			 * и publish-fence умирают с контекстом владельца ниже. */
+			nk_sdl3_share_group_release_heap(window->gl_group);
+		}
 		window->gl_group = NULL;
 	}
 	if (window->context) SDL_GL_DestroyContext(window->context);
 	if (window->handle) SDL_DestroyWindow(window->handle);
+
+	/* GFX-26: отсоединить живых спутников от уничтожаемого владельца:
+	 * satellite_parent/gl_group указатели не должны пережить free(window).
+	 * Core-каскад floatwin гарантирует порядок (спутники раньше root),
+	 * поэтому на штатных путях walk находит пусто; enforcement для прямых
+	 * platform-вызовов и будущих путей - деградация вместо UAF. */
+	for (size_t w = 0; w < g_forma_window_count; w++) {
+		FormaPlatformWindow *win = g_forma_windows[w].window;
+		if (win && win->satellite_parent == window) win->satellite_parent = NULL;
+	}
 
 	forma_platform_registry_remove(window);
 	free(window->sdl_queue);
@@ -929,6 +1084,19 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 	free(window->image_adoptions);
 	free(window);
 }
+
+#ifdef FORMA_TEST_WINDOWS_HIDDEN
+/* Test seam (GFX-02): чистота реестра share group после отказного teardown. */
+int forma_platform_test_group_consumer_count(const FormaPlatformWindow *owner) {
+	if (!owner || !owner->gl_group) return 0;
+	return nk_sdl3_group_consumer_count(owner->gl_group);
+}
+/* Test seam (GFX-03): число отложенных удалений в группе owner. */
+int forma_platform_test_group_deferred_count(const FormaPlatformWindow *owner) {
+	if (!owner || !owner->gl_group) return 0;
+	return nk_sdl3_group_deferred_count(owner->gl_group);
+}
+#endif
 
 /*
  * Этап 2: создание спутникового окна - нативной плавающей поверхности,
@@ -954,6 +1122,12 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	SDL_GLContext previous_context = SDL_GL_GetCurrentContext();
 	if (!SDL_GL_MakeCurrent(owner->handle, owner->context)) return NULL;
 
+	/* Объявления до первого goto fail: прыжок в обход инициализаторов оставил
+	 * бы флаг неинициализированным на fail-пути (gcc -Wmaybe-uninitialized),
+	 * и метка восстановила бы SDL_GL_ALPHA_SIZE=0 вместо «не трогать». */
+	GLint old_alpha_size = 0;
+	bool alpha_size_set = false;
+
 	FormaPlatformWindow *window = calloc(1, sizeof(*window));
 	if (!window) goto fail;
 	/* Этап 2: ссылка на owner - единственный источник группы для всех
@@ -962,6 +1136,12 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	window->satellite_parent = owner;
 
 	window->wakeup_event_type = SDL_RegisterEvents(1);
+	if (!window->wakeup_event_type) {
+		/* WIN-10: та же запись, что у root-окна — деградация к таймауту не
+		 * должна быть невидимой. */
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_EVENT,
+			FORMA_DIAG_REASON_WINDOW_WAKEUP_UNAVAILABLE, 0, FORMA_DIAG_CAUSE_OOM);
+	}
 
 	/* Этап 5: прозрачность/скругление спутника — те же поля FormaWindowConfig,
 	 * что у root. SDL-атрибут альфы выставляется на время создания окна
@@ -974,8 +1154,6 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	window->rounding = config->rounding;
 	window->transparent_requested = config->transparent || config->rounding > 0.0f;
 
-	GLint old_alpha_size = 0;
-	bool alpha_size_set = false;
 	if (window->transparent_requested) {
 		alpha_size_set = SDL_GL_GetAttribute(SDL_GL_ALPHA_SIZE, &old_alpha_size) &&
 			SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
@@ -1055,6 +1233,7 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	hooks.regular_draw_begin = forma_nuklear_effect_bridge_before_regular;
 	hooks.frame_end = forma_nuklear_effect_bridge_clear;
 	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;
+	hooks.device_release_heap_begin = forma_nuklear_effect_bridge_release_heap;
 	nk_sdl3_set_hooks(window->nksdl, &hooks);
 
 	nk_sdl3_set_ui_scale(window->nksdl, window->ui_scale);
@@ -1069,8 +1248,16 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 
 fail:
 	if (window) {
-		if (window->nksdl && forma_platform_make_context_current(window)) {
-			nk_sdl3_shutdown(window->nksdl);
+		if (window->nksdl) {
+			if (forma_platform_make_context_current(window)) {
+				nk_sdl3_shutdown(window->nksdl);
+			} else {
+				/* GFX-02/03: контекст недоступен - GL-половина shutdown не
+				 * исполняется (объекты умирают с контекстом ниже), но heap
+				 * устройства - регистрация в группе owner и heap расширения
+				 * (эффекты) - обязана освободиться до free(window). */
+				nk_sdl3_device_release_heap(window->nksdl);
+			}
 			window->nksdl = NULL;
 			window->nk = NULL;
 		}
@@ -1092,14 +1279,41 @@ fail:
  * отказ). NULL - вызовы отсутствуют. */
 void (*forma_platform_fonts_build_hook)(void) = NULL;
 
+/* GFX-10: тестовый шов отказа - true принудительно валит bake до GL-шагов.
+ * NULL - отказ не инжектируется. */
+bool (*forma_platform_fonts_build_fail_hook)(void) = NULL;
+
 /* Commit only after atlas upload succeeds; the old generation stays live on failure. */
 static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaPlatformFontConfig *configs, FormaPlatformFont *target, size_t count, float raster_scale) {
 	if (!isfinite(raster_scale) || raster_scale <= 0.0f) return false;
 	if (forma_platform_fonts_build_hook) forma_platform_fonts_build_hook();
+	if (forma_platform_fonts_build_fail_hook && forma_platform_fonts_build_fail_hook()) return false;
 	struct nk_font **built = count ? calloc(count, sizeof(*built)) : NULL;
 	if (count && !built) return false;
+	/* PLAT-14: nk_font_atlas_add_from_file открыт stdio fopen — на Windows
+	 * ANSI кодовая страница, UTF-8 пути из локализованных профилей не
+	 * открываются. Читаем байты через SDL (широкие пути) в caller-owned
+	 * буферы: add_from_memory не принимает владение, bake происходит в
+	 * stash_end, значит буферы живы до него (и освобождаются на всех
+	 * выходах после stash-вызова). Буфер принадлежит аллокатору SDL:
+	 * освобождение только SDL_free — библиотечный free чужой аллокационной
+	 * пары некорректен и ломает учёт test-шима (forma_alloc_shim.h). */
+	struct { void *data; size_t size; } *blobs = count ? calloc(count, sizeof(*blobs)) : NULL;
+	if (count && !blobs) { free(built); return false; }
+	for (size_t i = 0; i < count; i++) {
+		blobs[i].data = SDL_LoadFile(configs[i].path, &blobs[i].size);
+		if (!blobs[i].data || !blobs[i].size) {
+			for (size_t j = 0; j < count; j++) SDL_free(blobs[j].data);
+			free(blobs);
+			free(built);
+			return false;
+		}
+	}
 	struct nk_font_atlas *atlas = NULL;
-	if (!nk_sdl3_font_stash_begin(window->nksdl, &atlas)) { free(built); return false; }
+	if (!nk_sdl3_font_stash_begin(window->nksdl, &atlas)) {
+		for (size_t i = 0; i < count; i++) SDL_free(blobs[i].data);
+		free(blobs); free(built); return false;
+	}
 
 	struct nk_font_config default_config = nk_font_config(13.0f * raster_scale);
 	/* P3 §2/§5: адаптивный клэмп oversampling по растровому размеру
@@ -1137,10 +1351,16 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 			config.oversample_v = (unsigned char)ov;
 		}
 		config.range = (const nk_rune *)configs[i].ranges;
-		built[i] = nk_font_atlas_add_from_file(atlas, configs[i].path, bake_size, &config);
+		built[i] = nk_font_atlas_add_from_memory(atlas, blobs[i].data, blobs[i].size, bake_size, &config);
 		if (!built[i]) goto abort;
 	}
-	if (!nk_sdl3_font_stash_end(window->nksdl)) { free(built); return false; }
+	/* PLAT-14: буферы обязательны до stash_end (там bake), ниже — освобождение. */
+	if (!nk_sdl3_font_stash_end(window->nksdl)) {
+		for (size_t i = 0; i < count; i++) SDL_free(blobs[i].data);
+		free(blobs); free(built); return false;
+	}
+	for (size_t i = 0; i < count; i++) SDL_free(blobs[i].data);
+	free(blobs);
 
 	forma_platform_font_apply_scale(default_font, 13.0f, raster_scale);
 	/* P11: штамп поколения ставится только после успешного commit — при
@@ -1160,6 +1380,8 @@ static bool forma_platform_fonts_build(FormaPlatformWindow *window, const FormaP
 	return true;
 abort:
 	nk_sdl3_font_stash_abort(window->nksdl);
+	for (size_t i = 0; i < count; i++) SDL_free(blobs[i].data);
+	free(blobs);
 	free(built);
 	return false;
 }
@@ -1374,6 +1596,14 @@ void forma_platform_image_destroy(FormaPlatformWindow *window, FormaPlatformImag
 			image->publish_fence = NULL;
 		}
 		if (image->texture) glDeleteTextures(1, &image->texture);
+	} else {
+		/* GFX-03: контекст недоступен - немедленное удаление (wait-all +
+		 * glDelete) не исполнить; пара откладывается в share group и
+		 * исполняется drain'ом при первом успешном make-current любого
+		 * устройства группы (тот же wait-all протокол внутри). free(image)
+		 * ниже безопасен: heap-свип adoption от GL не зависит. */
+		nk_sdl3_group_defer_object_delete(forma_platform_window_group(window),
+			image->texture, image->publish_fence);
 	}
 	for (size_t w = 0; w < g_forma_window_count; w++) {
 		FormaPlatformWindow *win = g_forma_windows[w].window;
@@ -1389,9 +1619,12 @@ void forma_platform_image_destroy(FormaPlatformWindow *window, FormaPlatformImag
 
 /*
  * Этап 2: adoption shared image окном, отличным от окна-владельца.
- * glWaitSync publish-fence в текущем контексте (в share group) фиксирует
- * завершение upload до первого семпла; upload immutable, повторные draw
- * того же image в том же окне - no-op. Запись хранится для снятия при
+ * GFX-01: первое adoption ставит glWaitSync publish-fence в текущем
+ * контексте потребителя (контекст активен между frame_begin/frame_end) -
+ * upload производителя завершается до первого семпла кадра потребителя.
+ * Fence неизменяемого image переиспользуется всеми потребителями share
+ * group и снимается только при уничтожении ресурса; повторные adoption
+ * того же image тем же окном - no-op. Запись хранится для снятия при
  * destroy image.
  */
 bool forma_platform_image_adopt(FormaPlatformWindow *window, FormaPlatformImage *image) {
@@ -1407,6 +1640,7 @@ bool forma_platform_image_adopt(FormaPlatformWindow *window, FormaPlatformImage 
 		window->image_adoptions = grown;
 		window->image_adopt_capacity = new_capacity;
 	}
+	if (image->publish_fence) glWaitSync(image->publish_fence, 0, GL_TIMEOUT_IGNORED);
 	window->image_adoptions[window->image_adopt_count++] = image;
 	return true;
 }
@@ -1705,9 +1939,47 @@ static void forma_platform_update_ui_scale(FormaPlatformWindow *window) {
 	bool geometry_changed = fabsf(scale - window->ui_scale) >= 0.0001f;
 	bool fonts_changed = fabsf(raster_scale - window->font_raster_scale) >= 0.0001f;
 	if (!geometry_changed && !fonts_changed) return;
-	if (fonts_changed && !forma_platform_fonts_rebuild_dpi(window, raster_scale)) return;
+	/* GFX-11: пачка атомарна относительно коммита масштаба. Fallible шаги
+	 * (limits, перепечка шрифтов) идут до коммита и откатываются при неудаче
+	 * последующего шага: прежнее «шрифты уже в новой шкале, ui_scale старый»
+	 * оставляло поверхность в смешанном состоянии до самой смены шкалы.
+	 * Откат limits идемпотентен (пере-применение прежней шкалы); неудача
+	 * отката - отдельная запись (value=2). */
+	float old_scale = window->ui_scale;
 	if (geometry_changed) {
-		if (!forma_platform_apply_window_limits(window, scale)) return;
+		if (!forma_platform_apply_window_limits(window, scale)) {
+			(void)forma_platform_apply_window_limits(window, old_scale);
+			forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_RENDER,
+				FORMA_DIAG_REASON_DPI_UPDATE_FAILED, 0, 1);
+			return;
+		}
+	}
+	if (fonts_changed) {
+		/* GFX-10: отказ перепечения латчится по шкале: детерминированный
+		 * отказ (потолок глифов, битый файл) не превращает каждый кадр в
+		 * полную перепечку. Первая неудача - как раньше: выход до
+		 * geometry-обновления, следующий кадр не ретраит ту же шкалу.
+		 * Латч снят при смене шкалы; запись диагностики - одна на латч.
+		 * Под латчем geometry-обновление проходит: иначе отказ заморозил бы
+		 * и масштаб поверхности до самой смены raster_scale. */
+		bool latched = window->font_raster_fail_latched &&
+			fabsf(raster_scale - window->font_raster_fail_scale) < 0.0001f;
+		if (!latched) {
+			if (!forma_platform_fonts_rebuild_dpi(window, raster_scale)) {
+				window->font_raster_fail_latched = true;
+				window->font_raster_fail_scale = raster_scale;
+				forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_RENDER,
+					FORMA_DIAG_REASON_GENERIC_FAILED, 0, 0);
+				if (geometry_changed && !forma_platform_apply_window_limits(window, old_scale)) {
+					forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_RENDER,
+						FORMA_DIAG_REASON_DPI_UPDATE_FAILED, 0, 2);
+				}
+				return;
+			}
+			window->font_raster_fail_latched = false;
+		}
+	}
+	if (geometry_changed) {
 		window->ui_scale = scale;
 		nk_sdl3_set_ui_scale(window->nksdl, scale);
 	}
@@ -1795,20 +2067,18 @@ static void forma_platform_input_text_stage(FormaPlatformWindow *window, const S
 		return;
 	}
 
-	if (length >= FORMA_TEXT_STAGE_BYTES) {
-		length = FORMA_TEXT_STAGE_BYTES - 1;
-		/* Отступ от среза к началу последовательности: продолжающие байты
-		 * UTF-8 имеют вид 10xxxxxx. length == 0 недостижим для валидного
-		 * UTF-8 (последовательность <= 4 байт) - защита от битого ввода. */
-		while (length > 0 && ((unsigned char)text[length] & 0xC0) == 0x80) length--;
-		window->staged_text_overflow++;
-		if (!length) return;
-	}
+	/* EVT-07: единый кап с raw-снапшотом (forma_text_utf8_prefix); усечение
+	 * считается и в R04-счётчик неполных записей кадра, и в кадровый
+	 * journal-сигнал. */
+	size_t kept = forma_text_utf8_prefix(text, length, FORMA_TEXT_STAGE_BYTES,
+		&window->text_truncated_bytes);
+	if (kept < length) window->staged_text_overflow++;
+	if (!kept) return;
 
 	FormaStagedText *staged = &window->staged_texts[window->staged_text_count++];
-	memcpy(staged->text, text, length);
-	staged->text[length] = '\0';
-	staged->length = (unsigned)length;
+	memcpy(staged->text, text, kept);
+	staged->text[kept] = '\0';
+	staged->length = (unsigned)kept;
 	staged->captured = captured;
 }
 
@@ -1837,9 +2107,10 @@ static size_t forma_platform_drop_store(FormaPlatformWindow *window, const char 
 /*
  * Наблюдает SDL-события до передачи Nuklear и ничего не меняет в обработке.
  * Сохраняется только то, что несёт сам event (у мыши SDL3 модификаторов нет).
- * TEXT_INPUT копируется в ограниченный inline-буфер raw-события: подписчики
- * 0.9.1 читают копию, Nuklear-бэкенд продолжает штатно декодировать сам
- * SDL-event. Более длинные тексты не записываются (см. контракт снапшота).
+ * TEXT_INPUT копируется в ограниченный inline-буфер raw-события единым
+ * префиксом по границе UTF-8 (EVT-07): подписчики 0.9.1 читают тот же
+ * префикс, что получает Nuklear; усечение журналируется в EVENT_TEXT_TRUNCATED.
+ * Nuklear-бэкенд продолжает штатно декодировать сам SDL-event.
  */
 static bool forma_platform_raw_event_capture(FormaPlatformWindow *window, const SDL_Event *event) {
 	float scale = window->ui_scale;
@@ -1870,6 +2141,15 @@ static bool forma_platform_raw_event_capture(FormaPlatformWindow *window, const 
 			raw.as.mouse_wheel.x = event->wheel.x;
 			raw.as.mouse_wheel.y = event->wheel.y;
 			raw.as.mouse_wheel.flipped = event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED;
+			/* EVT-16: SDL несёт позицию курсора на момент колеса; делим её
+			 * на scale, как остальные координаты. (0,0) - конвенция
+			 * «позиция недоступна» (синтетические события, corner-pixel
+			 * неразличим): has_position=false, потребитель использует
+			 * последнюю известную позицию. */
+			raw.as.mouse_wheel.mouse_x = event->wheel.mouse_x / scale;
+			raw.as.mouse_wheel.mouse_y = event->wheel.mouse_y / scale;
+			raw.as.mouse_wheel.has_position =
+				event->wheel.mouse_x != 0.0f || event->wheel.mouse_y != 0.0f;
 			break;
 
 		case SDL_EVENT_KEY_DOWN:
@@ -1891,10 +2171,17 @@ static bool forma_platform_raw_event_capture(FormaPlatformWindow *window, const 
 		case SDL_EVENT_TEXT_INPUT: {
 			const char *text = event->text.text;
 			size_t length = text ? strlen(text) : 0;
-			if (!length || length + 1 > FORMA_RAW_EVENT_TEXT_MAX) return false;
+			if (!length) return false;
+			/* EVT-07: единый кап - длинный TEXT_INPUT усекается по границе
+			 * UTF-8 в снапшот (тот же префикс, что staging), а не выпадает
+			 * из него молча. Signal' ведёт staging-путь (forma_text_apply),
+			 * чтобы один SDL-текст не считался усечённым дважды. */
+			size_t kept = forma_text_utf8_prefix(text, length, FORMA_RAW_EVENT_TEXT_MAX, NULL);
+			if (!kept) return false;
 			raw.type = FORMA_RAW_EVENT_TEXT_INPUT;
-			memcpy(raw.as.text_input.text, text, length + 1);
-			raw.as.text_input.length = (unsigned)length;
+			memcpy(raw.as.text_input.text, text, kept);
+			raw.as.text_input.text[kept] = '\0';
+			raw.as.text_input.length = (unsigned)kept;
 			break;
 		}
 
@@ -1929,6 +2216,12 @@ static bool forma_platform_raw_event_capture(FormaPlatformWindow *window, const 
 
 		case SDL_EVENT_WINDOW_RESTORED:
 			raw.type = FORMA_RAW_EVENT_WINDOW_RESTORED;
+			break;
+
+		/* WIN-16: уход курсора с поверхности (не совпадает с FOCUS_LOST:
+		 * NOT_FOCUSABLE-спутники не двигают фокус). */
+		case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+			raw.type = FORMA_RAW_EVENT_WINDOW_MOUSE_LEAVE;
 			break;
 
 		default:
@@ -1994,21 +2287,158 @@ static bool forma_platform_sdl_queue_push(FormaPlatformWindow *window, const SDL
  * семантику per-window pump одноконного режима). wakeup-события
  * forma_platform_wakeup — чистый сигнал пробуждения wait_event, в очереди
  * не хранятся. */
+static bool forma_platform_window_holds_capture(FormaPlatformWindow *window) {
+	if (!window || !window->capture_query) return false;
+	return window->capture_query(window->capture_query_userdata);
+}
+
+/* EVT-01: SDL3 посылает zero-id mouse-события с глобальными экранными
+ * координатами (SDL_mouse.c: mouse->x/y без вычитания позиции окна). */
+static bool forma_platform_zero_mouse_event(const SDL_Event *event) {
+	return event->type == SDL_EVENT_MOUSE_MOTION ||
+	       event->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+	       event->type == SDL_EVENT_MOUSE_BUTTON_UP;
+}
+
+/* Перепроекция zero-id mouse-события в локальные координаты окна-держателя
+ * захвата; windowID=0 проходит фильтр чужих окон в frame_process_event. */
+static SDL_Event forma_platform_reproject_zero_mouse(const SDL_Event *event, FormaPlatformWindow *window) {
+	SDL_Event copy = *event;
+	int wx = 0, wy = 0;
+	SDL_GetWindowPosition(window->handle, &wx, &wy);
+	if (event->type == SDL_EVENT_MOUSE_MOTION) {
+		copy.motion.x = event->motion.x - (float)wx;
+		copy.motion.y = event->motion.y - (float)wy;
+	} else {
+		copy.button.x = event->button.x - (float)wx;
+		copy.button.y = event->button.y - (float)wy;
+		copy.button.windowID = 0;
+	}
+	return copy;
+}
+
+/* EVT-02: BUTTON_UP с чужим windowID несёт локальные координаты чужого
+ * окна; переводим их в глобальные, далее каждый держатель захвата получает
+ * свою перепроекцию. windowID=0 проходит фильтр чужих окон. */
+static SDL_Event forma_platform_button_up_global(const SDL_Event *event) {
+	SDL_Event copy = *event;
+	int fx = 0, fy = 0;
+	FormaPlatformWindow *foreign = forma_platform_registry_find(event->button.windowID);
+	if (foreign) SDL_GetWindowPosition(foreign->handle, &fx, &fy);
+	copy.button.windowID = 0;
+	copy.button.x = event->button.x + (float)fx;
+	copy.button.y = event->button.y + (float)fy;
+	return copy;
+}
+
+/*
+ * EVT-01 (уточнение): окно с этим windowID уничтожено или не зарегистриро-
+ * вано - локальные координаты события относятся к исчезнувшему кадру,
+ * перепроекция от (0,0) породила бы ложный телепорт курсора и ложный клик.
+ * Поэтому: MOTION/BUTTON_DOWN отбрасываются (владельца нет, захват не
+ * задействован; sintez press недопустим). BUTTON_UP обязан завершить чужой
+ * drag-захват: отпускание физически состоялось, позиция берётся из
+ * фактического глобального положения курсора - оно выводится из потока
+ * событий (g_mouse_global_*), без опроса бэкенда (SDL_GetGlobalMouseState
+ * на unsupported-бэкендах отдаёт relative-координаты без отличимого
+ * признака). Держателю - своя перепроекция global - holder_pos. Курсор
+ * не наблюдался ни разу - событие отбрасывается: следующий штатный
+ * mouse-поток (zero-id или живой windowID) разовьёт захват сам.
+ */
+static void forma_platform_track_mouse_global(const SDL_Event *event) {
+	float ex, ey;
+	if (event->type == SDL_EVENT_MOUSE_MOTION) {
+		ex = event->motion.x;
+		ey = event->motion.y;
+	} else {
+		ex = event->button.x;
+		ey = event->button.y;
+	}
+	Uint32 id = forma_platform_event_window_id(event);
+	float gx = ex, gy = ey;
+	if (id != 0) {
+		/* nonzero-id: локальные координаты живого окна; zero-id: уже
+		 * глобальные (SDL_mouse.c не вычитает позицию). */
+		FormaPlatformWindow *owner = forma_platform_registry_find(id);
+		if (!owner) return;
+		int px = 0, py = 0;
+		SDL_GetWindowPosition(owner->handle, &px, &py);
+		gx = ex + (float)px;
+		gy = ey + (float)py;
+	}
+	g_mouse_global_x = gx;
+	g_mouse_global_y = gy;
+	g_mouse_global_valid = true;
+}
+
+static void forma_platform_deliver_unknown_up(const SDL_Event *event) {
+	if (event->type != SDL_EVENT_MOUSE_BUTTON_UP || !g_mouse_global_valid) return;
+	SDL_Event global = *event;
+	global.button.windowID = 0;
+	global.button.x = g_mouse_global_x;
+	global.button.y = g_mouse_global_y;
+	for (size_t i = 0; i < g_forma_window_count; i++) {
+		FormaPlatformWindow *w = g_forma_windows[i].window;
+		if (!forma_platform_window_holds_capture(w)) continue;
+		SDL_Event local = forma_platform_reproject_zero_mouse(&global, w);
+		if (!forma_platform_sdl_queue_push(w, &local)) w->sdl_queue_oom = true;
+	}
+}
+
 static void forma_platform_dispatch_event(const SDL_Event *event) {
 	for (size_t i = 0; i < g_forma_window_count; i++) {
 		Uint32 wakeup = g_forma_windows[i].window->wakeup_event_type;
 		if (wakeup && event->type == wakeup) return;
 	}
+	if (event->type == SDL_EVENT_MOUSE_MOTION ||
+		event->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+		event->type == SDL_EVENT_MOUSE_BUTTON_UP)
+		forma_platform_track_mouse_global(event);
 	SDL_WindowID id = forma_platform_event_window_id(event);
 	if (id != 0) {
 		FormaPlatformWindow *owner = forma_platform_registry_find(id);
-		if (owner && !forma_platform_sdl_queue_push(owner, event))
+		if (!owner) {
+			forma_platform_deliver_unknown_up(event);
+			return;
+		}
+		if (!forma_platform_sdl_queue_push(owner, event))
 			owner->sdl_queue_oom = true;
+		/* EVT-02: BUTTON_UP, атрибутированный одному окну, завершает
+		 * drag-захват в каждом окне, держащем захват; владелец события
+		 * уже получил оригинал. В одноконном режиме копий нет — чужой
+		 * windowID отбрасывается фильтром кадра (прежнее поведение). */
+		if (event->type == SDL_EVENT_MOUSE_BUTTON_UP && g_forma_window_count > 1) {
+			SDL_Event global = forma_platform_button_up_global(event);
+			for (size_t i = 0; i < g_forma_window_count; i++) {
+				FormaPlatformWindow *w = g_forma_windows[i].window;
+				if (w == owner) continue;
+				if (!forma_platform_window_holds_capture(w)) continue;
+				SDL_Event local = forma_platform_reproject_zero_mouse(&global, w);
+				if (!forma_platform_sdl_queue_push(w, &local)) w->sdl_queue_oom = true;
+			}
+		}
 		return;
 	}
-	/* Без-оконные события (QUIT, display/устройства): каждый window-pump
-	 * одноконного режима обрабатывал их в своей кадровой скобке —
-	 * диспетчеризация во все очереди сохраняет это поведение. */
+	/* EVT-01: в многококонной группе zero-id mouse-события (глобальные
+	 * координаты) маршрутизируются только окнам, держащим захват мыши,
+	 * с переэкранированием в локальные координаты; держателей нет —
+	 * событие отбрасывается (раньше оно уходило во все очереди,
+	 * портя hover/cursor-состояние каждого окна). В одноконном режиме
+	 * сохраняется прежняя доставка в единственное окно: контракт
+	 * синтетической инъекции тестов/бенчей (локальные координаты,
+	 * переэкранирование исказило бы их). Zero-id KEY/TEXT/WHEEL координатной
+	 * порчи не несут и диспетчируются во все очереди как прежде. */
+	if (forma_platform_zero_mouse_event(event)) {
+		if (g_forma_window_count > 1) {
+			for (size_t i = 0; i < g_forma_window_count; i++) {
+				FormaPlatformWindow *w = g_forma_windows[i].window;
+				if (!forma_platform_window_holds_capture(w)) continue;
+				SDL_Event local = forma_platform_reproject_zero_mouse(event, w);
+				if (!forma_platform_sdl_queue_push(w, &local)) w->sdl_queue_oom = true;
+			}
+			return;
+		}
+	}
 	for (size_t i = 0; i < g_forma_window_count; i++) {
 		FormaPlatformWindow *w = g_forma_windows[i].window;
 		if (!forma_platform_sdl_queue_push(w, event)) w->sdl_queue_oom = true;
@@ -2038,6 +2468,19 @@ static void forma_platform_frame_process_event(FormaPlatformWindow *window, SDL_
 	if (event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
 		window->close_requested = true;
 		forma_platform_raw_event_push_close(window);
+	}
+
+	/* EVT-05: смена масштаба посреди пакета. Шкала коммитится на границе
+	 * edge (не только в хвосте pump): события до DPI остаются в старой
+	 * шкале, после - в новой; серия motion-коалесценции разрывается, и
+	 * трансформация координат рестартует со следующего edge (хвост
+	 * старой шкалы не впитывает новые позиции). Хвостовой
+	 * update_ui_scale остаётся fallback для бэкендов без события. */
+	if (event->type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED ||
+		event->type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) {
+		window->raw_event_stream_last_move = false;
+		forma_platform_update_ui_scale(window);
+		return;
 	}
 
 	bool stream_motion = event->type == SDL_EVENT_MOUSE_MOTION;
@@ -2074,6 +2517,7 @@ struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
 	window->raw_event_stream_last_move = false;
 	window->staged_text_count = 0;
 	window->staged_text_overflow = 0;
+	window->text_truncated_bytes = 0;
 	/* Drop-строки прошлого кадра освобождаются: raw-снапшот с указателями
 	 * на них валиден ровно до frame_begin (контракт снапшота). */
 	for (size_t i = 0; i < window->drop_count; i++) free(window->drop_items[i]);
@@ -2122,6 +2566,14 @@ struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
 
 	forma_platform_update_ui_scale(window);
 
+	/* EVT-07: усечение текста на едином капе — кадровый сигнал, одна запись
+	 * на кадр (streak-шторм не нужен: счётчик уже агрегированный). */
+	if (window->text_truncated_bytes) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_SECONDARY, FORMA_DIAG_CAT_EVENT,
+			FORMA_DIAG_REASON_EVENT_TEXT_TRUNCATED, 0, window->text_truncated_bytes);
+		window->text_truncated_bytes = 0;
+	}
+
 	nk_input_end(window->nk);
 	nk_sdl3_handle_grab(window->nksdl);
 	return window->nk;
@@ -2138,9 +2590,24 @@ struct nk_context *forma_platform_nuklear(FormaPlatformWindow *window) {
  * WaitEventTimeout снято). Этап 1 (S7): в multi-window runtime чужие
  * windowID маршрутизируются в очереди владельцев, глобальные — всем окнам;
  * pending-слот занимает только событие этого окна. */
+/* WIN-10 тестовые швы (production NULL): dead-hook имитирует «зарегистрирован,
+ * но канал мёртв» (SDL_RegisterEvents успешен, доставка не приходит) —
+ * кламп polling-интервала для WAIT_FOREVER должен сработать и там;
+ * push-fail hook имитирует отказ SDL_PushEvent в forma_platform_wakeup. */
+bool (*forma_platform_wakeup_dead_hook)(FormaPlatformWindow *window) = NULL;
+bool (*forma_platform_wakeup_push_fail_hook)(void) = NULL;
+
 bool forma_platform_wait_event(FormaPlatformWindow *window, uint32_t timeout_ms) {
 	if (!window || !window->handle) return false;
 	if (window->pending_valid) return true;
+	/* WIN-10: канал wakeup недоступен (отказ SDL_RegisterEvents - тип 0;
+	 * отказ push журналируется в forma_platform_wakeup). Блокирующий
+	 * WAIT_FOREVER нечем будить из post_task: для такого окна сон
+	 * ограничивается polling-интервалом - вечный hang превращается в
+	 * задержку не больше этого капа (core-рескан после таймаута забирает
+	 * поставленную задачу). */
+	if ((!window->wakeup_event_type || (forma_platform_wakeup_dead_hook && forma_platform_wakeup_dead_hook(window)))
+		&& timeout_ms == UINT32_MAX) timeout_ms = 250;
 	Uint64 deadline = timeout_ms == UINT32_MAX ? UINT64_MAX : (Uint64)SDL_GetTicks() + timeout_ms;
 	for (;;) {
 		SDL_PumpEvents();
@@ -2152,7 +2619,12 @@ bool forma_platform_wait_event(FormaPlatformWindow *window, uint32_t timeout_ms)
 		if (timeout_ms == UINT32_MAX) {
 			got = SDL_WaitEvent(&event) != 0;
 		} else {
-			int remaining = (int)(deadline - now);
+			/* PLAT-06: дедлайн - Uint64; remaining сужается к int только с
+			 * капом (SDL_WaitEventTimeout принимает int мс). Без капа остаток
+			 * > INT_MAX превращался в отрицательный и ожидание не
+			 * таймаутилось корректно. */
+			Uint64 rem64 = deadline - now;
+			int remaining = rem64 > (Uint64)INT_MAX ? INT_MAX : (int)rem64;
 			got = remaining > 0 && SDL_WaitEventTimeout(&event, remaining) != 0;
 		}
 		if (got) {
@@ -2189,13 +2661,35 @@ bool forma_platform_wait_event(FormaPlatformWindow *window, uint32_t timeout_ms)
 	}
 }
 
-/* E1/T1: пробуждение блокирующего wait_event из любого потока. */
+/* E1/T1: пробуждение блокирующего wait_event из любого потока. WIN-10:
+ * молчаливая потеря wakeup = вешает event-driven приложение до deadline,
+ * поэтому неудача поста journals-ся (канал недоступен: нет регистра или
+ * отказ SDL_PushEvent). Retry-политика — на вызывающей стороне (core
+ * пере-пробует перед сном и деградирует до poll-режима). */
 void forma_platform_wakeup(FormaPlatformWindow *window) {
-	if (!window || !window->wakeup_event_type) return;
+	if (!window) return;
+	if (!window->wakeup_event_type) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_EVENT,
+			FORMA_DIAG_REASON_WINDOW_WAKEUP_UNAVAILABLE, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
+		return;
+	}
 	SDL_Event event;
 	SDL_zero(event);
 	event.type = window->wakeup_event_type;
-	(void)SDL_PushEvent(&event);
+	if (!SDL_PushEvent(&event) || (forma_platform_wakeup_push_fail_hook && forma_platform_wakeup_push_fail_hook())) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_EVENT,
+			FORMA_DIAG_REASON_WINDOW_WAKEUP_UNAVAILABLE, 0, FORMA_DIAG_CAUSE_OOM);
+	}
+}
+
+void forma_platform_set_capture_query(
+	FormaPlatformWindow *window,
+	FormaPlatformCaptureQueryFn query,
+	void *userdata
+) {
+	if (!window) return;
+	window->capture_query = query;
+	window->capture_query_userdata = userdata;
 }
 
 FormaPlatformLock *forma_platform_lock_create(void) {
@@ -2250,48 +2744,101 @@ bool forma_platform_tls_set(FormaPlatformTlsSlot slot, void *value) {
 #else
 #include <pthread.h>
 
+/* MEM-10: массив слотов замороженной ёмкости — роста нет, поэтому get/set
+ * читают tls_keys без mutex: запись в элемент происходит до release-
+ * публикации tls_key_count, читатель после acquire видит и индекс, и
+ * содержимое. Прежняя схема (realloc под tls_mutex, чтение без блокировки)
+ * была формальной data race при появлении второго слота. */
+#define FORMA_PLATFORM_TLS_MAX 64
 static pthread_mutex_t tls_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_key_t *tls_keys;
-static size_t tls_key_count;
-static size_t tls_key_capacity;
+static pthread_key_t tls_keys[FORMA_PLATFORM_TLS_MAX];
+static _Atomic size_t tls_key_count;
 
 FormaPlatformTlsSlot forma_platform_tls_alloc(FormaPlatformTlsDtor dtor) {
 	pthread_mutex_lock(&tls_mutex);
-	if (tls_key_count == tls_key_capacity) {
-		size_t new_capacity = tls_key_capacity ? tls_key_capacity * 2 : 8;
-		pthread_key_t *grown = realloc(tls_keys, new_capacity * sizeof(*grown));
-		if (!grown) {
-			pthread_mutex_unlock(&tls_mutex);
-			return 0;
-		}
-		tls_keys = grown;
-		tls_key_capacity = new_capacity;
+	size_t index = atomic_load_explicit(&tls_key_count, memory_order_relaxed);
+	if (index >= FORMA_PLATFORM_TLS_MAX) {
+		pthread_mutex_unlock(&tls_mutex);
+		return 0;
 	}
-	size_t index = tls_key_count;
 	if (pthread_key_create(&tls_keys[index], dtor) != 0) {
 		pthread_mutex_unlock(&tls_mutex);
 		return 0;
 	}
-	tls_key_count++;
+	atomic_store_explicit(&tls_key_count, index + 1, memory_order_release);
 	pthread_mutex_unlock(&tls_mutex);
 	return index + 1;
 }
 
 void *forma_platform_tls_get(FormaPlatformTlsSlot slot) {
-	if (!slot || slot > tls_key_count) return NULL;
+	if (!slot || slot > atomic_load_explicit(&tls_key_count, memory_order_acquire)) return NULL;
 	return pthread_getspecific(tls_keys[slot - 1]);
 }
 
 bool forma_platform_tls_set(FormaPlatformTlsSlot slot, void *value) {
-	if (!slot || slot > tls_key_count) return false;
+	if (!slot || slot > atomic_load_explicit(&tls_key_count, memory_order_acquire)) return false;
 	return pthread_setspecific(tls_keys[slot - 1], value) == 0;
 }
 #endif
 
-void forma_platform_frame_end(FormaPlatformWindow *window) {
-	if (!window || !window->nk || !forma_platform_make_context_current(window)) return;
+/* Тестовый шов GFX-04: вызывается в frame_end после всех пассов, но до
+ * SDL_GL_SwapWindow (контекст активен) - позволяет читать содержимое
+ * представленного кадра детерминированно. NULL - вызова нет. */
+void (*forma_platform_test_pre_swap_hook)(FormaPlatformWindow *window) = NULL;
 
-	nk_sdl3_render(window->nksdl, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+void forma_platform_frame_end(FormaPlatformWindow *window) {
+	if (!window || !window->nk) return;
+	/* GFX-21: минимальный контракт потери контекста — кадр не рисуется и не
+	 * представляется, но отказ не должен быть невидимым: одна ERROR-запись
+	 * на streak до первого успешного make-current (rebuild пути — зона
+	 * вендоренного SDL, формат-ретрай в этом проходе не вводится). */
+	if (!forma_platform_make_context_current(window)) {
+		if (!window->context_lost_reported) {
+			window->context_lost_reported = true;
+			forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_RENDER,
+				FORMA_DIAG_REASON_GL_CONTEXT_LOST, 0, 0);
+		}
+		return;
+	}
+	window->context_lost_reported = false;
+
+	/* GFX-04: кадр стартует с определённой базы. Без glClear незакрытая
+	 * геометрия пиксели сохраняет из прошлых кадров: прозрачные окна
+	 * конвергируют alpha к 1 (blending копит остаток), первое содержимое
+	 * после resize не определено, отказ convert показывает прошлый буфер
+	 * без сигнала. База: прозрачные поверхности - полный transparent,
+	 * непрозрачные - black alpha=1 (тот же цвет, что даёт пустой
+	 * свежесозданный swapchain, - визуально стабильно на первом кадре).
+	 * Scissor на входе неизвестен (state-chain между пассами) - глушится
+	 * явно, nk_sdl3_render и shape-пасс ставят свои состояния сами. */
+	glDisable(GL_SCISSOR_TEST);
+	if (window->transparent_active)
+		glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	else
+		glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+
+	/* GFX-13: отказ nk_convert — кадр эмитирован не целиком, представление
+	 * пропускается (на экране остаётся предыдущий полный кадр), отказ —
+	 * одна ERROR-запись на streak (значения: биты nk_convert_result).
+	 * Init-time OOM буферов восстанавливается ленивым перевыделением в
+	 * бэкенде; транзитный OOM — следующим успешным кадром. */
+	if (!nk_sdl3_render(window->nksdl, NK_ANTI_ALIASING_ON)) {
+		unsigned res = 0;
+		int cause = 0;
+		nk_sdl3_render_fail_info(window->nksdl, &res, &cause);
+		if (window->render_fail_streak == 0) {
+			FormaDiagReason reason = cause == 2
+				? FORMA_DIAG_REASON_RENDER_BUFFER_OOM
+				: (res == 1u ? FORMA_DIAG_REASON_RENDER_CONVERT_PARAM
+				             : FORMA_DIAG_REASON_RENDER_BUFFER_LIMIT);
+			forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_RENDER,
+				reason, 0, res);
+		}
+		window->render_fail_streak++;
+		return;
+	}
+	window->render_fail_streak = 0;
 	/* Этап 5: erase-пасс визуального скругления поверх готового кадра, до
 	 * представления. Гейт: прозрачность + rounding > 0 + применимость
 	 * (безрамочное окно: спутник либо активный кастомный титлбар). Регион
@@ -2307,6 +2854,8 @@ void forma_platform_frame_end(FormaPlatformWindow *window) {
 				forma_platform_shape_radius_px(window, px_w, px_h));
 		}
 	}
+	if (forma_platform_test_pre_swap_hook)
+		forma_platform_test_pre_swap_hook(window);
 	SDL_GL_SwapWindow(window->handle);
 }
 

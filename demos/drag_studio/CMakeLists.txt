@@ -14,10 +14,6 @@ forma_target_flags(forma_demo_drag_studio)
 forma_link_sanitizers(forma_demo_drag_studio)
 
 forma_demo_runtime_support(forma_demo_drag_studio ${FORMA_DEMO_DRAG_STUDIO_TARGET})
-add_custom_command(TARGET forma_demo_drag_studio POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${PROJECT_SOURCE_DIR}/fonts" "$<TARGET_FILE_DIR:forma_demo_drag_studio>/fonts"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${PROJECT_SOURCE_DIR}/demos/assets" "$<TARGET_FILE_DIR:forma_demo_drag_studio>/demos/assets")
+# Общие ассеты (fonts/, demos/assets/) доставляет цель forma_demo_assets (PLAT-28).
 set_target_properties(forma_demo_drag_studio PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:forma_demo_drag_studio>")

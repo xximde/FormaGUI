@@ -38,8 +38,9 @@
  * доставки не создаётся.
  */
 
-/* Ёмкость по умолчанию (записей). 4096 * 48B = 192KB. */
-#define FORMA_DIAG_JOURNAL_CAPACITY 4096u
+/* Ёмкость по умолчанию (записей). 4096 * 48B = 192KB. Публичное зеркало —
+ * FORMA_DIAG_JOURNAL_CAPACITY_DEFAULT (API2-12); лимит сеттера — LIMIT. */
+#define FORMA_DIAG_JOURNAL_CAPACITY FORMA_DIAG_JOURNAL_CAPACITY_DEFAULT
 
 /* Кумулятивные счётчики процесса; переживают shutdown/restart. */
 typedef struct {
@@ -161,6 +162,14 @@ extern FormaPlatformTlsSlot (*forma_diag_tls_alloc_hook)(FormaPlatformTlsDtor dt
  * попытку, остальные потоки не затронуты.
  */
 extern void *(*forma_diag_state_alloc_hook)(size_t size);
+
+/*
+ * Test seam (API2-12): подмена аллокации кольца журнала (runtime_init_cap и
+ * forma_diag_journal_set_capacity). NULL — обычный malloc; хук возвращает
+ * malloc-совместимый блок или NULL (OOM-инъекция отказа замены ёмкости при
+ * сохранении прежнего содержимого).
+ */
+extern void *(*forma_diag_ring_alloc_hook)(size_t size);
 
 /* Заполняет кумулятивную статистику. NULL — no-op. */
 void forma_diag_stats_get(FormaDiagStats *out);

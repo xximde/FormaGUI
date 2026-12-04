@@ -93,7 +93,9 @@ typedef enum {
 	FORMA_DIAG_REASON_POPUP_OPEN_FAILED = 25,       /* ERROR: отказ overlay_set_open */
 
 	/* Declarative UI (категория UI). UI_ERR_* зеркалят FormaUIError;
-	 * value упаковывает (depth << 16) | child_index. */
+	 * value упаковывает (child_index << 8) | depth: depth <= UINT8_MAX
+	 * (FORMA_UI_MAX_DEPTH), child_index — 24 бита без коллизий соседям
+	 * (FUI-20). */
 	FORMA_DIAG_REASON_UI_BUILD_BEGIN = 30,          /* STEP: начало сборки */
 	FORMA_DIAG_REASON_UI_ERR_NULL = 31,             /* ERROR: FORMA_UI_ERR_NULL */
 	FORMA_DIAG_REASON_UI_ERR_KIND = 32,             /* ERROR: FORMA_UI_ERR_KIND */
@@ -108,7 +110,21 @@ typedef enum {
 	FORMA_DIAG_REASON_UI_ERR_COMPONENT = 41,        /* ERROR: FORMA_UI_ERR_COMPONENT */
 	FORMA_DIAG_REASON_UI_ERR_THREAD = 42,           /* ERROR: FORMA_UI_ERR_THREAD */
 	FORMA_DIAG_REASON_UI_ERR_META = 43,             /* ERROR: FORMA_UI_ERR_META */
-	FORMA_DIAG_REASON_UI_BUILD_ROLLBACK = 44,       /* SECONDARY: выполнен откат root */
+	FORMA_DIAG_REASON_UI_BUILD_ROLLBACK = 44,       /* SECONDARY: выполнен откат root;
+	                                                     value: 1 = set_root(NULL) при откате
+	                                                     отклонён (FUI-35/FUI-33), 2 = откат
+	                                                     содержимого компонента не выполнен
+	                                                     (FUI-04), 3 = forma_popup_destroy
+	                                                     при отказе popup отклонён (FUI-33),
+	                                                     4 = откат содержимого компонента
+	                                                     отменён: в хвосте обнаружен
+	                                                     предсуществующий виджет (re-parent,
+	                                                     FUI-04/R1), 5 = родитель/host/корень
+	                                                     потерян успешным колбэком
+	                                                     (ревализация границы или
+	                                                     потеря при успешном обходе,
+	                                                     FUI-17); scope = ObjectId
+	                                                     потерянного виджета */
 	FORMA_DIAG_REASON_UI_BUILD_FAILED = 45,         /* ERROR: итоговый отказ сборки;
 	                                                     value = FormaUIError первичной ошибки */
 
@@ -143,6 +159,107 @@ typedef enum {
 	FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED = 75, /* INFO: rounding у основного окна
 	                                    с системным титлбаром неприменим (кастомный
 	                                    титлбар не активен); один раз на окно */
+
+	/* R2: молчаливые отказы (wave band 76..99). */
+	FORMA_DIAG_REASON_WINDOW_ROLE_UNSUPPORTED = 76, /* ERROR: root-only window-API вызван
+	                                    на спутнике (popup-класс не носит taskbar
+	                                    progress/flash/icon); операция отклонена */
+	FORMA_DIAG_REASON_HIT_REGION_PUBLISH_FAILED = 77, /* ERROR: OOM расширения буфера
+	                                    hit-регионов; value = FormaDiagCause;
+	                                    кадр остаётся без hit-цели. Одна запись
+	                                    на streak неудач (latch до успеха) */
+	FORMA_DIAG_REASON_EVENT_BATCH_INCOMPLETE = 78,  /* ERROR: raw-батч кадра неполон
+	                                    (OOM стейджинга платформы): пакет отклонён
+	                                    целиком, hover/captures сброшены без эмиссии.
+	                                    Одна запись на streak (latch до complete-кадра) */
+	FORMA_DIAG_REASON_EVENT_TEXT_DROPPED = 79,      /* SECONDARY: staged-текст
+	                                    отклонённого пакета не передан в Nuklear;
+	                                    value = число потерянных записей staging */
+	FORMA_DIAG_REASON_SPACING_CROSS_IGNORED = 80,   /* INFO: перекрёстная компонента
+	                                    FormaSpacing (y у горизонтального Box, x у
+	                                    вертикального) не применяется layout'ом;
+	                                    одна запись на значение до обнуления */
+	FORMA_DIAG_REASON_RECYCLER_JUSTIFY_UNSUPPORTED = 81, /* ERROR: justify != START
+	                                    отклонён recycler-конфигом (prefix-модель
+	                                    геометрии несовместима с justify_gap);
+	                                    value = FormaBoxJustify */
+	FORMA_DIAG_REASON_IMAGE_DIMENSION_LIMIT = 82,   /* ERROR: измерение изображения
+	                                    > USHRT_MAX недоступно backend-пайплайну
+	                                    (nk_image region 16-бит); draw пропускается;
+	                                    одна запись на ресурс на измерение */
+	FORMA_DIAG_REASON_DPI_UPDATE_FAILED = 83,       /* ERROR: отказ применения
+	                                    window limits при смене масштаба; ui_scale
+	                                    не закоммичен (пачка атомарна).
+	                                    value: 1 = limits, 2 = rollback limits */
+	FORMA_DIAG_REASON_WINDOW_SET_ROOT_REFUSED = 84, /* ERROR: forma_window_set_root
+	                                    отклонён фазовым гейтом (кадр, traversal,
+	                                    mutation scope, destroy_pending) либо
+	                                    невалидным root; value = FormaDiagCause */
+
+	/* R3: события/ввод/жизненный цикл окон (wave band 76..99, продолжение). */
+	FORMA_DIAG_REASON_EVENT_TEXT_TRUNCATED = 85,    /* SECONDARY: TEXT_INPUT усечён
+	                                    по границе UTF-8 на лимите снапшота/стейджинга
+	                                    (единый кап EVT-07); value = число отсечённых
+	                                    байт; одна запись на кадр */
+	FORMA_DIAG_REASON_EVENT_EDGES_SUPERSEDED = 86,  /* INFO: в одном батче несколько
+	                                    edge одного типа/кнопки с разными целями:
+	                                    built-in гейты кадра берут последний edge
+	                                    (last-wins), предшествующие цели видны только
+	                                    через подписочную доставку; value = число
+	                                    замещённых edge */
+	FORMA_DIAG_REASON_WINDOW_PHASE_REFUSED = 87,    /* ERROR: show/hide/wait_event
+	                                    отклонены внутри фазы кадра (render/traversal/
+	                                    dispatch); value: 1 = show/hide, 2 = wait_event;
+	                                    возврат false, состояние не изменено */
+	FORMA_DIAG_REASON_WINDOW_WAKEUP_UNAVAILABLE = 88, /* ERROR: wakeup-канал окна недоступен
+	                                    (отказ SDL_RegisterEvents или SDL_PushEvent при
+	                                    пробуждении): wait_event может спать до deadline
+	                                    несмотря на поставленную задачу; value = FormaDiagCause */
+	FORMA_DIAG_REASON_GL_CONTEXT_LOST = 89,         /* ERROR: make-current отказ в
+	                                    frame_begin/frame_end: кадр не отрисован и не
+	                                    представлен; одна запись на streak потерь до
+	                                    успешного кадра */
+	FORMA_DIAG_REASON_OVERLAY_RENDER_ROUNDS_EXCEEDED = 90, /* ERROR: render-обход
+	                                    overlay (WIN-17) не сошёлся за предел раундов:
+	                                    колбэки панели плодили новые панели;
+	                                    value = число непройденных overlay в кадре */
+
+	/* R5: память/эффекты (wave band 76..99, продолжение). */
+	FORMA_DIAG_REASON_EFFECT_BLUR_RETRY = 91,       /* ERROR: транзитный отказ
+	                                    Gaussian-ресурсов (init/capacity/weights):
+	                                    эффект пропущен, ретрай с экспоненциальным
+	                                    backoff по кадрам; одна запись на streak
+	                                    до успеха composite; value = порядковый
+	                                    номер отказа в streak */
+	FORMA_DIAG_REASON_OVERLAY_DEFERRED_DROPPED = 92, /* ERROR: deferred-free overlay
+	                                    исчерпал и grow-очередь, и spill, и
+	                                    overflow-цепочку (каскадный OOM): объект
+	                                    потерян без освобождения; value = число
+	                                    потерянных записей на streak (latch до успеха) */
+	FORMA_DIAG_REASON_DIALOG_FILTER_LIMIT = 93,     /* ERROR: filter_count file dialog
+	                                    превышает bounds guard (переполнение
+	                                    аллокации/произвольный размер): диалог
+	                                    отклонён целиком; value = заявленное
+	                                    число фильтров */
+
+	/* R6-local: GFX-13 (отказ эмитирования кадра, band 94..99). */
+	FORMA_DIAG_REASON_RENDER_BUFFER_LIMIT = 94,     /* ERROR: nk_convert отказал —
+	                                    рост буфера вывода уткнулся в технический
+	                                    потолок (NK_SDL3_*_BUFFER_CEILING или
+	                                    nk_sdl3_set_buffer_caps): кадр не эмитирован
+	                                    и не представлен (swap пропущен), предыдущий
+	                                    полный кадр остаётся на экране; одна запись
+	                                    на streak отказов до успешного кадра;
+	                                    value = биты nk_convert_result
+	                                    (1=param, 2=cmds, 4=vertices, 8=elements) */
+	FORMA_DIAG_REASON_RENDER_BUFFER_OOM = 95,       /* ERROR: то же, причина — host
+	                                    malloc отказ при динамическом росте буфера
+	                                    вывода; кадры восстанавливаются сами при
+	                                    освободившейся памяти; value — как выше */
+	FORMA_DIAG_REASON_RENDER_CONVERT_PARAM = 96,    /* ERROR: nk_convert отклонил
+	                                    параметры конвертации (внутренняя несогласованность
+	                                    бэкенда): кадр не представлен; swap пропущен;
+	                                    value = биты nk_convert_result */
 
 	/* Маркеры тестов; в production-кодах не используются. */
 	FORMA_DIAG_REASON_TEST_A = 100,
@@ -197,6 +314,24 @@ typedef struct {
 	uint8_t flags;         /* FORMA_DIAG_FLAG_* */
 	uint8_t reserved;
 } FormaDiagRecord;
+
+/* BUILD-16 (аудит 2026-12-03): документированный ABI кольцевого журнала
+ * (capacity * sizeof, D13 §R8) фиксируется на уровне заголовка — сдвиг
+ * layout в любом TU падает на компиляции, а не в CI-абигации. */
+#ifndef __cplusplus
+_Static_assert(sizeof(FormaDiagRecord) == 48, "FormaDiagRecord size changed: documented ABI is 48 bytes");
+_Static_assert(_Alignof(FormaDiagRecord) == 8, "FormaDiagRecord alignment changed: documented ABI is 8");
+#else
+static_assert(sizeof(FormaDiagRecord) == 48, "FormaDiagRecord size changed: documented ABI is 48 bytes");
+static_assert(alignof(FormaDiagRecord) == 8, "FormaDiagRecord alignment changed: documented ABI is 8");
+#endif
+
+/* API2-12: ёмкость кольца — публичное свойство журнала. Дефолт задаётся
+ * runtime_init; лимит — 5 МиБ хранилища (5 242 880 байт), выраженный в
+ * записях через зафиксированный выше размер. */
+#define FORMA_DIAG_JOURNAL_CAPACITY_DEFAULT 4096u
+#define FORMA_DIAG_JOURNAL_CAPACITY_LIMIT \
+	((uint32_t)(5242880u / sizeof(FormaDiagRecord)))
 
 /*
  * Последняя ошибка текущего потока. record — полная копия записи, поэтому
@@ -265,6 +400,25 @@ FORMA_API size_t forma_diag_error_describe(char *buffer, size_t capacity);
  * (порядок seq возрастает, разрывов нет). heap-аллокаций нет.
  */
 FORMA_API size_t forma_diag_journal_snapshot(FormaDiagRecord *buffer, size_t capacity);
+
+/*
+ * Фактическая ёмкость кольца активных записей (API2-12). 0 — хранилище
+ * отсутствует (до runtime_start, после shutdown, ёмкость 0). Для корректного
+ * размера буфера snapshot достаточно capacity() записей.
+ */
+FORMA_API uint32_t forma_diag_journal_capacity(void);
+
+/*
+ * Меняет ёмкость кольца активного runtime (API2-12): capacity == 0
+ * отключает хранилище (записи — в per-thread курсор и rejected), иначе
+ * 1..FORMA_DIAG_JOURNAL_CAPACITY_LIMIT. Возвращает false без изменений:
+ * ёмкость сверх лимита, отсутствие активного runtime, OOM (прежние буфер
+ * и содержимое сохраняются). Увеличение сохраняет все живые записи в
+ * порядке seq; уменьшение сохраняет новейшие, отброшенные старейшие
+ * засчитываются в evicted. Операция потокобезопасна относительно
+ * записи/чтения журнала; сама она записей в журнал не производит.
+ */
+FORMA_API bool forma_diag_journal_set_capacity(uint32_t capacity);
 
 /*
  * Читаемый отчёт по операции: записи кольца с op_id == op_id (плюс записи

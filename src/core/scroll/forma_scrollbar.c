@@ -8,6 +8,7 @@
 #include "core/tree/forma_tree_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/window/forma_window_internal.h"
+#include "rendering/forma_pixel_snap_internal.h"
 
 /*
  * Собственные scrollbars FormaGUI (этап 3): reserved-space полосы Box и
@@ -82,23 +83,24 @@ float forma_scrollbar_reserve_y(const FormaScrollState *state, const struct nk_c
 	return state && state->bar_h ? forma_scrollbar_thickness_y(nk) : 0.0f;
 }
 
-bool forma_scrollbar_hit(const FormaScrollState *state, FormaScrollAxis axis, float x, float y) {
-	if (!state) return false;
-
-	struct nk_rect track = axis == FORMA_SCROLL_Y ? state->track_v : state->track_h;
-	struct nk_rect visible = state->visible_rect;
-
-	float left = track.x > visible.x ? track.x : visible.x;
-	float top = track.y > visible.y ? track.y : visible.y;
-	float track_right = track.x + track.w;
-	float visible_right = visible.x + visible.w;
+static bool forma_scrollbar_hit_rect(const struct nk_rect *track, const struct nk_rect *visible, float x, float y) {
+	float left = track->x > visible->x ? track->x : visible->x;
+	float top = track->y > visible->y ? track->y : visible->y;
+	float track_right = track->x + track->w;
+	float visible_right = visible->x + visible->w;
 	float right = track_right < visible_right ? track_right : visible_right;
-	float track_bottom = track.y + track.h;
-	float visible_bottom = visible.y + visible.h;
+	float track_bottom = track->y + track->h;
+	float visible_bottom = visible->y + visible->h;
 	float bottom = track_bottom < visible_bottom ? track_bottom : visible_bottom;
 
 	if (!(right > left) || !(bottom > top)) return false;
 	return x >= left && x < right && y >= top && y < bottom;
+}
+
+bool forma_scrollbar_hit(const FormaScrollState *state, FormaScrollAxis axis, float x, float y) {
+	if (!state) return false;
+	return forma_scrollbar_hit_rect(axis == FORMA_SCROLL_Y ? &state->track_v : &state->track_h,
+		&state->visible_rect, x, y);
 }
 
 /* Эффективная длина track вдоль оси прокрутки. Бегунок занимает track
@@ -114,10 +116,16 @@ static const FormaScrollbarThumb *forma_scrollbar_thumb(const FormaScrollState *
 	return axis == FORMA_SCROLL_Y ? &state->thumb_v : &state->thumb_h;
 }
 
-bool forma_scrollbar_press(FormaScrollState *state, const struct nk_context *nk, FormaScrollAxis axis, float x, float y) {
+bool forma_scrollbar_press_track(FormaScrollState *state, const struct nk_context *nk,
+	FormaScrollAxis axis, float x, float y, const struct nk_rect *track) {
 	if (!state || !nk) return false;
+	/* LAY-36: ось без ёмкости прокрутки (dead-latch, scroll_max ~ 0) press
+	 * не захватывает: иначе sticky-drag на невидимой полосе съедал бы
+	 * следующие кадры ввода. */
+	float scroll_max = axis == FORMA_SCROLL_Y ? state->scroll_max.y : state->scroll_max.x;
+	if (scroll_max <= FORMA_SCROLLBAR_EPSILON) return false;
 
-	const struct nk_rect *track = axis == FORMA_SCROLL_Y ? &state->track_v : &state->track_h;
+	if (!track) track = axis == FORMA_SCROLL_Y ? &state->track_v : &state->track_h;
 	const FormaScrollbarThumb *thumb = forma_scrollbar_thumb(state, axis);
 	float track_origin = axis == FORMA_SCROLL_Y ? track->y : track->x;
 	float pointer_local = (axis == FORMA_SCROLL_Y ? y : x) - track_origin;
@@ -137,6 +145,10 @@ bool forma_scrollbar_press(FormaScrollState *state, const struct nk_context *nk,
 	float beyond = thumb->visible ? thumb->offset + thumb->size : 0.0f;
 	forma_scroll_set_offset(state, axis, pointer_local > beyond ? offset + viewport : offset - viewport);
 	return false;
+}
+
+bool forma_scrollbar_press(FormaScrollState *state, const struct nk_context *nk, FormaScrollAxis axis, float x, float y) {
+	return forma_scrollbar_press_track(state, nk, axis, x, y, NULL);
 }
 
 void forma_scrollbar_drag(FormaScrollState *state, const struct nk_context *nk, float x, float y) {
@@ -456,12 +468,29 @@ void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const For
 		 * панели; признак учитывается blocked-проверками клика и drag. */
 		window->scroll_routing.scrollbar_scope_overlay = window->overlays.rendering;
 
+		/* LAY-15 (owner Q1): рёбра strip-региона квантуются тем же
+		 * контрактом (forma_pixel_snap_edge), что виджет-регионы и
+		 * растеризация полосы — владение пограничным пикселем
+		 * переворачивается синхронно с отрисовкой. */
+		float quantum = forma_widget_hit_quantum(window);
 		struct nk_rect visible_v = forma_scrollbar_visible_track(state, FORMA_SCROLL_Y);
-		if (visible_v.w > 0.0f && visible_v.h > 0.0f)
-			(void)forma_window_add_hit_region(window, visible_v.x, visible_v.y, visible_v.w, visible_v.h, false, forma_object_id(&widget->object));
+		if (visible_v.w > 0.0f && visible_v.h > 0.0f) {
+			float vl = forma_pixel_snap_edge(visible_v.x, quantum);
+			float vt = forma_pixel_snap_edge(visible_v.y, quantum);
+			float vr = forma_pixel_snap_edge(visible_v.x + visible_v.w, quantum);
+			float vb = forma_pixel_snap_edge(visible_v.y + visible_v.h, quantum);
+			if (vr > vl && vb > vt)
+				(void)forma_window_add_hit_region(window, vl, vt, vr - vl, vb - vt, false, forma_object_id(&widget->object));
+		}
 		struct nk_rect visible_h = forma_scrollbar_visible_track(state, FORMA_SCROLL_X);
-		if (visible_h.w > 0.0f && visible_h.h > 0.0f)
-			(void)forma_window_add_hit_region(window, visible_h.x, visible_h.y, visible_h.w, visible_h.h, false, forma_object_id(&widget->object));
+		if (visible_h.w > 0.0f && visible_h.h > 0.0f) {
+			float hl = forma_pixel_snap_edge(visible_h.x, quantum);
+			float ht = forma_pixel_snap_edge(visible_h.y, quantum);
+			float hr = forma_pixel_snap_edge(visible_h.x + visible_h.w, quantum);
+			float hb = forma_pixel_snap_edge(visible_h.y + visible_h.h, quantum);
+			if (hr > hl && hb > ht)
+				(void)forma_window_add_hit_region(window, hl, ht, hr - hl, hb - ht, false, forma_object_id(&widget->object));
+		}
 	}
 
 	forma_scrollbar_draw(nk, state);

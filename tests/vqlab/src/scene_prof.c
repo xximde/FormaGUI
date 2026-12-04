@@ -446,7 +446,7 @@ static void scene_prof_recycler(FormaWindow *window, ProfEnv *env) {
         .width = forma_size_fill(), .height = forma_size_fill(),
         .padding = forma_padding(12.0f)));
     FormaWidget *rc = forma_recycler_create(window, forma_recycler_config(
-        .name = "prof_rc", .direction = FORMA_BOX_VERTICAL,
+        .name = "prof_rc", .direction = forma_box_direction(FORMA_BOX_VERTICAL),
         .width = forma_size_fill(), .height = forma_size_fill(),
         .spacing = forma_spacing(6.0f), .scrollable = forma_bool(true),
         .default_item_height = forma_metric(36.0f),

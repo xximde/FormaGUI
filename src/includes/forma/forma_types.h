@@ -61,7 +61,9 @@ static inline FormaPadding forma_padding_trbl(float top, float right, float bott
  * Расстояние между соседними детьми Box по осям, px (не margin).
  *
  * Unset — не менять поле в set-функциях и нулевой spacing в create.
- * Горизонтальный Box использует x, вертикальный — y.
+ * Горизонтальный Box использует x, вертикальный — y. Перекрёстная
+ * компонента layout'ом не применяется; ненулевая значение принимается
+ * конфигом и фиксируется одной INFO-записью SPACING_CROSS_IGNORED (LAY-10).
  */
 typedef struct {
 	float x;
@@ -128,6 +130,13 @@ static inline FormaSize forma_size_percent(float value) { FormaSize size = {.mod
  * size mode: AUTO и FIXED клампятся после разрешения, FILL-распределение
  * parent учитывает их при делении доступного пространства. */
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_constraints. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaMetric min_width;
 	FormaMetric max_width;
 	FormaMetric min_height;
@@ -140,7 +149,10 @@ typedef struct {
  * конфиг передаётся create/set-функции немедленно (как compound literal в C). */
 #define forma_constraints(...) (&static_cast<const FormaConstraints&>(FormaConstraints{__VA_ARGS__}))
 #else
-#define forma_constraints(...) (&(FormaConstraints){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaConstraints.forma_reserved): пустой
+ * вызов forma_constraints() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_constraints(...) (&(FormaConstraints){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 /* Позиционный hint по одной оси относительно content area родителя.
@@ -172,9 +184,22 @@ static inline FormaPos forma_pos_center(float value) { FormaPos pos = {.mode = F
 static inline FormaPos forma_pos_end(float value) { FormaPos pos = {.mode = FORMA_POS_END, .value = value, .set = true}; return pos; }
 static inline FormaPos forma_pos_outset(float value) { FormaPos pos = {.mode = FORMA_POS_OUTSET, .value = value, .set = true}; return pos; }
 
+/* Контракт квантования пиксельных границ (LAY-16, решение владельца Q1):
+ * layout остаётся float-доменом logical space; rendering, clipping и
+ * hit-test квантуют каждую границу прямоугольника (x, x+w, y, y+h) — не
+ * позицию и размер независимо — округлением от нуля на сетке физического
+ * пикселя (квант = logical/display в logical-координатах; 1.0 при 100%
+ * DPI). Два примитива, делящие ребро, получают одно значение: зазоров и
+ * перекрытий нет, а владелец пикселя в hit-test переворачивается ровно
+ * там же, где меняется отрисовка. Субпиксельное позиционирование текста
+ * сохраняется: pen advance накапливается в float, снапится только начало
+ * глиф-квада. */
+
 /* Фактический прямоугольник widget в координатах клиентской области окна
  * (logical space), вычисленный layout-проходом. Начало — левый верхний угол;
- * width/height — разрешённые размеры, а не AUTO/FILL/FIXED hints. */
+ * width/height — разрешённые размеры, а не AUTO/FILL/FIXED hints.
+ * Координаты — layout-домен (float); hit-области публикуются по контракту
+ * выше, поэтому get_bounds не является границей кликабельности. */
 typedef struct {
 	float x;
 	float y;

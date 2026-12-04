@@ -9,6 +9,7 @@
 #include "core/window/forma_window_internal.h"
 #include "core/window/forma_tray_internal.h"
 #include "core/window/forma_dialog_internal.h"
+#include "core/diag/forma_diag_internal.h"
 
 /*
  * Window desktop-функции Phase 3: title/progress/icon/flash, hide/show,
@@ -626,6 +627,64 @@ static int test_dialog_show_oom(void) {
 	return 0;
 }
 
+/* MEM-08: жёсткий предел списка фильтров. filter_count > FORMA_DIALOG_FILTER_MAX
+ * отклоняет диалог целиком (ни одной hooked-аллокации) с journal-записью
+ * DIALOG_FILTER_LIMIT и значением filter_count; граничное 64 лимит-гейт
+ * проходит — проверяется отказом на первой же аллокации массива фильтров,
+ * реальный диалог не открывается. */
+static int test_dialog_filter_limit(void) {
+	FormaWindow *window = forma_test_window("FormaGUI dialog limit");
+	if (!window) return 1;
+	forma_diag_runtime_init();
+	forma_diag_set_level(FORMA_DIAG_FULL);
+
+	static FormaFileDialogFilter filters[FORMA_DIALOG_FILTER_MAX + 1];
+	for (size_t i = 0; i < FORMA_DIALOG_FILTER_MAX + 1; i++) {
+		filters[i].name = "All";
+		filters[i].pattern = "*";
+	}
+	FormaFileDialogConfig cfg = {
+		.kind = FORMA_FILE_DIALOG_OPEN,
+		.filters = filters,
+		.callback = forma_test_dialog_cb,
+	};
+	/* title=NULL: первая hooked-аллокация — массив фильтров. */
+
+	FormaDiagRecord recs[256];
+	size_t n0 = forma_diag_journal_snapshot(recs, 256);
+	size_t limit_before = 0;
+	for (size_t i = 0; i < n0; i++)
+		if (recs[i].reason == FORMA_DIAG_REASON_DIALOG_FILTER_LIMIT) limit_before++;
+
+	cfg.filter_count = FORMA_DIALOG_FILTER_MAX + 1;
+	g_dialog_oom_calls = 0;
+	g_dialog_oom_fail_at = 1;
+	g_dialog_oom_filter_bytes = 0;
+	forma_dialog_alloc_hook = forma_test_dialog_oom_alloc;
+	bool over = forma_window_show_file_dialog(window, &cfg);
+	size_t calls_over = (size_t)g_dialog_oom_calls;
+	if (over || calls_over != 0) { forma_dialog_alloc_hook = NULL; forma_window_destroy(window); return 2; }
+
+	cfg.filter_count = FORMA_DIALOG_FILTER_MAX;
+	g_dialog_oom_calls = 0;
+	bool at = forma_window_show_file_dialog(window, &cfg);
+	size_t calls_at = (size_t)g_dialog_oom_calls;
+	forma_dialog_alloc_hook = NULL;
+	if (at || calls_at == 0) { forma_window_destroy(window); return 3; }
+
+	size_t n = forma_diag_journal_snapshot(recs, 256);
+	size_t limit_after = 0;
+	FormaDiagRecord last = {0};
+	for (size_t i = 0; i < n; i++)
+		if (recs[i].reason == FORMA_DIAG_REASON_DIALOG_FILTER_LIMIT) { limit_after++; last = recs[i]; }
+	if (limit_after != limit_before + 1) { forma_window_destroy(window); return 4; }
+	if (last.value != FORMA_DIALOG_FILTER_MAX + 1) { forma_window_destroy(window); return 5; }
+	if (last.kind != FORMA_DIAG_KIND_ERROR || last.category != FORMA_DIAG_CAT_LIFECYCLE) { forma_window_destroy(window); return 6; }
+
+	forma_window_destroy(window);
+	return 0;
+}
+
 /* ---------- window state (2.0): детерминированные API-проверки ----------
  * Реальные переходы WM асинхронны и здесь не проверяются (manual-верификация):
  * только контракты, не зависящие от выполнения WM-запросов. */
@@ -752,6 +811,7 @@ int main(void) {
 	if ((code = test_tray_reentrant_destroy())) { fprintf(stderr, "test_tray_reentrant_destroy: FAIL %d\n", code); return code; }
 	if ((code = test_tray_window_cleanup())) { fprintf(stderr, "test_tray_window_cleanup: FAIL %d\n", code); return code; }
 	if ((code = test_dialog_show_oom())) { fprintf(stderr, "test_dialog_show_oom: FAIL %d\n", code); return code; }
+	if ((code = test_dialog_filter_limit())) { fprintf(stderr, "test_dialog_filter_limit: FAIL %d\n", code); return code; }
 	printf("test_window_desktop: OK\n");
 	return 0;
 }

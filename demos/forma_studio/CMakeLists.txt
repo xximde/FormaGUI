@@ -27,9 +27,9 @@ forma_target_flags(forma_demo_studio)
 forma_link_sanitizers(forma_demo_studio)
 
 forma_demo_runtime_support(forma_demo_studio ${FORMA_DEMO_STUDIO_TARGET})
+# Общие ассеты (fonts/) доставляет цель forma_demo_assets (PLAT-28);
+# собственные assets/ — единственный владелец этой демки.
 add_custom_command(TARGET forma_demo_studio POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${PROJECT_SOURCE_DIR}/fonts" "$<TARGET_FILE_DIR:forma_demo_studio>/fonts"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:forma_demo_studio>/forma_studio/assets")
 set_target_properties(forma_demo_studio PROPERTIES

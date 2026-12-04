@@ -118,7 +118,14 @@ static void raw_frame_begin(RawEnv *env, float bg_r, float bg_g, float bg_b) {
 
 static void raw_frame_end(RawEnv *env) {
     nk_end(env->ctx);
-    nk_sdl3_render(env->nksdl, NK_ANTI_ALIASING_ON, 1024 * 1024, 1024 * 1024);
+    /* GFX-13: бэкенд возвращает статус эмитирования — отказ фатален для
+     * замера (golden был бы снят с неполного кадра). */
+    if (!nk_sdl3_render(env->nksdl, NK_ANTI_ALIASING_ON)) {
+        unsigned res = 0; int cause = 0;
+        nk_sdl3_render_fail_info(env->nksdl, &res, &cause);
+        fprintf(stderr, "nk_sdl3_render failed: convert=%u cause=%d\n", res, cause);
+        exit(2);
+    }
     /* No swap here: capture reads the back buffer before presentation. */
 }
 

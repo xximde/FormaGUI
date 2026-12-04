@@ -116,6 +116,15 @@ struct FormaWidgetClass {
  */
 void forma_widget_draw_focus_ring(struct nk_context *nk, struct nk_rect bounds, float radius, FormaColor color);
 
+/* LAY-42: конечность и вхождение в числовой домен кастов Nuklear для
+ * layout slot. Источник истины слота — контейнер: Box/Float/Recycler
+ * проверяют им выталкиваемый rect до push; общий guard в
+ * forma_widget_visit_before_child остаётся для движковых слотов без
+ * контейнерного пуша. */
+bool forma_widget_nuklear_bounds_safe(struct nk_rect bounds);
+/* LAY-15: квант hit/clip-сетки окна (1/scale, fallback 1.0). */
+float forma_widget_hit_quantum(const FormaWindow *window);
+
 /*
  * Базовая часть любого concrete widget.
  *
@@ -216,12 +225,17 @@ void forma_widget_destroy_unchecked(FormaWidget *widget);
  * независимо от render_depth — cleanup провалившихся create/attach. */
 bool forma_widget_discard_unattached(FormaWidget *widget);
 
-/* Хранилище подписок: forma_widget_events_on/out_id - регистрация с id окна,
+/*
+ * Хранилище подписок: forma_widget_events_on/out_id - регистрация с id окна,
  * off - немедленное удаление вне dispatch и отложенная пометка внутри,
- * clear - освобождение в точке уничтожения виджета. */
+ * clear - освобождение живого виджета (ре-баунд) с отменой внутри dispatch,
+ * release - освобождение в точке уничтожения виджета. */
 bool forma_widget_events_on(FormaWidget *widget, FormaEventType type, FormaEventCallbackFn callback, void *userdata, FormaSubscription *out_id);
 bool forma_widget_events_off(FormaWindow *window, FormaWidget *widget, FormaSubscription id);
 void forma_widget_events_clear(FormaWidget *widget);
+/* MEM-03: освобождение подписок умирающего виджета: массив снимается с
+ * регистрации безусловно, активная доставка узнаёт об этом по эпохе ядра. */
+void forma_widget_events_release(FormaWidget *widget);
 
 /* Тестовый хук аллокатора роста массива подписок (инъекция OOM); NULL - realloc. */
 extern void *(*forma_widget_subscription_alloc_hook)(void *ptr, size_t size);

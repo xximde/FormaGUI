@@ -3,6 +3,7 @@
 
 #include "core/window/forma_dialog_internal.h"
 #include "core/window/forma_window_internal.h"
+#include "core/diag/forma_diag_internal.h"
 
 static char *forma_dialog_string_copy(const char *src) {
 	if (!src) return NULL;
@@ -124,9 +125,24 @@ static void forma_dialog_sdl_callback(void *userdata, const char *const *filelis
 
 bool forma_dialog_show(FormaWindow *window, const FormaFileDialogConfig *config) {
 	if (!window || !config || !config->callback) return false;
+	/* WIN-28: file dialog - runtime-синглтон, прикрученный per-surface: на
+	 * спутнике owner модалки становится popup-поверхность (модальность
+	 * привязывается к временной window surface). Гейт root-only: false +
+	 * journal WINDOW_ROLE_UNSUPPORTED. */
+	if (forma_window_floatwin_role_reject(window)) return false;
 	if (config->kind < FORMA_FILE_DIALOG_OPEN || config->kind > FORMA_FILE_DIALOG_OPEN_FOLDER) return false;
 	if (config->filters && !config->filter_count) return false;
 	if (config->filter_count && !config->filters) return false;
+	/* MEM-08: bounds guard единственной аллокации массива фильтров
+	 * (filter_count * sizeof без потолка выше — переполнение size_t и
+	 * произвольное выделение). Жёсткий лимит: диалог отклоняется целиком
+	 * с journal-записью DIALOG_FILTER_LIMIT (Q8: сигнал вместо тихой
+	 * потери/переполнения), усечения списка нет. */
+	if (config->filter_count > FORMA_DIALOG_FILTER_MAX) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_DIALOG_FILTER_LIMIT, 0, (unsigned long long)config->filter_count);
+		return false;
+	}
 	for (size_t i = 0; i < config->filter_count; i++)
 		if (!config->filters[i].name || !config->filters[i].name[0] || !config->filters[i].pattern || !config->filters[i].pattern[0]) return false;
 

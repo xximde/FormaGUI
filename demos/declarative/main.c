@@ -387,11 +387,21 @@ static void update_cards(void) {
 	if (w) forma_label_set(w, forma_label_config(.text = "80"));
 }
 
+/* PLAT-28: ассеты резолвятся относительно исполняемого файла, запуск не
+ * зависит от CWD. */
+static const char *demo_path(const char *rel, char *buf, size_t cap) {
+	const char *base = forma_app_dir();
+	if (!base) return rel;
+	snprintf(buf, cap, "%s%s", base, rel);
+	return buf;
+}
+
 int main(void) {
 	g_app.window = forma_window_create(forma_window_config(
 		.title = "FormaGUI - Declarative UI demo", .width = 800, .height = 600));
 	if (!g_app.window) return 1;
-	FormaFont *font = forma_font_load(g_app.window, "fonts/sharetech.otf", 18.0f);
+	char font_path[1024];
+	FormaFont *font = forma_font_load(g_app.window, demo_path("fonts/sharetech.otf", font_path, sizeof font_path), 18.0f);
 	if (!font || !forma_window_set_font(g_app.window, font)) {
 		forma_window_destroy(g_app.window);
 		return 1;

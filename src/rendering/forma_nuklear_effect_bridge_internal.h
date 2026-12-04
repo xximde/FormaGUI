@@ -10,12 +10,22 @@ struct nk_draw_command;
  * regular_draw_begin / frame_end / device_destroy_begin. Параметр userdata —
  * контракт хуков бэкенда; мост эффектов глобален по построению и его
  * игнорирует. */
-/* Возвращает true только для распознанной команды эффекта. */
+/* GFX-05 (R5): true — команда распознана И composite Gaussian реально
+ * выпущен (backend пропускает команду: suppression объявлена). false — либо
+ * не маркер, либо эффект пропущен/упал: команда уходит в обычный draw-проход
+ * (маркерный quad = запасная заливка вместо «ничего»). */
 bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_command *cmd, float scale_x, float scale_y, int framebuffer_w, int framebuffer_h);
+/* R5 (GFX-05) test seam: membership команды в реестре маркеров кадра без
+ * GL-вызовов и без device-учёта (чистый lookup). */
+bool forma_nuklear_effect_bridge_recognize(const struct nk_draw_command *cmd);
 /* B2: закрывает серию эффектов (восстановление GL-состояния) перед
  * обычной draw-командой; вызывается бэкендом и в конце draw-цикла. */
 void forma_nuklear_effect_bridge_before_regular(void *userdata);
 void forma_nuklear_effect_bridge_clear(void *userdata);
 void forma_nuklear_effect_bridge_destroy(void *userdata);
+/* GFX-03: heap-only counterpart для отказного teardown устройства (контекст
+ * недоступен): снимает регистрацию инстанса эффектов и глобальный скретч
+ * без GL-вызовов; GL-объекты инстанса умирают с контекстом окна. */
+void forma_nuklear_effect_bridge_release_heap(void *userdata);
 
 #endif

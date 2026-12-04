@@ -1,0 +1,60 @@
+# FormaGUI — vqlab_rebaseline (TEST-05, аудит 2026-12-03)
+#
+# Одноразовый джоб по manual-событию: захват golden-сета для CI-окружения
+# (Xvfb + llvmpipe, env-tag=ci-llvmpipe) и печать манифеста. Артефакты
+# НЕ коммитятся автоматически (у CI нет publish-секретов): манифест
+# sha256 + содержимое tests/vqlab/golden/ci-llvmpipe переносит в репозиторий
+# мейнтейнер — локально тем же контейнером (debian:trixie + набор пакетов
+# из _install_deps, команда в выводе джоба) либо скопировав из log-дампа.
+# Порядок приёмки:
+#   1. запустить этот джоб вручную на нужном коммите;
+#   2. закоммитить golden/ci-llvmpipe/* в репозиторий;
+#   3. после этого релизный шлюз (FORMA_VQLAB_REQUIRE_GOLDENS=1 в
+#      release.yml) перестаёт падать с «pixel layer unverified».
+
+_install_deps: &install_deps |
+  apt-get update
+  apt-get install -y --no-install-recommends \
+    ca-certificates git cmake ninja-build \
+    gcc g++ clang libclang-rt-dev llvm \
+    pkg-config python3 \
+    libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+    libx11-dev libxext-dev libxrandr-dev \
+    libxcursor-dev libxi-dev libxtst-dev \
+    libwayland-dev libxkbcommon-dev \
+    libxinerama-dev libxfixes-dev libxss-dev \
+    libasound2-dev libpulse-dev libdbus-1-dev \
+    libudev-dev xvfb xauth \
+    dbus xdotool libayatana-appindicator3-1
+
+_test_env: &test_env |
+  mkdir -p /tmp/xdg-runtime && chmod 700 /tmp/xdg-runtime
+  mkdir -p ~/.config && printf 'XDG_DOCUMENTS_DIR="$HOME/Documents"\n' > ~/.config/user-dirs.dirs
+
+when:
+  - event: manual
+
+steps:
+  vqlab_rebaseline:
+    image: debian:trixie
+    environment:
+      FORMA_VQLAB_ENV_TAG: ci-llvmpipe
+    commands:
+      - *install_deps
+      - git submodule update --init --recursive
+      - cmake --preset linux-release
+      - cmake --build --preset linux-release
+      - *test_env
+      - |
+        set -eu
+        for suite in static props metrics geometry temporal; do
+          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime \
+          xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- \
+            python3 tests/vqlab/tools/regress.py init $suite \
+              --exe build/linux-release/tests/vqlab/forma_vqlab --env-tag ci-llvmpipe"
+        done
+        echo "=== golden manifest (ci-llvmpipe) ==="
+        find tests/vqlab/golden/ci-llvmpipe -type f -exec sha256sum {} \;
+        echo "=== размеры ==="
+        du -sh tests/vqlab/golden/ci-llvmpipe/* 2>/dev/null || true
+        echo "Далее: закоммитить tests/vqlab/golden/ci-llvmpipe в репозиторий (см. шапку файла)."

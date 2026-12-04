@@ -6,10 +6,22 @@
 #include <nuklear/nuklear.h>
 
 #include "core/events/forma_event_internal.h"
+#include "core/focus/forma_focus_internal.h"
+#include "core/diag/forma_diag_internal.h"
 
 #include "core/widgets/forma_widget_internal.h"
 #include "core/window/forma_window_internal.h"
 #include "platform/platform.h"
+
+/* EVT-28: dispatch кастует FormaHitTestKind -> FormaEventTargetKind
+ * (handle_move/handle_button/wheel). Ассепты фиксируют выравнивание значений
+ * enums: расхождение молча переназначило бы target_KIND доставки. */
+_Static_assert((int)FORMA_HIT_TEST_NONE == (int)FORMA_EVENT_TARGET_NONE,
+	"hit/event NONE alignment");
+_Static_assert((int)FORMA_HIT_TEST_BLOCKED == (int)FORMA_EVENT_TARGET_BLOCKED,
+	"hit/event BLOCKED alignment");
+_Static_assert((int)FORMA_HIT_TEST_WIDGET == (int)FORMA_EVENT_TARGET_WIDGET,
+	"hit/event WIDGET alignment");
 
 /*
  * Event Core (этапы 3-5): RawEventBatch -> Target Resolution -> FormaEvent ->
@@ -84,10 +96,14 @@ void forma_event_core_init(FormaEventCore *core) {
 		core->prevent_release[i] = false;
 		core->frame_press_blocked[i] = false;
 		core->frame_release_blocked[i] = false;
+		core->press_edge_count[i] = 0;
+		core->release_edge_count[i] = 0;
 	}
 	core->prevent_wheel = false;
 	core->prevent_keyboard_scroll = false;
 	core->prevent_close = false;
+	core->wheel_stage_count = 0;
+	core->edges_superseded = 0;
 	core->window_subscriptions = NULL;
 	core->window_subscription_count = 0;
 	core->window_subscription_capacity = 0;
@@ -100,6 +116,8 @@ void forma_event_core_init(FormaEventCore *core) {
 	core->mouse_y = 0.0f;
 	core->mouse_seen = false;
 	core->dispatching = false;
+	core->batch_oom_reported = false;
+	core->widget_release_epoch = 0;
 	core->dirty_widgets = NULL;
 	core->dirty_count = 0;
 	core->dirty_capacity = 0;
@@ -121,6 +139,24 @@ bool forma_event_type_is_window_level(FormaEventType type) {
 		case FORMA_EVENT_WINDOW_MINIMIZED:
 		case FORMA_EVENT_WINDOW_MAXIMIZED:
 		case FORMA_EVENT_WINDOW_RESTORED:
+			return true;
+		default:
+			return false;
+	}
+}
+
+/*
+ * EVT-30: единая матрица типов. KEY_DOWN/KEY_UP/TEXT_INPUT адресуют окно
+ * (target NONE, window-подписки + sink), но дополнительно доходят до
+ * widget-подписок виджета с keyboard-фокусом: окно принимает ввод целиком,
+ * фокусированный виджет - свою копию после window-уровня. Остальные
+ * window-level типы (WINDOW_*, DROP_*) на widget-уровень не опускаются.
+ */
+bool forma_event_type_focused_widget_delivery(FormaEventType type) {
+	switch (type) {
+		case FORMA_EVENT_KEY_DOWN:
+		case FORMA_EVENT_KEY_UP:
+		case FORMA_EVENT_TEXT_INPUT:
 			return true;
 		default:
 			return false;
@@ -317,6 +353,25 @@ static void forma_event_emit(FormaWindow *window, FormaEvent *event) {
 	/* P12: доставка события могла изменить состояние UI в колбэках -
 	 * следующий кадр обязателен. */
 	window->needs_render = true;
+	/* MEM-03: цель widget-level доставки может быть освобождена любым колбэком
+	 * этой же доставки - наблюдателем, подписчиком другого виджета, ре-баундом
+	 * или вложенным dispatch (callback -> forma_window_render другого окна).
+	 * Указатель цели переживает освобождение только как ObjectId: id
+	 * процесс-уникален и не переиспользуется, живость проверяется индексом
+	 * дерева. Идентификатор читается до первого колбэка. */
+	FormaWidget *target = NULL;
+	FormaObjectId target_id = 0;
+	/* EVT-30: для KEY/TEXT цель несёт сфокусированный виджет при
+	 * target_kind==NONE (window-level тип сохранён), поэтому захват цели
+	 * не требует WIDGET-вида для этих типов. */
+	bool widget_target = event->target &&
+		(forma_event_type_focused_widget_delivery(event->type) ||
+			(event->target_kind == FORMA_EVENT_TARGET_WIDGET && !forma_event_type_is_window_level(event->type)));
+	if (widget_target) {
+		target = event->target;
+		target_id = forma_object_id(&target->object);
+	}
+	uint64_t epoch = core->widget_release_epoch;
 	if (core->sink) core->sink(event, core->sink_userdata);
 
 	if (core->observer_count) {
@@ -338,17 +393,31 @@ static void forma_event_emit(FormaWindow *window, FormaEvent *event) {
 			entry.callback(event, entry.userdata);
 			if (event->handled) break;
 		}
-		return;
+		/* EVT-30: handled на window-уровне останавливает и fan-out
+		 * фокус-виджету (тот же контракт остановки, что для наблюдателей);
+		 * клавиатура/текст, не разобранные window-уровнем, уходят
+		 * сфокусированному виджету; остальные window-level типы на этом
+		 * заканчиваются. */
+		if (event->handled) return;
+		if (!forma_event_type_focused_widget_delivery(event->type)) return;
 	}
 
-	if (event->target_kind != FORMA_EVENT_TARGET_WIDGET || !event->target || !event->target_enabled) return;
-	FormaWidget *target = event->target;
+	if (!target || !event->target_enabled) return;
+	/* Колбэки более высоких уровней (sink, наблюдатели, window-подписки)
+	 * могли освободить цель: до чтения её массива подписок - проверка
+	 * живости по индексу дерева. */
+	if (core->widget_release_epoch != epoch &&
+		forma_tree_find(&window->tree, target_id) == FORMA_NODE_INVALID) return;
 	size_t snapshot = target->subscription_count;
 	for (size_t i = 0; i < snapshot; i++) {
 		FormaEventSubscriptionEntry entry = target->subscriptions[i];
 		if (entry.pending_remove || entry.type != event->type) continue;
 		entry.callback(event, entry.userdata);
 		if (event->handled) break;
+		if (core->widget_release_epoch == epoch) continue;
+		/* Цель освобождена колбэком: оставшиеся подписчики не вызываются. */
+		if (forma_tree_find(&window->tree, target_id) == FORMA_NODE_INVALID) break;
+		epoch = core->widget_release_epoch;
 	}
 }
 
@@ -428,9 +497,13 @@ static FormaEvent forma_event_send_button(FormaWindow *window, FormaEventType ty
 static FormaEvent forma_event_send_key(FormaWindow *window, FormaEventType type, const FormaRawEvent *raw) {
 	FormaEvent event;
 	event.type = type;
+	/* EVT-30: target разрешается на момент доставки (dispatch — начало кадра,
+	 * до traversal), но публичная семантика окна сохраняется: kind остаётся
+	 * NONE — WIDGET здесь только для widget-веера emit. */
+	FormaWidget *focus = forma_focus_get_widget(window);
 	event.target_kind = FORMA_EVENT_TARGET_NONE;
-	event.target = NULL;
-	event.target_enabled = true;
+	event.target = focus;
+	event.target_enabled = focus ? forma_event_widget_enabled(focus) : true;
 	event.handled = false;
 	event.default_prevented = false;
 	event.as.key.keycode = raw->as.key.keycode;
@@ -457,9 +530,11 @@ static void forma_event_send_focus(FormaWindow *window, bool gained) {
 static FormaEvent forma_event_send_text_input(FormaWindow *window, const FormaRawEvent *raw) {
 	FormaEvent event;
 	event.type = FORMA_EVENT_TEXT_INPUT;
+	/* EVT-30: см. forma_event_send_key — kind NONE, target = фокус для widget-веера. */
+	FormaWidget *focus = forma_focus_get_widget(window);
 	event.target_kind = FORMA_EVENT_TARGET_NONE;
-	event.target = NULL;
-	event.target_enabled = true;
+	event.target = focus;
+	event.target_enabled = focus ? forma_event_widget_enabled(focus) : true;
 	event.handled = false;
 	event.default_prevented = false;
 	event.as.text_input.text = raw->as.text_input.length ? raw->as.text_input.text : "";
@@ -637,6 +712,20 @@ static void forma_event_handle_button(FormaWindow *window, const FormaRawEvent *
 	core->mouse_seen = true;
 
 	FormaHitTestTarget hit = forma_window_hit_test(window, x, y);
+	/* EVT-13: WM забирает press на draggable-полосе титлбара и на полосе
+	 * resize (нативный move/resize стартует без нашего ведома) - точка
+	 * трактуется как BLOCKED: built-in-виджеты под ней не активируются
+	 * параллельно с жестом оконного менеджера (двойное потребление),
+	 * захват не берётся (UP придёт в координатах смещённого окна).
+	 * prevent_press - тот же пофреймный предикат, что у подписантского
+	 * default_prevented: гасит и nk-пути (scrollbar press_intercept),
+	 * куда frame_press_blocked не доходит. Композиция hit-регионов и
+	 * контракт .draggable не изменены. */
+	if (down && button == FORMA_EVENT_MOUSE_BUTTON_LEFT && window->platform &&
+		forma_platform_os_captures_press(window->platform, x, y)) {
+		hit = (FormaHitTestTarget){ .kind = FORMA_HIT_TEST_BLOCKED, .id = 0, .enabled = false };
+		core->prevent_press[button - 1] = true;
+	}
 	FormaEventTargetKind kind = hit.kind == FORMA_HIT_TEST_WIDGET ? FORMA_EVENT_TARGET_WIDGET : (FormaEventTargetKind)hit.kind;
 	FormaWidget *target = hit.kind == FORMA_HIT_TEST_WIDGET ? forma_event_widget_by_id(window, hit.id) : NULL;
 
@@ -651,6 +740,10 @@ static void forma_event_handle_button(FormaWindow *window, const FormaRawEvent *
 				? core->press_capture[button - 1]
 				: (hit.kind == FORMA_HIT_TEST_WIDGET ? hit.id : 0);
 			core->frame_release_blocked[button - 1] = kind == FORMA_EVENT_TARGET_BLOCKED;
+			/* EVT-03: второй и последующие UP-edge той же кнопки замещают
+			 * владельца предыдущего - факт считается, цель остаётся last-wins. */
+			if (core->release_edge_count[button - 1]) core->edges_superseded++;
+			if (core->release_edge_count[button - 1] < 255) core->release_edge_count[button - 1]++;
 		}
 		/* UP: владелец захвата получает завершение взаимодействия, даже если
 		 * курсор ушёл с виджета. Отпускание одной кнопки не трогает захват
@@ -688,6 +781,10 @@ static void forma_event_handle_button(FormaWindow *window, const FormaRawEvent *
 	if (forma_event_button_capturable(button)) {
 		core->frame_press_target[button - 1] = hit.kind == FORMA_HIT_TEST_WIDGET ? hit.id : 0;
 		core->frame_press_blocked[button - 1] = kind == FORMA_EVENT_TARGET_BLOCKED;
+		/* EVT-03: второй и последующие DOWN-edge той же кнопки замещают цель
+		 * предыдущего (last-wins) - факт считается в журнал кадра. */
+		if (core->press_edge_count[button - 1]) core->edges_superseded++;
+		if (core->press_edge_count[button - 1] < 255) core->press_edge_count[button - 1]++;
 	}
 
 	FormaEvent down_event = forma_event_send_button(window, FORMA_EVENT_MOUSE_DOWN, kind, target, hit.enabled, button, x, y, clicks);
@@ -705,7 +802,37 @@ static void forma_event_handle_button(FormaWindow *window, const FormaRawEvent *
 		core->drag[button - 1] = (FormaEventDragState){
 			.press_x = x, .press_y = y, .last_x = x, .last_y = y, .dragging = false
 		};
+	} else if (forma_event_button_capturable(button)) {
+		/* EVT-14: DOWN, не берущий захват (фон, disabled-цель, BLOCKED),
+		 * закрывает старый жест этой кнопки. UP, потерянный на смерти
+		 * владельца (геометрический UP-путь слот не чистит), иначе оставлял
+		 * бы висячий захват: MOVE/UP нового жеста ре-таргетились бы на
+		 * владельца прошлого. Отмена без DRAG_END - тот же прецедент, что
+		 * отключение владельца на UP. */
+		core->press_capture[button - 1] = 0;
+		core->drag[button - 1] = (FormaEventDragState){0};
 	}
+}
+
+/* EVT-04: стаджинг неповиновённого вклада колеса (dx/dy - уже с flipped).
+ * has_position=false - target резолвится по курсору в момент применения.
+ * Переполнение мягкого капа сливается в последнюю запись: суммы дельт
+ * сохраняются (Q8), теряется только position granularity хвоста. */
+static void forma_event_stage_wheel(FormaEventCore *core, bool has_position,
+	float x, float y, float dx, float dy) {
+	if (dx == 0.0f && dy == 0.0f) return;
+	if (core->wheel_stage_count >= FORMA_WHEEL_STAGE_MAX) {
+		FormaWheelStage *last = &core->wheel_stage[core->wheel_stage_count - 1];
+		last->dx += dx;
+		last->dy += dy;
+		return;
+	}
+	FormaWheelStage *slot = &core->wheel_stage[core->wheel_stage_count++];
+	slot->x = x;
+	slot->y = y;
+	slot->dx = dx;
+	slot->dy = dy;
+	slot->has_position = has_position;
 }
 
 void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk) {
@@ -719,10 +846,14 @@ void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk) {
 		core->prevent_release[i] = false;
 		core->frame_press_blocked[i] = false;
 		core->frame_release_blocked[i] = false;
+		core->press_edge_count[i] = 0;
+		core->release_edge_count[i] = 0;
 	}
 	core->prevent_wheel = false;
 	core->prevent_keyboard_scroll = false;
 	core->prevent_close = false;
+	core->wheel_stage_count = 0; /* EVT-04: пофайловый стаджинг колеса кадра */
+	core->edges_superseded = 0;  /* EVT-03: счётчик замещённых edge'ов кадра */
 
 	/*
 	 * Нативное потребление текста (0.9.1 §1): очередь текста Nuklear кадра
@@ -746,16 +877,39 @@ void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk) {
 		/* OOM: неполная последовательность не обрабатывается как корректная.
 		 * Собственные состояния (hover, захваты, drag) сбрасываются без
 		 * эмиссии - события кадра недостоверны. Застрявших состояний нет;
-		 * состояние ввода Nuklear не затрагивается. Нативное потребление
-		 * текста кадра штатное: доставки не было, отменять нечего. */
+		 * состояние ввода Nuklear не затрагивается.
+		 *
+		 * WIN-25: отказ молча стоит клиенту интерактивного состояния и
+		 * (на неполном пакете) набора текста. Пакет журналируется одной
+		 * ERROR-записью на streak неудач; staged-текст на недостоверном
+		 * пакете не скармливается (un-prevented feed вставлял бы символы
+		 * от событий, которые не доставлялись подписчикам) и теряется с
+		 * SECONDARY-записью, несущей число потерянных записей. */
 		core->hover = 0;
 		for (size_t i = 0; i < FORMA_EVENT_MOUSE_BUTTON_COUNT; i++) {
 			core->press_capture[i] = 0;
 			core->drag[i] = (FormaEventDragState){0};
 		}
-		forma_platform_input_text_apply(window->platform, NULL);
+		/* EVT-04: недостоверный пакет не оставляет и нативный остаток
+		 * прокрутки - pump уже скормил колесо Nuklear, обнуляем оси,
+		 * иначе scroll применился к цели из отвергнутой последовательности. */
+		if (nk) {
+			nk->input.mouse.scroll_delta.x = 0.0f;
+			nk->input.mouse.scroll_delta.y = 0.0f;
+		}
+		if (!core->batch_oom_reported) {
+			core->batch_oom_reported = true;
+			forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_EVENT,
+				FORMA_DIAG_REASON_EVENT_BATCH_INCOMPLETE, 0, FORMA_DIAG_CAUSE_OOM);
+		}
+		size_t dropped_text = forma_platform_input_text_stage_count(window->platform);
+		if (dropped_text > 0) {
+			forma_diag_record(0, 0, FORMA_DIAG_KIND_SECONDARY, FORMA_DIAG_CAT_EVENT,
+				FORMA_DIAG_REASON_EVENT_TEXT_DROPPED, 0, (unsigned long long)dropped_text);
+		}
 		return;
 	}
+	core->batch_oom_reported = false;
 
 	core->dispatching = true;
 	for (size_t i = 0; i < batch.count; i++) {
@@ -770,13 +924,24 @@ void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk) {
 				break;
 
 			case FORMA_RAW_EVENT_MOUSE_WHEEL: {
-				/* Wheel - уведомление. Target - hit-тест по последней
-				 * известной позиции курсора, а не запомненный hover:
-				 * контент под курсором мог измениться после последнего
-				 * MOVE. Позиция неизвестна (MOVE не было) - NONE. */
+				/* Wheel - уведомление. Target (EVT-16): платформа несёт
+				 * позицию курсора на событии колеса - хит-тест резолвится по
+				 * ней; позиция обновляет последнюю известную (следующие
+				 * записи и маршрутизация в момент применения работают с
+				 * актуальной точкой), hover остаётся motion-driven. Без
+				 * позиции (синтетические события) - последняя известная;
+				 * MOVE не было - NONE. */
+				bool positioned = raw->as.mouse_wheel.has_position;
+				float wx = positioned ? raw->as.mouse_wheel.mouse_x : core->mouse_x;
+				float wy = positioned ? raw->as.mouse_wheel.mouse_y : core->mouse_y;
+				if (positioned) {
+					core->mouse_x = wx;
+					core->mouse_y = wy;
+					core->mouse_seen = true;
+				}
 				FormaHitTestTarget hit = {FORMA_HIT_TEST_NONE, 0, true};
 				if (core->mouse_seen)
-					hit = forma_window_hit_test(window, core->mouse_x, core->mouse_y);
+					hit = forma_window_hit_test(window, wx, wy);
 				FormaWidget *target = hit.kind == FORMA_HIT_TEST_WIDGET
 					? forma_event_widget_by_id(window, hit.id) : NULL;
 				FormaEvent event;
@@ -790,6 +955,11 @@ void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk) {
 				event.as.wheel.y = raw->as.mouse_wheel.y;
 				event.as.wheel.flipped = raw->as.mouse_wheel.flipped;
 				forma_event_emit(window, &event);
+				/* Вклад с тем же знаком, что накапливает Nuklear (flipped
+				 * применён при захвате платформы). */
+				float fx = raw->as.mouse_wheel.x;
+				float fy = raw->as.mouse_wheel.y;
+				if (raw->as.mouse_wheel.flipped) { fx = -fx; fy = -fy; }
 				if (event.default_prevented) {
 					/* Предотвращение маршрутизации прокрутки Forma: вклад
 					 * события вычитается из scroll_delta до traversal -
@@ -798,12 +968,15 @@ void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk) {
 					 * Nuklear получил перевёрнутый вклад при flipped. */
 					core->prevent_wheel = true;
 					if (nk) {
-						float wx = raw->as.mouse_wheel.x;
-						float wy = raw->as.mouse_wheel.y;
-						if (raw->as.mouse_wheel.flipped) { wx = -wx; wy = -wy; }
-						nk->input.mouse.scroll_delta.x -= wx;
-						nk->input.mouse.scroll_delta.y -= wy;
+						nk->input.mouse.scroll_delta.x -= fx;
+						nk->input.mouse.scroll_delta.y -= fy;
 					}
+				} else {
+					/* EVT-04: неповиновённый вклад стаджируется пофайлово -
+					 * forma_scroll_route применит каждый к container'у под
+					 * позицией собственной записи вместо суммарного роутинга
+					 * по курсору хвоста батча. */
+					forma_event_stage_wheel(core, positioned, wx, wy, fx, fy);
 				}
 				break;
 			}
@@ -948,6 +1121,15 @@ void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk) {
 					}
 				}
 				break;
+
+			case FORMA_RAW_EVENT_WINDOW_MOUSE_LEAVE:
+				/* WIN-16: курсор ушёл с поверхности окна. Hover и tooltip
+				 * инвалидируются per-window (tick этого же кадра закроет
+				 * панель); захваты кнопок сознательно не трогаются -
+				 * drag-трекинг за пределами поверхности продолжается
+				 * (EVT-02 доводит UP до capture-владельца). */
+				forma_event_clear_hover(window);
+				break;
 		}
 	}
 	/* Отмена закрытия: pump-флаг снимается ПОСЛЕ доставки, до traversal и
@@ -959,11 +1141,22 @@ void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk) {
 	 * кормится здесь, после доставки и до traversal; предотвращённые
 	 * TEXT_INPUT записи пропускаются (гранулярность per-event, порядок
 	 * сохраняется). Key-маска применена по ходу доставки. OOM-путь вышел
-	 * раньше: там текст вставляется целиком без предотвращения. */
+	 * раньше: там staged-текст кадра не feeding-ся вовсе (WIN-25) и теряется
+	 * с journal-записью EVENT_TEXT_DROPPED. */
 	forma_platform_input_text_apply(window->platform,
 		text_prevented ? text_allowed : NULL);
 	core->dispatching = false;
 	/* Отписки во время доставки отложены до конца кадра: теперь массивы
 	 * подписок можно уплотнять (порядок регистрации сохраняется). */
 	forma_event_core_sweep(window);
+	/* EVT-03 (промежуточное): несколько DOWN/UP-edge одной кнопки в батче
+	 * оставляют цель последнего - документированный last-wins сохраняется
+	 * (Q5: per-window семантика не меняется), но замещение не молчит:
+	 * одна INFO-запись на кадр с числом замещённых edge'ов. */
+	if (core->edges_superseded) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_INFO, FORMA_DIAG_CAT_EVENT,
+			FORMA_DIAG_REASON_EVENT_EDGES_SUPERSEDED, 0,
+			(unsigned long long)core->edges_superseded);
+		core->edges_superseded = 0;
+	}
 }

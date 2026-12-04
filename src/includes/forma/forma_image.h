@@ -17,6 +17,13 @@ typedef enum { FORMA_IMAGE_VERTICAL_ALIGN_UNSET, FORMA_IMAGE_VERTICAL_ALIGN_TOP,
 
 typedef struct { float x, y, width, height; bool set; } FormaImageRegion;
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_image_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaImage *source;
 	FormaSize width;
 	FormaSize height;
@@ -47,7 +54,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_image_config(...) (&static_cast<const FormaImageConfig&>(FormaImageConfig{__VA_ARGS__}))
 #else
-#define forma_image_config(...) (&(FormaImageConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaImageConfig.forma_reserved): пустой
+ * вызов forma_image_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_image_config(...) (&(FormaImageConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 #define forma_image_region(x_, y_, width_, height_) ((FormaImageRegion){.x = (x_), .y = (y_), .width = (width_), .height = (height_), .set = true})
 

@@ -14,6 +14,13 @@ typedef struct FormaWidget FormaWidget;
 typedef void (*FormaSliderChangeFn)(FormaWidget *widget, float value, void *userdata);
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_slider_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaFloat min;
 	FormaFloat max;
 	FormaFloat value;
@@ -68,9 +75,14 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_slider_config(...) (&static_cast<const FormaSliderConfig&>(FormaSliderConfig{__VA_ARGS__}))
 #else
-#define forma_slider_config(...) (&(FormaSliderConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaSliderConfig.forma_reserved): пустой
+ * вызов forma_slider_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_slider_config(...) (&(FormaSliderConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
+/* LAY-33: AUTO-размер имеет intrinsic минимум (ширина = ползунок, высота =
+ * max(track, thumb)); длину трека задавайте FILL/FIXED/PERCENT. */
 FORMA_API FormaWidget *forma_slider_create(FormaWindow *window, const FormaSliderConfig *config);
 FORMA_API bool forma_slider_set(FormaWidget *widget, const FormaSliderConfig *config);
 FORMA_API bool forma_slider_get(const FormaWidget *widget, FormaSliderConfig *config);

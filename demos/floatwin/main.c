@@ -265,12 +265,22 @@ static bool build_anchored(void) {
 	return true;
 }
 
+/* PLAT-28: ассеты резолвятся относительно исполняемого файла, запуск не
+ * зависит от CWD. */
+static const char *demo_path(const char *rel, char *buf, size_t cap) {
+	const char *base = forma_app_dir();
+	if (!base) return rel;
+	snprintf(buf, cap, "%s%s", base, rel);
+	return buf;
+}
+
 int main(void) {
 	g_app.root = forma_window_create(forma_window_config(
 		.title = "FormaGUI - FloatingWindow demo", .width = 720, .height = 420));
 	if (!g_app.root) return 1;
 
-	FormaFont *font = forma_font_load(g_app.root, "fonts/sharetech.otf", 18.0f);
+	char font_path[1024];
+	FormaFont *font = forma_font_load(g_app.root, demo_path("fonts/sharetech.otf", font_path, sizeof font_path), 18.0f);
 	if (!font || !forma_window_set_font(g_app.root, font)) {
 		fprintf(stderr, "font setup failed\n");
 		forma_window_destroy(g_app.root);

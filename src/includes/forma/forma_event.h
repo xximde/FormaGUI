@@ -25,6 +25,14 @@ typedef struct FormaWidget FormaWidget;
  * sink'у. Widget-level типы доставляются подпискам виджета-цели
  * (forma_widget_on) - разделение 0.9.1: forma_widget_on с window-level
  * типом отклоняется, forma_window_on с widget-level типом отклоняется.
+ * Исключение единой матрицы (EVT-30):
+ * KEY_DOWN/KEY_UP/TEXT_INPUT дополнительно доходят
+ * до widget-подписок виджета с keyboard-фокусом
+ * (цель в событии остаётся NONE) после sink и
+ * window-подписок, если событие не handled. Прочие
+ * window-level типы (WINDOW_*, DROP_*) widget-подпискам
+ * недоступны.
+ *
  * WINDOW_CLOSE_REQUESTED - запрос закрытия (SDL_EVENT_QUIT либо
  * WINDOW_CLOSE_REQUESTED платформы). Подписчик может отменить его через
  * default_prevented: окно остаётся открытым, следующий запрос доставляется
@@ -184,12 +192,12 @@ typedef struct FormaEvent {
 			uint32_t mods;
 			bool down;
 			bool repeat;
-		} key; /* KEY_DOWN / KEY_UP, window-level */
+		} key; /* KEY_DOWN / KEY_UP, window-level + фокус-виджет (EVT-30) */
 		struct { bool gained; } window_focus;                     /* WINDOW_FOCUS */
 		struct {
 			const char *text; /* UTF-8, валиден только внутри callback */
 			uint32_t length;  /* длина в байтах */
-		} text_input; /* TEXT_INPUT, window-level */
+		} text_input; /* TEXT_INPUT, window-level + фокус-виджет (EVT-30) */
 		struct { float width, height; } window_resized;           /* WINDOW_RESIZED, logical size */
 		struct {
 			int button;
@@ -227,6 +235,11 @@ typedef uint64_t FormaSubscription;
 
 /*
  * Подписывает callback на события type виджета widget.
+ *
+ * Допустимы типы: widget-level (адресная доставка) и
+ * KEY_DOWN/KEY_UP/TEXT_INPUT - последние приходят, пока виджет
+ * держит keyboard-фокус, после sink/window-подписок и если
+ * событие не handled; прочие window-level типы отклоняются.
  *
  * Доставка: событие получает каждый подписчик целевого виджета в порядке
  * регистрации; одно raw-событие доставляется один раз, дублирования с

@@ -44,15 +44,17 @@ static void forma_tray_deliver_task(FormaWindow *window, void *userdata) {
 	FormaTrayEntryCallbackFn callback = tray->callbacks[delivery->entry_id];
 	void *entry_userdata = tray->userdatas[delivery->entry_id];
 	callback(tray, delivery->entry_id, delivery->checked, entry_userdata);
-	free(delivery);
-	forma_tray_release(tray);
+	/* Освобождение delivery и task-ref tray - в dtor: контракт
+	 * post_with_dtor вызывает его ровно один раз (после тела либо на
+	 * отмене); тело только доставляет колбэк. */
 }
 
-/* D07: отмена доставки (drop очереди при destroy окна, остаток flush с
- * destroy_pending): тело задачи не выполнится, поэтому delivery и task-ref
- * tray освобождаются здесь. Релиз не достигает нуля, пока жив владелец
- * (owner-ref) либо уже уничтоженный tray (owner снял ref) - в обоих
- * случаях forma_tray_release безопасен на UI-потоке. */
+/* D07 + контракт post_with_dtor: dtor вызывается ровно один раз - после
+ * тела доставки (релиз task-ref tray) либо при отмене (тело не
+ * выполнится, delivery и task-ref tray освобождаются здесь). Релиз не
+ * достигает нуля, пока жив владелец (owner-ref) либо уже уничтоженный
+ * tray (owner снял ref) - в обоих случаях forma_tray_release безопасен на
+ * UI-потоке. */
 static void forma_tray_delivery_discard(void *userdata) {
 	FormaTrayDelivery *delivery = userdata;
 	forma_tray_release(delivery->tray);
@@ -84,6 +86,10 @@ void forma_tray_platform_callback(void *userdata, uint32_t entry_id, bool checke
 FormaTray *forma_window_tray_create(FormaWindow *window, const FormaTrayConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window || !window->platform || window->destroy_pending || !config) return NULL;
+	/* WIN-28: tray - системный синглтон процесса, отвязанный от поверхности;
+	 * создание на спутнике mis-parent'ит доставку к transient-окну.
+	 * Root-only: NULL + journal WINDOW_ROLE_UNSUPPORTED. */
+	if (forma_window_floatwin_role_reject(window)) return NULL;
 	if ((!config->entries) != (!config->entry_count)) return NULL;
 	for (size_t i = 0; i < config->entry_count; i++) {
 		const FormaTrayEntryConfig *entry = &config->entries[i];

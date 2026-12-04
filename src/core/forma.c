@@ -46,7 +46,7 @@ static atomic_int runtime_state = FORMA_RUNTIME_STATE_IDLE;
 /* Платформенный ID потока-владельца активного runtime; 0 — не закреплён.
  * Закрепляется при успешном forma_runtime_start, сбрасывается только в
  * forma_runtime_stop (полный shutdown): переноса владельца нет. */
-static atomic_uintptr_t runtime_owner_thread = 0;
+static _Atomic uint64_t runtime_owner_thread = 0;
 static _Atomic FormaObjectId runtime_next_object_id = 1;
 
 static FormaRuntime runtime = {.root = NULL};
@@ -67,7 +67,7 @@ bool forma_runtime_start(FormaWindow *window) {
 		atomic_store(&runtime_state, FORMA_RUNTIME_STATE_IDLE);
 		return false;
 	}
-	uintptr_t owner = forma_platform_current_thread_id();
+	uint64_t owner = forma_platform_current_thread_id();
 	if (!owner) {
 		/* Владельца нет — не публиковать half-owned runtime. */
 		forma_platform_runtime_stop();
@@ -111,8 +111,8 @@ void forma_runtime_stop(void) {
  */
 bool forma_runtime_is_owner_thread(void) {
 	if (atomic_load(&runtime_state) != FORMA_RUNTIME_STATE_ACTIVE) return false;
-	uintptr_t owner = atomic_load(&runtime_owner_thread);
-	return owner != 0 && owner == (uintptr_t)forma_platform_current_thread_id();
+	uint64_t owner = atomic_load(&runtime_owner_thread);
+	return owner != 0 && owner == forma_platform_current_thread_id();
 }
 
 /*
@@ -141,7 +141,7 @@ void forma_runtime_report_wrong_thread(const char *api_name) {
 	int previous = atomic_fetch_add(&reported, 1);
 #ifdef FORMA_THREAD_DIAG
 	if (previous < 32) {
-		uintptr_t owner = atomic_load(&runtime_owner_thread);
+		uint64_t owner = atomic_load(&runtime_owner_thread);
 		fprintf(stderr, "FormaGUI: API '%s' rejected: caller thread %llu is not runtime owner %llu\n",
 			api_name,
 			(unsigned long long)forma_platform_current_thread_id(),
@@ -169,3 +169,5 @@ FormaObjectId forma_runtime_next_object_id(void) {
 	atomic_store(&runtime_next_object_id, 0);
 	return 0;
 }
+
+FormaObjectId forma_runtime_peek_object_id(void) { return atomic_load(&runtime_next_object_id); }

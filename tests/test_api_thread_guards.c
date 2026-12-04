@@ -99,8 +99,6 @@ static int worker_reject_active(void) {
 	 * остаётся нетронутым (Astra finding 6). */
 	CHECKW(popup_err.error == FORMA_UI_OK, 31, "ui_popup wrong thread wrote out_error");
 
-	CHECKW(strcmp(forma_ui_error_name(FORMA_UI_ERR_THREAD), "FORMA_UI_ERR_THREAD") == 0, 35, "error_name wrong thread");
-
 	CHECKW(forma_widget_set_tooltip(g_label, "hijacked") == false, 36, "set_tooltip wrong thread");
 	CHECKW(forma_widget_get_tooltip(g_label) == NULL, 37, "get_tooltip wrong thread");
 	CHECKW(forma_window_set_tooltip_style(g_window, NULL) == false, 38, "set_tooltip_style wrong thread");

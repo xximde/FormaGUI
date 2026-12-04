@@ -94,14 +94,37 @@ void forma_widget_events_clear(FormaWidget *widget) {
 	widget->subscription_capacity = 0;
 }
 
+/*
+ * MEM-03: точка уничтожения виджета. Отличается от forma_widget_events_clear
+ * (живой виджет, ре-баунд подписок) тем, что массив подписок освобождается
+ * безусловно: виджет умирает, и активный цикл widget-level доставки обязан
+ * это увидеть, а не читать освобождённую память. Эпоха ядра событий
+ * инвалидирует доставку (forma_event_emit проверяет живость цели индексом
+ * дерева), dirty_forget снимает виджет из уплотнения - иначе
+ * forma_event_core_sweep прочитал бы subscription_count освобождённой памяти.
+ */
+void forma_widget_events_release(FormaWidget *widget) {
+	if (!widget || !widget->window) return;
+	widget->window->event_core.widget_release_epoch++;
+	if (!widget->subscription_count && !widget->subscription_capacity) return;
+	forma_event_core_dirty_forget(widget->window, widget);
+	free(widget->subscriptions);
+	widget->subscriptions = NULL;
+	widget->subscription_count = 0;
+	widget->subscription_capacity = 0;
+}
+
 FORMA_API FormaSubscription forma_widget_on(FormaWidget *widget, FormaEventType type, FormaEventCallbackFn callback, void *userdata) {
 	FORMA_THREAD_REJECT(0);
 	if (!widget || !widget->window || widget->window->destroy_pending) return 0;
-	/* Widget-level типы: MOUSE_MOVE..DRAG_END. Window-level типы (KEY_*,
-	 * TEXT_INPUT, WINDOW_FOCUS, WINDOW_RESIZED, WINDOW_CLOSE_REQUESTED)
-	 * подписуются только forma_window_on. */
-	if (!callback || type < FORMA_EVENT_MOUSE_MOVE || type > FORMA_EVENT_DRAG_END) return 0;
-	if (forma_event_type_is_window_level(type)) return 0;
+	/* Единая матрица (EVT-30): widget-level типы MOUSE_MOVE..DRAG_END —
+	 * обычная адресная доставка. KEY_DOWN/KEY_UP/TEXT_INPUT — window-level,
+	 * но подписка на виджете допустима: событие приходит виджету с
+	 * keyboard-фокусом после window-подписок (если не handled). Остальные
+	 * window-level типы (WINDOW_*, DROP_*) подписываются только
+	 * forma_window_on. */
+	if (!callback || type < FORMA_EVENT_MOUSE_MOVE || type > FORMA_EVENT_WINDOW_RESTORED) return 0;
+	if (forma_event_type_is_window_level(type) && !forma_event_type_focused_widget_delivery(type)) return 0;
 	FormaSubscription id = 0;
 	if (!forma_widget_events_on(widget, type, callback, userdata, &id)) return 0;
 	return id;

@@ -8,6 +8,7 @@
 
 #include <forma/forma.h>
 #include "core/components/popup/forma_popup_internal.h"
+#include "core/diag/forma_diag_internal.h"
 #include "core/overlay/forma_overlay_internal.h"
 #include "core/window/forma_window_internal.h"
 #include "platform/platform.h"
@@ -433,6 +434,127 @@ static int scenario_deferred_oom(void) {
 	return 0;
 }
 
+/* WIN-18/MEM-07: переполнение очереди deferred-free при OOM роста —
+ * spill(8), затем overflow-цепочка: запись не теряется, деструктор
+ * исполняется ровно один раз на flush. Потеря возможна только при отказе
+ * узла цепочки и больше не тихая: одна journal-запись
+ * OVERLAY_DEFERRED_DROPPED на непрерывную полосу отказов и накопительный
+ * deferred_drop_count (value = счётчик на момент потери). */
+static int g_ovfl_fail_growth;
+static int g_ovfl_fail_node;
+static long g_ovfl_dtor_calls;
+static long g_ovfl_obj_live;
+
+static void *forma_test_ovfl_alloc(void *ptr, size_t size) {
+	if (ptr && g_ovfl_fail_growth) return NULL;
+	if (!ptr && size == sizeof(FormaOverlayDeferredOverflow) && g_ovfl_fail_node) return NULL;
+	return forma_test_realloc(ptr, size);
+}
+
+static void forma_test_ovfl_free_obj(void *obj) {
+	g_ovfl_dtor_calls++;
+	forma_test_free(obj);
+	g_ovfl_obj_live--;
+}
+
+static void forma_test_ovfl_noop(void *obj) {
+	(void)obj;
+	g_ovfl_dtor_calls++;
+}
+
+static size_t count_drop_records(void) {
+	FormaDiagRecord recs[512];
+	size_t n = forma_diag_journal_snapshot(recs, 512);
+	size_t hits = 0;
+	for (size_t i = 0; i < n; i++)
+		if (recs[i].reason == FORMA_DIAG_REASON_OVERLAY_DEFERRED_DROPPED) hits++;
+	return hits;
+}
+
+static unsigned long long last_drop_value(void) {
+	FormaDiagRecord recs[512];
+	size_t n = forma_diag_journal_snapshot(recs, 512);
+	for (size_t i = n; i > 0; i--)
+		if (recs[i - 1].reason == FORMA_DIAG_REASON_OVERLAY_DEFERRED_DROPPED)
+			return (unsigned long long)recs[i - 1].value;
+	return 0;
+}
+
+static int scenario_overflow_chain(void) {
+	FormaWindow *window = forma_test_window("popup overflow chain");
+	if (!window) return 1;
+	FormaOverlayManager *m = &window->overlays;
+	g_ovfl_fail_growth = 0;
+	g_ovfl_fail_node = 0;
+	g_ovfl_dtor_calls = 0;
+	g_ovfl_obj_live = 0;
+	int rc = 0;
+
+	/* Фаза A: рост очереди отказывает с полного кольца (ёмкость 4 на
+	 * первом defer), узлы цепочки живы — 4 очередь + 8 spill +
+	 * 3 overflow, все 15 доходят до деструктора. */
+	for (int i = 0; i < 4; i++) {
+		void *obj = forma_test_malloc(16);
+		if (!obj) { rc = 2; break; }
+		g_ovfl_obj_live++;
+		forma_overlay_defer_free(m, obj, forma_test_ovfl_free_obj);
+	}
+	if (rc) goto out;
+	forma_overlay_alloc_hook = forma_test_ovfl_alloc;
+	g_ovfl_fail_growth = 1;
+	for (int i = 0; i < 11; i++) {
+		void *obj = forma_test_malloc(16);
+		if (!obj) { rc = 3; break; }
+		g_ovfl_obj_live++;
+		forma_overlay_defer_free(m, obj, forma_test_ovfl_free_obj);
+	}
+	if (rc) goto out;
+	if (m->deferred_overflow_count != 3) { rc = 4; goto out; }
+	forma_window_render(window);
+	if (g_ovfl_dtor_calls != 15) { rc = 5; goto out; }
+	if (g_ovfl_obj_live != 0) { rc = 6; goto out; }
+	if (m->deferred_count || m->deferred_spill_count || m->deferred_overflow_count) { rc = 7; goto out; }
+	if (m->deferred_drop_count != 0) { rc = 8; goto out; }
+	if (count_drop_records() != 0) { rc = 9; goto out; }
+
+	/* Фаза B: узлы цепочки тоже отказывают — потери считаются, сигнал на
+	 * полосу; успех между полосами сбрасывает флаг полосы. Стек-маркеры с
+	 * noop-деструктором: потерянные by design объекты не лежат в куче. */
+	{
+		static int markers[24];
+		for (int i = 0; i < 4; i++)
+			forma_overlay_defer_free(m, &markers[i], forma_test_ovfl_noop);
+		g_ovfl_fail_growth = 1;
+		g_ovfl_fail_node = 1;
+		for (int i = 0; i < 10; i++)
+			forma_overlay_defer_free(m, &markers[4 + i], forma_test_ovfl_noop);
+		/* 8 в spill, 2 потери (узлы отказали). */
+		if (m->deferred_drop_count != 2) { rc = 10; goto out; }
+		if (count_drop_records() != 1) { rc = 11; goto out; }
+		if (last_drop_value() != 1) { rc = 12; goto out; }
+		g_ovfl_fail_node = 0;
+		forma_overlay_defer_free(m, &markers[14], forma_test_ovfl_noop); /* успех: reported=false */
+		if (m->deferred_overflow_count != 1) { rc = 13; goto out; }
+		g_ovfl_fail_node = 1;
+		for (int i = 0; i < 2; i++)
+			forma_overlay_defer_free(m, &markers[15 + i], forma_test_ovfl_noop);
+		if (m->deferred_drop_count != 4) { rc = 14; goto out; }
+		if (count_drop_records() != 2) { rc = 15; goto out; }
+		if (last_drop_value() != 3) { rc = 16; goto out; }
+		long dtor_before = g_ovfl_dtor_calls;
+		forma_window_render(window);
+		/* Flush добирает всё: 4 очередь + 8 spill + 1 узел. */
+		if (g_ovfl_dtor_calls != dtor_before + 13) { rc = 17; goto out; }
+		if (m->deferred_count || m->deferred_spill_count || m->deferred_overflow_count) { rc = 18; goto out; }
+	}
+out:
+	g_ovfl_fail_growth = 0;
+	g_ovfl_fail_node = 0;
+	forma_overlay_alloc_hook = NULL;
+	forma_window_destroy(window); /* destroy_all flush-ит остаточные очереди */
+	return rc;
+}
+
 /* anchor удалён: overlay закрывается автоматически (on_widget_destroy);
  * popup остаётся жив до destroy окна и освобождается cleanup-ом. */
 static int scenario_anchor_deleted(void) {
@@ -509,6 +631,11 @@ int main(void) {
 		forma_window_render(window);
 		forma_window_destroy(window);
 	}
+	/* Журнал diag прогревается вне измерений: сценарий overflow_chain
+	 * читает journal-записи, а аллокация кольца не должна попасть в
+	 * дельту счётчика тестируемого сценария. */
+	forma_diag_runtime_init();
+	forma_diag_set_level(FORMA_DIAG_FULL);
 
 	int failures = 0;
 	failures += forma_test_scenario(scenario_plain, "scenario_plain");
@@ -519,6 +646,7 @@ int main(void) {
 	failures += forma_test_scenario(scenario_destroy_from_dispatch, "scenario_destroy_from_dispatch");
 	failures += forma_test_scenario(scenario_destroy_from_overlay_render, "scenario_destroy_from_overlay_render");
 	failures += forma_test_scenario(scenario_deferred_oom, "scenario_deferred_oom");
+	failures += forma_test_scenario(scenario_overflow_chain, "scenario_overflow_chain");
 	failures += forma_test_scenario(scenario_anchor_deleted, "scenario_anchor_deleted");
 	failures += forma_test_scenario(scenario_closed_at_destroy, "scenario_closed_at_destroy");
 	failures += forma_test_scenario(scenario_recreate_cycles, "scenario_recreate_cycles");

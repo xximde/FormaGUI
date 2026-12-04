@@ -27,14 +27,24 @@ static inline bool forma_spacing_nonnegative_valid(FormaSpacing spacing) {
 	return !forma_spacing_is_set(spacing) || (forma_float_nonnegative_valid(spacing.x) && forma_float_nonnegative_valid(spacing.y));
 }
 
+/* LAY-39: домен-кап PERCENT-размера. Отношение выше 1000.0 (100000% от
+ * контейнера) — заведомая ошибка ввода: при любом разумном available слот
+ * выходит из числового домена Nuklear (±1e8 px) и одним значением
+ * отравляются все дети списка. Значение ОТКЛОНЯЕТСЯ сеттером, а не
+ * молча клампится (Q8: сигнал вместо тихой потери). FIXED без верхнего
+ * капа: пользователь оперирует пикселями, их домен проверяется на
+ * этапе resolution (unsafe-slot guard). */
+#define FORMA_SIZE_PERCENT_DOMAIN_MAX 1000.0f
+
 /* FORMA_SIZE_FIXED и FORMA_SIZE_PERCENT требуют конечный неотрицательный
  * размер; неизвестный enum отклоняется. */
 static inline bool forma_size_mode_valid(FormaSize size) {
 	switch (size.mode) {
 		case FORMA_SIZE_AUTO:
 		case FORMA_SIZE_FILL: return true;
-		case FORMA_SIZE_FIXED:
-		case FORMA_SIZE_PERCENT: return forma_float_nonnegative_valid(size.value);
+		case FORMA_SIZE_FIXED: return forma_float_nonnegative_valid(size.value);
+		case FORMA_SIZE_PERCENT: return forma_float_nonnegative_valid(size.value) &&
+			size.value <= FORMA_SIZE_PERCENT_DOMAIN_MAX;
 		default: return false;
 	}
 }

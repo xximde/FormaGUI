@@ -14,6 +14,13 @@ typedef struct FormaWidget FormaWidget;
 typedef void (*FormaCheckboxChangeFn)(FormaWidget *widget, bool checked, void *userdata);
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_checkbox_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaBool checked;
 
 	FormaSize width;
@@ -54,7 +61,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_checkbox_config(...) (&static_cast<const FormaCheckboxConfig&>(FormaCheckboxConfig{__VA_ARGS__}))
 #else
-#define forma_checkbox_config(...) (&(FormaCheckboxConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaCheckboxConfig.forma_reserved): пустой
+ * вызов forma_checkbox_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_checkbox_config(...) (&(FormaCheckboxConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 FORMA_API FormaWidget *forma_checkbox_create(FormaWindow *window, const FormaCheckboxConfig *config);

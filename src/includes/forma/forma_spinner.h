@@ -65,6 +65,13 @@ static inline FormaSpinnerSelection forma_spinner_no_selection(void) {
 }
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_spinner_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaSpinnerValues values;
 	FormaSpinnerSelection selected;
 	const char *placeholder;
@@ -141,7 +148,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_spinner_config(...) (&static_cast<const FormaSpinnerConfig&>(FormaSpinnerConfig{__VA_ARGS__}))
 #else
-#define forma_spinner_config(...) (&(FormaSpinnerConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaSpinnerConfig.forma_reserved): пустой
+ * вызов forma_spinner_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_spinner_config(...) (&(FormaSpinnerConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 FORMA_API FormaWidget *forma_spinner_create(FormaWindow *window, const FormaSpinnerConfig *config);

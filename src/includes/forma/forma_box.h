@@ -50,6 +50,13 @@ static inline bool forma_box_justify_is_set(FormaBoxJustifyValue justify) { retu
 static inline FormaBoxJustifyValue forma_box_justify(FormaBoxJustify value) { FormaBoxJustifyValue result = {.value = value, .set = true}; return result; }
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_box_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaBoxDirectionValue direction;
 
 	FormaSize width;
@@ -99,7 +106,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_box_config(...) (&static_cast<const FormaBoxConfig&>(FormaBoxConfig{__VA_ARGS__}))
 #else
-#define forma_box_config(...) (&(FormaBoxConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaBoxConfig.forma_reserved): пустой
+ * вызов forma_box_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_box_config(...) (&(FormaBoxConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 FORMA_API FormaWidget *forma_box_create(FormaWindow *window, const FormaBoxConfig *config);

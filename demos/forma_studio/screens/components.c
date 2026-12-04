@@ -506,8 +506,9 @@ FormaWidget *fs_components_build(FormaWidget *host)
 
 	/* ---- изображение ---- */
 	s.img_card = section(s.root, "IMAGE - fit modes");
+	char hero_path[1024];
 	s.image = forma_image_create(g_app.win, forma_image_config(
-		.source = forma_image_load(g_app.win, "forma_studio/assets/hero_nebula.png"),
+		.source = forma_image_load(g_app.win, fs_asset_path("forma_studio/assets/hero_nebula.png", hero_path, sizeof hero_path)),
 		.width = forma_size_fill(), .height = forma_size_fixed(120.0f),
 		.fit = FORMA_IMAGE_FIT_COVER));
 	if (s.image) forma_widget_add(s.img_card, s.image);

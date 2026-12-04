@@ -54,4 +54,31 @@ endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/FormaGUITargets.cmake")
 
+# BUILD-15 (аудит 2026-12-03): SDK — одно-конфигурационный (см. корневой
+# guard генератора). Потребитель с CONFIG=Debug/RelWithDebInfo против
+# Release-SDK получил бы пустые $<CONFIG:> генераторы интерфейса без
+# объяснения причины. Пустая карта конфигураций приводит все конфигурации
+# потребителя к единственной собранной; предупреждение делает подмену
+# явной. Пустая строка — канонический способ «не маппить, брать базовый
+# IMPORTED_LOCATION» (CMake docs, MAP_IMPORTED_CONFIG_<CONFIG>).
+set(_forma_cfg_mapped "")
+foreach(_forma_cfg Debug Release RelWithDebInfo MinSizeRel)
+    foreach(_forma_targ FormaGUI::Shared FormaGUI::Static)
+        if(TARGET ${_forma_targ})
+            get_target_property(_forma_mapped ${_forma_targ} MAP_IMPORTED_CONFIG_${_forma_cfg})
+            if(NOT _forma_mapped)
+                set_target_properties(${_forma_targ} PROPERTIES
+                    MAP_IMPORTED_CONFIG_${_forma_cfg} "")
+                list(APPEND _forma_cfg_mapped "${_forma_targ}:${_forma_cfg}")
+            endif()
+        endif()
+    endforeach()
+endforeach()
+if(_forma_cfg_mapped AND NOT CMAKE_BUILD_TYPE STREQUAL "@FORMA_CONFIG_BUILD_TYPE@")
+    message(STATUS
+        "FormaGUI: SDK was built with CMAKE_BUILD_TYPE=@FORMA_CONFIG_BUILD_TYPE@; "
+        "consumer configuration is '${CMAKE_BUILD_TYPE}'. Imported targets map to "
+        "the single built configuration: ${_forma_cfg_mapped}")
+endif()
+
 check_required_components(FormaGUI)

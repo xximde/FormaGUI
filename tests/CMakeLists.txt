@@ -141,6 +141,7 @@ forma_link_sanitizers(forma_test_instrumented_oom)
 
 set(FORMA_TESTS_WHITEBOX
     test_api_thread_guards
+    test_api_style_coverage
     test_background_state
     bench_gaussian
     test_box_cross_positions
@@ -179,11 +180,13 @@ set(FORMA_TESTS_WHITEBOX
     test_font_kerning
     test_font_ranges
     test_font_resize
+    test_font_tooltip_lifetime
     test_gaussian_radius
     test_hit_region_oom
     test_hit_testing
     test_idmap
     test_image
+    test_image_group_gate
     test_input_consistency
     test_input_caret
     test_input_identity
@@ -195,6 +198,7 @@ set(FORMA_TESTS_WHITEBOX
     test_label_wrap
     test_layout_geometry
     test_layout_completion
+    test_clipboard_reentry
     test_multiline_scrollbar
     test_namemap
     test_numeric_bounds
@@ -208,6 +212,9 @@ set(FORMA_TESTS_WHITEBOX
     test_popup_registry_fail
     test_post_structural
     test_raw_events
+    test_r2_silent_refusals
+    test_r3_events
+    test_r4_layout
     test_recycler
     test_recycler_box_props
     test_recycler_destruction_protocol
@@ -244,14 +251,25 @@ set(FORMA_TESTS_WHITEBOX
     test_ui_floatwin
     test_ui_meta
     test_widget_bounds
+    test_widget_dispatch_release
     test_widget_names
     test_widget_names_oom
     test_widgets_text
     test_window_desktop
+    test_window_group_reentrancy
+    test_platform_group_unregister
+    test_platform_gfx01_fence_wait
+    test_platform_gfx03_degraded
+    test_platform_gfx04_frame_base
+    test_platform_gfx10_rebuild_latch
+    test_platform_gfx14_atlas_growth
+    test_platform_gfx26_detach
+    test_platform_evt_mouse_routing
     test_window_events
+    test_window_phase2
     test_window_post
-    test_window_wait
-    test_zero_size
+    test_window_post_dtor
+    test_window_wait    test_zero_size
 )
 
 foreach(t IN LISTS FORMA_TESTS_WHITEBOX)
@@ -560,6 +578,7 @@ foreach(t test_font_atlas_overflow test_style_stack_stress test_nuklear_short_do
     test_nuklear_float_geometry
     test_nuklear_a01_userdata_relocation test_nuklear_a02_build_before_begin
     test_nuklear_a03_utf_boundary test_nuklear_a08_input_spill
+    test_nuklear_lay15_gate
     test_nuklear_a09_keyed_edit_gc test_nuklear_a10_rect_radius
     test_nuklear_a12_no_input_movable
     test_nuklear_a13_text_clamp test_nuklear_b01_clamp_linear test_nuklear_b03_vertex_fast
@@ -616,6 +635,9 @@ add_test(NAME test_nuklear_a03_utf_boundary
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_test(NAME test_nuklear_a08_input_spill
     COMMAND test_nuklear_a08_input_spill
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+add_test(NAME test_nuklear_lay15_gate
+    COMMAND test_nuklear_lay15_gate
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 add_test(NAME test_nuklear_a09_keyed_edit_gc
     COMMAND test_nuklear_a09_keyed_edit_gc
@@ -708,11 +730,22 @@ set_tests_properties(test_nuklear_sdl3_key_owners PROPERTIES TIMEOUT 300)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
-    # Харнесссы обоих раннеров используют guard pages + VEH + owner registry
-    # и MinGW-специфичные флагы линкера — это Windows-only механика (этап E4).
-    # На других платформах тесты не регистрируются вовсе: неподдерживаемый
-    # тест не объявляется ни пройденным, ни пропущенным; сами раннеры при
-    # ручном запуске вне Windows завершаются с ненулевым кодом.
+    # TEST-02: инвентаризация thread-guard'ов публичной API (статический scan,
+    # platform-independent). Регресс: снятие FORMA_THREAD_REJECT или
+    # расхождение whitelist без пересборки библиотеки.
+    add_test(NAME thread_guard_sync
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_thread_guards.py" "${PROJECT_SOURCE_DIR}"
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    set_tests_properties(thread_guard_sync PROPERTIES TIMEOUT 120)
+    # Харнесс oom_hardening использует guard pages + VEH + MinGW-специфичные
+    # флагы линкера — это Windows-only механика (этап E4), на других
+    # платформах раннер завершается с ненулевым кодом сам: тест не
+    # регистрируется, чтобы непройденный неподдерживаемый харнесс не
+    # объявлялся пройденным или пропущенным.
+    # nuklear_audit (TEST-07, аудит 2026-12-03): раннер поддерживает POSIX
+    # детекцию faults через signals (run_nuklear_tests.py, posix-ветка),
+    # поэтому регистрируется и на Linux — в CI он должен исполняться, а не
+    # молча исчезать из набора.
     if(WIN32)
         add_test(NAME nuklear_audit
             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_nuklear_tests.py"
@@ -722,11 +755,58 @@ if(Python3_FOUND)
             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_oom_tests.py"
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
         set_tests_properties(oom_hardening PROPERTIES TIMEOUT 3600)
-    else()
-        message(STATUS "Non-Windows platform: nuklear_audit and oom_hardening are not registered (VEH/guard-page harnesses are Windows-only)")
+    elseif(UNIX)
+        add_test(NAME nuklear_audit
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_nuklear_tests.py"
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+        set_tests_properties(nuklear_audit PROPERTIES TIMEOUT 1800)
+        message(STATUS "Non-Windows platform: oom_hardening is not registered (VEH/guard-page harnesses are Windows-only)")
     endif()
 else()
     message(STATUS "Python3 not found: nuklear_audit and oom_hardening CTest entries are skipped")
+endif()
+
+# --- AUD-03/TEST-01: гейт свежести сборки -----------------------------------
+# Прогон ctest против непересобранного дерева даёт ложные результаты
+# (грабля 2026-12-02: ложный PASS скрыл P12-регрессию на 4 дня). Самый
+# свежий исходник src/ или tests/ не должен быть новее библиотечного
+# артефакта; иначе — FAIL с подсказкой пересобрать.
+if(TARGET FormaGUIStatic)
+    set(FORMA_FRESHNESS_ARTIFACT $<TARGET_FILE:FormaGUIStatic>)
+elseif(TARGET FormaGUI)
+    set(FORMA_FRESHNESS_ARTIFACT $<TARGET_FILE:FormaGUI>)
+endif()
+if(FORMA_FRESHNESS_ARTIFACT)
+    add_test(NAME build_freshness
+        COMMAND ${CMAKE_COMMAND}
+            -DROOT=${PROJECT_SOURCE_DIR}
+            -DARTIFACT=${FORMA_FRESHNESS_ARTIFACT}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_build_freshness.cmake)
+endif()
+
+# --- BUILD-04/BUILD-03: контракт экспорта публичной библиотеки ---------------
+# 1) surface .dll/.so совпадает с закоммиченным baseline (tests/exports/);
+# 2) внутренние префиксы (nk_/glad_/SDL_/stb_/forma_platform_/forma_test_)
+#    в экспорте отсутствуют; 3) множество экспортов SHARED ⊆ STATIC.
+# Linux-baseline (formagui.exports.linux.txt) ещё не засеян — скрипт в этом
+# режиме печатает SKIP и возвращает 0; после seeding из CI-прогона проверка
+# включится без правки CMakeLists.
+if(TARGET FormaGUI AND CMAKE_OBJDUMP)
+    if(WIN32)
+        set(FORMA_EXPORTS_MODE PE)
+        set(FORMA_EXPORTS_BASELINE ${CMAKE_CURRENT_SOURCE_DIR}/exports/formagui.exports.windows.txt)
+    else()
+        set(FORMA_EXPORTS_MODE ELF)
+        set(FORMA_EXPORTS_BASELINE ${CMAKE_CURRENT_SOURCE_DIR}/exports/formagui.exports.linux.txt)
+    endif()
+    add_test(NAME forma_exports_parity
+        COMMAND ${CMAKE_COMMAND}
+            -DMODE=${FORMA_EXPORTS_MODE}
+            -DSYMDUMP=${CMAKE_OBJDUMP}
+            -DFILE=$<TARGET_FILE:FormaGUI>
+            -DBASELINE=${FORMA_EXPORTS_BASELINE}
+            $<$<TARGET_EXISTS:FormaGUIStatic>:-DSTATIC=$<TARGET_FILE:FormaGUIStatic>>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_exports.cmake)
 endif()
 
 # --- Интеграционный smoke-тест STATIC-варианта -----------------------------
@@ -826,6 +906,21 @@ if(FORMA_BUILD_SHARED AND FORMA_SDK_DEPS_TOOL)
             "-DALLOWED=${FORMA_SDK_DEPS_LIST};${FORMA_SDK_DEPS_SELF}"
             -P ${CMAKE_SOURCE_DIR}/cmake/forma_check_runtime_deps.cmake)
     set_tests_properties(forma_sdk_deps_consumer_shared PROPERTIES TIMEOUT 120)
+elseif(FORMA_BUILD_SHARED)
+    # BUILD-10 (аудит 2026-12-03): отсутствие objdump/readelf раньше молча
+    # снимало регистрацию — «зелёный CI» без проверки deps. Теперь тест
+    # виден как SKIPPED, а в CI (FORMA_REQUIRE_SDK_DEPS_CHECK=ON) отсутствие
+    # инструмента — ошибка конфигурации.
+    if(FORMA_REQUIRE_SDK_DEPS_CHECK)
+        message(FATAL_ERROR
+            "FORMA_REQUIRE_SDK_DEPS_CHECK=ON but no objdump/readelf found - "
+            "install binutils (CI dependency list) instead of letting the deps check vanish.")
+    endif()
+    add_test(NAME forma_sdk_deps_dll
+        COMMAND ${CMAKE_COMMAND} -E echo
+            "SKIP: forma_sdk_deps_dll needs objdump/readelf (not found in this toolchain)")
+    set_tests_properties(forma_sdk_deps_dll PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIP: forma_sdk_deps_dll")
 endif()
 
 # Потребители SDK и исходников собираются тем же C/C++ тулчейном, что и
@@ -1046,27 +1141,44 @@ if(TARGET forma_vqlab AND Python3_FOUND)
     set_tests_properties(vqlab_selftest PROPERTIES
         TIMEOUT 300 SKIP_RETURN_CODE 2)
 
+    # TEST-05 (аудит 2026-12-03): без --scenes — весь STATIC_SCENES (17):
+    # raw_thin_lines, raw_fractional_grid, raw_nested_clip, widgets_hover
+    # раньше не входили ни в один кейс. props — аналитический (текстовый)
+    # оракул, переносимый между GPU; регистрируется обязательным кейсом.
     add_test(NAME vqlab_static_regression
         COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run static
-            --exe ${FORMA_VQLAB_EXE}
-            --scenes raw_rects,raw_rounded,raw_circles,raw_curves,raw_text,widgets_grid,widgets_disabled,text_sweep,text_fractional,effects_backdrop,effects_nested,scroll,images)
+            --exe ${FORMA_VQLAB_EXE})
     set_tests_properties(vqlab_static_regression PROPERTIES
         TIMEOUT 1200 SKIP_RETURN_CODE 2)
 
-    add_test(NAME vqlab_metrics_regression
-        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} init metrics
+    add_test(NAME vqlab_props_regression
+        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run props
             --exe ${FORMA_VQLAB_EXE})
-    set_tests_properties(vqlab_metrics_regression PROPERTIES TIMEOUT 600)
+    set_tests_properties(vqlab_props_regression PROPERTIES
+        TIMEOUT 600 SKIP_RETURN_CODE 2)
+
+    # init-кейсы (тавтология «сравни текущий прогон с самим собой») —
+    # только в одноразовом CI-джобе vqlab_rebaseline. Обычный прогон — run:
+    # сравнение с закоммиченным сетом env-tag=ci-llvmpipe; при отсутствии
+    # эталонов видимый SKIP (return 2), а с FORMA_VQLAB_REQUIRE_GOLDENS=1
+    # (релизный шлюз) — падение «pixel layer unverified».
+    add_test(NAME vqlab_metrics_regression
+        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run metrics
+            --exe ${FORMA_VQLAB_EXE})
+    set_tests_properties(vqlab_metrics_regression PROPERTIES
+        TIMEOUT 600 SKIP_RETURN_CODE 2)
 
     add_test(NAME vqlab_geometry_regression
-        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} init geometry
+        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run geometry
             --exe ${FORMA_VQLAB_EXE})
-    set_tests_properties(vqlab_geometry_regression PROPERTIES TIMEOUT 600)
+    set_tests_properties(vqlab_geometry_regression PROPERTIES
+        TIMEOUT 600 SKIP_RETURN_CODE 2)
 
     add_test(NAME vqlab_temporal_regression
-        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} init temporal
+        COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run temporal
             --exe ${FORMA_VQLAB_EXE})
-    set_tests_properties(vqlab_temporal_regression PROPERTIES TIMEOUT 2400)
+    set_tests_properties(vqlab_temporal_regression PROPERTIES
+        TIMEOUT 2400 SKIP_RETURN_CODE 2)
 endif()
 
 # --- Standalone Nuklear tests (P0 §4) ---------------------------------------

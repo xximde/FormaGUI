@@ -43,6 +43,21 @@ function(forma_demo_link_target out demo option_value)
     endif()
 endfunction()
 
+# PLAT-28: общие ассеты (fonts/ и demos/assets/) копирует единственный
+# владелец — цель forma_demo_assets в общий bin/. Ранее каждую копию
+# выполнял POST_BUILD своей демки: параллельные copy_directory в один
+# каталог гонялись на чистой сборке (ninja выполняет link+copy одной
+# командой; пересечение шагов давало спорадическое "Error copying
+# directory ... No such file or directory") и требовали искусственной
+# цепочки сериализации. Демки запускаются из любого каталога: пути к
+# ассетам резолвятся относительно исполняемого файла (forma_app_dir).
+add_custom_target(forma_demo_assets ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${PROJECT_SOURCE_DIR}/fonts" "${CMAKE_BINARY_DIR}/bin/fonts"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${PROJECT_SOURCE_DIR}/demos/assets" "${CMAKE_BINARY_DIR}/bin/demos/assets"
+    VERBATIM)
+
 add_subdirectory(basic)
 add_subdirectory(drag_studio)
 add_subdirectory(showcase)
@@ -51,14 +66,8 @@ add_subdirectory(declarative)
 add_subdirectory(forma_studio)
 add_subdirectory(floatwin)
 
-# Четыре демки копируют один и тот же fonts/ (и demos/assets/) в общий bin/
-# POST_BUILD-шагом. Параллельные copy_directory в один каталог гоняются на
-# чистой сборке (ninja выполняет link+copy одной командой; пересечение шагов
-# давало спорадическое "Error copying directory ... No such file or
-# directory"). Цепочка сериализует линковки демок: копия предыдущей
-# завершается до старта следующей. Порядок значения не имеет, важна
-# строгая последовательность.
-add_dependencies(forma_demo_declarative forma_demo_showcase)
-add_dependencies(forma_demo_drag_studio forma_demo_declarative)
-add_dependencies(forma_demo_studio forma_demo_drag_studio)
-add_dependencies(forma_demo_floatwin forma_demo_studio)
+foreach(forma_demo IN ITEMS
+        forma_demo_declarative forma_demo_drag_studio forma_demo_floatwin
+        forma_demo_studio forma_demo_showcase)
+    add_dependencies(${forma_demo} forma_demo_assets)
+endforeach()

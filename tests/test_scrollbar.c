@@ -1171,10 +1171,11 @@ static int test_padding_track_alignment(void) {
 	}
 	if (!state->thumb_v.visible ||
 		!forma_test_near(state->viewport.y, SCROLLER_H - 2.0f * PAD, EPS) ||
-		!forma_test_near(state->scroll_max.y, 1000.0f - (SCROLLER_H - 2.0f * PAD), EPS) ||
+		/* LAY-12: extent включает trailing padding → content = 1000 + PAD. */
+		!forma_test_near(state->scroll_max.y, 1000.0f + PAD - (SCROLLER_H - 2.0f * PAD), EPS) ||
 		!forma_test_near(state->thumb_v.size,
 			(SCROLLER_H - 2.0f * PAD) *
-			((SCROLLER_H - 2.0f * PAD) / 1000.0f), EPS)) {
+			((SCROLLER_H - 2.0f * PAD) / (1000.0f + PAD)), EPS)) {
 		forma_window_destroy(window);
 		return 195;
 	}
@@ -1240,14 +1241,15 @@ static int test_padding_track_alignment(void) {
 	forma_window_render(window);
 	forma_window_render(window);
 
-	/* content (700, 1050): viewport (560, 310), max (140, 740).
+	/* content (700+15, 1050+15): LAY-12 добавляет trailing padding в extent.
+	 * viewport (560, 310), max (155, 765).
 	 * track_v не заходит в strip горизонтальной полосы; угол (правый
 	 * нижний tx x ty) не принадлежит ни одному track. */
 	if (!state->bar_v || !state->bar_h ||
 		!forma_test_near(state->viewport.x, WINDOW_SIZE - 2.0f * PAD - BAR_TX, EPS) ||
 		!forma_test_near(state->viewport.y, SCROLLER_H - 2.0f * PAD - BAR_TY, EPS) ||
-		!forma_test_near(state->scroll_max.x, 700.0f - (WINDOW_SIZE - 2.0f * PAD - BAR_TX), EPS) ||
-		!forma_test_near(state->scroll_max.y, 1050.0f - (SCROLLER_H - 2.0f * PAD - BAR_TY), EPS) ||
+		!forma_test_near(state->scroll_max.x, 700.0f + PAD - (WINDOW_SIZE - 2.0f * PAD - BAR_TX), EPS) ||
+		!forma_test_near(state->scroll_max.y, 1050.0f + PAD - (SCROLLER_H - 2.0f * PAD - BAR_TY), EPS) ||
 		!forma_test_near(state->track_v.x, WINDOW_SIZE - PAD - BAR_TX, EPS) ||
 		!forma_test_near(state->track_v.y, PAD, EPS) ||
 		!forma_test_near(state->track_v.h, SCROLLER_H - 2.0f * PAD - BAR_TY, EPS) ||
@@ -1261,20 +1263,21 @@ static int test_padding_track_alignment(void) {
 	if (!state->thumb_v.visible || !state->thumb_h.visible ||
 		!forma_test_near(state->thumb_v.size,
 			(SCROLLER_H - 2.0f * PAD - BAR_TY) *
-			((SCROLLER_H - 2.0f * PAD - BAR_TY) / 1050.0f), EPS) ||
+			((SCROLLER_H - 2.0f * PAD - BAR_TY) / (1050.0f + PAD)), EPS) ||
 		!forma_test_near(state->thumb_h.size,
 			(WINDOW_SIZE - 2.0f * PAD - BAR_TX) *
-			((WINDOW_SIZE - 2.0f * PAD - BAR_TX) / 700.0f), EPS)) {
+			((WINDOW_SIZE - 2.0f * PAD - BAR_TX) / (700.0f + PAD)), EPS)) {
 		forma_window_destroy(window);
 		return 203;
 	}
 
-	/* Страница по горизонтальному track вправо: +viewport.x, clamp 140. */
+	/* Страница по горизонтальному track вправо: +viewport.x, clamp 155
+	 * (LAY-12: content.x = 700 + trailing pad). */
 	forma_test_push_motion(550, 345);
 	forma_window_render(window);
 	forma_test_push_button_down(550, 345);
 	forma_window_render(window);
-	if (!forma_test_near(state->offset.x, 700.0f - (WINDOW_SIZE - 2.0f * PAD - BAR_TX), EPS) ||
+	if (!forma_test_near(state->offset.x, 700.0f + PAD - (WINDOW_SIZE - 2.0f * PAD - BAR_TX), EPS) ||
 		state->scrollbar_dragging || window->scrollbar_drag_scope != 0) {
 		forma_window_destroy(window);
 		return 204;
@@ -1288,7 +1291,7 @@ static int test_padding_track_alignment(void) {
 	forma_test_push_button_down(580, 345);
 	forma_window_render(window);
 	if (state->scrollbar_dragging || window->scrollbar_drag_scope != 0 ||
-		!forma_test_near(state->offset.x, 700.0f - (WINDOW_SIZE - 2.0f * PAD - BAR_TX), EPS) ||
+		!forma_test_near(state->offset.x, 700.0f + PAD - (WINDOW_SIZE - 2.0f * PAD - BAR_TX), EPS) ||
 		!forma_test_near(state->offset.y, 0.0f, EPS)) {
 		forma_window_destroy(window);
 		return 205;
@@ -1314,7 +1317,7 @@ static int test_padding_track_alignment(void) {
 	}
 	forma_test_push_motion(580, 341);
 	forma_window_render(window);
-	if (!forma_test_near(state->offset.y, 1050.0f - (SCROLLER_H - 2.0f * PAD - BAR_TY), EPS)) {
+	if (!forma_test_near(state->offset.y, 1050.0f + PAD - (SCROLLER_H - 2.0f * PAD - BAR_TY), EPS)) {
 		forma_window_destroy(window);
 		return 208;
 	}
@@ -1382,7 +1385,8 @@ static int test_track_first_child_alignment(void) {
 
 	/* Демо-структура src/main.c: конкретные координаты до/после фикса.
 	 * track_v = (550, 40, 10, 310), первая строка (40, 40, 510, 50),
-	 * viewport.y = 310, scroll_max.y = 280, thumb = 310*310/590. */
+	 * viewport.y = 310, scroll_max.y = 280 + 20 (LAY-12: content 590 +
+	 * trailing pad 20 = 610), thumb = 310*310/610. */
 	if (!scene_build_ex(&scene, 10, 20.0f, 20.0f, 10.0f)) { scene_destroy(&scene); return 224; }
 	forma_window_render(scene.window);
 	forma_window_render(scene.window);
@@ -1392,8 +1396,8 @@ static int test_track_first_child_alignment(void) {
 		!forma_test_near(state->track_v.y, 40.0f, EPS) ||
 		!forma_test_near(state->track_v.h, SCROLLER_H - 40.0f, EPS) ||
 		!forma_test_near(state->viewport.y, SCROLLER_H - 40.0f, EPS) ||
-		!forma_test_near(state->scroll_max.y, 280.0f, EPS) ||
-		!forma_test_near(state->thumb_v.size, (SCROLLER_H - 40.0f) * ((SCROLLER_H - 40.0f) / 590.0f), EPS) ||
+		!forma_test_near(state->scroll_max.y, 300.0f, EPS) ||
+		!forma_test_near(state->thumb_v.size, (SCROLLER_H - 40.0f) * ((SCROLLER_H - 40.0f) / 610.0f), EPS) ||
 		!forma_test_near(state->thumb_v.offset, 0.0f, EPS)) {
 		scene_destroy(&scene);
 		return 225;
@@ -1404,6 +1408,134 @@ static int test_track_first_child_alignment(void) {
 		return 226;
 	}
 	scene_destroy(&scene);
+	return 0;
+}
+
+/* ---------- 22. LAY-35: полоса сдвинулась между кадрами — клик по
+ * last-presented strip не теряется, полоса отвечает ---------- */
+
+/*
+ * Подтверждение находки (до фикса кадр DOWN давал мёртвый кадр:
+ * press_intercept заявлял клик по track прошлого кадра и подавлял виджеты
+ * окна, а overlay-фаза проверяла захват по геометрии ТЕКУЩЕГО кадра —
+ * точка уже вне полосы, ни полоса, ни виджет под ней не реагируют).
+ *
+ * Сцена: scroller H=350 (20 строк, bar_v, track_v y∈[0,350)), ниже —
+ * checkbox-строка. Уменьшение высоты до 320 уводит нижние 30 px полосы;
+ * DOWN в (595,340): точка внутри прежней (представленной) полосы, внутри
+ * нового rect checkbox'а, вне новой полосы. Ожидание: полоса потребляет
+ * клик постраничной прокруткой (viewport=320), checkbox не нажат, sticky
+ * захвата нет. Рост обратно до 350: DOWN в той же точке — полоса текущего
+ * кадра на месте (заявка прошлого кадра её не накрывала, fresh-клик
+ * overlay-фазы), прокрутка ещё на страницу с клампом к scroll_max=650.
+ */
+static int test_moved_strip_press(void) {
+	FormaWindow *window = forma_test_window("FormaGUI scrollbar moved strip");
+	if (!window) return 230;
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
+	));
+	FormaWidget *scroller = forma_box_create(window, forma_box_config(
+		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+		.scrollable = forma_bool(true)
+	));
+	FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(
+		.width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+	));
+	FormaWidget *rows[20] = {0};
+	if (!root || !scroller || !checkbox || !forma_window_set_root(window, root) ||
+		!forma_widget_add(root, scroller) || !forma_widget_add(root, checkbox)) {
+		forma_window_destroy(window);
+		return 231;
+	}
+	for (int i = 0; i < 20; i++) {
+		rows[i] = forma_button_create(window, forma_button_config(
+			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+		));
+		if (!rows[i] || !forma_widget_add(scroller, rows[i])) {
+			forma_window_destroy(window);
+			return 231;
+		}
+	}
+
+	FormaScrollState *state = forma_box_scroll(scroller);
+	forma_window_render(window);
+	forma_window_render(window);
+	if (!state->bar_v || !forma_test_near(state->track_v.y + state->track_v.h, SCROLLER_H, EPS)) {
+		forma_window_destroy(window);
+		return 232;
+	}
+
+	/* Hover по полосе прошлого кадра, затем полоса уезжает вверх на 30 px. */
+	forma_test_push_motion(595, 100);
+	forma_window_render(window);
+	if (window->scrollbar_hover_scope == 0) {
+		forma_window_destroy(window);
+		return 233;
+	}
+	if (!forma_box_set(scroller, forma_box_config(.height = forma_size_fixed(320.0f)))) {
+		forma_window_destroy(window);
+		return 234;
+	}
+
+	/* DOWN в (595,340): прежняя полоса / новый rect checkbox'а / вне новой. */
+	forma_test_push_button_down(595, 340);
+	forma_window_render(window);
+	/* Полоса потребляет клик: страница вниз по viewport текущего кадра. */
+	if (!forma_test_near(state->offset.y, 320.0f, EPS)) {
+		forma_window_destroy(window);
+		return 235;
+	}
+	FormaCheckboxConfig cfg;
+	if (!forma_checkbox_get(checkbox, &cfg) || cfg.checked.value) {
+		forma_window_destroy(window);
+		return 236;
+	}
+	forma_test_push_button_up(595, 340);
+	forma_window_render(window);
+	if (state->scrollbar_dragging || window->scrollbar_drag_scope != 0) {
+		forma_window_destroy(window);
+		return 237;
+	}
+	if (!forma_checkbox_get(checkbox, &cfg) || cfg.checked.value) {
+		forma_window_destroy(window);
+		return 238;
+	}
+
+	/* Контроль интерактивности checkbox вне столбца полосы. */
+	forma_test_push_motion(400, 330);
+	forma_window_render(window);
+	forma_test_push_button_down(400, 330);
+	forma_window_render(window);
+	forma_test_push_button_up(400, 330);
+	forma_window_render(window);
+	if (!forma_checkbox_get(checkbox, &cfg) || !cfg.checked.value) {
+		forma_window_destroy(window);
+		return 239;
+	}
+
+	/* Рост до 350: полоса текущего кадра накрывает (595,340), прежняя — нет;
+	 * fresh-клик overlay-фазы прокручивает ещё на страницу с клампом
+	 * (320 + 350 -> 650 = scroll_max). */
+	if (!forma_box_set(scroller, forma_box_config(.height = forma_size_fixed(SCROLLER_H)))) {
+		forma_window_destroy(window);
+		return 240;
+	}
+	forma_test_push_motion(595, 100);
+	forma_window_render(window);
+	forma_test_push_button_down(595, 340);
+	forma_window_render(window);
+	if (!forma_test_near(state->offset.y, 650.0f, EPS)) {
+		forma_window_destroy(window);
+		return 241;
+	}
+	forma_test_push_button_up(595, 340);
+	forma_window_render(window);
+	forma_window_destroy(window);
 	return 0;
 }
 
@@ -1430,6 +1562,7 @@ int main(void) {
 	if ((result = test_wheel_keyboard_same_state()) != 0) { fprintf(stderr, "test_wheel_keyboard_same_state failed: %d\n", result); return result; }
 	if ((result = test_padding_track_alignment()) != 0) { fprintf(stderr, "test_padding_track_alignment failed: %d\n", result); return result; }
 	if ((result = test_track_first_child_alignment()) != 0) { fprintf(stderr, "test_track_first_child_alignment failed: %d\n", result); return result; }
+	if ((result = test_moved_strip_press()) != 0) { fprintf(stderr, "test_moved_strip_press failed: %d\n", result); return result; }
 	printf("test_scrollbar: OK\n");
 	return 0;
 }

@@ -1823,6 +1823,177 @@ static int test_popup_prevent_press(void) {
 	return 0;
 }
 
+/* ---------- 19. R6-local EVT-31: non_interactive слои не блокируют ввод ---------- */
+
+static void evt31_noop_overlay(FormaWindow *window, struct nk_context *nk, void *userdata) {
+	(void)window; (void)nk; (void)userdata;
+}
+
+static void evt31_click_cb(FormaWidget *widget, void *userdata) {
+	(void)widget;
+	(*(int *)userdata)++;
+}
+
+/*
+ * Белый ящик: overlay с тем же механизмом, что у tooltip (forma_overlay_add +
+ * set_non_interactive + set_open), но с детерминированными границами поверх
+ * вертикальной полосы (track x 790..800) и правой кромки строк. Натуральный
+ * tooltip у курсора флипается и полосу не накрывает, поэтому геометрия
+ * задаётся вручную. rows=8: content 480, viewport 200, max 280, step 20,
+ * бегунок при offset 0 занимает y 0..83.
+ *
+ * Проверяется вариант A: non_interactive не рвёт scrollbar drag, не гасит
+ * hover/press/wheel; интерактивный оверлей той же геометрии блокирует всё
+ * как раньше (защита контракта popup/modal).
+ */
+static int test_noninteractive_overlay_no_block(void) {
+	VerticalScene scene;
+	if (!vertical_scene_init(&scene, 8, "FormaGUI evt31 non-interactive overlay")) return 500;
+
+	forma_window_render(scene.window);
+	forma_window_render(scene.window);
+	FormaScrollState *state = forma_box_scroll(scene.scroller);
+	size_t regions_before = scene.window->hit_region_count;
+
+	/* Неинтерактивный слой поверх полосы и правой кромки строк. */
+	FormaOverlayId tip = forma_overlay_add(&scene.window->overlays,
+		forma_object_id(&scene.rows[0]->object),
+		(FormaOverlayBounds){760.0f, 0.0f, 40.0f, 150.0f}, evt31_noop_overlay, NULL);
+	if (!tip || !forma_overlay_set_non_interactive(&scene.window->overlays, tip, true) ||
+		!forma_overlay_set_open(&scene.window->overlays, tip, true)) {
+		vertical_scene_destroy(&scene);
+		return 501;
+	}
+	forma_window_render(scene.window);
+	FormaOverlayBounds resolved;
+	if (!forma_overlay_get_resolved_bounds(&scene.window->overlays, tip, &resolved) ||
+		resolved.x != 760.0f || resolved.width != 40.0f) {
+		vertical_scene_destroy(&scene);
+		return 502;
+	}
+	/* Подложка-hit-region у non_interactive не добавляется. */
+	if (scene.window->hit_region_count != regions_before) {
+		vertical_scene_destroy(&scene);
+		return 503;
+	}
+	/* Гейтинг-предикаты: точка внутри слоя больше не «заблокирована». */
+	if (forma_overlay_pointer_blocked(scene.window, 795.0f, 40.0f)) {
+		vertical_scene_destroy(&scene);
+		return 504;
+	}
+	if (forma_overlay_input_blocked_for(scene.window, forma_object_id(&scene.rows[1]->object), 770.0f, 40.0f)) {
+		vertical_scene_destroy(&scene);
+		return 505;
+	}
+
+	/* Нажатие на строку под слоем регистрируется как клик. */
+	int clicks = 0;
+	if (!forma_button_set_on_click(scene.rows[0], evt31_click_cb, &clicks)) {
+		vertical_scene_destroy(&scene);
+		return 506;
+	}
+	forma_window_render(scene.window);
+	forma_test_push_button_down(770, 30);
+	forma_window_render(scene.window);
+	forma_test_push_button_up(770, 30);
+	forma_window_render(scene.window);
+	if (clicks != 1) {
+		struct nk_context *nkx = forma_platform_nuklear(scene.window->platform);
+		fprintf(stderr, "probe: clicks=%d has_active=%d abox=%.0f,%.0f,%.0f,%.0f pos=%.0f,%.0f press_target=%llu press_blocked=%d\n",
+			clicks, (int)(nkx && nkx->active),
+			nkx && nkx->active ? nkx->active->bounds.x : -1.0f,
+			nkx && nkx->active ? nkx->active->bounds.y : -1.0f,
+			nkx && nkx->active ? nkx->active->bounds.w : -1.0f,
+			nkx && nkx->active ? nkx->active->bounds.h : -1.0f,
+			nkx ? nkx->input.mouse.pos.x : -1.0f, nkx ? nkx->input.mouse.pos.y : -1.0f,
+			(unsigned long long)scene.window->event_core.frame_press_target[0],
+			(int)scene.window->event_core.frame_press_blocked[0]);
+		vertical_scene_destroy(&scene);
+		return 507;
+	}
+
+	/* Wheel под слоем доходит до скроллера: +step 20. */
+	forma_test_push_motion(795, 40);
+	forma_window_render(scene.window);
+	float offset_before_wheel = state->offset.y;
+	forma_test_push_wheel(0.0f, -1.0f);
+	forma_window_render(scene.window);
+	if (!forma_test_near(state->offset.y, offset_before_wheel + 20.0f)) {
+		forma_test_scroll_dump("evt31 wheel under tip", state);
+		vertical_scene_destroy(&scene);
+		return 508;
+	}
+
+	/* Press на бегунок под слоем начинает drag; движение не рвёт его;
+	 * release завершает. */
+	forma_test_push_button_down(795, 40);
+	forma_window_render(scene.window);
+	if (!state->scrollbar_dragging || scene.window->scrollbar_drag_overlay != 0) {
+		vertical_scene_destroy(&scene);
+		return 509;
+	}
+	float offset_before_drag = state->offset.y;
+	forma_test_push_motion(795, 100);
+	forma_window_render(scene.window);
+	if (!state->scrollbar_dragging || !(state->offset.y > offset_before_drag)) {
+		forma_test_scroll_dump("evt31 drag under tip", state);
+		vertical_scene_destroy(&scene);
+		return 510;
+	}
+	forma_test_push_button_up(795, 100);
+	forma_window_render(scene.window);
+	if (state->scrollbar_dragging || scene.window->scrollbar_drag_scope != 0) {
+		vertical_scene_destroy(&scene);
+		return 511;
+	}
+
+	/* Контроль: интерактивный слой той же полосы блокирует всё по-старому. */
+	FormaOverlayId modal = forma_overlay_add(&scene.window->overlays,
+		forma_object_id(&scene.rows[1]->object),
+		(FormaOverlayBounds){600.0f, 0.0f, 200.0f, 150.0f}, evt31_noop_overlay, NULL);
+	if (!modal || !forma_overlay_set_open(&scene.window->overlays, modal, true)) {
+		vertical_scene_destroy(&scene);
+		return 512;
+	}
+	forma_window_render(scene.window);
+	if (!forma_overlay_pointer_blocked(scene.window, 795.0f, 40.0f) ||
+		!forma_overlay_input_blocked_for(scene.window, forma_object_id(&scene.rows[0]->object), 700.0f, 40.0f)) {
+		vertical_scene_destroy(&scene);
+		return 513;
+	}
+	forma_test_push_motion(795, 40);
+	forma_test_push_button_down(795, 40);
+	forma_window_render(scene.window);
+	if (state->scrollbar_dragging || scene.window->scrollbar_drag_scope != 0) {
+		vertical_scene_destroy(&scene);
+		return 514;
+	}
+	forma_test_push_button_up(795, 40);
+
+	/* Закрытие интерактивного слоя возвращает проходимость (неодноразовость
+	 * фикса: блокировка — свойство состояния, а не побочный эффект). */
+	if (!forma_overlay_set_open(&scene.window->overlays, modal, false)) {
+		vertical_scene_destroy(&scene);
+		return 515;
+	}
+	forma_window_render(scene.window);
+	if (forma_overlay_pointer_blocked(scene.window, 795.0f, 40.0f)) {
+		vertical_scene_destroy(&scene);
+		return 516;
+	}
+	forma_test_push_button_down(795, 150);
+	forma_window_render(scene.window);
+	if (!state->scrollbar_dragging) {
+		vertical_scene_destroy(&scene);
+		return 517;
+	}
+	forma_test_push_button_up(795, 150);
+	forma_window_render(scene.window);
+
+	vertical_scene_destroy(&scene);
+	return 0;
+}
+
 int main(void) {
 	int code;
 	if ((code = test_wheel_vertical_basic())) { fprintf(stderr, "test_wheel_vertical_basic: FAIL %d\n", code); return code; }
@@ -1869,6 +2040,8 @@ int main(void) {
 	printf("OK combined wheel + prevented PageDown frame\n");
 	if ((code = test_popup_prevent_press())) { fprintf(stderr, "test_popup_prevent_press: FAIL %d\n", code); return code; }
 	printf("OK prevented scrollbar press, release still ends drag\n");
+	if ((code = test_noninteractive_overlay_no_block())) { fprintf(stderr, "test_noninteractive_overlay_no_block: FAIL %d\n", code); return code; }
+	printf("OK EVT-31 variant A: non-interactive overlay passes drag/wheel/press, interactive still blocks\n");
 
 	printf("test_scroll_routing: OK\n");
 	return 0;

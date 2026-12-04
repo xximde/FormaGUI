@@ -6184,6 +6184,12 @@ template<typename T> struct nk_helper<T,0>{enum {value = nk_alignof<T>::value};}
 template<typename T> struct nk_alignof{struct Big {T x; char c;}; enum {
 	diff = sizeof(Big) - sizeof(T), value = nk_helper<Big, diff>::value};};
 #define NK_ALIGNOF(t) (nk_alignof<t>::value)
+#elif defined(__GNUC__) || defined(__clang__)
+/* BUILD-06: offset-трюк через __builtin_offsetof с определением типа
+ * внутри — C23-расширение (clang -Wc23-extensions). __alignof__ даёт
+ * то же значение (offsetof(struct{char c; t _h;},_h) == alignof(t)) без
+ * расширения языка; fallback ниже — для прочей компиляции. */
+#define NK_ALIGNOF(t) ((nk_size)__alignof__(t))
 #else
 #define NK_ALIGNOF(t) NK_OFFSETOF(struct {char c; t _h;}, _h)
 #endif
@@ -17534,6 +17540,7 @@ NK_INTERN struct nk_font_baker* nk_font_baker(void *memory, int glyph_count, int
 NK_INTERN int nk_font_bake_pack(struct nk_font_baker *baker, nk_size *image_memory, int *width, int *height, struct nk_recti *custom, const struct nk_font_config *config_list, int count, const struct nk_allocator *alloc)
 {
 	NK_STORAGE const nk_size max_height = 1024 * 32;
+	NK_STORAGE const nk_size max_width = 4096;
 	const struct nk_font_config *config_iter, *it;
 	int total_glyph_count = 0;
 	int total_range_count = 0;
@@ -17555,6 +17562,9 @@ NK_INTERN int nk_font_bake_pack(struct nk_font_baker *baker, nk_size *image_memo
 			total_glyph_count += nk_range_glyph_count(it->range, range_count);
 		} while ((it = it->n) != config_iter);
 	}
+	/* BUILD-06: further read only inside NK_ASSERT — без assert'ов gcc
+	 * считает переменную set-but-unused; значение нигде не участвует. */
+	(void)total_range_count;
 	/* setup font baker from temporary memory */
 	for (config_iter = config_list; config_iter; config_iter = config_iter->next) {
 		it = config_iter;
@@ -17568,82 +17578,102 @@ NK_INTERN int nk_font_bake_pack(struct nk_font_baker *baker, nk_size *image_memo
 	}
 	*height = 0;
 	*width = (total_glyph_count > 1000) ? 1024 : 512;
-	if (!stbtt_PackBegin(&baker->spc, 0, (int)*width, (int)max_height, 0, 1, (void*)alloc))
-		return nk_false;
-	{
-		int input_i = 0;
-		int range_n = 0;
-		int rect_n = 0;
-		int char_n = 0;
+	/* GFX-14: фиктивные ранее ширины {512,1024} без повтора — потолок
+	 * coverage-наборов. Непомещённый rect теперь не роняет bake сразу:
+	 * попытка повторяется на удвоенной ширине вплоть до max_width
+	 * (высота по-прежнему ограничена max_height). Последний успешный
+	 * проход оставляет pack-контекст открытым: вторая фаза (nk_font_bake)
+	 * пишет в него же и закрывает через stbtt_PackEnd. Итоговый отказ
+	 * освобождает temporary-арену вызывающим, PackEnd не требуется. */
+	for (;;) {
+		int fits = 1;
+		if (!stbtt_PackBegin(&baker->spc, 0, (int)*width, (int)max_height, 0, 1, (void*)alloc))
+			return 0;
+		{
+			int input_i = 0;
+			int range_n = 0;
+			int rect_n = 0;
+			int char_n = 0;
 
-		if (custom) {
-			/* pack custom user data first so it will be in the upper left corner*/
-			struct stbrp_rect custom_space;
-			nk_zero(&custom_space, sizeof(custom_space));
-			custom_space.w = (stbrp_coord)(custom->w);
-			custom_space.h = (stbrp_coord)(custom->h);
+			if (custom) {
+				/* pack custom user data first so it will be in the upper left corner*/
+				struct stbrp_rect custom_space;
+				nk_zero(&custom_space, sizeof(custom_space));
+				custom_space.w = (stbrp_coord)(custom->w);
+				custom_space.h = (stbrp_coord)(custom->h);
 
-			stbtt_PackSetOversampling(&baker->spc, 1, 1);
-			stbrp_pack_rects((struct stbrp_context*)baker->spc.pack_info, &custom_space, 1);
-			*height = NK_MAX(*height, (int)(custom_space.y + custom_space.h));
+				stbtt_PackSetOversampling(&baker->spc, 1, 1);
+				stbrp_pack_rects((struct stbrp_context*)baker->spc.pack_info, &custom_space, 1);
+				if (!custom_space.was_packed) fits = 0;
+				else *height = NK_MAX(*height, (int)(custom_space.y + custom_space.h));
 
-			custom->x = (short)custom_space.x;
-			custom->y = (short)custom_space.y;
-			custom->w = (short)custom_space.w;
-			custom->h = (short)custom_space.h;
+				custom->x = (short)custom_space.x;
+				custom->y = (short)custom_space.y;
+				custom->w = (short)custom_space.w;
+				custom->h = (short)custom_space.h;
+			}
+
+			/* first font pass: pack all glyphs */
+			for (input_i = 0, config_iter = config_list; input_i < count && config_iter;
+				config_iter = config_iter->next) {
+				it = config_iter;
+				do {int n = 0;
+					int glyph_count;
+					const nk_rune *in_range;
+					const struct nk_font_config *cfg = it;
+					struct nk_font_bake_data *tmp = &baker->build[input_i++];
+
+					/* count glyphs + ranges in current font */
+					glyph_count = 0; range_count = 0;
+					for (in_range = cfg->range; in_range[0] && in_range[1]; in_range += 2) {
+						glyph_count += (int)(in_range[1] - in_range[0]) + 1;
+						range_count++;
+					}
+
+					/* setup ranges  */
+					tmp->ranges = baker->ranges + range_n;
+					tmp->range_count = (nk_rune)range_count;
+					range_n += range_count;
+					for (i = 0; i < range_count; ++i) {
+						in_range = &cfg->range[i * 2];
+						tmp->ranges[i].font_size = cfg->size;
+						tmp->ranges[i].first_unicode_codepoint_in_range = (int)in_range[0];
+						tmp->ranges[i].num_chars = (int)(in_range[1]- in_range[0]) + 1;
+						tmp->ranges[i].chardata_for_range = baker->packed_chars + char_n;
+						char_n += tmp->ranges[i].num_chars;
+					}
+
+					/* pack */
+					tmp->rects = baker->rects + rect_n;
+					rect_n += glyph_count;
+					stbtt_PackSetOversampling(&baker->spc, cfg->oversample_h, cfg->oversample_v);
+					n = stbtt_PackFontRangesGatherRects(&baker->spc, &tmp->info,
+						tmp->ranges, (int)tmp->range_count, tmp->rects);
+					stbrp_pack_rects((struct stbrp_context*)baker->spc.pack_info, tmp->rects, (int)n);
+
+					/* texture height */
+					/* FormaGUI: any rect that did not fit must fail the bake instead
+					 * of being baked as garbage and reported as a successful atlas */
+					for (i = 0; i < n; ++i) {
+						if (!tmp->rects[i].was_packed) fits = 0;
+						else *height = NK_MAX(*height, tmp->rects[i].y + tmp->rects[i].h);
+					}
+				} while ((it = it->n) != config_iter);
+			}
+			NK_ASSERT(rect_n == total_glyph_count);
+			NK_ASSERT(char_n == total_glyph_count);
+			NK_ASSERT(range_n == total_range_count);
 		}
-
-		/* first font pass: pack all glyphs */
-		for (input_i = 0, config_iter = config_list; input_i < count && config_iter;
-			config_iter = config_iter->next) {
-			it = config_iter;
-			do {int n = 0;
-				int glyph_count;
-				const nk_rune *in_range;
-				const struct nk_font_config *cfg = it;
-				struct nk_font_bake_data *tmp = &baker->build[input_i++];
-
-				/* count glyphs + ranges in current font */
-				glyph_count = 0; range_count = 0;
-				for (in_range = cfg->range; in_range[0] && in_range[1]; in_range += 2) {
-					glyph_count += (int)(in_range[1] - in_range[0]) + 1;
-					range_count++;
-				}
-
-				/* setup ranges  */
-				tmp->ranges = baker->ranges + range_n;
-				tmp->range_count = (nk_rune)range_count;
-				range_n += range_count;
-				for (i = 0; i < range_count; ++i) {
-					in_range = &cfg->range[i * 2];
-					tmp->ranges[i].font_size = cfg->size;
-					tmp->ranges[i].first_unicode_codepoint_in_range = (int)in_range[0];
-					tmp->ranges[i].num_chars = (int)(in_range[1]- in_range[0]) + 1;
-					tmp->ranges[i].chardata_for_range = baker->packed_chars + char_n;
-					char_n += tmp->ranges[i].num_chars;
-				}
-
-				/* pack */
-				tmp->rects = baker->rects + rect_n;
-				rect_n += glyph_count;
-				stbtt_PackSetOversampling(&baker->spc, cfg->oversample_h, cfg->oversample_v);
-				n = stbtt_PackFontRangesGatherRects(&baker->spc, &tmp->info,
-					tmp->ranges, (int)tmp->range_count, tmp->rects);
-				stbrp_pack_rects((struct stbrp_context*)baker->spc.pack_info, tmp->rects, (int)n);
-
-				/* texture height */
-				/* FormaGUI: any rect that did not fit must fail the bake instead
-				 * of being baked as garbage and reported as a successful atlas */
-				for (i = 0; i < n; ++i) {
-					if (!tmp->rects[i].was_packed)
-						return nk_false;
-					*height = NK_MAX(*height, tmp->rects[i].y + tmp->rects[i].h);
-				}
-			} while ((it = it->n) != config_iter);
-		}
-		NK_ASSERT(rect_n == total_glyph_count);
-		NK_ASSERT(char_n == total_glyph_count);
-		NK_ASSERT(range_n == total_range_count);
+		if (fits) break;
+		*height = 0;
+		stbtt_PackEnd(&baker->spc);
+		/* the release must be idempotent for the caller's cleanup guard: a stale
+		 * non-null pack_info here makes nk_font_atlas_bake release it a second
+		 * time (same nulling pair as after the closing PackEnd below) */
+		baker->spc.pack_info = 0;
+		baker->spc.nodes = 0;
+		if (*width >= (int)max_width) return 0;
+		*width *= 2;
 	}
 	*height = (int)nk_round_up_pow2((nk_uint)*height);
 	*image_memory = (nk_size)(*width) * (nk_size)(*height);
@@ -21460,9 +21490,14 @@ NK_API nk_bool nk_begin_titled(struct nk_context *ctx, const char *name, const c
 			while (iter) {
 				struct nk_rect iter_bounds = (!(iter->flags & NK_WINDOW_MINIMIZED))?
 					iter->bounds: nk_rect(iter->bounds.x, iter->bounds.y, iter->bounds.w, h);
+				/* FormaGUI fork (EVT-31): окна NK_WINDOW_NO_INPUT прозрачны для
+				 * ввода - не считаются перекрывающими: иначе неинтерактивная
+				 * панель (tooltip) переводит нижнее окно в NK_WINDOW_ROM и
+				 * молча гасит клики виджетов под собой. */
 				if (NK_INTERSECT(win_bounds.x, win_bounds.y, win_bounds.w, win_bounds.h,
 					iter_bounds.x, iter_bounds.y, iter_bounds.w, iter_bounds.h) &&
-					(!(iter->flags & NK_WINDOW_HIDDEN)))
+					(!(iter->flags & NK_WINDOW_HIDDEN)) &&
+					(!(iter->flags & NK_WINDOW_NO_INPUT)))
 					break;
 
 				if (iter->popup.win && iter->popup.active && !(iter->flags & NK_WINDOW_HIDDEN) &&
@@ -21481,9 +21516,12 @@ NK_API nk_bool nk_begin_titled(struct nk_context *ctx, const char *name, const c
 				/* try to find a panel with higher priority in the same position */
 				struct nk_rect iter_bounds = (!(iter->flags & NK_WINDOW_MINIMIZED))?
 				iter->bounds: nk_rect(iter->bounds.x, iter->bounds.y, iter->bounds.w, h);
+				/* FormaGUI fork (EVT-31): см. первый скан - NO_INPUT окно не
+				 * может стать причиной activation/ROM для нижнего окна. */
 				if (NK_INBOX(ctx->input.mouse.pos.x, ctx->input.mouse.pos.y,
 					iter_bounds.x, iter_bounds.y, iter_bounds.w, iter_bounds.h) &&
-					!(iter->flags & NK_WINDOW_HIDDEN))
+					!(iter->flags & NK_WINDOW_HIDDEN) &&
+					!(iter->flags & NK_WINDOW_NO_INPUT))
 					break;
 				if (iter->popup.win && iter->popup.active && !(iter->flags & NK_WINDOW_HIDDEN) &&
 					NK_INTERSECT(win_bounds.x, win_bounds.y, win_bounds.w, win_bounds.h,
@@ -24167,6 +24205,32 @@ NK_API float nk_widget_height(const struct nk_context *ctx)
 	return bounds.h;
 }
 
+/* FormaGUI fork (LAY-15, owner Q1 2026-12-04): единое квантование общих
+ * границ прямоугольников для hit-гейтинга движка. Зеркалит
+ * nk_draw_list_snap_rect_edges (тот же config.pixel_round, тот же
+ * nk_roundf, округление рёбер x и x+w, а не позиции и размера
+ * независимо), чтобы владение пограничным пикселем переворачивалось там
+ * же, где меняется растеризация. pixel_round == 0 (до первого nk_convert
+ * или при отключённом снапе) сохраняет прежнее int-усечение. */
+NK_INTERN struct nk_rect nk_widget_gate_clip_snap(const struct nk_context *ctx, struct nk_rect r)
+{
+	float q = ctx->draw_list.config.pixel_round;
+	float x0, y0, x1, y1;
+	if (q == 0.0f) {
+		r.x = (float)((int)r.x);
+		r.y = (float)((int)r.y);
+		r.w = (float)((int)r.w);
+		r.h = (float)((int)r.h);
+		return r;
+	}
+	if (q < 0.0f) q = -q;
+	x0 = nk_roundf(r.x / q) * q;
+	y0 = nk_roundf(r.y / q) * q;
+	x1 = nk_roundf((r.x + r.w) / q) * q;
+	y1 = nk_roundf((r.y + r.h) / q) * q;
+	return nk_rect(x0, y0, x1 - x0, y1 - y0);
+}
+
 NK_API nk_bool nk_widget_is_hovered(const struct nk_context *ctx)
 {
 	struct nk_rect c, v;
@@ -24177,11 +24241,7 @@ NK_API nk_bool nk_widget_is_hovered(const struct nk_context *ctx)
 	if (!ctx || !ctx->current || !ctx->current->layout || (ctx->active != ctx->current && !((int)ctx->current->layout->type & (int)NK_PANEL_SET_POPUP)))
 		return 0;
 
-	c = ctx->current->layout->clip;
-	c.x = (float)((int)c.x);
-	c.y = (float)((int)c.y);
-	c.w = (float)((int)c.w);
-	c.h = (float)((int)c.h);
+	c = nk_widget_gate_clip_snap(ctx, ctx->current->layout->clip); /* LAY-15 */
 
 	nk_layout_peek(&bounds, ctx);
 	nk_unify(&v, &c, bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h);
@@ -24200,11 +24260,7 @@ NK_API nk_bool nk_widget_is_mouse_clicked(const struct nk_context *ctx, enum nk_
 	if (!ctx || !ctx->current || !ctx->current->layout || (ctx->active != ctx->current && !((int)ctx->current->layout->type & (int)NK_PANEL_SET_POPUP)))
 		return 0;
 
-	c = ctx->current->layout->clip;
-	c.x = (float)((int)c.x);
-	c.y = (float)((int)c.y);
-	c.w = (float)((int)c.w);
-	c.h = (float)((int)c.h);
+	c = nk_widget_gate_clip_snap(ctx, ctx->current->layout->clip); /* LAY-15 */
 
 	nk_layout_peek(&bounds, ctx);
 	nk_unify(&v, &c, bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h);
@@ -24223,11 +24279,7 @@ NK_API nk_bool nk_widget_has_mouse_click_down(const struct nk_context *ctx, enum
 	if (!ctx || !ctx->current || !ctx->current->layout || (ctx->active != ctx->current && !((int)ctx->current->layout->type & (int)NK_PANEL_SET_POPUP)))
 		return 0;
 
-	c = ctx->current->layout->clip;
-	c.x = (float)((int)c.x);
-	c.y = (float)((int)c.y);
-	c.w = (float)((int)c.w);
-	c.h = (float)((int)c.h);
+	c = nk_widget_gate_clip_snap(ctx, ctx->current->layout->clip); /* LAY-15 */
 
 	nk_layout_peek(&bounds, ctx);
 	nk_unify(&v, &c, bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h);
@@ -24265,16 +24317,13 @@ NK_API enum nk_widget_layout_states nk_widget(struct nk_rect *bounds, const stru
 	NK_ASSERT(!(layout->flags & NK_WINDOW_HIDDEN));
 	NK_ASSERT(!(layout->flags & NK_WINDOW_CLOSED));
 
-	/* need to convert to int here to remove floating point errors */
-	bounds->x = (float)((int)bounds->x);
-	bounds->y = (float)((int)bounds->y);
-	bounds->w = (float)((int)bounds->w);
-	bounds->h = (float)((int)bounds->h);
-
-	c.x = (float)((int)c.x);
-	c.y = (float)((int)c.y);
-	c.w = (float)((int)c.w);
-	c.h = (float)((int)c.h);
+	/* FormaGUI fork (LAY-15, owner Q1 2026-12-04): slot и clip квантуются
+	 * по тем же рёбрам, что и растеризация (nk_draw_list_snap_rect_edges,
+	 * тот же config.pixel_round), а не секутся к нулю: прежде hit-прямоугольник
+	 * расходился с нарисованным до 1 px (round-half-away vs floor) и лежал
+	 * на другой сетке при дробном DPI. q <= 0 сохраняет прежнее усечение. */
+	*bounds = nk_widget_gate_clip_snap(ctx, *bounds);
+	c = nk_widget_gate_clip_snap(ctx, c);
 
 	nk_unify(&v, &c, bounds->x, bounds->y, bounds->x + bounds->w, bounds->y + bounds->h);
 	if (!NK_INTERSECT(c.x, c.y, c.w, c.h, bounds->x, bounds->y, bounds->w, bounds->h))

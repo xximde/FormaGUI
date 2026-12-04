@@ -94,6 +94,9 @@ steps:
 
   gcc-debug:
     image: debian:trixie
+    # TEST-05: vqlab-раннеры выбирают закоммиченный CI-сет эталонов.
+    environment:
+      FORMA_VQLAB_ENV_TAG: ci-llvmpipe
     commands:
       - *install_deps
       - git submodule update --init --recursive
@@ -111,10 +114,16 @@ steps:
 
   gcc-release:
     image: debian:trixie
+    environment:
+      FORMA_VQLAB_ENV_TAG: ci-llvmpipe
     commands:
       - *install_deps
       - git submodule update --init --recursive
-      - cmake --preset linux-release
+      # BUILD-06/BUILD-10 (аудит 2026-12-03): релизный джоб — гейт
+      # предупреждений (-Werror с узкими fork-ремиссиями) и обязательность
+      # проверки runtime-зависимостей SDK (objdump/readelf обязан
+      # присутствовать, иначе конфигурация падает, а не молча теряет тест).
+      - cmake --preset linux-release -DFORMA_WERROR=ON -DFORMA_REQUIRE_SDK_DEPS_CHECK=ON
       - cmake --build --preset linux-release
       - *test_env
       - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-release --output-on-failure"
@@ -131,6 +140,7 @@ steps:
     environment:
       ASAN_OPTIONS: detect_leaks=1:allocator_may_return_null=1
       ASAN_SYMBOLIZER_PATH: /usr/bin/llvm-symbolizer
+      FORMA_VQLAB_ENV_TAG: ci-llvmpipe
     commands:
       - *install_deps
       - git submodule update --init --recursive

@@ -163,7 +163,7 @@ int forma_image_get_height(const FormaImage *image) { FORMA_THREAD_REJECT(0); re
  * ссылки - в любом другом; свип source по всем окнам группы (root и его
  * спутники). Запускается из forma_image_destroy на живом runtime. */
 static void forma_image_group_sweep_source(FormaWindow *window, const FormaImage *image) {
-	FormaWindow *root = window->floatwin_owner ? window->floatwin_owner : window;
+	FormaWindow *root = forma_window_resource_owner(window);
 	FormaWindow *w = root;
 	while (w) {
 		bool cleared = false;
@@ -185,7 +185,12 @@ bool forma_image_destroy(FormaImage *image) {
 	FORMA_THREAD_REJECT(false);
 	if (!image || !image->window) return false;
 	FormaWindow *window = image->window;
-	if (!window->platform || window->destroy_pending || window->render_depth) return false;
+	/* MEM-06: текстура image принадлежит share group - ссылки живы в
+	 * виджетах любого окна группы. Гейт по render_depth только окна-владельца
+	 * пропускал уничтожение посреди чужого кадра группы (кадр спутника при
+	 * простаивающем root и наоборот). Групповой предикат root/owner - тот же,
+	 * что у шрифтовых мутаций. */
+	if (!window->platform || window->destroy_pending || forma_window_group_rendering(window)) return false;
 	forma_image_group_sweep_source(window, image);
 	forma_image_unregister(image);
 	if (image->platform) forma_platform_image_destroy(window->platform, image->platform);
@@ -200,7 +205,7 @@ void forma_image_destroy_all(FormaWindow *window) {
 	 * этого окна (встречное направление). Ссылки группы снимаются до
 	 * освобождения - свипа виджетов собственного окна недостаточно. */
 	{
-		FormaWindow *root = window->floatwin_owner ? window->floatwin_owner : window;
+		FormaWindow *root = forma_window_resource_owner(window);
 		FormaWindow *w = root;
 		while (w) {
 			for (FormaWidget *widget = w->widgets_head; widget; widget = widget->owner_next) {
@@ -325,9 +330,25 @@ static bool forma_image_clip_destination(FormaImageRect *destination, FormaImage
 	return source->width > 0.0f && source->height > 0.0f;
 }
 
-static bool forma_image_nuklear_subimage(const FormaImage *source, const struct nk_image *image, FormaImageRect region, struct nk_image *result) {
+static bool forma_image_nuklear_subimage(FormaImage *source, const struct nk_image *image, FormaImageRect region, struct nk_image *result) {
 	if (!source || !image || !result) return false;
-	if (source->width <= 0 || source->height <= 0 || source->width > USHRT_MAX || source->height > USHRT_MAX) return false;
+	if (source->width <= 0 || source->height <= 0) return false;
+	/* GFX-15: измерения за пределами 16-битного nk-region отклоняются не молча:
+	 * draw пропускается, но отказ фиксируется одной ERROR-записью на
+	 * измерение на ресурс (value = проблемное измерение). */
+	if (source->width > USHRT_MAX || source->height > USHRT_MAX) {
+		if (source->width > USHRT_MAX && !source->oversize_width_reported) {
+			source->oversize_width_reported = true;
+			forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_RENDER,
+				FORMA_DIAG_REASON_IMAGE_DIMENSION_LIMIT, 0, (unsigned long long)source->width);
+		}
+		if (source->height > USHRT_MAX && !source->oversize_height_reported) {
+			source->oversize_height_reported = true;
+			forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_RENDER,
+				FORMA_DIAG_REASON_IMAGE_DIMENSION_LIMIT, 0, (unsigned long long)source->height);
+		}
+		return false;
+	}
 
 	float left = floorf(region.x);
 	float top = floorf(region.y);

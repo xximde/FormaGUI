@@ -24,6 +24,7 @@
 #include "core/tree/forma_tree_internal.h"
 #include "core/window/forma_window_internal.h"
 #include "platform/platform.h"
+#include "rendering/forma_pixel_snap_internal.h"
 
 static void forma_widget_register(FormaWidget *widget) {
 	FormaWindow *window = widget->window;
@@ -256,7 +257,7 @@ void forma_widget_destroy_unchecked(FormaWidget *widget) {
 
 	forma_widget_name_clear(widget);
 	forma_widget_unregister(widget);
-	forma_widget_events_clear(widget);
+	forma_widget_events_release(widget);
 	/* Tooltip закрывается до освобождения текста: панель и pending-состояние
 	 * ссылаются на владельца по id, но перечитывают widget->tooltip. */
 	forma_tooltip_on_widget_destroy(window, id);
@@ -626,9 +627,21 @@ FormaLayout forma_widget_get_layout(const FormaWidget *widget) {
 	};
 }
 
+/* Nuklear's command narrowing keeps origins inside short and extents inside
+ * unsigned short (see forma_widget_nuklear_bounds_safe). A geometry value
+ * beyond that domain can never resolve to a renderable rect, so the setter
+ * rejects it instead of reserving a hole in the parent's slot stream.
+ * Correctly positioned off-screen widgets below the bound keep their slot. */
+#define FORMA_WIDGET_COORD_LIMIT ((float)SHRT_MAX)
+
+static bool forma_widget_coord_in_domain(float value) {
+	return value >= (float)SHRT_MIN && value <= FORMA_WIDGET_COORD_LIMIT;
+}
+
 bool forma_widget_position_valid(FormaPos pos) {
 	if (!pos.set) return true;
 	if (!isfinite(pos.value)) return false;
+	if (!forma_widget_coord_in_domain(pos.value)) return false;
 	switch (pos.mode) {
 		case FORMA_POS_PX:
 		case FORMA_POS_PERCENT:
@@ -644,6 +657,7 @@ bool forma_widget_set_position(FormaWidget *widget, FormaPos x, FormaPos y) {
 	if (!widget || !forma_widget_position_valid(x) || !forma_widget_position_valid(y)) return false;
 	widget->position_x = x;
 	widget->position_y = y;
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 
@@ -660,6 +674,7 @@ bool forma_widget_set_weight(FormaWidget *widget, float weight) {
 	if (!widget || !widget->window || widget->window->destroy_pending) return false;
 	if (!isfinite(weight) || weight <= 0.0f) return false;
 	widget->weight = weight;
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 
@@ -668,9 +683,11 @@ float forma_widget_get_weight(const FormaWidget *widget) { FORMA_THREAD_REJECT(1
 bool forma_widget_set_pivot(FormaWidget *widget, float x, float y) {
 	FORMA_THREAD_REJECT(false);
 	if (!widget || !widget->window || widget->window->destroy_pending) return false;
-	if (!isfinite(x) || x < 0.0f || !isfinite(y) || y < 0.0f) return false;
+	if (!isfinite(x) || x < 0.0f || x > FORMA_WIDGET_COORD_LIMIT ||
+		!isfinite(y) || y < 0.0f || y > FORMA_WIDGET_COORD_LIMIT) return false;
 	widget->pivot_x = x;
 	widget->pivot_y = y;
+	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 
@@ -918,7 +935,11 @@ bool forma_widget_set_font_size(FormaWidget *widget, float size) {
 	}
 	FormaFont *base = widget->font ? widget->font : window->font;
 	if (!base) return false;
-	if (!forma_window_is_rendering(window)) {
+	/* MEM-02: вариант шрифта — групповой ресурс (кэш и bake у root): вне
+	 * открытого кадра группы вариант создаётся синхронно, внутри — откладывается
+	 * задачей в drain следующего кадра. Одиночная проверка окна цели пропускала
+	 * чужой кадр группы и превращала вызов в отказ загрузки. */
+	if (!forma_window_group_rendering(window)) {
 		if (!forma_font_variant_get(window, base, size)) return false;
 	} else if (!forma_font_variant_lookup(window, base, size) &&
 		!forma_font_variant_post(window, base, size)) {
@@ -1017,7 +1038,7 @@ const char *forma_widget_get_name(const FormaWidget *widget) {
 /*
  * Measure-кэш: set-associative таблица с persistent-валидностью. Записи
  * переживают кадры; валидность — (widget->measure_revision,
- * forma_measure_font_revision, font, object_id, width). Модель — per-node
+ * forma_measure_font_revision, font, object_id, ctx, width). Модель — per-node
  * storage + leaf-to-root dirty propagation (Taffy/Yoga): каждый mutator
  * measure-входов повышает revision виджета и его ancestors, структурные
  * коммиты дерева — ancestors изменённого узла, font-события — глобальный
@@ -1035,7 +1056,7 @@ FormaMeasureCacheStats forma_measure_cache_stats;
 /*
  * PERSISTENT-вариант: записи переживают кадры; валидность —
  * (widget->measure_revision, forma_measure_font_revision, font, object_id,
- * width). Все точки изменения measure-входов обязаны повышать revision
+ * ctx, width). Все точки изменения measure-входов обязаны повышать revision
  * (touch: свойство виджета + ancestors; topology-хук: ancestors node;
  * font-события: глобальный font_revision) — закрытый список хуков из
  * MC1-аудита: property-мутаторы (set_layout/constraints/font/font_size,
@@ -1043,7 +1064,8 @@ FormaMeasureCacheStats forma_measure_cache_stats;
  * font-события (set_font Window, apply_descriptions, destroy/load font),
  * структурные коммиты дерева. Хранение — растущая 2-way set-associative
  * таблица: давление роста считают все вытеснения (записи не умирают по
- * эпохе, каждая — реальная коллизия текущей загрузки). Запись 48B.
+ * эпохе, каждая — реальная коллизия текущей загрузки). Запись 56B (LAY-19
+ * добавил nk_context в ключ).
  */
 #ifndef FORMA_MEASURE_CACHE_CAPACITY
 #define FORMA_MEASURE_CACHE_CAPACITY 4096u
@@ -1061,6 +1083,9 @@ typedef struct {
 	FormaWidget *widget;
 	/* A4: object_id различает старый и новый объект по одному адресу. */
 	FormaObjectId object_id;
+	/* LAY-19: leaf-меры читают nk->style данного контекста — запись
+	 * привязана к nk_context, кросс-контекстное aliasing исключено. */
+	const void *ctx;
 	FormaFont *font;
 	bool constrained;
 	float available_width;
@@ -1073,7 +1098,6 @@ static FormaMeasureCacheEntry *forma_measure_cache_table;
 static size_t forma_measure_cache_slots;
 #define FORMA_MEASURE_CACHE_MAX_SLOTS (1u << 18)
 static uint32_t forma_measure_font_revision = 1;
-static size_t forma_measure_cache_evictions;
 /* MC5: уникальный спрос прошлого окна (различные ключи, запрошенные между
  * begin/end) — триггер роста. Спрос — то, что таблица обязана вместить:
  * рабочий набор кадра. Перекупscription-каскад (ключей дерева больше слотов)
@@ -1140,7 +1164,6 @@ void forma_widget_measure_cache_begin(void) {
 		}
 	}
 	forma_measure_cache_demand = 0;
-	forma_measure_cache_evictions = 0;
 	forma_measure_cache_window_seq++;
 	forma_measure_cache_active = true;
 }
@@ -1155,7 +1178,6 @@ void forma_widget_measure_cache_reset(void) {
 	free(forma_measure_cache_table);
 	forma_measure_cache_table = NULL;
 	forma_measure_cache_slots = 0;
-	forma_measure_cache_evictions = 0;
 	forma_measure_cache_demand = 0;
 	forma_measure_font_revision = 1;
 	forma_measure_cache_active = false;
@@ -1271,8 +1293,9 @@ void forma_measure_cache_visibility_changed(struct FormaTree *tree, uint32_t nod
  * размеров таблиц это давало устойчивые циклы вытеснений в наборах
  * (per_row_lookup: сотни рядов пере-мерялись каждый кадр при загрузке
  * 0.5). */
-static size_t forma_measure_cache_hash(const FormaWidget *widget, bool constrained, float available_width) {
+static size_t forma_measure_cache_hash(const FormaWidget *widget, const void *ctx, bool constrained, float available_width) {
 	uint64_t key = (uint64_t)(uintptr_t)widget;
+	key ^= (uint64_t)(uintptr_t)ctx * 0x9e3779b97f4a7c15ULL; /* LAY-19 */
 	key ^= key >> 17;
 	key *= 0xed5ad4bbULL;
 	if (constrained) {
@@ -1306,7 +1329,7 @@ static void forma_measure_cache_migrate(FormaMeasureCacheEntry *dst, size_t dst_
 		FormaMeasureCacheEntry entry = forma_measure_cache_table[i];
 		if (!entry.widget) continue;
 		uint8_t epoch = forma_measure_cache_way_epoch[i];
-		size_t set = forma_measure_cache_hash(entry.widget, entry.constrained,
+		size_t set = forma_measure_cache_hash(entry.widget, entry.ctx, entry.constrained,
 			entry.available_width) & (dst_slots / FORMA_MEASURE_CACHE_WAYS - 1u);
 		FormaMeasureCacheEntry *slot = &dst[set * FORMA_MEASURE_CACHE_WAYS];
 		for (unsigned way = 0; way < FORMA_MEASURE_CACHE_WAYS; ++way, ++slot) {
@@ -1319,14 +1342,15 @@ static void forma_measure_cache_migrate(FormaMeasureCacheEntry *dst, size_t dst_
 	}
 }
 
-static FormaMeasureCacheEntry *forma_measure_cache_lookup(FormaWidget *widget, FormaFont *font,
+static FormaMeasureCacheEntry *forma_measure_cache_lookup(FormaWidget *widget, const void *ctx, FormaFont *font,
 	bool constrained, float available_width) {
 	if (!forma_measure_cache_table) return NULL;
-	size_t set = forma_measure_cache_hash(widget, constrained, available_width) &
+	size_t set = forma_measure_cache_hash(widget, ctx, constrained, available_width) &
 		(forma_measure_cache_slots / FORMA_MEASURE_CACHE_WAYS - 1u);
 	FormaMeasureCacheEntry *entry = &forma_measure_cache_table[set * FORMA_MEASURE_CACHE_WAYS];
 	for (unsigned way = 0; way < FORMA_MEASURE_CACHE_WAYS; ++way, ++entry) {
 		if (entry->widget == widget && entry->object_id == forma_object_id(&widget->object) &&
+			entry->ctx == ctx &&
 			entry->font == font &&
 			entry->constrained == constrained &&
 			(!constrained || entry->available_width == available_width) &&
@@ -1353,19 +1377,18 @@ static FormaMeasureCacheEntry *forma_measure_cache_lookup(FormaWidget *widget, F
  * пришли WAYS более свежих ключей. Давление роста — все вытеснения: записи
  * persistent-варианта не умирают по эпохе, каждое вытеснение — коллизия
  * живой загрузки. */
-static void forma_measure_cache_store(FormaWidget *widget, FormaFont *font,
+static void forma_measure_cache_store(FormaWidget *widget, const void *ctx, FormaFont *font,
 	bool constrained, float available_width, FormaWidgetSize result) {
 	if (!forma_measure_cache_table) return;
-	size_t set = forma_measure_cache_hash(widget, constrained, available_width) &
+	size_t set = forma_measure_cache_hash(widget, ctx, constrained, available_width) &
 		(forma_measure_cache_slots / FORMA_MEASURE_CACHE_WAYS - 1u);
 	FormaMeasureCacheEntry *slot = &forma_measure_cache_table[set * FORMA_MEASURE_CACHE_WAYS];
-	if (slot[FORMA_MEASURE_CACHE_WAYS - 1u].widget)
-		forma_measure_cache_evictions++;
 	for (unsigned way = FORMA_MEASURE_CACHE_WAYS - 1u; way > 0u; --way)
 		slot[way] = slot[way - 1];
 	slot[0] = (FormaMeasureCacheEntry){
 		.widget = widget,
 		.object_id = forma_object_id(&widget->object),
+		.ctx = ctx,
 		.font = font,
 		.constrained = constrained,
 		.available_width = available_width,
@@ -1382,7 +1405,7 @@ FormaWidgetSize forma_widget_measure(FormaWidget *widget, void *context) {
 	FormaFont *font = forma_widget_effective_font(widget);
 	bool cached = forma_measure_cache_active;
 	if (cached) {
-		FormaMeasureCacheEntry *entry = forma_measure_cache_lookup(widget, font, false, 0.0f);
+		FormaMeasureCacheEntry *entry = forma_measure_cache_lookup(widget, context, font, false, 0.0f);
 		if (entry) {
 			forma_measure_cache_stats.hits++;
 			forma_widget_apply_font(widget);
@@ -1392,10 +1415,14 @@ FormaWidgetSize forma_widget_measure(FormaWidget *widget, void *context) {
 	}
 	forma_widget_apply_font(widget);
 	FormaWidgetSize result = widget->klass->measure(widget, context);
-	if (cached) {
+	if (cached && font) {
+		/* LAY-20: при отсутствующем effective-font leaf-меры вырождены
+		 * ({0}) — такая запись переживёт бейк шрифта до следующего
+		 * font_revision-бампа и зацементит невидимый текст. Неудачная
+		 * мера в кэш не попадает. */
 		/* Последний писатель wins: вложенное измерение чужого ключа с тем же
 		 * набором перезаписывается результатом внешнего ключа. */
-		forma_measure_cache_store(widget, font, false, 0.0f, result);
+		forma_measure_cache_store(widget, context, font, false, 0.0f, result);
 	}
 	return result;
 }
@@ -1408,7 +1435,7 @@ FormaWidgetSize forma_widget_measure_constrained(FormaWidget *widget, void *cont
 	FormaFont *font = forma_widget_effective_font(widget);
 	bool cached = forma_measure_cache_active;
 	if (cached) {
-		FormaMeasureCacheEntry *entry = forma_measure_cache_lookup(widget, font, true, available_width);
+		FormaMeasureCacheEntry *entry = forma_measure_cache_lookup(widget, context, font, true, available_width);
 		if (entry) {
 			forma_measure_cache_stats.hits++;
 			forma_widget_apply_font(widget);
@@ -1418,8 +1445,8 @@ FormaWidgetSize forma_widget_measure_constrained(FormaWidget *widget, void *cont
 	}
 	forma_widget_apply_font(widget);
 	FormaWidgetSize result = widget->klass->measure_constrained(widget, context, available_width);
-	if (cached) {
-		forma_measure_cache_store(widget, font, true, available_width, result);
+	if (cached && font) { /* LAY-20: см. forma_widget_measure */
+		forma_measure_cache_store(widget, context, font, true, available_width, result);
 	}
 	return result;
 }
@@ -1536,34 +1563,41 @@ bool forma_pos_resolve_pivot(FormaPos pos, float available, float child_size, fl
  * Nuklear самостоятельно clip'ит drawing при scroll и вложенных groups,
  * поэтому собственный SDL hit-test обязан применять тот же clip.
  */
-static bool forma_widget_clip_hit_bounds(struct nk_context *nk, struct nk_rect *bounds) {
+static bool forma_widget_clip_hit_bounds(struct nk_context *nk, struct nk_rect *bounds, float quantum) {
 	if (!nk || !bounds) return false;
 
 	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
 	if (!canvas) return false;
 
-	/* nk_widget() truncates both its slot and clip components to int before
-	 * hit-testing. Apply the same boundary conversion to SDL hit regions. */
-	bounds->x = (float)((int)bounds->x);
-	bounds->y = (float)((int)bounds->y);
-	bounds->w = (float)((int)bounds->w);
-	bounds->h = (float)((int)bounds->h);
 	struct nk_rect clip = canvas->clip;
-	clip.x = (float)((int)clip.x);
-	clip.y = (float)((int)clip.y);
-	clip.w = (float)((int)clip.w);
-	clip.h = (float)((int)clip.h);
-
-	float left = bounds->x > clip.x ? bounds->x : clip.x;
-	float top = bounds->y > clip.y ? bounds->y : clip.y;
-
-	float bounds_right = bounds->x + bounds->w;
+	float left = bounds->x;
+	float top = bounds->y;
+	float right = bounds->x + bounds->w;
+	float bottom = bounds->y + bounds->h;
 	float clip_right = clip.x + clip.w;
-	float right = bounds_right < clip_right ? bounds_right : clip_right;
-
-	float bounds_bottom = bounds->y + bounds->h;
 	float clip_bottom = clip.y + clip.h;
-	float bottom = bounds_bottom < clip_bottom ? bounds_bottom : clip_bottom;
+
+	/* K3 (owner Q1): hit-clip mirrors the backend draw-list edge snap
+	 * (forma_pixel_snap_edge), not the engine's int truncation: quantizing
+	 * each shared edge with the same rounding on the same physical grid
+	 * keeps neighbouring regions contiguous AND moves hit ownership at the
+	 * exact pixel where painting flips. quantum <= 0 disables (root region,
+	 * see forma_widget_register_hit_region). */
+	if (quantum > 0.0f) {
+		left = forma_pixel_snap_edge(left, quantum);
+		top = forma_pixel_snap_edge(top, quantum);
+		right = forma_pixel_snap_edge(right, quantum);
+		bottom = forma_pixel_snap_edge(bottom, quantum);
+		clip.x = forma_pixel_snap_edge(clip.x, quantum);
+		clip.y = forma_pixel_snap_edge(clip.y, quantum);
+		clip_right = forma_pixel_snap_edge(clip_right, quantum);
+		clip_bottom = forma_pixel_snap_edge(clip_bottom, quantum);
+	}
+
+	if (clip.x > left) left = clip.x;
+	if (clip.y > top) top = clip.y;
+	if (clip_right < right) right = clip_right;
+	if (clip_bottom < bottom) bottom = clip_bottom;
 
 	if (right <= left || bottom <= top) return false;
 
@@ -1571,10 +1605,23 @@ static bool forma_widget_clip_hit_bounds(struct nk_context *nk, struct nk_rect *
 	return true;
 }
 
+/* Квант hit/clip-сетки окна (K3): логический размер одного физического
+ * пикселя — тот же источник, что у draw-list config.pixel_round
+ * (logical/display, platform/sdl3.c). Неизвестный scale даёт 1.0: сетка
+ * 100% DPI совпадает с прежним int-зеркалом движка. Общий контракт
+ * (LAY-15): переиспользуется регистрацией strip-регионов полосы
+ * (forma_scrollbar.c) через forma_widget_internal.h.
+ */
+float forma_widget_hit_quantum(const FormaWindow *window) {
+	float scale = window && window->platform ? forma_platform_window_scale(window->platform) : 0.0f;
+	if (!(scale > 0.0f) || !isfinite(scale)) return 1.0f;
+	return 1.0f / scale;
+}
+
 /* Nuklear truncates widget bounds to int, and its command headers narrow
  * them further to short/unsigned-short. Keep values outside that numeric
  * domain out of its casts without changing the saved FormaPos. */
-static bool forma_widget_nuklear_bounds_safe(struct nk_rect bounds) {
+bool forma_widget_nuklear_bounds_safe(struct nk_rect bounds) {
 	if (!isfinite(bounds.x) || !isfinite(bounds.y) || !isfinite(bounds.w) || !isfinite(bounds.h) ||
 		bounds.w < 0.0f || bounds.h < 0.0f) return false;
 	double x = bounds.x, y = bounds.y, width = bounds.w, height = bounds.h;
@@ -1593,7 +1640,8 @@ static void forma_widget_capture_overlay_anchor(FormaWidget *widget, struct nk_c
 	struct nk_rect bounds = nk_widget_bounds(nk);
 	struct nk_rect visible = bounds;
 
-	bool is_visible = bounds.w > 0.0f && bounds.h > 0.0f && forma_widget_clip_hit_bounds(nk, &visible);
+	bool is_visible = bounds.w > 0.0f && bounds.h > 0.0f &&
+		forma_widget_clip_hit_bounds(nk, &visible, forma_widget_hit_quantum(widget->window));
 
 	forma_overlay_capture_anchor(&widget->window->overlays, forma_object_id(&widget->object),
 		(FormaOverlayBounds){bounds.x, bounds.y, bounds.w, bounds.h}, is_visible);
@@ -1623,7 +1671,12 @@ static void forma_widget_register_hit_region(FormaWidget *widget, struct nk_cont
 
 	struct nk_rect bounds = nk_widget_bounds(nk);
 	if (bounds.w <= 0.0f || bounds.h <= 0.0f) return;
-	if (!forma_widget_clip_hit_bounds(nk, &bounds)) return;
+	/* The root covers the whole client area; quantizing its edges would cut
+	 * off the last device row/column whenever the logical size is fractional
+	 * (any non-100% DPI), leaving painted pixels unclickable. */
+	float quantum = forma_object_id(&widget->object) == widget->window->root_id
+		? 0.0f : forma_widget_hit_quantum(widget->window);
+	if (!forma_widget_clip_hit_bounds(nk, &bounds, quantum)) return;
 
 	bool draggable = widget == widget->window->custom_titlebar || widget->draggable;
 	(void)forma_window_add_hit_region(widget->window, bounds.x, bounds.y, bounds.w, bounds.h, draggable, forma_object_id(&widget->object));
@@ -1685,6 +1738,10 @@ static void forma_widget_visit_before_child(FormaWidget *parent, FormaWidget *ch
 	forma_widget_apply_font(parent);
 	if (parent->klass->before_child) parent->klass->before_child(parent, child, context);
 	struct nk_context *nk = context;
+	/* LAY-42: контейнеры с собственным пушем (Box/Float/Recycler) сами
+	 * санитизируют выталкиваемый rect и синхронизируют учёт (курсор/extent);
+	 * для их слотов эта общая проверка не срабатывает (слот уже safe) и
+	 * остаётся источником истины только для движковых слотов без пуша. */
 	if (nk && nk->current && nk->current->layout &&
 		!forma_widget_nuklear_bounds_safe(nk_widget_bounds(nk))) {
 		/* Consume this child as an empty slot so traversal remains balanced. */
@@ -1804,10 +1861,15 @@ void forma_widget_draw_focus_ring(struct nk_context *nk, struct nk_rect bounds, 
 	if (!nk) return;
 	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
 	if (!canvas) return;
-	struct nk_rect ring = nk_rect(bounds.x + 0.5f, bounds.y + 0.5f, NK_MAX(bounds.w - 1.0f, 0.0f), NK_MAX(bounds.h - 1.0f, 0.0f));
-	if (ring.w <= 0.0f || ring.h <= 0.0f) return;
-	float ring_radius = radius > 0.0f ? radius + 0.5f : 0.0f;
-	float max_radius = (ring.w < ring.h ? ring.w : ring.h) * 0.5f;
+	/* LAY-15 (owner Q1): ручного +0.5f смещения нет — оно появилось до
+	 * снапа рёбер в draw list (4786863) и после него только удваивало
+	 * компенсацию на целочисленных началах (рамка уезжала на пиксель от
+	 * границы виджета). nk_draw_list_snap_rect_edges квантует rect кольца
+	 * тем же правилом, что заливку и hit-регионы. Радиус концентричен
+	 * углу виджета (тот же rect), clamp по короткой стороне сохраняется. */
+	if (bounds.w <= 0.0f || bounds.h <= 0.0f) return;
+	float ring_radius = radius > 0.0f ? radius : 0.0f;
+	float max_radius = (bounds.w < bounds.h ? bounds.w : bounds.h) * 0.5f;
 	if (ring_radius > max_radius) ring_radius = max_radius;
-	nk_stroke_rect(canvas, ring, ring_radius, 1.0f, forma_nuklear_color(color));
+	nk_stroke_rect(canvas, bounds, ring_radius, 1.0f, forma_nuklear_color(color));
 }

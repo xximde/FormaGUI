@@ -219,7 +219,11 @@ static size_t forma_font_count(const FormaWindow *window) {
 }
 
 bool forma_font_rebuild_window(FormaWindow *window, bool force) {
-	if (!window || !window->platform || window->destroy_pending || forma_window_is_rendering(window)) return false;
+	/* MEM-02: atlas и реестр - групповые ресурсы producer-окна (root). Бейк
+	 * освобождает глифы, которые читает кадр любой поверхности группы
+	 * (share group), поэтому гейт - по группе, а не по одному окну.
+	 * Drain-фаза окна (кадр ещё не открыт) остаётся разрешённой. */
+	if (!window || !window->platform || window->destroy_pending || forma_window_group_rendering(window)) return false;
 	bool stale = window->fonts_stale;
 	for (FormaFont *font = window->fonts_head; font; font = font->owner_next) {
 		if (font->description_pending && !forma_font_description_current(font)) stale = true;
@@ -297,7 +301,7 @@ bool forma_font_rebuild_window(FormaWindow *window, bool force) {
 }
 
 bool forma_font_apply_descriptions(FormaWindow *window) {
-	if (!window || !window->platform || window->destroy_pending || forma_window_is_rendering(window)) return false;
+	if (!window || !window->platform || window->destroy_pending || forma_window_group_rendering(window)) return false;
 	bool rebuilt = window->fonts_stale;
 	for (FormaFont *font = window->fonts_head; font && !rebuilt; font = font->owner_next) {
 		rebuilt = font->description_pending && !forma_font_description_current(font);
@@ -332,30 +336,18 @@ static bool forma_font_apply_deferred(FormaWindow *window) {
 	return false;
 }
 
-/* Этап 3 (FloatWin): окно группы в открытом кадре. Перестроение atlas на
- * producer-контексте root при живом чужом кадре освобождает глифы под ним
- * (UAF) - синхронные шрифтовые операции откладываются. Drain-фазы
- * (render_depth == 0) безопасны: кадр ещё не открыт. */
-static bool forma_font_group_rendering(FormaWindow *window) {
-	FormaWindow *root = forma_window_resource_owner(window);
-	if (forma_window_is_rendering(root)) return true;
-	for (FormaWindow *sat = root->floatwins_head; sat; sat = sat->floatwin_next)
-		if (forma_window_is_rendering(sat)) return true;
-	return false;
-}
-
 /* P11: выделяет и регистрирует logical font без перестроения atlas. */
 static FormaFont *forma_font_stage(FormaWindow *window, const char *path, float size, FormaFontGlyphs glyphs, unsigned ranges, const FormaFontRangeSpan *spans, size_t span_count) {
 	if (glyphs != FORMA_FONT_GLYPHS_TEXT && glyphs != FORMA_FONT_GLYPHS_ICONS) return NULL;
 	if (!window || !path || !path[0] || !isfinite(size) || size <= 0.0f) return NULL;
-	/* Вызов из открытого кадра окна-инициатора отклоняется до резолвера:
-	 * rebuild на producer-контексте при живом кадре невозможен. */
-	if (forma_window_is_rendering(window)) return NULL;
+	/* MEM-02: вызов из открытого кадра любого окна группы отклоняется до
+	 * резолвера: bake на producer-контексте при живом чужом кадре невозможен. */
+	if (forma_window_group_rendering(window)) return NULL;
 	/* Этап 3 (FloatWin): групповые ресурсы - реестр шрифтов и bake живут
 	 * у root группы (producer атласа); forma_font_load через любое окно
 	 * группы (§6.2 API-DRAFT v2), без пер-окна параллельных реестров. */
 	window = forma_window_resource_owner(window);
-	if (!window->platform || window->destroy_pending || forma_window_is_rendering(window)) return NULL;
+	if (!window->platform || window->destroy_pending) return NULL;
 	size_t resolved_count = 0;
 	FormaFontRangeSpan *resolved = forma_font_desc_spans(glyphs, ranges, spans, span_count, &resolved_count);
 	if (!resolved) return NULL;
@@ -426,7 +418,7 @@ static void forma_font_variants_purge_font(FormaWindow *window, const FormaFont 
 
 bool forma_font_load_many(FormaWindow *window, const FormaFontDesc *descs, size_t count, FormaFont **out_fonts) {
 	FORMA_THREAD_REJECT(false);
-	if (!window || forma_window_is_rendering(window)) return false;
+	if (!window || forma_window_group_rendering(window)) return false;
 	/* Этап 3 (FloatWin): групповые ресурсы - реестр и bake у root группы. */
 	window = forma_window_resource_owner(window);
 	if (!window || !window->platform || window->destroy_pending) return false;
@@ -459,7 +451,7 @@ bool forma_font_destroy(FormaFont *font) {
 	FORMA_THREAD_REJECT(false);
 	if (!font || !font->window) return false;
 	FormaWindow *window = font->window;
-	if (!window->platform || window->destroy_pending || forma_window_is_rendering(window)) return false;
+	if (!window->platform || window->destroy_pending || forma_window_group_rendering(window)) return false;
 	forma_font_unregister(font);
 	/* Перестроение отложено (window->fonts_stale): N удалений между кадрами
 	 * стоят N unregister + один bake в начале следующего кадра, а не N полных
@@ -468,6 +460,11 @@ bool forma_font_destroy(FormaFont *font) {
 	 * повторное перестроение выполнит следующий кадр. */
 	window->fonts_stale = true;
 	if (window->font == font) window->font = NULL;
+	/* MEM-01: стиль tooltip хранит ссылку на шрифт наравне с окном и
+	 * виджетами. Снимается только поле font: остальные свойства (размер,
+	 * отступы, радиус, max_width, delay, цвета) и их set-флаги остаются
+	 * заданными, а эффективный шрифт панели деградирует к window->font. */
+	if (window->tooltip_style.font == font) window->tooltip_style.font = NULL;
 	for (FormaWidget *widget = window->widgets_head; widget; widget = widget->owner_next) {
 		if (widget->font == font) widget->font = NULL;
 	}
@@ -475,6 +472,7 @@ bool forma_font_destroy(FormaFont *font) {
 	 * ссылки спутников на удаляемый шрифт снимаются вместе с собственными. */
 	for (FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next) {
 		if (sat->font == font) sat->font = NULL;
+		if (sat->tooltip_style.font == font) sat->tooltip_style.font = NULL;
 		for (FormaWidget *widget = sat->widgets_head; widget; widget = widget->owner_next) {
 			if (widget->font == font) widget->font = NULL;
 		}
@@ -568,7 +566,8 @@ static void forma_font_variant_task(FormaWindow *window, void *userdata) {
 			break;
 		}
 	}
-	free(request);
+	/* Освобождение request - в dtor: контракт post_with_dtor вызывает его
+	 * ровно один раз (после тела либо на отмене). */
 }
 
 static void forma_font_variant_task_dtor(void *userdata) {
@@ -612,7 +611,7 @@ bool forma_font_set_size(FormaFont *font, float size) {
 	if (!font || !font->window || font->window->destroy_pending) return false;
 	if (!isfinite(size) || size <= 0.0f) return false;
 	FormaWindow *window = font->window;
-	if (!window->platform || !forma_font_group_rendering(window)) {
+	if (!window->platform || !forma_window_group_rendering(window)) {
 		/* Синхронное применение. */
 		if (!font->description_pending && size == font->platform_size) return true;
 		font->size = size;
@@ -633,7 +632,7 @@ bool forma_font_set_ranges(FormaFont *font, unsigned ranges) {
 	FormaFontRangeSpan *resolved = forma_font_spans_from_mask(ranges, &count);
 	if (!resolved) return false;
 	FormaWindow *window = font->window;
-	if (!window->platform || !forma_font_group_rendering(window)) {
+	if (!window->platform || !forma_window_group_rendering(window)) {
 		if (!font->description_pending && forma_font_spans_equal(resolved, count, font->platform_spans, font->platform_span_count)) {
 			free(resolved);
 			return true;
@@ -658,7 +657,7 @@ bool forma_font_set_spans(FormaFont *font, const FormaFontRangeSpan *spans, size
 	FormaFontRangeSpan *resolved = forma_font_spans_normalize(spans, count, &resolved_count);
 	if (!resolved) return false;
 	FormaWindow *window = font->window;
-	if (!window->platform || !forma_font_group_rendering(window)) {
+	if (!window->platform || !forma_window_group_rendering(window)) {
 		if (!font->description_pending && forma_font_spans_equal(resolved, resolved_count, font->platform_spans, font->platform_span_count)) {
 			free(resolved);
 			return true;

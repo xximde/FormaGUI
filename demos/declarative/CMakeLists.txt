@@ -14,10 +14,6 @@ forma_target_flags(forma_demo_declarative)
 forma_link_sanitizers(forma_demo_declarative)
 
 forma_demo_runtime_support(forma_demo_declarative ${FORMA_DEMO_DECLARATIVE_TARGET})
-add_custom_command(TARGET forma_demo_declarative POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${PROJECT_SOURCE_DIR}/fonts" "$<TARGET_FILE_DIR:forma_demo_declarative>/fonts"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${PROJECT_SOURCE_DIR}/demos/assets" "$<TARGET_FILE_DIR:forma_demo_declarative>/demos/assets")
+# Общие ассеты (fonts/, demos/assets/) доставляет цель forma_demo_assets (PLAT-28).
 set_target_properties(forma_demo_declarative PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:forma_demo_declarative>")

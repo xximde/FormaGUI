@@ -394,8 +394,14 @@ static int test_ui_build_component_rollback(void) {
 	size_t n = snapshot_all(&recs);
 	CHECK(recs != NULL && n >= 5, 9, "snapshot");
 	OpRecords chain = op_in_snapshot(recs, n, op);
-	CHECK(chain.count == 5, 10, "begin + inner + component + rollback + failed");
-	CHECK(snapshot_has_reason(recs, n, op, FORMA_DIAG_REASON_UI_ERR_NULL), 10, "inner forma_ui_add error");
+	/* FUI-19: вложенный add — самостоятельная op с parent=сессия build;
+	 * outer-цепочка: begin + component + rollback + failed. */
+	CHECK(chain.count == 4, 10, "begin + component + rollback + failed");
+	int inner_null = 0;
+	for (size_t i = 0; i < n; i++)
+		if (recs[i].reason == FORMA_DIAG_REASON_UI_ERR_NULL &&
+			recs[i].parent_op_id == op && recs[i].op_id != op) { inner_null = 1; break; }
+	CHECK(inner_null, 10, "inner forma_ui_add error under child op (FUI-19)");
 	CHECK(snapshot_has_reason(recs, n, op, FORMA_DIAG_REASON_UI_ERR_COMPONENT), 11, "component failure");
 	CHECK(snapshot_has_reason(recs, n, op, FORMA_DIAG_REASON_UI_BUILD_ROLLBACK), 12, "rollback secondary");
 

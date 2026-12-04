@@ -12,6 +12,13 @@ typedef struct FormaWindow FormaWindow;
 typedef struct FormaWidget FormaWidget;
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_progress_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaFloat min;
 	FormaFloat max;
 	FormaFloat value;
@@ -45,9 +52,14 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_progress_config(...) (&static_cast<const FormaProgressConfig&>(FormaProgressConfig{__VA_ARGS__}))
 #else
-#define forma_progress_config(...) (&(FormaProgressConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaProgressConfig.forma_reserved): пустой
+ * вызов forma_progress_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_progress_config(...) (&(FormaProgressConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
+/* LAY-33: AUTO-размер имеет intrinsic минимум = высота трека по обеим
+ * осям; длину бара задавайте FILL/FIXED/PERCENT. */
 FORMA_API FormaWidget *forma_progress_create(FormaWindow *window, const FormaProgressConfig *config);
 FORMA_API bool forma_progress_set(FormaWidget *widget, const FormaProgressConfig *config);
 FORMA_API bool forma_progress_get(const FormaWidget *widget, FormaProgressConfig *config);

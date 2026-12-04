@@ -4,6 +4,7 @@
 #include <string.h>
 #include "shaders/forma_gaussian_gl_internal.h"
 #include "rendering/forma_coord_narrow_internal.h"
+#include "core/diag/forma_diag_internal.h"
 
 #define FORMA_SHADER_VERSION "#version 330 core\n"
 
@@ -78,13 +79,18 @@ static bool forma_gl_blur_init(FormaGaussianGL *dev) {
         "sample_color.a*=coverage; color=sample_color; }\n";
     if (dev->blur_failed) return false;
     if (dev->blur_prog && dev->composite_prog) return true;
+    /* GFX-06: отказ классифицируется — отвержение шейдера/программы
+     * детерминированно для контекста (latch), отказ создания объектов
+     * (gen == 0 без компилируемых объектов) либо OOM-выделение — транзитный:
+     * состояние обнуляется, ретрай идёт через backoff в render_in_run. */
+    bool definitive = false;
     dev->blur_vert = forma_gl_compile(GL_VERTEX_SHADER, vertex);
     dev->blur_frag = forma_gl_compile(GL_FRAGMENT_SHADER, blur);
     dev->composite_frag = forma_gl_compile(GL_FRAGMENT_SHADER, composite);
-    if (!dev->blur_vert || !dev->blur_frag || !dev->composite_frag) goto fail;
+    if (!dev->blur_vert || !dev->blur_frag || !dev->composite_frag) { definitive = true; goto fail; }
     dev->blur_prog = forma_gl_link(dev->blur_vert, dev->blur_frag);
     dev->composite_prog = forma_gl_link(dev->blur_vert, dev->composite_frag);
-    if (!dev->blur_prog || !dev->composite_prog) goto fail;
+    if (!dev->blur_prog || !dev->composite_prog) { definitive = true; goto fail; }
     glGenTextures(2, dev->blur_textures);
     glGenVertexArrays(1, &dev->blur_vao);
     if (!dev->blur_textures[0] || !dev->blur_textures[1] || !dev->blur_vao) goto fail;
@@ -112,7 +118,22 @@ static bool forma_gl_blur_init(FormaGaussianGL *dev) {
     glUseProgram(0);
     return true;
 fail:
-    dev->blur_failed = true;
+    /* GFX-06: неполное состояние убирается полностью — повторная попытка
+     * начинает с чистых имён и не утеляет частично созданные объекты. */
+    if (dev->blur_vert) { glDeleteShader(dev->blur_vert); dev->blur_vert = 0; }
+    if (dev->blur_frag) { glDeleteShader(dev->blur_frag); dev->blur_frag = 0; }
+    if (dev->composite_frag) { glDeleteShader(dev->composite_frag); dev->composite_frag = 0; }
+    if (dev->blur_prog) { glDeleteProgram(dev->blur_prog); dev->blur_prog = 0; }
+    if (dev->composite_prog) { glDeleteProgram(dev->composite_prog); dev->composite_prog = 0; }
+    if (dev->blur_textures[0] || dev->blur_textures[1]) {
+        glDeleteTextures(2, dev->blur_textures);
+        dev->blur_textures[0] = dev->blur_textures[1] = 0;
+    }
+    if (dev->blur_vao) { glDeleteVertexArrays(1, &dev->blur_vao); dev->blur_vao = 0; }
+    /* Latch — только детерминированный отказ (компиляция/линковка отвергнута
+     * либо объекты не создаются: контекст невалиден). Транзитный отказ
+     * возвращается false без latch: учёт ретраев делает render_in_run. */
+    if (definitive) dev->blur_failed = true;
     return false;
 }
 
@@ -215,10 +236,17 @@ static GLuint forma_gl_blur_weights(FormaGaussianGL *dev, int radius) {
     bool ok = glGetError()==GL_NO_ERROR;
     free(weights);
     if (!ok) {
-        /* Свежая текстура с несостоявшейся заливкой не нужна; при вытеснении
-         * валидный прежний слот не тронут (radius/stamp обновляются только
-         * после успешной заливки). */
-        if (!slot->texture) glDeleteTextures(1, &texture);
+        /* GFX-07: неудачный glTexImage1D по вытесняемому слоту оставляет
+         * содержимое текстуры неопределённым (спека: image удалён), а старый
+         * radius слота дал бы последующим match'ам мусорный sampler. Поэтому
+         * слот сбрасывается целиком: имя удаляется, texture/radius/stamp
+         * обнуляются, следующий запрос пересоздаёт текстуру. Match возможен
+         * только по слоту с успешной заливкой (texture != 0 выставляется
+         * исключительно после ok). */
+        glDeleteTextures(1, &texture);
+        slot->texture = 0;
+        slot->radius = 0;
+        slot->stamp = 0;
         return 0;
     }
     slot->texture = texture;
@@ -241,6 +269,11 @@ void forma_gaussian_gl_run_begin(FormaGaussianGL *dev) {
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&dev->run_old_vao);
     glGetIntegerv(GL_TEXTURE_BINDING_2D,&dev->run_old_texture);
     glGetIntegerv(GL_ACTIVE_TEXTURE,&dev->run_old_active);
+    /* GFX-08: unit 1 занят весами на всю серию — чужой 1D-binding
+     * сохраняется здесь и возвращается в run_end (а не обнуляется). */
+    glActiveTexture(GL_TEXTURE1);
+    glGetIntegerv(GL_TEXTURE_BINDING_1D,&dev->run_old_tex1d);
+    glActiveTexture((GLenum)dev->run_old_active);
     glGetIntegerv(GL_VIEWPORT,dev->run_old_viewport);
     glGetIntegerv(GL_SCISSOR_BOX,dev->run_old_scissor);
     glGetIntegerv(GL_BLEND_SRC_RGB,&dev->run_old_blend_src_rgb);
@@ -263,11 +296,29 @@ void forma_gaussian_gl_run_begin(FormaGaussianGL *dev) {
     if (dev->blur_prog && dev->blur_vao) glBindVertexArray(dev->blur_vao);
 }
 
-void forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
+/* GFX-06: учёт транзитных отказов — экспоненциальный backoff по кадрам
+ * (1,2,4..64) и одна journal-запись EFFECT_BLUR_RETRY на streak (latch до
+ * успеха). Счётчики сбрасываются при успехе composite; re-arm при сбросе
+ * девайса естественен: мост освобождает инстанс на destroy, новый calloc
+ * приходит с нулями. */
+static void forma_gl_blur_retry_note(FormaGaussianGL *dev) {
+    if (dev->blur_retry_count < 7) dev->blur_retry_count++;
+    dev->blur_backoff_frames = 1u << (dev->blur_retry_count - 1);
+    if (!dev->blur_retry_reported) {
+        dev->blur_retry_reported = true;
+        forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_RENDER,
+            FORMA_DIAG_REASON_EFFECT_BLUR_RETRY, 0, (unsigned long long)dev->blur_retry_count);
+    }
+}
+
+bool forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
     const FormaGaussianBounds *marker, FormaGaussianRect clip,
     FormaGaussianScale scale, int framebuffer_w, int framebuffer_h) {
-    if (!dev) return;
-    if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return;
+    if (!dev) return false;
+    if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return false;
+    /* GFX-06: в окне backoff GL не вызывается вовсе — эффект молча
+     * пропускается, suppression не объявляется (GFX-05 fall-through). */
+    if (dev->blur_backoff_frames) return false;
     /* H02: конверсии через forma_coord_narrow - валидная геометрия даёт
      * координаты за диапазоном int до отсечения framebuffer. */
     int bx0=forma_coord_narrow(floorf(marker->bounds.x*scale.x));
@@ -282,19 +333,19 @@ void forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
     if(top<0)top=0;
     if(right>framebuffer_w)right=framebuffer_w;
     if(bottom>framebuffer_h)bottom=framebuffer_h;
-    if(right<=left || bottom<=top) return;
+    if(right<=left || bottom<=top) return false;
     int rx=forma_gaussian_physical_radius(marker->blur_radius, scale.x);
     int ry=forma_gaussian_physical_radius(marker->blur_radius, scale.y);
     /* Вне поддерживаемого диапазона (физическое ядро > 512) эффект
      * пропускается целиком; внутри - рендерится с полным ядром. */
-    if(!rx || !ry) return;
+    if(!rx || !ry) return false;
     int x0=bx0-rx, y0=by0-ry, x1=bx1+rx, y1=by1+ry;
     if(x0<0)x0=0;
     if(y0<0)y0=0;
     if(x1>framebuffer_w)x1=framebuffer_w;
     if(y1>framebuffer_h)y1=framebuffer_h;
     int w=x1-x0,h=y1-y0;
-    if(w<=0 || h<=0) return;
+    if(w<=0 || h<=0) return false;
     /* Ленивое открытие серии: эффект, отсеянный геометрией (вырожденный
      * clip/за кадром), не делает ни одного GL-вызова - как раньше. Открывать
      * обязаны ДО init/capacity: они биндят текстуры/FBO, и сохранять
@@ -302,8 +353,8 @@ void forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
      * состояние уже с нашими биндингами. */
     if(!dev->run_saved) forma_gaussian_gl_run_begin(dev);
     bool was_init = dev->blur_prog != 0;
-    if(!forma_gl_blur_init(dev)) return;
-    if(!forma_gl_blur_capacity(dev,w,h)) return;
+    if(!forma_gl_blur_init(dev)) { forma_gl_blur_retry_note(dev); return false; }
+    if(!forma_gl_blur_capacity(dev,w,h)) { forma_gl_blur_retry_note(dev); return false; }
     if(!was_init) glBindVertexArray(dev->blur_vao);
     /* После composite предыдущего эффекта серии scissor и blend остаются
      * включёнными: копия подчиняется scissor (обрезала бы регион), а blur
@@ -327,7 +378,7 @@ void forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
         glUniform1i(dev->blur_radius,radius);
         glActiveTexture(GL_TEXTURE1);
         GLuint weights=forma_gl_blur_weights(dev,radius);
-        if(!weights) return;
+        if(!weights) { forma_gl_blur_retry_note(dev); return false; }
         if(dev->bound_weights!=weights) {
             glBindTexture(GL_TEXTURE_1D,weights);
             dev->bound_weights=weights;
@@ -352,6 +403,12 @@ void forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
     glBindTexture(GL_TEXTURE_2D,dev->blur_textures[0]);
     glEnable(GL_BLEND);
     glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+    /* GFX-05: успех — composite выпущен. Счётчики транзитных отказов
+     * сбрасываются, streak ретраев закрыт. */
+    dev->blur_retry_count = 0;
+    dev->blur_backoff_frames = 0;
+    dev->blur_retry_reported = false;
+    return true;
 }
 
 void forma_gaussian_gl_run_end(FormaGaussianGL *dev) {
@@ -362,7 +419,9 @@ void forma_gaussian_gl_run_end(FormaGaussianGL *dev) {
     glUseProgram((GLuint)dev->run_old_program);
     glBindVertexArray((GLuint)dev->run_old_vao);
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_1D,0);
+    /* GFX-08: возвращаем сохранённый в run_begin чужой 1D-binding,
+     * а не обнуляем юнит. */
+    glBindTexture(GL_TEXTURE_1D,(GLuint)dev->run_old_tex1d);
     glActiveTexture((GLenum)dev->run_old_active);
     glBindTexture(GL_TEXTURE_2D,(GLuint)dev->run_old_texture);
     glBlendEquationSeparate((GLenum)dev->run_old_blend_eq_rgb,(GLenum)dev->run_old_blend_eq_alpha);
@@ -375,13 +434,14 @@ void forma_gaussian_gl_run_end(FormaGaussianGL *dev) {
 
 /* Полная одиночная версия: render + restore. Совместима с прежним
  * поведением (bench_gaussian вызывает её напрямую); серию открывает
- * лениво сам render_in_run. */
-void forma_gaussian_gl_render(FormaGaussianGL *dev,
+ * лениво сам render_in_run. Возвращает результат render_in_run (GFX-05). */
+bool forma_gaussian_gl_render(FormaGaussianGL *dev,
     const FormaGaussianBounds *marker, FormaGaussianRect clip,
     FormaGaussianScale scale, int framebuffer_w, int framebuffer_h) {
-    if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return;
-    forma_gaussian_gl_render_in_run(dev, marker, clip, scale, framebuffer_w, framebuffer_h);
+    if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return false;
+    bool drew = forma_gaussian_gl_render_in_run(dev, marker, clip, scale, framebuffer_w, framebuffer_h);
     forma_gaussian_gl_run_end(dev);
+    return drew;
 }
 
 void forma_gaussian_gl_destroy(FormaGaussianGL *dev) {

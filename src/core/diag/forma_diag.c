@@ -15,7 +15,8 @@
  * кумулятивные счётчики, per-thread курсор ошибки и ambient-контекст
  * операций. Строк и указателей в записях нет; heap-аллокации возможны
  * в forma_diag_runtime_init (ring + lock), в per-thread state (один calloc
- * на поток на Windows) и в forma_diag_print (один снимок) — все
+ * на поток на Windows), в forma_diag_journal_set_capacity (новый ring) и
+ * в forma_diag_print (один снимок) — все
  * контролируемы, при отказе деградация без abort.
  *
  * Жизненный цикл: init/shutdown выполняются на потоке-владельце внутри
@@ -40,6 +41,43 @@ typedef struct {
 
 static FormaDiagJournal journal;
 static atomic_bool journal_ready = false;
+
+/* MEM-09: graveyard заменённого хранилища. Инвариант retained-shutdown
+ * запрещает освобождать ring/lock, пока писатель, прошедший ready-проверку
+ * прошлой генерации, может быть внутри record/snapshot. Замена ёмкости в
+ * init_cap кладёт прежнюю пару сюда (без освобождения), а освобождает
+ * следующий shutdown — к тому моменту флаг снят уже для новой генерации и
+ * писатели прежней давно завершились. Аллокаций не нужно: контракт
+ * lifecycle допускает ровно одну замещённую пару между shutdown и shutdown
+ * (повторный init без shutdown отклоняется на входе), поэтому слот один;
+ * защитный сброс при переполнении сохраняет процессу корректность для пар,
+ * переживших полный цикл. */
+static FormaDiagRecord *diag_grave_ring;
+static FormaPlatformLock *diag_grave_lock;
+
+static void forma_diag_graveyard_store(FormaDiagRecord *ring, FormaPlatformLock *lock) {
+	if (diag_grave_ring || diag_grave_lock) {
+		if (diag_grave_lock) forma_platform_lock_destroy(diag_grave_lock);
+		free(diag_grave_ring);
+	}
+	diag_grave_ring = ring;
+	diag_grave_lock = lock;
+}
+
+static void forma_diag_graveyard_release(void) {
+	if (diag_grave_lock) forma_platform_lock_destroy(diag_grave_lock);
+	free(diag_grave_ring);
+	diag_grave_ring = NULL;
+	diag_grave_lock = NULL;
+}
+
+/* Test seam (forma_diag_internal.h): подмена аллокации кольца (init_cap и
+ * set_capacity) — детерминированный OOM хранилища. NULL — обычный malloc. */
+void *(*forma_diag_ring_alloc_hook)(size_t size) = NULL;
+
+static FormaDiagRecord *diag_ring_alloc(size_t bytes) {
+	return forma_diag_ring_alloc_hook ? forma_diag_ring_alloc_hook(bytes) : malloc(bytes);
+}
 
 /* Process-global монотонные счётчики: не сбрасываются shutdown/restart. */
 static _Atomic uint64_t diag_seq = 0;       /* выдаётся под lock журнала */
@@ -166,28 +204,30 @@ bool forma_diag_runtime_init_cap(uint32_t capacity) {
 		return true;
 	}
 	if (journal.ring || journal.lock) {
-		FormaPlatformLock *old_lock = journal.lock;
-		FormaDiagRecord *old_ring = journal.ring;
+		/* MEM-09: прежнее хранилище не освобождается здесь — оно уходит в
+		 * graveyard и доживает до ближайшего shutdown. */
+		forma_diag_graveyard_store(journal.ring, journal.lock);
 		journal.ring = NULL;
 		journal.lock = NULL;
 		journal.capacity = 0;
 		journal.live = 0;
 		journal.next_slot = 0;
 		journal.base_seq = 0;
-		if (old_lock) forma_platform_lock_destroy(old_lock);
-		free(old_ring);
 	}
 
 	FormaDiagRecord *ring = NULL;
-	FormaPlatformLock *lock = NULL;
 	if (capacity > 0) {
-		ring = malloc((size_t)capacity * sizeof(FormaDiagRecord));
+		ring = diag_ring_alloc((size_t)capacity * sizeof(FormaDiagRecord));
 		if (!ring) return false; /* OOM: journal отсутствует, abort невозможен */
-		lock = forma_platform_lock_create();
-		if (!lock) {
-			free(ring);
-			return false;
-		}
+	}
+	/* API2-12: lock создаётся всегда (даже при capacity 0) и живёт всю
+	 * генерацию: set_capacity резолвит ring под ним, не подменяя сам lock —
+	 * предзаготовка lock-а до публикации ring исключает гонку «писатель
+	 * увидел NULL и ушёл в cursor-only» с последующим созданием. */
+	FormaPlatformLock *lock = forma_platform_lock_create();
+	if (!lock) {
+		free(ring);
+		return false;
 	}
 
 	journal.ring = ring;
@@ -214,6 +254,10 @@ void forma_diag_runtime_shutdown(void) {
 	journal.live = 0;
 	journal.next_slot = 0;
 	journal.base_seq = 0;
+	/* MEM-09: снятие ready закрывает окно для писателей прошлой генерации —
+	 * graveyard (хранлище, заменённое на прошлой init) освобождается здесь,
+	 * на один цикл позже замены. */
+	forma_diag_graveyard_release();
 	/* Счётчики, seq/op-счётчики и per-thread состояние намеренно не
 	 * сбрасываются: ссылки на записи и курсоры ошибок переживают restart. */
 }
@@ -323,14 +367,22 @@ void forma_diag_record(uint64_t op_id, uint64_t parent_op_id, FormaDiagKind kind
 		return;
 	}
 	FormaPlatformLock *lock = journal.lock;
-	FormaDiagRecord *ring = journal.ring;
-	if (!lock || !ring) {
+	if (!lock) {
 		/* capacity == 0 либо хранилище отсутствует. */
 		diag_record_cursor_only(st, op, parent, flags, kind, category, reason, object_id, value);
 		return;
 	}
 
 	forma_platform_lock_acquire(lock);
+	/* API2-12: ring заменяется на лету set_capacity — указатель резолвится
+	 * под lock; прежний буфер освобождается только внутри критической
+	 * секции, конкурирующий писатель старого кольца физически невозможен. */
+	FormaDiagRecord *ring = journal.ring;
+	if (!ring) {
+		forma_platform_lock_release(lock);
+		diag_record_cursor_only(st, op, parent, flags, kind, category, reason, object_id, value);
+		return;
+	}
 	uint64_t seq = atomic_fetch_add_explicit(&diag_seq, 1, memory_order_relaxed);
 	if (seq == UINT64_MAX) {
 		/* Исчерпание seq: запись без различающего номера не сохраняется. */
@@ -372,13 +424,14 @@ size_t forma_diag_journal_snapshot(FormaDiagRecord *out, size_t cap) {
 	if (!out || cap == 0) return 0;
 	if (!atomic_load_explicit(&journal_ready, memory_order_acquire)) return 0;
 	FormaPlatformLock *lock = journal.lock;
-	FormaDiagRecord *ring = journal.ring;
-	if (!lock || !ring) return 0;
+	if (!lock) return 0;
 
 	if (cap > UINT32_MAX) cap = UINT32_MAX;
 	forma_platform_lock_acquire(lock);
+	/* API2-12: ring под lock — см. forma_diag_record. */
+	FormaDiagRecord *ring = journal.ring;
 	uint32_t copied = 0;
-	if (journal.live > 0) {
+	if (ring && journal.live > 0) {
 		uint32_t start = (journal.next_slot >= journal.capacity)
 			? (uint32_t)(journal.next_slot % journal.capacity) : 0;
 		uint32_t count = journal.live < (uint32_t)cap ? journal.live : (uint32_t)cap;
@@ -388,6 +441,81 @@ size_t forma_diag_journal_snapshot(FormaDiagRecord *out, size_t cap) {
 	}
 	forma_platform_lock_release(lock);
 	return copied;
+}
+
+uint32_t forma_diag_journal_capacity(void) {
+	if (!atomic_load_explicit(&journal_ready, memory_order_acquire)) return 0;
+	FormaPlatformLock *lock = journal.lock;
+	if (!lock) return 0;
+	forma_platform_lock_acquire(lock);
+	uint32_t cap = journal.capacity;
+	forma_platform_lock_release(lock);
+	return cap;
+}
+
+/*
+ * API2-12: ёмкость кольца на лету. Все поля journal читаются/меняются под
+ * постоянным lock (он не подменяется в генерации — см. init_cap): писатель
+ * или читатель не может удержать указатель на старый ring — ring резолвится
+ * под тем же lock, а прежний буфер освобождается внутри критической секции
+ * (graveyard не участвует: замещённых пар не появляется).
+ * Тождество seq↔slot сохранено: per-gen индекс = seq - base_seq; после
+ * сжатия/расширения base_seq перебазируется на старейшую выжившую запись
+ * (base + next_slot - keep) — diag_error_detail_live остаётся корректным.
+ * Сам setter записей в журнал не производит (рекурсивная диагностика
+ * исключена).
+ */
+bool forma_diag_journal_set_capacity(uint32_t capacity) {
+	/* Лимит 5 МиБ хранилища; деление на 48 (статически заверено в заголовке)
+	 * гарантирует отсутствие переполнения в malloc ниже. */
+	if (capacity > FORMA_DIAG_JOURNAL_CAPACITY_LIMIT) return false;
+	if (!atomic_load_explicit(&journal_ready, memory_order_acquire)) return false;
+	FormaPlatformLock *lock = journal.lock;
+	if (!lock) return false;
+
+	forma_platform_lock_acquire(lock);
+	if (journal.capacity == capacity) {
+		forma_platform_lock_release(lock);
+		return true;
+	}
+	if (capacity == 0) {
+		/* Снятие хранилища — предельное сжатие: живые записи засчитываются
+		 * в evicted (учёт потерь содержимого един). */
+		if (journal.live > 0)
+			atomic_fetch_add_explicit(&stat_evicted, journal.live, memory_order_relaxed);
+		free(journal.ring);
+		journal.ring = NULL;
+		journal.capacity = 0;
+		journal.live = 0;
+		journal.next_slot = 0;
+		forma_platform_lock_release(lock);
+		return true;
+	}
+	FormaDiagRecord *fresh = diag_ring_alloc((size_t)capacity * sizeof(FormaDiagRecord));
+	if (!fresh) {
+		/* Прежние буфер и содержимое сохранены; отказ — без записи в журнал. */
+		forma_platform_lock_release(lock);
+		return false;
+	}
+	/* Новейшие min(live, capacity) записей — в слоты 0..keep-1 в порядке seq. */
+	uint32_t keep = journal.live < capacity ? journal.live : capacity;
+	if (journal.ring && keep > 0) {
+		uint64_t oldest = journal.next_slot - keep;
+		uint32_t old_cap = journal.capacity;
+		for (uint32_t i = 0; i < keep; i++)
+			fresh[i] = journal.ring[(uint32_t)((oldest + i) % old_cap)];
+	}
+	if (journal.live > keep)
+		atomic_fetch_add_explicit(&stat_evicted,
+			(uint64_t)(journal.live - keep), memory_order_relaxed);
+	free(journal.ring);
+	journal.base_seq += journal.next_slot - keep;
+	journal.ring = fresh;
+	journal.capacity = capacity;
+	journal.live = keep;
+	journal.next_slot = keep;
+	forma_platform_lock_release(lock);
+	return true;
 }
 
 void forma_diag_stats_get(FormaDiagStats *out) {
@@ -428,10 +556,12 @@ FormaDiagLevel forma_diag_get_level(void) {
 static bool diag_error_detail_live(uint64_t seq) {
 	if (!atomic_load_explicit(&journal_ready, memory_order_acquire)) return false;
 	FormaPlatformLock *lock = journal.lock;
-	if (!lock || !journal.ring || journal.live == 0) return false;
+	if (!lock) return false;
 	forma_platform_lock_acquire(lock);
+	/* API2-12: кольцо может быть заменено/снято — состояние читается под lock. */
 	uint64_t index = seq - journal.base_seq;
-	bool live = seq >= journal.base_seq
+	bool live = journal.ring && journal.live > 0
+		&& seq >= journal.base_seq
 		&& index >= journal.next_slot - journal.live
 		&& index < journal.next_slot;
 	forma_platform_lock_release(lock);
@@ -507,6 +637,25 @@ static const char *diag_reason_name(uint16_t reason) {
 		case FORMA_DIAG_REASON_POST_EXECUTION_BEGIN: return "POST_EXECUTION_BEGIN";
 		case FORMA_DIAG_REASON_POST_EXECUTION_END: return "POST_EXECUTION_END";
 		case FORMA_DIAG_REASON_POST_TASK_DROPPED: return "POST_TASK_DROPPED";
+		case FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED: return "WINDOW_ROUNDING_IGNORED";
+		case FORMA_DIAG_REASON_WINDOW_ROLE_UNSUPPORTED: return "WINDOW_ROLE_UNSUPPORTED";
+		case FORMA_DIAG_REASON_HIT_REGION_PUBLISH_FAILED: return "HIT_REGION_PUBLISH_FAILED";
+		case FORMA_DIAG_REASON_EVENT_BATCH_INCOMPLETE: return "EVENT_BATCH_INCOMPLETE";
+		case FORMA_DIAG_REASON_EVENT_TEXT_DROPPED: return "EVENT_TEXT_DROPPED";
+		case FORMA_DIAG_REASON_SPACING_CROSS_IGNORED: return "SPACING_CROSS_IGNORED";
+		case FORMA_DIAG_REASON_RECYCLER_JUSTIFY_UNSUPPORTED: return "RECYCLER_JUSTIFY_UNSUPPORTED";
+		case FORMA_DIAG_REASON_IMAGE_DIMENSION_LIMIT: return "IMAGE_DIMENSION_LIMIT";
+		case FORMA_DIAG_REASON_DPI_UPDATE_FAILED: return "DPI_UPDATE_FAILED";
+		case FORMA_DIAG_REASON_WINDOW_SET_ROOT_REFUSED: return "WINDOW_SET_ROOT_REFUSED";
+		case FORMA_DIAG_REASON_EVENT_TEXT_TRUNCATED: return "EVENT_TEXT_TRUNCATED";
+		case FORMA_DIAG_REASON_EVENT_EDGES_SUPERSEDED: return "EVENT_EDGES_SUPERSEDED";
+		case FORMA_DIAG_REASON_WINDOW_PHASE_REFUSED: return "WINDOW_PHASE_REFUSED";
+		case FORMA_DIAG_REASON_WINDOW_WAKEUP_UNAVAILABLE: return "WINDOW_WAKEUP_UNAVAILABLE";
+		case FORMA_DIAG_REASON_GL_CONTEXT_LOST: return "GL_CONTEXT_LOST";
+		case FORMA_DIAG_REASON_OVERLAY_RENDER_ROUNDS_EXCEEDED: return "OVERLAY_RENDER_ROUNDS_EXCEEDED";
+		case FORMA_DIAG_REASON_EFFECT_BLUR_RETRY: return "EFFECT_BLUR_RETRY";
+		case FORMA_DIAG_REASON_OVERLAY_DEFERRED_DROPPED: return "OVERLAY_DEFERRED_DROPPED";
+		case FORMA_DIAG_REASON_DIALOG_FILTER_LIMIT: return "DIALOG_FILTER_LIMIT";
 		case FORMA_DIAG_REASON_TEST_A: return "TEST_A";
 		case FORMA_DIAG_REASON_TEST_B: return "TEST_B";
 		case FORMA_DIAG_REASON_TEST_C: return "TEST_C";
@@ -528,6 +677,10 @@ static const char *diag_reason_cause_name(uint16_t reason, uint32_t value) {
 		case FORMA_DIAG_REASON_WIDGET_DESTROY_FAILED:
 		case FORMA_DIAG_REASON_WIDGET_REORDER_FAILED:
 		case FORMA_DIAG_REASON_POST_SUBMIT_FAILED:
+		case FORMA_DIAG_REASON_HIT_REGION_PUBLISH_FAILED:
+		case FORMA_DIAG_REASON_EVENT_BATCH_INCOMPLETE:
+		case FORMA_DIAG_REASON_WINDOW_SET_ROOT_REFUSED:
+		case FORMA_DIAG_REASON_WINDOW_WAKEUP_UNAVAILABLE:
 			break;
 		default:
 			return NULL;
@@ -618,8 +771,7 @@ size_t forma_diag_op_report(uint64_t op_id, char *buffer, size_t capacity) {
 	if (!op_id) return 0;
 	if (!atomic_load_explicit(&journal_ready, memory_order_acquire)) return 0;
 	FormaPlatformLock *lock = journal.lock;
-	FormaDiagRecord *ring = journal.ring;
-	if (!lock || !ring) return 0;
+	if (!lock) return 0;
 
 	DiagReportBuf rb = {0};
 	rb.buf = buffer;
@@ -627,6 +779,12 @@ size_t forma_diag_op_report(uint64_t op_id, char *buffer, size_t capacity) {
 	rb.cap = rb.active ? capacity - 1 : 0;
 
 	forma_platform_lock_acquire(lock);
+	/* API2-12: ring под lock — см. forma_diag_record. */
+	FormaDiagRecord *ring = journal.ring;
+	if (!ring) {
+		forma_platform_lock_release(lock);
+		return 0;
+	}
 	/* Проход 1: сопоставление, детекция TRUNCATED, итоговый reason. */
 	uint32_t start = (journal.next_slot >= journal.capacity)
 		? (uint32_t)(journal.next_slot % journal.capacity) : 0;

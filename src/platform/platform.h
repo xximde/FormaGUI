@@ -62,6 +62,15 @@ FormaPlatformWindow *forma_platform_window_create(
 	const FormaWindowConfig *config
 );
 
+/*
+ * Уничтожает platform-окно и его GL-ресурсы. Контракт порядка (GFX-26):
+ * окно-владелец группы (root) уничтожается ПОСЛЕДНИМ - все спутники обязаны
+ * быть разрушены раньше него (core-каскад floatwin делает это
+ * автоматически; прямые platform-вызовы отвечают сами). Нарушение порядка
+ * не даёт UAF: destroy/release_heap share group отсоединяет живые
+ * устройства (group pointer -> NULL, деградированный рендер), но
+ * атласная публикация и текст после этого не гарантированы.
+ */
 void forma_platform_window_destroy(
 	FormaPlatformWindow *window
 );
@@ -88,6 +97,33 @@ FormaPlatformWindow *forma_platform_window_create_satellite(
  * полный rollback. Production-код шов не задаёт.
  */
 extern bool (*forma_platform_satellite_init_fail_hook)(void);
+
+/*
+ * Test seam (GFX-02): инъекция отказа make-current. Если установлен и
+ * возвращает true, forma_platform_make_context_current возвращает false без
+ * SDL-вызова - путь teardown не снимает GL-часть устройства. Сценарий
+ * обязан снять шов после проверки; production-код шов не задаёт.
+ */
+extern bool (*forma_platform_make_context_fail_hook)(void);
+
+/*
+ * Test seam (GFX-02): число устройств, зарегистрированных в share group
+ * backend'а окна-владельца группы (root; у спутника группы нет и вернётся 0).
+ * Проверка чистоты реестра после отказного destroy. Только тестовые сборки.
+ */
+#ifdef FORMA_TEST_WINDOWS_HIDDEN
+int forma_platform_test_group_consumer_count(const FormaPlatformWindow *owner);
+#endif
+
+/*
+ * Test seam (GFX-03): число отложенных удалений shared-объектов (image
+ * texture/fence) в share group владельца группы (root). Проверка отложенной
+ * GC-очереди после отказного image destroy и её drain при первом доступном
+ * контексте. Только тестовые сборки.
+ */
+#ifdef FORMA_TEST_WINDOWS_HIDDEN
+int forma_platform_test_group_deferred_count(const FormaPlatformWindow *owner);
+#endif
 
 /*
  * Этап 2: окна в одной share group атласа (само окно; либо спутник и его
@@ -190,6 +226,29 @@ bool forma_platform_wait_event(
 void forma_platform_wakeup(FormaPlatformWindow *window);
 
 /*
+ * EVT-01/EVT-02: предикат «окно держит захват мыши» (pointer capture).
+ * SDL3 поставляет zero-id mouse-события (глобальные экранные координаты) и
+ * BUTTON_UP с чужим windowID; в многококонной группе routing доставляет
+ * их только окнам с сработавшим предикатом, с переэкранированием
+ * координат в локальные. Ядро ставит запрос после создания окна. Без
+ * запроса (по умолчанию) zero-id mouse-события в группе с несколькими
+ * окнами отбрасываются (см. также одноконный fallback в диспетчере);
+ * чужой BUTTON_UP доставляется только окну-владельцу события.
+ * События с неизвестным/уничтоженным windowID: MOTION/BUTTON_DOWN
+ * отбрасываются (кадр координат исчез, фиктивные позиции недопустимы);
+ * BUTTON_UP завершает захват по фактической глобальной позиции курсора,
+ * выведенной из потока mouse-событий, в каждом окне-держателе — без
+ * ложных кликов и телепортов; если курсор ещё не наблюдался, событие
+ * отбрасывается, захват развивает следующий штатный mouse-поток.
+ */
+typedef bool (*FormaPlatformCaptureQueryFn)(void *userdata);
+void forma_platform_set_capture_query(
+	FormaPlatformWindow *window,
+	FormaPlatformCaptureQueryFn query,
+	void *userdata
+);
+
+/*
  * T1: минимальный мьютекс для cross-thread task-очереди Window.
  * Механическая обёртка над платформенным примитивом; core-слой не знает
  * реализации.
@@ -205,9 +264,11 @@ void forma_platform_lock_release(FormaPlatformLock *lock);
  * (деструктор вызывается и на не-SDL потоках; _Thread_local на MinGW
  * раскрывается в emutls, где контракт очистки не реализуем), на POSIX —
  * pthread-key. Слот глобален по процессу; value устанавливается отдельно
- * на каждом потоке. Слоты не освобождаются до конца процесса: их
- * количество ограничено платформой (Windows FLS: 128), аллокация
- * возвращает 0 только при исчерпании/ошибке.
+ * на каждом потоке. Пары free у alloc нет: слоты не освобождаются до конца
+ * процесса, поэтому аллокация годится только для инициализационных слотов
+ * (созданных один раз и живых вечно). Количество ограничено платформой
+ * (Windows FLS: ≈4088; POSIX: 64), аллокация возвращает 0 только при
+ * исчерпании/ошибке.
  */
 typedef void (*FormaPlatformTlsDtor)(void *value);
 typedef uintptr_t FormaPlatformTlsSlot; /* 0 — ошибка аллокации */
@@ -276,6 +337,18 @@ bool forma_platform_window_set_hit_regions(
 	FormaPlatformWindow *window,
 	const FormaPlatformHitRegion *regions,
 	size_t count
+);
+
+/*
+ * EVT-13: забрал бы WM press в этой логической точке (system move по
+ * draggable-региону либо resize по полосе окна). Критерий и приоритет -
+ * те же, что у WM hit-test callback, по снимку регионов последнего синка.
+ * true для окон без custom titlebar всегда false.
+ */
+bool forma_platform_os_captures_press(
+	FormaPlatformWindow *window,
+	float x,
+	float y
 );
 
 struct nk_context *forma_platform_frame_begin(

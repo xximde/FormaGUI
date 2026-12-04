@@ -13,7 +13,10 @@
  * указателей сортируется один раз за кадр, lookup - O(log E).
  *
  * Проверки (lookup - чистая арифметика адресов, GL не вызывается: bridge_draw
- * даётся вырожденный clip, gaussian render возвращается до первого GL-вызова):
+ * даётся вырожденный clip, gaussian render возвращается до первого GL-вызова;
+ * GFX-05: recognition измеряется швом bridge_recognize, а bridge_draw при
+ * вырожденной геометрии обязан возвращать false - suppression только при
+ * успехе composite):
  * 1. Рост через границы чанков и удвоения индекса: 200 меток опознаются
  *    попарно с командами, адреса не "поехали" (все userdata различны).
  * 2. Посторонний userdata не опознаётся (валидация членства, а не размера).
@@ -81,7 +84,9 @@ static int run_frame(int markers, int foreign, size_t *recognized, nk_handle *se
 	if (nk_convert(&ctx, &cmds, &vertices, &elements, &config) != NK_CONVERT_SUCCESS) return 12;
 
 	/* scale 0: пересечение маркера и clip вырождено, gaussian render
-	 * возвращается до GL; bridge_draw при этом сигнализирует распознавание. */
+	 * возвращается до GL; GFX-05: bridge_draw при этом обязан вернуть false
+	 * (suppression только при успехе composite), recognition измеряется
+	 * швом bridge_recognize. */
 	*recognized = 0;
 	size_t found = 0;
 	int idx = 0;
@@ -89,7 +94,9 @@ static int run_frame(int markers, int foreign, size_t *recognized, nk_handle *se
 	while (cmd) {
 		if (getenv("EFFECT_MARKERS_DEBUG"))
 			fprintf(stderr, "cmd[%d] elems=%u userdata=%p\n", idx++, cmd->elem_count, cmd->userdata.ptr);
-		if (forma_nuklear_effect_bridge_draw(NULL, cmd, 0.0f, 0.0f, 100, 100)) {
+		bool marker = forma_nuklear_effect_bridge_recognize(cmd);
+		if (forma_nuklear_effect_bridge_draw(NULL, cmd, 0.0f, 0.0f, 100, 100)) return 17;
+		if (marker) {
 			if (found < seen_cap) seen[found] = cmd->userdata;
 			found++;
 		}

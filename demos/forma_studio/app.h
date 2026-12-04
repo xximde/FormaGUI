@@ -245,6 +245,8 @@ bool fs_input_would_capture_keys(void);
 
 /* Диалоги и очередь операций (app.c). */
 void fs_open_dialog_add(void);
+/* Путь к ассету относительно исполняемого файла (PLAT-28). */
+const char *fs_asset_path(const char *rel, char *buf, size_t cap);
 void fs_open_dialog_edit(uint32_t record_id);
 void fs_open_dialog_remove(uint32_t record_id);
 void fs_open_ctx_menu(float x, float y);

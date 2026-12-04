@@ -36,5 +36,8 @@ void forma_runtime_report_wrong_thread(const char *api_name);
 	do { if (!forma_runtime_is_owner_thread()) { forma_runtime_report_wrong_thread(__func__); return; } } while (0)
 
 FormaObjectId forma_runtime_next_object_id(void);
+/* FUI-04/R1: текущее значение счётчика без потребления id (watermark «создан
+ * до» для верификации отката component-содержимого). */
+FormaObjectId forma_runtime_peek_object_id(void);
 
 #endif

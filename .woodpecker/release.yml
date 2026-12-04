@@ -38,6 +38,12 @@ when:
 steps:
   linux-release-artifacts:
     image: debian:trixie
+    # TEST-05: релизный шлюз обязывает наличие golden-сета ci-llvmpipe — тег не
+    # выпускается с непроверенным пиксельным слоем (после первого seeding
+    # джобом vqlab_rebaseline; до seeding этот шаг красный по замыслу).
+    environment:
+      FORMA_VQLAB_ENV_TAG: ci-llvmpipe
+      FORMA_VQLAB_REQUIRE_GOLDENS: "1"
     commands:
       - *install_deps
       - git submodule update --init --recursive

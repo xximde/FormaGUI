@@ -348,8 +348,13 @@ def compare_suite(args, suite, golden_dir, run_dir, report, scenes=None):
 
 
 def env_tag(args):
+    # TEST-05 (аудит 2026-12-03): CI выбирает golden-сет явной переменной
+    # (ci-llvmpipe), не трогая машинно-локальный env-tag.txt.
     if args.env_tag:
         return args.env_tag
+    from_env = os.environ.get("FORMA_VQLAB_ENV_TAG")
+    if from_env:
+        return from_env.strip()
     tagfile = os.path.join(HERE, "env-tag.txt")
     if os.path.exists(tagfile):
         with open(tagfile) as f:
@@ -460,10 +465,21 @@ def main():
 
     # exit code: 1 if any real FAIL / RUN-FAIL; 2 if nothing was enforced
     # (every entry NO-GOLDEN — host without goldens); 0 otherwise.
+    # TEST-05 (аудит 2026-12-03): в CI (FORMA_VQLAB_REQUIRE_GOLDENS=1)
+    # отсутствие эталонов — не «skipped», а падение: пиксельный слой без
+    # золотых сетов не верифицирован, и «зелёный» прогон с enforced==0
+    # маскирует нулевое визуальное покрытие. Частичный NO-GOLDEN под этим
+    # флагом тоже ошибка — сет обязан быть полным.
     bad = sum(1 for e in entries
               if e["verdict"] in ("FAIL", "RUN-FAIL"))
     enforced = sum(1 for e in entries if e["verdict"] != "NO-GOLDEN")
+    require = os.environ.get("FORMA_VQLAB_REQUIRE_GOLDENS") == "1"
     if bad:
+        raise SystemExit(1)
+    if require and args.action == "run" and (enforced == 0 or n_skip):
+        print(f"[regress] ERROR: goldens absent/incomplete for suite={suite} "
+              f"tag={tag} ({n_skip}/{n_all} NO-GOLDEN) - pixel layer unverified, "
+              f"FORMA_VQLAB_REQUIRE_GOLDENS=1", flush=True)
         raise SystemExit(1)
     if enforced == 0:
         raise SystemExit(2)

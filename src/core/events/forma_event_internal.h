@@ -98,6 +98,25 @@ typedef struct {
  * Никакого второго keyboard/mouse state manager: ключевые состояния ввода
  * остаются в Nuklear.
  */
+
+/*
+ * EVT-04: одна запись пофайлового роутинга колеса. dx/dy - вклад события
+ * с уже применённым flipped (тот же знак, что накапливает Nuklear).
+ * has_position=false (платформа не дала позицию курсора на событии колеса) -
+ * target резолвится по курсору в момент применения; x/y тогда не значимы.
+ */
+typedef struct {
+	float x;
+	float y;
+	float dx;
+	float dy;
+	bool has_position;
+} FormaWheelStage;
+
+/* Мягкий кап стаджинга на кадр; переполнение сливается в последнюю запись
+ * (суммы дельт сохраняются), см. комментарий поля wheel_stage. */
+#define FORMA_WHEEL_STAGE_MAX 32
+
 typedef struct {
 	FormaObjectId hover;
 	FormaObjectId press_capture[FORMA_EVENT_MOUSE_BUTTON_COUNT];
@@ -115,6 +134,17 @@ typedef struct {
 	 */
 	FormaObjectId frame_press_target[FORMA_EVENT_MOUSE_BUTTON_COUNT];
 	FormaObjectId frame_release_owner[FORMA_EVENT_MOUSE_BUTTON_COUNT];
+	/*
+	 * EVT-03 (промежуточное решение, до owner-вердикта о per-edge гейтах):
+	 * счётчики DOWN/UP-edge'ов одного типа на кнопку в батче. Несколько
+	 * edge'ов оставляют цель последнего (документированный last-wins -
+	 * Nuklear хранит тот же последний clicked_pos); сам факт замещения
+	 * фиксируется INFO-записью EVENT_EDGES_SUPERSEDED за кадр, молчаливое
+	 * замещение запрещено (Q8). Переполнение счётчиков насыщается.
+	 */
+	unsigned char press_edge_count[FORMA_EVENT_MOUSE_BUTTON_COUNT];
+	unsigned char release_edge_count[FORMA_EVENT_MOUSE_BUTTON_COUNT];
+	unsigned edges_superseded;
 	/*
 	 * Prevention records кадра (default_prevented подписчиков, 0.9.1 §3):
 	 * press/release - per-button; wheel - маршрутизация прокрутки Forma и
@@ -137,6 +167,16 @@ typedef struct {
 	 */
 	bool frame_press_blocked[FORMA_EVENT_MOUSE_BUTTON_COUNT];
 	bool frame_release_blocked[FORMA_EVENT_MOUSE_BUTTON_COUNT];
+	/*
+	 * EVT-04: пофайловый стаджинг неповиновённых вкладов колеса кадра
+	 * (заполняется dispatch'ом, потребляется forma_scroll_route в том же
+	 * кадре, сбрасывается в прологе следующего dispatch). Переполнение
+	 * мягкого капа FORMA_WHEEL_STAGE_MAX сливается в последнюю запись:
+	 * сумма дельт сохраняется (Q8 - тихая потеря прокрутки запрещена),
+	 * теряется только position granularity хвоста.
+	 */
+	FormaWheelStage wheel_stage[FORMA_WHEEL_STAGE_MAX];
+	size_t wheel_stage_count;
 	bool prevent_wheel;
 	bool prevent_keyboard_scroll;
 	bool prevent_close;
@@ -157,6 +197,22 @@ typedef struct {
 	float mouse_y;
 	bool mouse_seen;
 	bool dispatching;
+	/*
+	 * WIN-25: latch journal'а EVENT_BATCH_INCOMPLETE. Ставится при первой
+	 * ERROR-записи streak'а неполных пакетов, снимается первым полным
+	 * кадром — молчаливая потеря интерактивного состояния запрещена (Q8),
+	 * но шторм записей на кадр тоже.
+	 */
+	bool batch_oom_reported;
+	/*
+	 * MEM-03: счётчик освобождений виджетов окна. Колбэк доставки вправе
+	 * уничтожить цель (forma_recycler_destroy, forma_popup_destroy и другие
+	 * компоненты освобождают виджет немедленно), поэтому цикл widget-level
+	 * доставки не может читать target->subscriptions «вслепую»: цикл хранит
+	 * эпоху на входе и при её изменении проверяет живость цели по индексу
+	 * дерева (forma_tree_find). Счётчик монотонный, указателей не хранит.
+	 */
+	uint64_t widget_release_epoch;
 	FormaWidget **dirty_widgets;
 	size_t dirty_count;
 	size_t dirty_capacity;
@@ -189,9 +245,12 @@ struct nk_context;
  *
  * Drag (этап 5): per-button состояние в core->drag; MOVE обрабатывает
  * машину состояний всех захваченных кнопок независимо от маршрута самого
- * MOVE. DRAG_END доставляется раньше MOUSE_UP. Wheel резолвится по
- * последней известной позиции курсора (hit-test регионов кадра N-1), а не
- * по запомненному hover.
+ * MOVE. DRAG_END доставляется раньше MOUSE_UP. Wheel (EVT-04/EVT-16):
+ * неповиновённые вклады стаджируются пофайлово (форма FormaWheelStage) -
+ * target каждого вклада резолвится по позиции из самого raw-события, если
+ * платформа её дала, иначе по последней известной позиции курсора; ни в
+ * коем случае не по запомненному hover. Стаджинг потребляется
+ * forma_scroll_route в том же кадре после traversal.
  *
  * Фокус (0.9.1 §4): в начале dispatch валидируется текущий фокус (жив,
  * видим, focusable, enabled) и выполняется click-to-focus adoption по
@@ -202,12 +261,22 @@ struct nk_context;
  * При batch.complete == false неполная последовательность не обрабатывается:
  * hover, захваты и drag-состояния сбрасываются без эмиссии, восстановление -
  * на следующем корректном кадре. Состояние ввода Nuklear не затрагивается.
+ * Неполный пакет журналируется (EVENT_BATCH_INCOMPLETE, одна запись на
+ * streak; WIN-25), staging-текст на неполном пакете не скармливается и
+ * теряется с SECONDARY-записью EVENT_TEXT_DROPPED (value = число записей).
  */
 void forma_event_core_dispatch(FormaWindow *window, struct nk_context *nk);
 
 /* Классификация типа события: window-level подписуются forma_window_on,
- * widget-level - forma_widget_on; смешение отклоняется. */
+ * widget-level - forma_widget_on; смешение отклоняется.
+ * EVT-30: KEY_DOWN/KEY_UP/TEXT_INPUT - window-level, но дополнительно
+ * доставляются widget-подпискам сфокусированного виджета (см. ниже). */
 bool forma_event_type_is_window_level(FormaEventType type);
+
+/* EVT-30: window-level типы с доставкой сфокусированному виджету после
+ * sink/наблюдателей/window-подписок (если не handled). Форма matrix — здесь,
+ * проверка live-цели в forma_event_emit. */
+bool forma_event_type_focused_widget_delivery(FormaEventType type);
 
 /*
  * Окно-level подписки: общий с widget-подписками генератор id окна,

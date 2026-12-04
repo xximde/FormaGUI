@@ -34,6 +34,9 @@ typedef struct FormaGaussianGL {
     GLint run_old_read, run_old_draw, run_old_program, run_old_vao;
     GLint run_old_viewport[4], run_old_scissor[4];
     GLint run_old_texture, run_old_active;
+    /* GFX-08: binding unit 1 (weights) тоже чужое состояние — сохраняется и
+     * восстанавливается вместе с остальным, а не сбрасывается в 0. */
+    GLint run_old_tex1d;
     GLint run_old_blend_src_rgb, run_old_blend_dst_rgb, run_old_blend_src_alpha, run_old_blend_dst_alpha;
     GLint run_old_blend_eq_rgb, run_old_blend_eq_alpha;
     GLboolean run_blend, run_scissor;
@@ -41,7 +44,16 @@ typedef struct FormaGaussianGL {
     /* Последняя залитая весовая текстура на unit 1: бинд пропускается,
      * если радиус тот же (сбрасывается в run_begin). */
     GLuint bound_weights;
+    /* GFX-06: blur_failed — только детерминированный отказ (шейдер/программа
+     * отвергнута драйвером либо объекты не создаются вовсе — контекст
+     * невалиден). Ресурсные транзитные сбои (gen=0, OOM загрузки) latch не
+     * ставят: они уходят в счётчик ретраев с экспоненциальным backoff по
+     * кадрам и journal-записью EFFECT_BLUR_RETRY на streak. Re-arm — при
+     * сбросе девайса (destroy → новый calloc-инстанс либо reset ниже). */
     bool blur_failed;
+    unsigned blur_retry_count;      /* подряд транзитных отказов init/capacity/weights */
+    unsigned blur_backoff_frames;   /* кадров до следующей попытки */
+    bool blur_retry_reported;       /* latch journal-записи до успеха/сброса */
 } FormaGaussianGL;
 
 /* Потолок физического ядра размытия в пикселях. 512 = логический максимум
@@ -57,14 +69,16 @@ int forma_gaussian_physical_radius(float logical_radius, float scale);
 
 void forma_gaussian_gl_destroy(FormaGaussianGL *dev);
 /* Полная одиночная версия: save + render + restore. Совместима с прежним
- * поведением (bench_gaussian вызывает её напрямую). */
-void forma_gaussian_gl_render(FormaGaussianGL *dev, const FormaGaussianBounds *marker, FormaGaussianRect clip, FormaGaussianScale scale, int framebuffer_w, int framebuffer_h);
+ * поведением (bench_gaussian вызывает её напрямую).
+ * GFX-05: true — composite-проход реально выполнен (эффект нарисован);
+ * false — эффект пропущен (геометрия, backoff, отказ ресурса). */
+bool forma_gaussian_gl_render(FormaGaussianGL *dev, const FormaGaussianBounds *marker, FormaGaussianRect clip, FormaGaussianScale scale, int framebuffer_w, int framebuffer_h);
 /* B2: серия эффектов — состояние сохраняется/восстанавливается один раз:
  * render_in_run лениво открывает серию (run_begin) при первом эффекте,
  * прошедшем геометрию, и не делает save/restore на последующих; run_end
  * вызывается перед первой обычной draw-командой и в конце кадра. */
 void forma_gaussian_gl_run_begin(FormaGaussianGL *dev);
 void forma_gaussian_gl_run_end(FormaGaussianGL *dev);
-void forma_gaussian_gl_render_in_run(FormaGaussianGL *dev, const FormaGaussianBounds *marker, FormaGaussianRect clip, FormaGaussianScale scale, int framebuffer_w, int framebuffer_h);
+bool forma_gaussian_gl_render_in_run(FormaGaussianGL *dev, const FormaGaussianBounds *marker, FormaGaussianRect clip, FormaGaussianScale scale, int framebuffer_w, int framebuffer_h);
 
 #endif

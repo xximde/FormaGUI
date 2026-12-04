@@ -1581,6 +1581,15 @@ static void build_shell(void)
 	forma_widget_add(sb, g_size_label);
 }
 
+/* PLAT-28: ассеты резолвятся относительно исполняемого файла, запуск не
+ * зависит от CWD. */
+static const char *demo_path(const char *rel, char *buf, size_t cap) {
+	const char *base = forma_app_dir();
+	if (!base) return rel;
+	snprintf(buf, cap, "%s%s", base, rel);
+	return buf;
+}
+
 int main(void)
 {
 	g_win = forma_window_create(forma_window_config(
@@ -1591,11 +1600,12 @@ int main(void)
 	if (!g_win)
 		return 1;
 
-	g_font14 = forma_font_load(g_win, "fonts/sharetech.otf", 14.0f);
+	char font_path[1024], image_path[1024];
+	g_font14 = forma_font_load(g_win, demo_path("fonts/sharetech.otf", font_path, sizeof font_path), 14.0f);
 	if (g_font14)
 		forma_window_set_font(g_win, g_font14);
-	g_font18 = forma_font_load(g_win, "fonts/sharetech.otf", 18.0f);
-	g_img = forma_image_load(g_win, "demos/assets/studio_image.png");
+	g_font18 = forma_font_load(g_win, demo_path("fonts/sharetech.otf", font_path, sizeof font_path), 18.0f);
+	g_img = forma_image_load(g_win, demo_path("demos/assets/studio_image.png", image_path, sizeof image_path));
 
 	build_popups();
 	build_shell();

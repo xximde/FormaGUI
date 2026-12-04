@@ -16,10 +16,6 @@ forma_target_flags(forma_demo_floatwin)
 forma_link_sanitizers(forma_demo_floatwin)
 
 forma_demo_runtime_support(forma_demo_floatwin ${FORMA_DEMO_FLOATWIN_TARGET})
-add_custom_command(TARGET forma_demo_floatwin POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${PROJECT_SOURCE_DIR}/fonts" "$<TARGET_FILE_DIR:forma_demo_floatwin>/fonts"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${PROJECT_SOURCE_DIR}/demos/assets" "$<TARGET_FILE_DIR:forma_demo_floatwin>/demos/assets")
+# Общие ассеты (fonts/, demos/assets/) доставляет цель forma_demo_assets (PLAT-28).
 set_target_properties(forma_demo_floatwin PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:forma_demo_floatwin>")

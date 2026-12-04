@@ -101,6 +101,35 @@ typedef unsigned (*FormaRecyclerTemplateFn)(uint64_t index, void *userdata);
  */
 typedef float (*FormaRecyclerHeightFn)(uint64_t index, void *userdata);
 
+/*
+ * Матрица актуальности размеров записей (LAY-25, единый контракт трёх
+ * механизмов — кэш heights[], lazy-генерация префикса, overrides):
+ *
+ * Приоритет эффективной высоты: item_set_height override > height_fn >
+ * default_item_height.
+ *
+ * Кэш heights валиден, пока не изменилась тройка (height_fn указатель,
+ * height_userdata, default_item_height) и поколение метрик шрифтов;
+ * forma_recycler_set с изменением любого элемента тройки инвалидирует кэш
+ * целиком, смена метрик шрифтов (forma_font_set_size/load) перечитывает
+ * кэш через height_fn один раз (generation-гейт).
+ *
+ * set_count — GEOMETRY-ONLY: высоты существующих индексов НЕ меняются;
+ * при росте height_fn вызывается только для новых записей [old, count),
+ * при усечении/равенстве — не вызывается вовсе, overrides и записи
+ * усечённых записей умирают вместе с записями, экземпляры за new count
+ * отвязываются в обеих геометриях (uniform и variable).
+ * notify_inserted/removed — кэш и overrides СДВИГАЮТСЯ вместе с ключами
+ * (содержимое записей не перечитывается); height_fn вызывается для
+ * вставленных записей диапазона.
+ * notify_changed — перечитывает height_fn только для диапазона;
+ * overrides индексов диапазона остаются авторитетными.
+ * refresh — полный пересчёт префикса через актуальную height_fn;
+ * overrides сохраняются и перекрывают её.
+ * item_set_height — write-through в кэш + override map (переживает
+ * refresh/notify_changed/повторный bind; умирает с записью).
+ */
+
 typedef struct {
 	unsigned template_id;        /* > 0, уникален в пределах RecyclerView */
 	FormaRecyclerCreateFn create;
@@ -111,6 +140,13 @@ typedef struct {
 } FormaRecyclerTemplate;
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_recycler_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	const char *name;   /* имя widget'а RecyclerView; NULL — без имени */
 
 	/*
@@ -160,9 +196,10 @@ typedef struct {
 	FormaEffects effects; /* unset — без эффектов */
 
 	/*
-	 * Распределение положительного остатка главной оси — семантика Box.
-	 * Действует, когда суммарный размер записей меньше viewport (список не
-	 * переполняется); при переполнении no-op. Unset — START.
+	 * Распределение положительного остатка главной оси. Поддерживается
+	 * только START: префиксная геометрия записей не моделирует justify_gap,
+	 * поэтому значение != START отклоняется create/set целиком с journal
+	 * RECYCLER_JUSTIFY_UNSUPPORTED (LAY-24). Unset — START.
 	 */
 	FormaBoxJustifyValue justify;
 
@@ -200,7 +237,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_recycler_config(...) (&static_cast<const FormaRecyclerConfig&>(FormaRecyclerConfig{__VA_ARGS__}))
 #else
-#define forma_recycler_config(...) (&(FormaRecyclerConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaRecyclerConfig.forma_reserved): пустой
+ * вызов forma_recycler_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_recycler_config(...) (&(FormaRecyclerConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 /*

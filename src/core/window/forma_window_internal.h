@@ -12,6 +12,7 @@
 #include "core/events/forma_event_internal.h"
 #include "core/focus/forma_focus_internal.h"
 #include "core/forma_namemap.h"
+#include "core/scroll/forma_scroll_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/window/forma_dialog_internal.h"
 #include "core/window/forma_tray_internal.h"
@@ -71,6 +72,18 @@ typedef struct {
 	/* R01: верхняя полоса кадра зарегистрирована в overlay render (полоса
 	 * popup-контента рисуется НА своей панели, а не под ней). */
 	bool scrollbar_scope_overlay;
+	/* LAY-35: снимок заявки press_intercept (гейт по геометрии
+	 * last-presented кадра). Если полоса сдвинулась между кадрами
+	 * (resize/контент), заявка сделана по прежнему track, а overlay-фаза
+	 * применяет press по текущему — без фолбэка на снимок клик терялся
+	 * (ни полоса, ни виджет под ней). Живёт ровно кадр: routing обнуляется
+	 * в начале кадра до intercept, читается в overlay-фазе. */
+	bool stale_press_valid;
+	FormaObjectId stale_press_scope;
+	FormaScrollAxis stale_press_axis;
+	struct nk_rect stale_press_track;
+	struct nk_rect stale_press_rect; /* track ∩ visible кадра заявки (геометрия, по которой решали) */
+	bool stale_press_overlay;
 } FormaWindowScrollRouting;
 
 struct FormaWindow {
@@ -164,6 +177,9 @@ struct FormaWindow {
 	FormaPlatformHitRegion *hit_regions;
 	size_t hit_region_count;
 	size_t hit_region_capacity;
+	/* EVT-24: latch диагностики отказа публикации — одна запись на streak
+	 * неудач (снятие при успехе), шторм кадров не вытесняет ring. */
+	bool hit_region_fail_reported;
 	/* Tooltip (forma_tooltip): traversal контента неинтерактивной панели не
 	 * публикует hit-регионы. Выставляется только вокруг traversal контента
 	 * tooltip — scoped, обычные overlay и основное дерево не затрагивает. */
@@ -270,6 +286,38 @@ struct FormaWindow {
 	uint32_t ui_build_depth;
 
 	/*
+	 * FUI-05 (V-A): сессионный журнал out-слотов. Массив указателей
+	 * FormaWidget**, регистрируемых walker'ом при записи .out в зоне
+	 * component-колбэка (ui_component_depth > 0). Живёт строго внутри
+	 * внешней декларативной сессии окна: отказ компонента обнуляет слоты
+	 * по курсору входа, отказ внешней сессии — все; успех освобождает
+	 * массив без обнуления. За пределами сессии адресов слотов не хранит
+	 * (release на каждом внешнем выходе; free и на destroy окна).
+	 */
+	FormaWidget ***ui_out_slots;
+	size_t ui_out_count;
+	size_t ui_out_cap;
+
+	/*
+	 * FUI-05 (аудит 2026-12-03; V-A с волны 5b-R): ненулевое значение —
+	 * находимся внутри component-колбэка. В этой зоне .out пишется
+	 * синхронно только после регистрации слота в журнале окна
+	 * (ui_out_slots); отложенных записей нет — адрес слота живёт в стеке
+	 * внешней сессии.
+	 */
+	uint32_t ui_component_depth;
+
+	/*
+	 * FUI-27 (аудит 2026-12-03): ObjectId виджета, объявившего
+	 * .meta_titlebar_self в текущей декларативной сессии (build/add/popup
+	 * верхнего уровня). Повторное декларативное объявление через границу
+	 * компонента в той же сессии отклоняется (FORMA_UI_ERR_META);
+	 * перекрывание в разных вызовах сохраняет императивную replace-
+	 * семантику: маркер сбрасывается на старте каждой новой сессии.
+	 */
+	FormaObjectId ui_titlebar_claim;
+
+	/*
 	 * D02: глубина области фабрики Recycler. Внутри fill-колбэка шаблона
 	 * forma_widget_add разрешён в render-фазе: корень экземпляра уже
 	 * attach к viewport, traversal в этот момент не итерирует его детей
@@ -350,15 +398,28 @@ extern void *(*forma_window_task_alloc_hook)(size_t size);
 
 bool forma_window_is_rendering(const FormaWindow *window);
 
+/*
+ * Живой кадр любого окна share group: root или любого из его спутников.
+ * Кадр группы — единый контекст исполнения: кадр root закрывается до
+ * каскада спутников, поэтому проверка одного окна (forma_window_is_rendering)
+ * не покрывает вызов из колбэка спутника. Групповой ресурс (атлас шрифтов,
+ * кэш size-вариантов) меняется на producer-контексте root, поэтому
+ * перестроение ресурса запрещено, пока открыт кадр любой поверхности
+ * группы. Резолвер — штатный root/owner-контур, без отдельного реестра окон.
+ */
+bool forma_window_group_rendering(const FormaWindow *window);
+
 /* Пометка «метрики шрифтов изменились» (из forma_font_apply_descriptions).
  * Флаг только ставится; потребление — в drain-фазе forma_window_render
  * (forma_recycler_font_metrics_changed), до открытия кадра. */
 void forma_window_fonts_metrics_changed(FormaWindow *window);
 
-/* D07: внутренний пост задач, владеющих userdata: dtor вызывается на
- * отмене (tasks_drop, остаток flush с destroy_pending). */
+/* D07 + контракт API-51: внутренний пост задач, владеющих userdata: dtor
+ * вызывается ровно один раз на успешный пост - после тела задачи либо на
+ * отмене (tasks_drop, остаток flush с destroy_pending). Контракт в
+ * forma_window.h. */
 bool forma_window_post_with_dtor(FormaWindow *window, FormaWindowTaskFn task,
-	void (*dtor)(void *userdata), void *userdata);
+	FormaWindowTaskDtorFn dtor, void *userdata);
 
 /* Этап 3 (FloatWin): резолвер владельца группового ресурсного реестра
  * (шрифты, кэш size-вариантов) для окна share group: у root — само окно,
@@ -367,11 +428,23 @@ bool forma_window_post_with_dtor(FormaWindow *window, FormaWindowTaskFn task,
  * архитектуры (§6.2 v2), без is_floatwin-разброса по API. */
 FormaWindow *forma_window_resource_owner(FormaWindow *window);
 
+/* WIN-14: ролевой предикат (спутник vs root) - центральная точка рядом с
+ * resource_owner; затронутые правками места используют его вместо
+ * инлайн-проверок floatwin_owner. */
+bool forma_window_is_floatwin(const FormaWindow *window);
+
+/* WIN-21/WIN-28: явный отказ root-only операций на спутнике (progress/flash/
+ * icon, file dialog, tray) с journal WINDOW_ROLE_UNSUPPORTED. true = вызывающий
+ * должен вернуть false/NULL. */
+bool forma_window_floatwin_role_reject(FormaWindow *window);
+
 /*
  * Этап 3 (FloatWin): эффективная видимость спутника = запрошенная (window->hidden)
  * И root не скрыт и не свёрнут. Синхронизирует нативную видимость поверхности
  * спутника с эффективным состоянием (forma_platform_window_set_visible) и
  * floatwin_effective_visible; запрошенное состояние не изменяется.
+ * WIN-06: сверка с фактическим нативным флагом обязательна - равенство ledger
+ * само по себе не early-exit (WM может скрыть/показать surface помимо ledger).
  * Вызывается: из forma_window_hide/show root (немедленная синхронизация всех
  * спутников), forma_window_show спутника и каскадного прохода render(root)
  * (переходы minimize/restore между кадрами).
@@ -384,6 +457,12 @@ void forma_window_floatwin_sync_visible(FormaWindow *root, FormaWindow *sat);
  * на момент вызова (переходы minimize/restore асинхронны).
  */
 bool forma_window_root_effectively_visible(FormaWindow *root);
+
+/* WIN-15: эффективная видимость ОКНА группы (root - его собственная;
+ * спутник - root && floatwin_effective_visible). Потребители deadline-
+ * очередей (tooltip next_wake) обязаны гейтить на неё, а не на
+ * запрошенный hidden-флаг. */
+bool forma_window_effectively_visible(FormaWindow *window);
 
 /*
  * Этап 7 (FloatWin): пересчёт геометрии спутника в каскаде render(root),

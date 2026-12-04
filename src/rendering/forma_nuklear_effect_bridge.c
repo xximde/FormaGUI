@@ -86,7 +86,10 @@ static int forma_effect_marker_addr_cmp(const void *left, const void *right) {
 }
 
 void forma_nuklear_effect_bridge_clear(void *userdata) {
-    (void)userdata;
+    /* GFX-06: кадровый тик устройства — окно экспоненциального backoff
+     * транзитных отказов протикает только на frame_end. */
+    FormaGaussianGL *dev = forma_effect_device_for(userdata, false);
+    if (dev && dev->blur_backoff_frames) dev->blur_backoff_frames--;
     for (struct forma_effect_marker_chunk *chunk = forma_effect_chunks; chunk; chunk = chunk->next)
         chunk->used = 0;
     forma_effect_index_count = 0;
@@ -152,7 +155,9 @@ bool forma_effect_marker_gauss(struct nk_context *nk, struct nk_rect bounds, flo
 
     nk_handle previous = nk->userdata;
     nk_set_user_data(nk, nk_handle_ptr(marker));
-    /* Геометрия нужна для ненулевого draw batch; backend пропускает её. */
+    /* Геометрия нужна для ненулевого draw batch; backend пропускает её
+     * только при успехе composite (GFX-05) — при отказе этот quad и есть
+     * исходная отрисовка (запасная заливка региона). */
     nk_fill_rect(nk_window_get_canvas(nk), bounds, 0.0f, nk_rgba(255, 255, 255, 255));
     nk_set_user_data(nk, previous);
     return true;
@@ -162,7 +167,6 @@ bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_comma
     if (!cmd) return false;
     const struct forma_effect_marker *marker = forma_effect_marker_lookup(cmd->userdata);
     if (!marker) return false;
-
     FormaGaussianGL *dev = forma_effect_device_for(userdata, true);
     if (!dev) return false;
     FormaGaussianBounds bounds = {
@@ -174,9 +178,18 @@ bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_comma
     FormaGaussianScale scale = {scale_x, scale_y};
     /* B2: render_in_run лениво открывает серию (save/restore состояния —
      * один раз на серию подряд идущих эффектов, не на каждый эффект);
-     * эффект, отсеянный геометрией, GL не вызывает вовсе. */
-    forma_gaussian_gl_render_in_run(dev, &bounds, clip, scale, framebuffer_w, framebuffer_h);
-    return true;
+     * эффект, отсеянный геометрией, GL не вызывает вовсе.
+     * GFX-05: suppression (true для backend) объявляется только при успехе
+     * composite. false — команда уходит в обычный draw-проход: маркерный
+     * quad остаётся запасной заливкой региона вместо «ничего вместо
+     * исходной отрисовки». */
+    return forma_gaussian_gl_render_in_run(dev, &bounds, clip, scale, framebuffer_w, framebuffer_h);
+}
+
+/* R5 (GFX-05) test seam: чистый lookup членства (тот же индекс, что у
+ * draw-пути), без device-регистрации и без GL-вызовов. */
+bool forma_nuklear_effect_bridge_recognize(const struct nk_draw_command *cmd) {
+    return cmd && forma_effect_marker_lookup(cmd->userdata) != NULL;
 }
 
 /* B2: закрывает открытую серию эффектов перед первой обычной draw-командой
@@ -190,6 +203,15 @@ void forma_nuklear_effect_bridge_destroy(void *userdata) {
     for (size_t i = 0; i < forma_effect_device_count; i++) {
         if (forma_effect_devices[i].key != userdata) continue;
         forma_gaussian_gl_destroy(forma_effect_devices[i].dev);
+        break;
+    }
+    forma_nuklear_effect_bridge_release_heap(userdata);
+}
+
+/* GFX-03: heap-часть destroy (отказной teardown без контекста). */
+void forma_nuklear_effect_bridge_release_heap(void *userdata) {
+    for (size_t i = 0; i < forma_effect_device_count; i++) {
+        if (forma_effect_devices[i].key != userdata) continue;
         free(forma_effect_devices[i].dev);
         memmove(&forma_effect_devices[i], &forma_effect_devices[i + 1],
                 (forma_effect_device_count - i - 1) * sizeof(*forma_effect_devices));

@@ -142,7 +142,10 @@ static void forma_progress_destroy(FormaWidget *widget) { free((FormaProgress *)
 static FormaWidgetSize forma_progress_measure(FormaWidget *widget, void *context) {
 	(void)context;
 	const FormaProgress *progress = (const FormaProgress *)widget;
-	return (FormaWidgetSize){.width = 0.0f, .height = progress->track_height};
+	/* LAY-33: intrinsic минимум по обеим осям = высота трека — AUTO-размер
+	 * в Box даёт видимый чип вместо невидимого нуля. Длину бара задаёт
+	 * пользователь через FILL/FIXED/PERCENT. */
+	return (FormaWidgetSize){.width = progress->track_height, .height = progress->track_height};
 }
 
 static void forma_progress_draw(const FormaProgress *progress, struct nk_context *nk, struct nk_rect bounds) {

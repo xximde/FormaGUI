@@ -71,12 +71,14 @@ static void forma_popup_window_key_down(FormaEvent *event, void *userdata) {
 	if (!popup->close_on_escape || event->as.key.keycode != FORMA_POPUP_KEY_ESCAPE) return;
 	if (!forma_popup_is_open(popup)) return;
 	/* F3: Escape закрывает только самую верхнюю открытую панель — панель
-	 * ниже верхней (даже подписанная на Escape) не реагирует. handled
-	 * останавливает доставку window-подпискам ниже по порядку: один
-	 * Escape — одно закрытие. */
+	 * ниже верхней (даже подписанная на Escape) не реагирует: один
+	 * Escape — одно закрытие обеспечивает topmost-проверка, а не
+	 * остановка доставки. EVT-25 (variant C): закрытие отмечает событие
+	 * default_prevented (built-in/native-потребление Escape гасится), а
+	 * не handled — пользовательские подписчики получают событие. */
 	if (!forma_overlay_is_topmost_open(&popup->window->overlays, popup->overlay_id)) return;
 	forma_popup_close(popup);
-	event->handled = true;
+	event->default_prevented = true;
 }
 
 static void forma_popup_style_before_begin(FormaWindow *window, struct nk_context *nk, void *userdata) {
@@ -124,7 +126,10 @@ void forma_popup_render(FormaWindow *window, struct nk_context *nk, void *userda
 		float width = 0.0f, height = 0.0f;
 		(void)forma_platform_window_logical_size(window->platform, &width, &height);
 		(void)forma_window_add_hit_region(window, 0.0f, 0.0f, width, height, false, 0);
-		window->focus.order_count = 0;
+		/* WIN-26: сброс через канонический forma_focus_reset_frame (один
+		 * владелец состояния порядка), а не прямая мутация поля - снимается
+		 * и order_oom флажок. */
+		forma_focus_reset_frame(window);
 	}
 
 	forma_overlay_render_content(window, nk, popup->content_id, 0.0f, 0.0f);
@@ -375,13 +380,18 @@ static bool forma_popup_open_impl(FormaPopup *popup) {
 	if (!forma_popup_is_open(popup)) popup->restore_focus_id = window->focus.focus_id;
 
 	/* Модальный popup: фокус вне контента покидает окно; порядок Tab
-	 * пересобирается рендером панели этого кадра. */
+	 * пересобирается рендером панели этого кадра.
+	 * WIN-26: прямого сброса window->focus.order_count здесь больше нет -
+	 * мутация общего состояния из не-render фазы дублировала сброс
+	 * forma_popup_render и создавала окно, в котором порядок пуст без
+	 * пересборки. До ближайшего overlay-прохода Tab-кандидаты за модалкой
+	 * отсекаются forma_focus_candidate_valid (popup scope), так что
+	 * arbitration не меняется. */
 	if (popup->modal) {
 		FormaWidget *content = forma_popup_resolve_content(popup);
 		FormaObjectId focused = window->focus.focus_id;
 		if (content && focused && !forma_popup_subtree_contains(window, content, focused))
 			forma_focus_clear(window, focused);
-		window->focus.order_count = 0;
 	}
 
 	if (!forma_overlay_set_open(&window->overlays, popup->overlay_id, true)) {

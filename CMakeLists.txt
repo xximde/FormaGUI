@@ -23,6 +23,20 @@ option(FORMA_BUILD_DEMOS "Build demo applications from demos/" ON)
 option(FORMA_SANITIZE_ADDRESS "Instrument FormaGUI and tests with AddressSanitizer (toolchain support is probed)" OFF)
 option(FORMA_SANITIZE_UNDEFINED "Instrument FormaGUI and tests with UndefinedBehaviorSanitizer (toolchain support is probed)" OFF)
 option(FORMA_SANITIZE_LEAK "Instrument FormaGUI and tests with LeakSanitizer (toolchain support is probed)" OFF)
+option(FORMA_WERROR "Treat FormaGUI warnings as errors (CI gate; fork-header exemptions are narrow)" OFF)
+option(FORMA_REQUIRE_SDK_DEPS_CHECK "Fail configuration if the runtime-deps check tool (objdump/readelf) is missing (CI gate)" OFF)
+
+# Сборка и тестовая обвязка рассчитаны на одно-конфигурационные генераторы
+# (Ninja, Makefiles): SDK-тесты и проверка выходов ищут артефакты в
+# фиксированных местах build-дерева, а multi-config (VS, Xcode) раскладывает
+# их по подкаталогам конфигурации. Поддерживается выбор конфигурации через
+# CMAKE_BUILD_TYPE; для multi-config генератора сборка не конфигурируется.
+get_property(FORMA_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(FORMA_MULTI_CONFIG)
+    message(FATAL_ERROR
+        "FormaGUI supports single-config generators only (Ninja, Makefiles). "
+        "Use -G Ninja and select the configuration via CMAKE_BUILD_TYPE / presets.")
+endif()
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -189,6 +203,15 @@ function(forma_target_flags target)
         target_compile_options(${target} PRIVATE
             -Wall -Wextra -Wpedantic
             "$<$<CONFIG:Debug>:-O0;-g3;-fno-omit-frame-pointer;-DFORMA_THREAD_DIAG>")
+        # BUILD-06 (аудит 2026-12-03): warnings как ошибки — гейт CI для
+        # production-библиотек (тестовые/демо TU предупреждения видят, но не
+        # валят). прежние узкие ремиссии (c23-extensions для NK_ALIGNOF,
+        # unused-but-set для total_range_count) сняты: обе починены в форке
+        # (__alignof__-ветка NK_ALIGNOF; явный (void) сброс счётчика),
+        # исключений более нет.
+        if(FORMA_WERROR AND (target STREQUAL "FormaGUI" OR target STREQUAL "FormaGUIStatic"))
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
     endif()
 endfunction()
 
@@ -239,11 +262,14 @@ if(FORMA_BUILD_SHARED)
     target_compile_definitions(FormaGUI PRIVATE FORMA_BUILD)
 
     # SDL3 и GL прячутся внутрь DLL: потребителям ничего из этого не нужно.
+    # На non-Windows добавляется libm: математика FormaGUI (round/floor/exp)
+    # иначе даёт undefined reference, когда SDL3 линкуется динамически и её
+    # интерфейс не тянет libm (тот же контракт, что у FormaGUIStatic ниже).
     target_link_libraries(FormaGUI
         PRIVATE
             ${FORMA_SDL_TARGET}
             $<$<PLATFORM_ID:Windows>:opengl32>
-            $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
+            $<$<NOT:$<PLATFORM_ID:Windows>>:GL;m>)
 
     forma_link_sanitizers(FormaGUI)
     forma_target_flags(FormaGUI)
@@ -332,7 +358,11 @@ if(FORMA_BUILD_STATIC)
     # каком генераторе имена не столкнулись. На non-Windows — libFormaGUI.a.
     set_target_properties(FormaGUIStatic PROPERTIES
         C_VISIBILITY_PRESET hidden
-        EXPORT_NAME Static)
+        EXPORT_NAME Static
+        # PIC по умолчанию: статическую libFormaGUI.a потребитель вправе
+        # линковать в свой shared-объект (Linux без -fPIC падает на линковке).
+        # На PE флаг безвреден.
+        POSITION_INDEPENDENT_CODE ON)
     if(WIN32)
         set_target_properties(FormaGUIStatic PROPERTIES OUTPUT_NAME FormaGUIStatic)
     endif()
@@ -398,6 +428,8 @@ if(FORMA_BUILD_STATIC)
     set(FORMA_CONFIG_HAS_STATIC TRUE)
     set(FORMA_CONFIG_SDL_STATIC "${FORMA_SDL_STATIC}")
 endif()
+# BUILD-15: consumer-конфигурация сопоставляется с единственной собранной.
+set(FORMA_CONFIG_BUILD_TYPE "${CMAKE_BUILD_TYPE}")
 
 configure_package_config_file(
     cmake/FormaGUIConfig.cmake.in

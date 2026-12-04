@@ -147,6 +147,14 @@ float forma_scroll_sanitize(float value);
  */
 void forma_scroll_update_geometry(FormaScrollState *state, float viewport_width, float viewport_height, float content_width, float content_height);
 
+/*
+ * LAY-12: прокручиваемая overflow-область включает нижний/правый padding
+ * контейнера (аналог CSS): extent увеличивается на trailing-паддинг только
+ * когда контент уже выходит за viewport — иначе FILL-children давали бы
+ * фантомный scroll_max. Вызывается в leave() ДО forma_scrollbar_leave.
+ */
+void forma_scroll_include_trailing_padding(FormaScrollState *state, float pad_right, float pad_bottom);
+
 /* Overflow есть, если предел прокрутки оси положителен. */
 bool forma_scroll_has_overflow(const FormaScrollState *state, FormaScrollAxis axis);
 
@@ -236,6 +244,15 @@ bool forma_scrollbar_hit(const FormaScrollState *state, FormaScrollAxis axis, fl
  * по пустому track (false). Обновляет логический offset.
  */
 bool forma_scrollbar_press(FormaScrollState *state, const struct nk_context *nk, FormaScrollAxis axis, float x, float y);
+
+/*
+ * LAY-35: применение press по явным геометрии снимка last-presented кадра
+ * (track из момента заявки press_intercept). press_track с track==NULL —
+ * полоса состояния; захват thumb даёт true, постраничная прокрутка — false,
+ * ось без ёмкости (scroll_max ~ 0) не захватывается (гейт LAY-36 общий).
+ */
+bool forma_scrollbar_press_track(FormaScrollState *state, const struct nk_context *nk,
+	FormaScrollAxis axis, float x, float y, const struct nk_rect *track);
 
 /* Продолжение активного захвата: логический offset из позиции курсора. */
 void forma_scrollbar_drag(FormaScrollState *state, const struct nk_context *nk, float x, float y);

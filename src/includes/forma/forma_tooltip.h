@@ -56,14 +56,16 @@ typedef struct {
 
 /*
  * Задаёт стиль tooltip Window. Строка копируется семантически: поля
- * значений копируются в Window; font — существующий handle этого же Window
- * (чужой Window — false). Изменение стиля применяется к уже созданной
+ * значений копируются в Window; font — существующий handle этого Window
+ * или окна той же share-группы (MEM-11; чужая группа — false).
+ * Изменение стиля применяется к уже созданной
  * панели tooltip: цвета/радиус читаются панелью каждый кадр, текстовые
  * метрики (padding/font/font_size/max_width) пересчитывают размер панели;
  * delay_ms действует на последующие задержки. NULL style возвращает стиль
  * по умолчанию.
  *
- * false: NULL Window, destroy_pending Window, font чужого Window.
+ * false: NULL Window, destroy_pending Window, font чужого Window вне
+ * share-группы.
  */
 FORMA_API bool forma_window_set_tooltip_style(FormaWindow *window, const FormaTooltipStyle *style);
 

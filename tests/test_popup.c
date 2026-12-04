@@ -205,6 +205,68 @@ static int test_popup_escape(void) {
 	return 0;
 }
 
+/* ---------- 2b. EVT-25 (variant C): Escape закрывает панель и всё равно
+ * доставляется window-подписчикам (observer ставит default_prevented, не
+ * handled); built-in/native-потребление Escape погашено флагом. ---------- */
+
+static int g_escape_sub_downs;
+static int g_escape_sub_ups;
+static int g_escape_down_prevented;
+static int g_escape_up_prevented;
+
+static void escape_delivery_cb(FormaEvent *event, void *userdata) {
+	(void)userdata;
+	if (event->type == FORMA_EVENT_KEY_DOWN) {
+		g_escape_sub_downs++;
+		if (event->default_prevented) g_escape_down_prevented++;
+	} else if (event->type == FORMA_EVENT_KEY_UP) {
+		g_escape_sub_ups++;
+		if (event->default_prevented) g_escape_up_prevented++;
+	}
+}
+
+static int test_popup_escape_delivery(void) {
+	FormaWindow *window = forma_test_window("popup escape delivery");
+	if (!window) return 1;
+	if (!forma_test_main_tree(window)) return 2;
+	forma_window_render(window);
+
+	g_escape_sub_downs = g_escape_sub_ups = g_escape_down_prevented = g_escape_up_prevented = 0;
+
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = true));
+	if (!popup) return 5;
+	if (!forma_test_popup_button(window, popup, &g_popup_clicks, 200.0f, 60.0f)) return 6;
+	if (!forma_popup_set_bounds(popup, 100.0f, 100.0f, 200.0f, 120.0f)) return 7;
+	if (!forma_popup_open(popup)) return 8;
+	forma_window_render(window);
+
+	/* Пользовательская подписка зарегистрирована ПОСЛЕ панели (подписки
+	 * уровня окна идут в порядке регистрации) — variant C гарантирует, что
+	 * Escape не коротится закрытием панели и доходит до подписчика; флаг
+	 * default_prevented подписчик, идущий за панелью, уже видит. */
+	FormaSubscription sub = forma_window_on(window, FORMA_EVENT_KEY_DOWN, escape_delivery_cb, NULL);
+	if (!sub) return 9;
+	FormaSubscription sub_up = forma_window_on(window, FORMA_EVENT_KEY_UP, escape_delivery_cb, NULL);
+	if (!sub_up) return 10;
+
+	forma_test_push_key(SDLK_ESCAPE, SDL_KMOD_NONE, true, false);
+	forma_window_render(window);
+	if (forma_popup_is_open(popup)) return 11;            /* закрыта подпиской панели — ок */
+	if (g_escape_sub_downs != 1) return 12;               /* подписчик получил Escape, не коротился */
+	if (g_escape_down_prevented != 1 || g_escape_up_prevented != 0) return 13; /* именно KEY_DOWN помечен */
+
+	forma_test_push_key(SDLK_ESCAPE, SDL_KMOD_NONE, false, false);
+	forma_window_render(window);
+	/* KEY_UP не трогается попапом: доставляется без флага prevent. */
+	if (g_escape_sub_ups != 1 || g_escape_up_prevented != 0) return 14;
+
+	forma_window_off(window, sub);
+	forma_window_off(window, sub_up);
+	forma_popup_destroy(popup);
+	forma_window_destroy(window);
+	return 0;
+}
+
 /* ---------- 3. anchor ---------- */
 
 static int test_popup_anchor(void) {
@@ -1377,6 +1439,8 @@ int main(void) {
 	printf("OK popup open, content clickable, outside block, outside-click close\n");
 	if ((code = test_popup_escape())) { fprintf(stderr, "test_popup_escape: FAIL %d\n", code); return code; }
 	printf("OK popup Escape close, opt-out\n");
+	if ((code = test_popup_escape_delivery())) { fprintf(stderr, "test_popup_escape_delivery: FAIL %d\n", code); return code; }
+	printf("OK EVT-25 variant C: Escape closes popup, still delivered to subscribers with default_prevented\n");
 	if ((code = test_popup_anchor())) { fprintf(stderr, "test_popup_anchor: FAIL %d\n", code); return code; }
 	printf("OK popup anchor positioning, clear_anchor\n");
 	if ((code = test_popup_anchor_destroy_recover())) { fprintf(stderr, "test_popup_anchor_destroy_recover: FAIL %d\n", code); return code; }

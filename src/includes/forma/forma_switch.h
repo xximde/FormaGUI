@@ -14,6 +14,13 @@ typedef struct FormaWidget FormaWidget;
 typedef void (*FormaSwitchChangeFn)(FormaWidget *widget, bool checked, void *userdata);
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_switch_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaBool checked;
 
 	FormaSize width;
@@ -53,7 +60,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_switch_config(...) (&static_cast<const FormaSwitchConfig&>(FormaSwitchConfig{__VA_ARGS__}))
 #else
-#define forma_switch_config(...) (&(FormaSwitchConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaSwitchConfig.forma_reserved): пустой
+ * вызов forma_switch_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_switch_config(...) (&(FormaSwitchConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 FORMA_API FormaWidget *forma_switch_create(FormaWindow *window, const FormaSwitchConfig *config);

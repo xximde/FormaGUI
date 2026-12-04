@@ -13,6 +13,13 @@ typedef struct FormaWindow FormaWindow;
 typedef struct FormaWidget FormaWidget;
 
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_float_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaSize width;
 	FormaSize height;
 
@@ -51,7 +58,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_float_config(...) (&static_cast<const FormaFloatConfig&>(FormaFloatConfig{__VA_ARGS__}))
 #else
-#define forma_float_config(...) (&(FormaFloatConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaFloatConfig.forma_reserved): пустой
+ * вызов forma_float_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_float_config(...) (&(FormaFloatConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 /* Создаёт FloatLayout; child positions задаются через forma_widget_set_position()

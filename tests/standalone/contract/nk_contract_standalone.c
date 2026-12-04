@@ -178,7 +178,7 @@ int main(int argc, char **argv) {
     build_frame(ctx);
     int stream_cmds = count_stream_commands(ctx);
     CK(stream_cmds > 0);
-    nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+    CK(nk_sdl3_render(dev, NK_ANTI_ALIASING_ON));
     SDL_GL_SwapWindow(win);
     CK(glGetError() == GL_NO_ERROR);
     CK(g_state.intercept_calls == 0 && g_state.frame_end_calls == 0);
@@ -200,7 +200,7 @@ int main(int argc, char **argv) {
     nk_sdl3_set_hooks(dev, &hooks);
 
     build_frame(ctx);
-    nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+    CK(nk_sdl3_render(dev, NK_ANTI_ALIASING_ON));
     SDL_GL_SwapWindow(win);
     CK(glGetError() == GL_NO_ERROR);
     CK(g_state.intercept_calls > 0);
@@ -223,7 +223,7 @@ int main(int argc, char **argv) {
         nk_input_begin(ctx);
         nk_input_end(ctx);
         build_frame(ctx);
-        nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+        CK(nk_sdl3_render(dev, NK_ANTI_ALIASING_ON));
         SDL_GL_SwapWindow(win);
         CK(glGetError() == GL_NO_ERROR);
     }
@@ -239,7 +239,7 @@ int main(int argc, char **argv) {
     nk_sdl3_set_hooks(dev, NULL);
     memset(&g_state, 0, sizeof(g_state));
     build_frame(ctx);
-    nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+    CK(nk_sdl3_render(dev, NK_ANTI_ALIASING_ON));
     SDL_GL_SwapWindow(win);
     CK(g_state.intercept_calls == 0 && g_state.frame_end_calls == 0);
     printf("ok T5 detach\n");
@@ -263,7 +263,7 @@ int main(int argc, char **argv) {
     }
     memset(&g_state, 0, sizeof(g_state));
     build_frame(ctx);
-    nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+    CK(nk_sdl3_render(dev, NK_ANTI_ALIASING_ON));
     SDL_GL_SwapWindow(win);
     CK(g_state.intercept_calls == 0 && g_state.regular_begin_calls == 0);
     CK(g_state.frame_end_calls == 0 && g_state.destroy_begin_calls == 0);

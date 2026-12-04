@@ -58,8 +58,11 @@ static void forma_separator_destroy(FormaWidget *widget) { free((FormaSeparator 
 static FormaWidgetSize forma_separator_measure(FormaWidget *widget, void *context) {
 	(void)context;
 	FormaSeparator *separator = (FormaSeparator *)widget;
-	if (separator->orientation == FORMA_SEPARATOR_VERTICAL) return (FormaWidgetSize){.width = separator->thickness, .height = 0.0f};
-	return (FormaWidgetSize){.width = 0.0f, .height = separator->thickness};
+	/* LAY-33: intrinsic минимум по обеим осям = толщина разделителя:
+	 * AUTO-размер перпендикулярно линии был нулевым — разделитель невидим.
+	 * Протяжённость линии (как и прогресс-бара) задаётся пользователем
+	 * через FILL/FIXED/PERCENT; ориентация на меру больше не влияет. */
+	return (FormaWidgetSize){.width = separator->thickness, .height = separator->thickness};
 }
 
 static void forma_separator_draw_solid(struct nk_command_buffer *canvas, struct nk_rect bounds, float thickness, FormaSeparatorOrientation orientation, struct nk_color color) {

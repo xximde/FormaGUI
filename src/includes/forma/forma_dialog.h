@@ -54,6 +54,13 @@ typedef void (*FormaFileDialogCallbackFn)(const char *const *files, void *userda
  * элементов (не на всех платформах).
  */
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_file_dialog_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	FormaFileDialogKind kind;
 	const char *title;
 	const char *accept;
@@ -69,7 +76,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_file_dialog_config(...) (&static_cast<const FormaFileDialogConfig&>(FormaFileDialogConfig{__VA_ARGS__}))
 #else
-#define forma_file_dialog_config(...) (&(FormaFileDialogConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaFileDialogConfig.forma_reserved): пустой
+ * вызов forma_file_dialog_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_file_dialog_config(...) (&(FormaFileDialogConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 /*

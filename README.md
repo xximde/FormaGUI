@@ -1,6 +1,6 @@
 # FormaGUI
 
-Небольшой immediate-mode GUI-фреймворк на C с retained-деревом виджетов: layout-контейнеры (Box/Float), события `FormaEvent`, экраны, overlay и Gaussian Backdrop. Работает поверх Nuklear (скриптованный форк в `src/includes/nuklear`), SDL3 и OpenGL 3.3 Core. Целевые платформы — Windows и Linux.
+Небольшой immediate-mode GUI-фреймворк на C с retained-деревом виджетов: layout-контейнеры (Box/Float), события `FormaEvent`, экраны, overlay и Gaussian Backdrop. Работает поверх Nuklear (скриптованный форк в `src/includes/nuklear`), SDL3 и OpenGL 3.3 Core. Целевые платформы — **Windows** (основная: полная проверка локально, Debug/Release/ASan-UBSan) и **Linux desktop** (полный тестовый набор исполняется в CI под X11 с программным OpenGL llvmpipe; Wayland-бэкенд SDL не проверялся и поддерживаемым не объявляется).
 
 ## Сборка
 
@@ -112,7 +112,7 @@ gcc -std=c17 -DFORMA_STATIC -I<sdk>/include app.c \
     -o app.exe
 ```
 
-`-DFORMA_STATIC` для статического варианта обязателен: без него заголовок `forma_api.h` выбирает dllimport-подключение к FormaGUI.dll. Linux — те же схемы (`-lFormaGUI` либо `libFormaGUI.a libSDL3.a -lGL -lm -ldl -lpthread`); на этой платформе команды не прогонялись.
+`-DFORMA_STATIC` для статического варианта обязателен: без него заголовок `forma_api.h` выбирает dllimport-подключение к FormaGUI.dll. Linux — те же схемы (`-lFormaGUI` либо `libFormaGUI.a libSDL3.a -lGL -lm -ldl -lpthread`): сам фреймворк и CMake-сборка на Linux проверяются полным CI-набором (X11 + llvmpipe), а ручные команды компиляции потребителя приведены как образец и на реальном Linux-десктопе не воспроизводились.
 
 ## Распространение готового приложения
 

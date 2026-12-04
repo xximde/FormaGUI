@@ -55,6 +55,11 @@ int main(void) {
 	FormaWindow *root = forma_window_create(
 		forma_window_config(.width = 320, .height = 240, .title = "restore-root"));
 	CHECK(root != NULL);
+	/* Instrumented build создаёт SDL-поверхность скрытой при видимом ledger —
+	 * канонический переход hide→show приводит нативный флаг в соответствие
+	 * (иначе WIN-06-сверка каскада каждую рамку видит рассогласование). */
+	forma_window_hide(root);
+	forma_window_show(root);
 
 	/* A - фокусируемый (по умолчанию), B - нефокусируемый, C - явно скрытый
 	 * приложением после показа. Все спутники created-hidden: show выполняет
@@ -66,7 +71,7 @@ int main(void) {
 	CHECK(!sat_a->floatwin_effective_visible);
 	FormaWindow *sat_b = forma_floatwin_create(root,
 		forma_floatwin_config(.window = {.width = 120, .height = 80},
-			.focusable = false));
+			.focusable = forma_bool(false)));
 	CHECK(sat_b != NULL);
 	FormaWindow *sat_c = forma_floatwin_create(root,
 		forma_floatwin_config(.window = {.width = 120, .height = 80}));

@@ -291,6 +291,48 @@ static int test_oom_init(void) {
 	return 0;
 }
 
+/* MEM-09: замена ёмкости не освобождает прежнее хранилище, а переносит его
+ * в graveyard; освобождение — на следующем shutdown (окно писателей прошлой
+ * генерации к тому моменту закрыто снятием ready). Внешне семантика не
+ * меняется: новая генерация стартует пустой ёмкостью, старые записи наружу
+ * не отдаются; UAF-аспект проверяется ASan-сборкой этого цикла. */
+static int test_replace_graveyard(void) {
+	forma_diag_set_level(FORMA_DIAG_FULL);
+	CHECK(forma_diag_runtime_init_cap(32), 1, "init 32");
+	for (uint32_t i = 0; i < 5; i++) write_rec(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_REASON_TEST_A, i);
+	forma_diag_runtime_shutdown();
+
+	/* Замена: кольцо 32 уходит в graveyard, новое кольцо ёмкости 4. */
+	CHECK(forma_diag_runtime_init_cap(4), 2, "init 4 (replace)");
+	StatsSnap s = snap();
+	CHECK(s.capacity == 4 && s.live == 0, 3, "fresh generation empty");
+	FormaDiagRecord recs[8];
+	CHECK(forma_diag_journal_snapshot(recs, 8) == 0, 4, "old records not returned");
+	write_rec(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_REASON_TEST_A, 100);
+	CHECK(snap().live == 1, 5, "new ring writes");
+	forma_diag_runtime_shutdown();
+
+	/* Полные циклы замена→shutdown: graveyard разгружается каждым shutdown,
+	 * повторная замена не накапливает хранилищ и не падает. */
+	for (int cycle = 0; cycle < 8; cycle++) {
+		CHECK(forma_diag_runtime_init_cap((cycle & 1) ? 8 : 16), 6, "cycle init");
+		CHECK(!forma_diag_runtime_init_cap(4), 7, "re-init without shutdown rejected");
+		write_rec(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_REASON_TEST_A, (uint32_t)cycle);
+		forma_diag_runtime_shutdown();
+	}
+
+	/* OOM при отказе замены: graveyard сохранён и разгружается ближайшим
+	 * успешным shutdown; писатели работают как обычно. */
+	CHECK(forma_diag_runtime_init_cap(16), 8, "init 16");
+	forma_diag_runtime_shutdown();
+	CHECK(!forma_diag_runtime_init_cap(0xF0000000u), 9, "huge init fails");
+	CHECK(forma_diag_runtime_init_cap(8), 10, "init after failed replace");
+	write_rec(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_REASON_TEST_A, 200);
+	CHECK(forma_diag_journal_snapshot(recs, 8) == 1, 11, "single record visible");
+	forma_diag_runtime_shutdown();
+	return 0;
+}
+
 /* ---------- конкурентная запись ---------- */
 
 #define CONC_THREADS 4
@@ -440,6 +482,140 @@ static int test_snapshot_during_writes(void) {
 	return 0;
 }
 
+/* ---------- API2-12: ёмкость кольца как публичное свойство ---------- */
+
+static void *fail_ring_alloc(size_t size) { (void)size; return NULL; }
+
+static int test_resize_capacity(void) {
+	forma_diag_set_level(FORMA_DIAG_FULL);
+	CHECK(forma_diag_runtime_init_cap(8), 1, "init 8");
+	CHECK(forma_diag_journal_capacity() == 8, 2, "getter: фактическая ёмкость");
+	CHECK((uint64_t)FORMA_DIAG_JOURNAL_CAPACITY_LIMIT * sizeof(FormaDiagRecord) <= 5242880ull,
+		3, "дефолт и лимит: лимит ≤ 5 МиБ хранилища");
+
+	for (uint32_t i = 0; i < 6; i++) write_rec(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_REASON_TEST_A, i);
+	write_rec(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_REASON_TEST_A, 900);
+
+	/* Рост: все записи и порядок сохранены, evicted не двигается. */
+	StatsSnap before = snap();
+	CHECK(forma_diag_journal_set_capacity(16), 4, "grow 8→16");
+	CHECK(forma_diag_journal_capacity() == 16, 5, "getter после роста");
+	FormaDiagRecord recs[32];
+	uint32_t n = forma_diag_journal_snapshot(recs, 32);
+	CHECK(n == 7, 6, "рост сохраняет все записи");
+	bool ordered = true;
+	for (uint32_t i = 1; i < n; i++) if (recs[i].seq <= recs[i - 1].seq) ordered = false;
+	CHECK(ordered && recs[0].value == 0 && recs[6].value == 900, 7, "порядок seq и значения целы");
+	CHECK(delta_u64(snap().evicted, before.evicted) == 0, 8, "рост не вытесняет");
+
+	/* Сжатие: новейшие, отброшенные — в evicted; идентичность seq↔слот
+	 * (detail_available) переживает ребейз базы. */
+	before = snap();
+	CHECK(forma_diag_journal_set_capacity(4), 9, "shrink 16→4");
+	n = forma_diag_journal_snapshot(recs, 32);
+	CHECK(forma_diag_journal_capacity() == 4 && n == 4, 10, "сжатие: live = ёмкость");
+	CHECK(recs[0].value == 3 && recs[3].value == 900, 11, "новейшие сохранены в порядке");
+	CHECK(delta_u64(snap().evicted, before.evicted) == 3, 12, "отброшенные учтены evicted");
+	FormaDiagError err;
+	CHECK(forma_diag_error_last(&err) && err.detail_available, 13, "detail_available после сжатия");
+
+	/* Лимит/переполнение: отказ без изменений. */
+	CHECK(!forma_diag_journal_set_capacity(FORMA_DIAG_JOURNAL_CAPACITY_LIMIT + 1), 14, "сверх лимита");
+	CHECK(!forma_diag_journal_set_capacity(UINT32_MAX), 15, "overflow-гейт");
+	CHECK(forma_diag_journal_capacity() == 4, 16, "ёмкость не тронута");
+	n = forma_diag_journal_snapshot(recs, 32);
+	CHECK(n == 4 && recs[3].value == 900, 17, "содержимое не тронуто");
+
+	/* Точный лимит принимается; возврат — маленький ring. */
+	CHECK(forma_diag_journal_set_capacity(FORMA_DIAG_JOURNAL_CAPACITY_LIMIT), 18, "ёмкость = лимит");
+	CHECK(forma_diag_journal_capacity() == FORMA_DIAG_JOURNAL_CAPACITY_LIMIT, 19, "getter на лимите");
+	CHECK(forma_diag_journal_set_capacity(5), 20, "сжатие с лимита");
+
+	/* OOM-инъекция: false, прежние буфер и содержимое сохранены. */
+	forma_diag_ring_alloc_hook = fail_ring_alloc;
+	before = snap();
+	CHECK(!forma_diag_journal_set_capacity(2), 21, "setter OOM false");
+	CHECK(forma_diag_journal_capacity() == 5, 22, "ёмкость прежняя при OOM");
+	CHECK(delta_u64(snap().evicted, before.evicted) == 0, 23, "нет учёта при отказе");
+	forma_diag_ring_alloc_hook = NULL;
+	n = forma_diag_journal_snapshot(recs, 32);
+	CHECK(n == 4 && recs[3].value == 900, 24, "содержимое живо после OOM-отказа");
+
+	/* Идемпотентность: та же ёмкость — true, содержимое то же. */
+	CHECK(forma_diag_journal_set_capacity(5), 25, "идемпотентный set");
+	n = forma_diag_journal_snapshot(recs, 32);
+	CHECK(n == 4, 26, "идемпотентность не трогает записи");
+
+	/* Обнуление: хранилище снято, живые записи — в evicted, новые — в
+	 * rejected, курсор без detail; отрос от нуля — штатная работа. */
+	StatsSnap pre0 = snap();
+	CHECK(pre0.live == 4, 27, "live перед обнулением");
+	CHECK(forma_diag_journal_set_capacity(0), 28, "ёмкость 0");
+	StatsSnap after0 = snap();
+	CHECK(delta_u64(after0.evicted, pre0.evicted) == 4, 29, "снятые записи учтены evicted");
+	CHECK(forma_diag_journal_capacity() == 0, 30, "getter: 0");
+	write_rec(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_REASON_TEST_A, 901);
+	StatsSnap after = snap();
+	CHECK(delta_u64(after.rejected, after0.rejected) == 1, 31, "rejected при ёмкости 0");
+	CHECK(delta_u64(after.written, after0.written) == 0, 32, "не пишется при ёмкости 0");
+	CHECK(forma_diag_error_last(&err) && !err.detail_available, 33, "курсор без detail");
+	CHECK(forma_diag_journal_set_capacity(3), 34, "рост от 0");
+	for (uint32_t i = 0; i < 5; i++) write_rec(0, 0, FORMA_DIAG_KIND_STEP, FORMA_DIAG_REASON_TEST_A, i);
+	n = forma_diag_journal_snapshot(recs, 32);
+	CHECK(n == 3 && recs[0].value == 2 && recs[2].value == 4, 35, "кольцо после роста от 0");
+
+	forma_diag_runtime_shutdown();
+	CHECK(!forma_diag_journal_set_capacity(8), 36, "setter без активного runtime");
+	CHECK(forma_diag_journal_capacity() == 0, 37, "getter после shutdown");
+	return 0;
+}
+
+/* Конкурентная замена ёмкости: писатели + snapshot-читатели не должны
+ * увидеть разрушенное кольцо (ring резолвится под постоянным lock;
+ * освобождение прежнего буфера — в критической секции). UAF-аспект
+ * дополнительно закрывается ASan-сборкой этого теста. */
+static int test_resize_during_writes(void) {
+	forma_diag_set_level(FORMA_DIAG_FULL);
+	CHECK(forma_diag_runtime_init_cap(64), 1, "init 64");
+	StatsSnap before = snap();
+
+	ConcArg args[CONC_THREADS];
+	memset(args, 0, sizeof(args));
+	SDL_Thread *th[CONC_THREADS];
+	int spawned = 0;
+	for (int t = 0; t < CONC_THREADS; t++) {
+		args[t].thread_index = t;
+		th[t] = SDL_CreateThread(conc_worker, "diag-conc-resize", &args[t]);
+		if (!th[t]) break;
+		spawned++;
+	}
+	CHECK(spawned == CONC_THREADS, 2, "threads");
+
+	static const uint32_t caps[] = {4, 128, 1, 32, 0, 16, 64, 2};
+	FormaDiagRecord recs[1024];
+	int rc = 0;
+	for (int round = 0; round < 8; round++) {
+		for (size_t i = 0; i < sizeof(caps) / sizeof(caps[0]); i++) {
+			if (!forma_diag_journal_set_capacity(caps[i])) rc = 3;
+			uint32_t n = (uint32_t)forma_diag_journal_snapshot(recs, 1024);
+			int c = check_snapshot_consistency(recs, n);
+			if (c) rc = 4;
+		}
+	}
+	for (int t = 0; t < spawned; t++) SDL_WaitThread(th[t], NULL);
+	CHECK(rc == 0, 5, "resize/snapshot под конкурентной записью");
+
+	/* Бюджет сессии: written - evicted == live (resize засчитывает потери
+	 * в evicted, rejected-записи в written не входят). */
+	forma_diag_journal_set_capacity(4096);
+	StatsSnap after = snap();
+	CHECK(delta_u64(after.written, before.written) - delta_u64(after.evicted, before.evicted)
+		== (uint64_t)after.live, 6, "written - evicted == live");
+
+	forma_diag_runtime_shutdown();
+	return 0;
+}
+
 int main(void) {
 	int failures = 0;
 	int code;
@@ -456,6 +632,9 @@ int main(void) {
 	if ((code = test_concurrent_writes()) != 0) failures |= (1 << 10), fprintf(stderr, "FAIL concurrent_writes [%d]\n", code);
 	if ((code = test_concurrent_overwrite()) != 0) failures |= (1 << 11), fprintf(stderr, "FAIL concurrent_overwrite [%d]\n", code);
 	if ((code = test_snapshot_during_writes()) != 0) failures |= (1 << 12), fprintf(stderr, "FAIL snapshot_during_writes [%d]\n", code);
+	if ((code = test_replace_graveyard()) != 0) failures |= (1 << 13), fprintf(stderr, "FAIL replace_graveyard [%d]\n", code);
+	if ((code = test_resize_capacity()) != 0) failures |= (1 << 14), fprintf(stderr, "FAIL resize_capacity [%d]\n", code);
+	if ((code = test_resize_during_writes()) != 0) failures |= (1 << 15), fprintf(stderr, "FAIL resize_during_writes [%d]\n", code);
 
 	if (failures == 0) printf("test_diag_journal: PASS\n");
 	else printf("test_diag_journal: FAIL mask=0x%x\n", failures);

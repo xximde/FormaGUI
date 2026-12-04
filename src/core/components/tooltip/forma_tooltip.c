@@ -430,6 +430,10 @@ void forma_tooltip_tick(FormaWindow *window, struct nk_context *nk) {
 
 uint64_t forma_tooltip_next_wake_ms(FormaWindow *window) {
 	if (!window || window->destroy_pending || window->hidden) return 0;
+	/* WIN-15: нативно невидимое окно группы (root minimized/hidden,
+	 * спутник при скрытом root) не пробуждает дежурство - deadline
+	 * размораживается при восстановлении эффективной видимости. */
+	if (!forma_window_effectively_visible(window)) return 0;
 	FormaTooltip *tooltip = window->tooltip;
 	if (!tooltip || !tooltip->pending || !tooltip->owner_id) return 0;
 	return tooltip->deadline_ms;
@@ -483,7 +487,12 @@ bool forma_window_set_tooltip_style(FormaWindow *window, const FormaTooltipStyle
 	if (!window || window->destroy_pending) return false;
 	FormaTooltipStyle defaults = {0};
 	if (!style) style = &defaults;
-	if (style->font && (!style->font->window || style->font->window != window)) return false;
+	/* MEM-11: тултипы спутника резолвятся на шрифты root группы, но шрифт
+	 * принадлежит owner'у (font->window = root группы) — пер-окно сравнение
+	 * отклоняло корректное назначение. Тот же предикат, что у
+	 * forma_window_set_font/forma_widget_set_font: same-or-share-group. */
+	if (style->font && style->font->window != window &&
+		!forma_window_font_cross_group_allowed(window, style->font)) return false;
 	if (!forma_tooltip_style_valid(style)) return false;
 
 	window->tooltip_style = *style;

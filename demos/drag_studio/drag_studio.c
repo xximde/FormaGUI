@@ -1771,6 +1771,15 @@ static void seed_content(void) {
 
 /* ---------- main ---------- */
 
+/* PLAT-28: ассеты резолвятся относительно исполняемого файла, запуск не
+ * зависит от CWD. */
+static const char *demo_path(const char *rel, char *buf, size_t cap) {
+	const char *base = forma_app_dir();
+	if (!base) return rel;
+	snprintf(buf, cap, "%s%s", base, rel);
+	return buf;
+}
+
 int main(void) {
 	g_window = forma_window_create(forma_window_config(
 		.title = "FormaGUI Drag Studio",
@@ -1781,9 +1790,10 @@ int main(void) {
 		.root_color = C_WINDOW));
 	if (!g_window) return 1;
 
-	g_font = forma_font_load(g_window, "fonts/sharetech.otf", 14.0f);
+	char font_path[1024], image_path[1024];
+	g_font = forma_font_load(g_window, demo_path("fonts/sharetech.otf", font_path, sizeof font_path), 14.0f);
 	if (g_font) forma_window_set_font(g_window, g_font);
-	g_image = forma_image_load(g_window, "demos/assets/studio_image.png");
+	g_image = forma_image_load(g_window, demo_path("demos/assets/studio_image.png", image_path, sizeof image_path));
 
 	build_ui(g_window);
 	seed_content();

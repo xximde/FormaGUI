@@ -1,0 +1,44 @@
+# TEST-02: whitelist публичных FORMA_API без FORMA_THREAD_REJECT.
+# Формат: имя<TAB>причина. Проверка: tests/tools/check_thread_guards.py.
+# Каждая запись подтверждена чтением определения (2026-12-04).
+
+# --- Диагностика: потокобезопасна by design (atomic + journal-lock),
+# вызывается до/после runtime и из worker-потоков.
+forma_diag_set_level	атомарный уровень; callable с любого потока
+forma_diag_get_level	атомарное чтение; callable с любого потока
+forma_diag_print	journal-lock + stdout; diagnostic-only, any thread
+forma_diag_journal_snapshot	journal-lock; снимок кольца, any thread
+forma_diag_error_last	thread-local last-error; any thread
+forma_diag_error_clear	thread-local last-error; any thread
+forma_diag_error_describe	чистое enum→string; any thread
+forma_diag_op_report	per-op счётчик под journal-lock; any thread
+
+# --- Чистые функции без состояния.
+forma_version	константа компиляции
+forma_version_string	константа компиляции
+forma_widget_name_valid	чистая валидация строки имени
+forma_ui_error_name	чистая enum→string маппинг
+
+# --- Освобождение памяти: shim над платформенным allocater'ом.
+forma_free	делегует forma_platform_free; потоочно-нейтрален
+
+# --- Bootstrapping потока-владельца.
+forma_window_create	forma_runtime_start закрепляет вызывающий поток владельцем; guard был бы цикличен
+
+# --- Worker-safe контракт постановки задач.
+forma_window_post	постановка задачи в очередь под task_lock; worker-путь by design
+forma_window_post_with_dtor	то же; dtor вызывается на UI-потоке при drain
+
+# --- Отказ чужого потока через собственный recorded-путь (forma_ui_fail
+# FORMA_UI_ERR_THREAD), чтобы не спарить diary-записи WRONG_THREAD.
+forma_ui_build	guard через forma_ui_fail(FORMA_UI_ERR_THREAD) — одна запись журнала
+forma_ui_add	guard через forma_ui_fail(FORMA_UI_ERR_THREAD) — одна запись журнала
+
+# --- Отказ чужого потока через канонический forma_ui_thread_reject()
+# (API-49: та же forma_ui_fail(FORMA_UI_ERR_THREAD)-форма, что у build/add).
+forma_ui_popup	guard через forma_ui_thread_reject() — одна UI_ERR_THREAD-запись
+forma_ui_floatwin	guard через forma_ui_thread_reject() — одна UI_ERR_THREAD-запись
+
+# --- Чистые env-запросы без runtime-состояния (API-53, docs forma_system.h).
+forma_app_dir	absolute exe-dir, any-thread safe by design (API-53)
+forma_user_dir	то же для папок пользователя (API-53, docs forma_system.h:66)

@@ -110,11 +110,11 @@ static int u_check_uniform(void) {
 			fprintf(stderr, "jump end: bound stale index %llu\n", (unsigned long long)inst->index);
 			return 9;
 		}
-		if (!inst->root) return 10;
+		if (!inst->root) { fprintf(stderr, "jump: null root idx %llu\n", (unsigned long long)inst->index); return 10; }
 		FormaRect rect;
-		if (!forma_widget_get_bounds(inst->root, &rect)) return 10;
+		if (!forma_widget_get_bounds(inst->root, &rect)) { fprintf(stderr, "jump: bounds false idx %llu\n", (unsigned long long)inst->index); return 10; }
 		double expected = (double)inst->index * 24.0 - jump_offset;
-		if (fabs((double)rect.y - expected) > 0.01) return 10;
+		if (fabs((double)rect.y - expected) > 0.01) { fprintf(stderr, "jump: y %.4f expected %.4f idx %llu off %.4f\n", rect.y, expected, (unsigned long long)inst->index, jump_offset); return 10; }
 	}
 
 	/* Spacer в конце виртуальной высоты 24M. */

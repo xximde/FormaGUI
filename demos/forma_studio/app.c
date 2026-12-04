@@ -23,6 +23,17 @@ static FsRecord *find_record(uint32_t id)
 	return NULL;
 }
 
+/* PLAT-28: ассеты резолвятся относительно исполняемого файла (bin/), запуск
+ * не зависит от CWD. forma_app_dir оканчивается разделителем; при NULL —
+ * относительный путь как раньше. */
+const char *fs_asset_path(const char *rel, char *buf, size_t cap)
+{
+	const char *base = forma_app_dir();
+	if (!base) return rel;
+	snprintf(buf, cap, "%s%s", base, rel);
+	return buf;
+}
+
 /* ────────────────────────── очередью операций ────────────────────────── */
 
 void fs_queue(int op, uint32_t record_id)

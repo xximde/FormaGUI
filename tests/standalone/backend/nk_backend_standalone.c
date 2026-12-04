@@ -87,7 +87,7 @@ static void render_widgets(struct nk_sdl3_device *dev, struct nk_context *ctx, S
         }
         nk_end(ctx);
     }
-    nk_sdl3_render(dev, NK_ANTI_ALIASING_ON, 512 * 1024, 128 * 1024);
+    CK(nk_sdl3_render(dev, NK_ANTI_ALIASING_ON));
     SDL_GL_SwapWindow(win);
 }
 

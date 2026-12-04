@@ -51,7 +51,7 @@ static void forma_window_destroy_remaining_widgets(FormaWindow *window) { while 
  * transparent либо rounding > 0. */
 static void forma_window_transparency_diag(const FormaWindow *window, const FormaWindowConfig *config) {
 	if (!window || !window->platform) return;
-	bool transparency_requested = window->floatwin_owner
+	bool transparency_requested = forma_window_is_floatwin(window)
 		? (config->transparent || config->rounding > 0.0f)
 		: config->transparent;
 	if (!transparency_requested) return;
@@ -67,7 +67,7 @@ static void forma_window_transparency_diag(const FormaWindow *window, const Form
  * раз на окно. Переключение титлбара позже пере-применяет скругление
  * молча — повторных записей нет. */
 static void forma_window_rounding_diag(const FormaWindow *window, const FormaWindowConfig *config) {
-	if (!window || window->floatwin_owner) return;
+	if (!window || forma_window_is_floatwin(window)) return;
 	if (!(config->rounding > 0.0f)) return;
 	forma_diag_record(0, 0, FORMA_DIAG_KIND_INFO, FORMA_DIAG_CAT_LIFECYCLE,
 		FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED, 0, 0);
@@ -102,6 +102,20 @@ FormaWindow *forma_window_resource_owner(FormaWindow *window) {
 	return window && window->floatwin_owner ? window->floatwin_owner : window;
 }
 
+/* WIN-14: см. forma_window_internal.h. */
+bool forma_window_is_floatwin(const FormaWindow *window) {
+	return window && window->floatwin_owner != NULL;
+}
+
+bool forma_window_group_rendering(const FormaWindow *window) {
+	if (!window) return false;
+	const FormaWindow *root = window->floatwin_owner ? window->floatwin_owner : window;
+	if (root->render_depth) return true;
+	for (const FormaWindow *sat = root->floatwins_head; sat; sat = sat->floatwin_next)
+		if (sat->render_depth) return true;
+	return false;
+}
+
 /* Этап 3 (FloatWin): root эффективен для спутников - не скрыт forma_window_hide
  * и не свёрнут (состояние читается с SDL-флагов на момент вызова: переходы
  * minimize/restore асинхронны и подхватываются ближайшим каскадным проходом). */
@@ -109,6 +123,21 @@ bool forma_window_root_effectively_visible(FormaWindow *root) {
 	if (!root || !root->platform || root->hidden) return false;
 	return forma_platform_window_get_state(root->platform) != FORMA_WINDOW_STATE_MINIMIZED;
 }
+
+/* WIN-15: см. forma_window_internal.h. Спутник скрыт вместе с root:
+ * floatwin_effective_visible обновляется sync_visible каждого каскада,
+ * здесь читается без пересчёта (минимум один каскад уже прогнался после
+ * любого перехода root). */
+bool forma_window_effectively_visible(FormaWindow *window) {
+	if (!window) return false;
+	if (forma_window_is_floatwin(window))
+		return window->floatwin_effective_visible;
+	return forma_window_root_effectively_visible(window);
+}
+
+/* WIN-08: пересчёт геометрии до нативного показа на переходе false→true;
+ * определение ниже (этап 7). */
+static void forma_window_floatwin_sync_scaled_size(FormaWindow *sat);
 
 /* Этап 3 (FloatWin): библиотека - единственный авторитет нативной видимости
  * спутника; SDL сам рекурсивно скрывает/восстанавливает popups с parent
@@ -118,6 +147,10 @@ bool forma_window_root_effectively_visible(FormaWindow *root) {
 void forma_window_floatwin_sync_visible(FormaWindow *root, FormaWindow *sat) {
 	if (!root || !sat || !sat->platform) return;
 	bool effective = !sat->hidden && forma_window_root_effectively_visible(root);
+	/* WIN-05: закрытый или уничтожаемый спутник не может быть видим;
+	 * ledger-переход в false уводит нативную поверхность с экрана до
+	 * освобождения (destroy). */
+	if (!sat->open || sat->destroy_pending) effective = false;
 	/* Этап 7: скрытие/закрытие anchor-виджета временно скрывает спутник;
 	 * восстановление anchor восстанавливает запрошенную приложением
 	 * видимость (§6.5 API-DRAFT: запрошенная vs эффективная). Лес-принадлежность
@@ -133,15 +166,33 @@ void forma_window_floatwin_sync_visible(FormaWindow *root, FormaWindow *sat) {
 				forma_tree_is_visible(anchor_tree, anchor_node);
 		}
 	}
-	if (sat->floatwin_effective_visible == effective) return;
+	/* WIN-06: ранний выход только по равенству ledger сверял книжную
+	 * видимость; WM/ОС скрывает и показывает owned-поверхности помимо
+	 * приложения (Win+D, ShowOwnedPopups, workspace-переключения), и тогда
+	 * каскад никогда не reconciles'ил натив - пропавшие/фантомные
+	 * поверхности. Сверка обязательна: ledger-переход ИЛИ рассогласование
+	 * с фактическим флагом SDL применяются; совпадение обоих - no-op. */
+	bool native_visible = forma_platform_window_get_visible(sat->platform);
+	if (sat->floatwin_effective_visible == effective && native_visible == effective) return;
 	sat->floatwin_effective_visible = effective;
+	/* WIN-08: переход к видимости обязан наносить геометрию ДО нативного
+	 * show - иначе surface всплывает на последней применённой позиции
+	 * (root мог resize-нуться или anchor сместиться, пока окно было
+	 * скрыто) минимум на кадр. Кадр root к этому моменту каскада уже
+	 * выполнен - bounds anchor актуальны; функции идемпотентны и
+	 * дёшевы. Тот же порядок нужен и при reconciled-show без ledger-
+	 * перехода (WM показал/скрыл поверхность сам). */
+	if (effective) {
+		forma_window_floatwin_resolve_geometry(root, sat);
+		forma_window_floatwin_sync_scaled_size(sat);
+	}
 	/* Нативное состояние может уже совпадать: ОС сама скрывает/показывает
 	 * owned popup при minimize/restore root, а SDL_HideWindow(root) сам
 	 * скрывает детей (restore_on_show). Лишний set_visible гонится с
 	 * WM_SHOWWINDOW и портит Win32-книгу ShowOwnedPopups - при следующих
 	 * циклах popup остаётся видимым. Нативный вызов только при расхождении
-	 * (свежий show, явный hide/show спутника). */
-	if (forma_platform_window_get_visible(sat->platform) != effective)
+	 * (свежий show, явный hide/show спутника, WIN-06-рассогласование). */
+	if (native_visible != effective)
 		forma_platform_window_set_visible(sat->platform, effective);
 	/* Переход к видимости требует кадра: после OS-hide/restore presented-буфер
 	 * прозрачного окна не гарантирован, а dirty-gate кадра спутника иначе
@@ -201,7 +252,7 @@ static void forma_window_floatwins_cascade(FormaWindow *window) {
 
 static void forma_window_cleanup(FormaWindow *window) {
 	if (!window) return;
-	bool satellite = window->floatwin_owner != NULL;
+	bool satellite = forma_window_is_floatwin(window);
 	/* Порядок: сначала destroyed-метки диалогов (SDL callback перестаёт
 	 * постить), затем drop очереди - поставленная доставка снимается, а
 	 * pending-ref'ы уже отпущены forma_dialog_window_cleanup. */
@@ -237,6 +288,14 @@ static void forma_window_cleanup(FormaWindow *window) {
 	forma_namemap_destroy(&window->name_index);
 	free(window->hit_regions);
 	free(window->event_core.dirty_widgets);
+	/* FUI-05 (V-A): журнал out-слотов живёт только внутри сессии; destroy
+	 * вне сессии застает его пустым, destroy из колбэка — освобождает
+	 * массив без обнуления слотов (внешняя сессия уже отказала по
+	 * destroy_pending; слоты более не разыменовываются). */
+	free(window->ui_out_slots);
+	window->ui_out_slots = NULL;
+	window->ui_out_count = 0;
+	window->ui_out_cap = 0;
 	forma_event_window_clear(window);
 	forma_focus_cleanup(&window->focus);
 	/* Этап 2: хранилище measure-кэша глобально - сбрасывает teardown root
@@ -261,6 +320,20 @@ FormaWindow *forma_window_create(const FormaWindowConfig *config) {
 	FormaWindow *window = forma_window_create_impl(config);
 	forma_diag_op_ctx_restore(saved_op);
 	return window;
+}
+
+/*
+ * EVT-01/EVT-02: предикат «окно держит захват мыши» (platform.h). Захват
+ * drag-семантики Event Core означает, что окно ждёт mouse-события за своими
+ * границами: платформенный routing доставляет туда zero-id mouse-события и
+ * чужие BUTTON_UP с перепроекцией координат.
+ */
+static bool forma_window_capture_query_cb(void *userdata) {
+	FormaWindow *window = userdata;
+	for (int b = 0; b < FORMA_EVENT_MOUSE_BUTTON_COUNT; b++) {
+		if (window->event_core.press_capture[b] != 0) return true;
+	}
+	return false;
 }
 
 static FormaWindow *forma_window_create_impl(const FormaWindowConfig *config) {
@@ -314,6 +387,7 @@ static FormaWindow *forma_window_create_impl(const FormaWindowConfig *config) {
 			FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED, 0, 0);
 		goto fail;
 	}
+	forma_platform_set_capture_query(window->platform, forma_window_capture_query_cb, window);
 	forma_window_transparency_diag(window, config);
 	forma_window_rounding_diag(window, config);
 	window->open = true;
@@ -342,7 +416,7 @@ FormaWindow *forma_floatwin_create(FormaWindow *owner, const FormaFloatWinConfig
 			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_INVALID_ARGS);
 		return NULL;
 	}
-	if (owner->floatwin_owner) {
+	if (forma_window_is_floatwin(owner)) {
 		/* CAUSE_LIFECYCLE: owner - спутник; состояние не изменяется. */
 		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
 			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
@@ -354,6 +428,15 @@ FormaWindow *forma_floatwin_create(FormaWindow *owner, const FormaFloatWinConfig
 		return NULL;
 	}
 	if (!forma_runtime_is_active() || owner->destroy_pending) return NULL;
+	/* WIN-13: owner - живое root-окно активного runtime (контракт
+	 * forma_floatwin.h). Закрытый root (close-request потреблён, open=false)
+	 * каскадом спутников больше не занимается - создание породило бы
+	 * невидимый zombie window; отказ с диагностикой. */
+	if (!owner->open) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
+		return NULL;
+	}
 
 	FormaWindow *window = calloc(1, sizeof(*window));
 	if (!window) return NULL;
@@ -379,6 +462,7 @@ FormaWindow *forma_floatwin_create(FormaWindow *owner, const FormaFloatWinConfig
 			FORMA_DIAG_REASON_WINDOW_PLATFORM_FAILED, 0, 0);
 		goto fail;
 	}
+	forma_platform_set_capture_query(window->platform, forma_window_capture_query_cb, window);
 	forma_window_transparency_diag(window, &config->window);
 	/* Запрошенная видимость согласована с нативной: popup создаётся
 	 * SDL-скрытым (HIDDEN в create_satellite), forma-состояние обязано
@@ -412,7 +496,7 @@ FormaWindow *forma_floatwin_get_owner(const FormaWindow *window) {
  */
 
 static bool forma_floatwin_satellite_valid(FormaWindow *window) {
-	return window && !window->destroy_pending && window->floatwin_owner;
+	return window && !window->destroy_pending && forma_window_is_floatwin(window);
 }
 
 bool forma_floatwin_set_position(FormaWindow *floatwin, FormaPos x, FormaPos y) {
@@ -563,11 +647,34 @@ void forma_window_floatwin_resolve_geometry(FormaWindow *root, FormaWindow *sat)
 	(void)forma_platform_window_set_position(sat->platform, rel_x, rel_y);
 }
 
+/* WIN-01: кадр окна не завершён, если исполняется его кадр, обход дерева,
+ * mutation scope или drain задач - тот же набор состояний, что откладывает
+ * destroy штатно. */
+static bool forma_window_frame_in_flight(const FormaWindow *window) {
+	return window->render_depth || window->tree.visit_depth ||
+		window->tree.mutation_scope_depth || window->task_drain_depth;
+}
+
+/*
+ * WIN-01: teardown цели освобождает весь её контур владения - destroy root
+ * каскадом снимает спутников, в том числе с живым кадром (кадр root
+ * закрывается до каскада, поэтому гейт только целевого окна его не видит).
+ * Контур читается из штатного root/owner-списка, без отдельного реестра
+ * окон. Для спутника контур - он сам: cleanup спутника не освобождает
+ * память других окон группы, поэтому чужой кадр его не задерживает
+ * (destroy спутника из колбэка root остаётся немедленным).
+ */
+static bool forma_window_teardown_busy(const FormaWindow *window) {
+	if (forma_window_frame_in_flight(window)) return true;
+	for (const FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next)
+		if (forma_window_frame_in_flight(sat)) return true;
+	return false;
+}
+
 void forma_window_destroy(FormaWindow *window) {
 	FORMA_THREAD_REJECT_VOID();
 	if (!window) return;
-	if (window->render_depth || window->tree.visit_depth || window->tree.mutation_scope_depth ||
-		window->task_drain_depth) {
+	if (forma_window_teardown_busy(window)) {
 		/* T2: destroy_pending читается worker-потоками в forma_window_post
 		 * под task_lock - запись синхронна с ним, иначе пост проскочит
 		 * закрывающееся окно. T3: drain-фаза задач откладывает destroy так
@@ -602,16 +709,32 @@ void *(*forma_window_task_alloc_hook)(size_t size) = NULL;
 bool forma_window_add_hit_region(FormaWindow *window, float x, float y, float width, float height, bool draggable, FormaObjectId id) {
 	if (!window || window->destroy_pending) return false;
 	if (window->hit_region_count == window->hit_region_capacity) {
-		if (window->hit_region_capacity > SIZE_MAX / 2) return false;
-		size_t new_capacity = window->hit_region_capacity ? window->hit_region_capacity * 2 : 16;
-		if (new_capacity > SIZE_MAX / sizeof(*window->hit_regions)) return false;
-		void *(*alloc_fn)(void *, size_t) = forma_window_hit_region_alloc_hook ? forma_window_hit_region_alloc_hook : realloc;
-		FormaPlatformHitRegion *regions = alloc_fn(window->hit_regions, new_capacity * sizeof(*regions));
-		if (!regions) return false;
-		window->hit_regions = regions;
-		window->hit_region_capacity = new_capacity;
+		FormaPlatformHitRegion *regions = NULL;
+		if (window->hit_region_capacity <= SIZE_MAX / 2) {
+			size_t new_capacity = window->hit_region_capacity ? window->hit_region_capacity * 2 : 16;
+			if (new_capacity <= SIZE_MAX / sizeof(*window->hit_regions)) {
+				void *(*alloc_fn)(void *, size_t) = forma_window_hit_region_alloc_hook ? forma_window_hit_region_alloc_hook : realloc;
+				regions = alloc_fn(window->hit_regions, new_capacity * sizeof(*regions));
+				if (regions) {
+					window->hit_regions = regions;
+					window->hit_region_capacity = new_capacity;
+				}
+			}
+		}
+		/* EVT-24: отказ публикации кадра без сигнала молчаливо обесценивает
+		 * hit-test (весь клиент NONE на кадр). Одна ERROR-запись на streak
+		 * неудач; latch снимается первым успехом. */
+		if (!regions) {
+			if (!window->hit_region_fail_reported) {
+				window->hit_region_fail_reported = true;
+				forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_EVENT,
+					FORMA_DIAG_REASON_HIT_REGION_PUBLISH_FAILED, 0, FORMA_DIAG_CAUSE_OOM);
+			}
+			return false;
+		}
 	}
 	window->hit_regions[window->hit_region_count++] = (FormaPlatformHitRegion){.x = x, .y = y, .width = width, .height = height, .draggable = draggable, .id = id};
+	window->hit_region_fail_reported = false;
 	return true;
 }
 
@@ -711,7 +834,17 @@ void forma_window_render(FormaWindow *window) {
 	FORMA_THREAD_REJECT_VOID();
 	if (!window || !window->platform || !window->open || window->destroy_pending ||
 		window->render_depth || window->task_drain_depth) return;
-	if (window->floatwin_owner) {
+	/* WIN-02: перекрёстный render из колбэка/кадра другого окна группы
+	 * выполнял полный кадр с переключением GL-контекста посреди чужого
+	 * Nuklear-прохода. Групповой предикат root/owner тот же, что у шрифтовых
+	 * и image-мутаций; задачи (drain-фаза, render_depth == 0) остаются
+	 * разрешены - там GL-проход не открыт. */
+	if (forma_window_group_rendering(window)) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_RENDER,
+			FORMA_DIAG_REASON_GENERIC_FAILED, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
+		return;
+	}
+	if (forma_window_is_floatwin(window)) {
 		uint64_t cycle = forma_window_render_cycle;
 		if (window->frame_cycle == cycle || window->frame_cycle == cycle + 1) return;
 		window->frame_cycle = cycle + 1;
@@ -724,6 +857,11 @@ void forma_window_render(FormaWindow *window) {
 	forma_window_frame(window);
 	for (FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next) {
 		forma_window_floatwin_sync_visible(window, sat);
+		/* WIN-05: закрытый (close-request потреблён) или уничтожаемый
+		 * спутник не обрабатывается каскадом - sync_visible выше уводит его
+		 * эффективную видимость в false (нативное скрытие), геометрия и
+		 * кадр не нужны: closed обязан значить "убран с экрана". */
+		if (!sat->open || sat->destroy_pending) continue;
 		/* Этап 7: пересчёт геометрии спутника каждый цикл, вне dirty-gate:
 		 * resize/DPI root, движение anchor-виджета — спутник следует без
 		 * изменений содержимого (кадр спутника при этом не нужен). */
@@ -750,6 +888,11 @@ static void forma_window_frame(FormaWindow *window) {
 	window->task_drain_depth++;
 	forma_window_flush_tasks(window);
 	window->task_drain_depth--;
+	/* WIN-05: close спутника потребляется глубже sync_visible каскада
+	 * (dispatch/hidden/traversal-плечи); переход open true→false внутри
+	 * кадра синхронизирует видимость в finish, не оставляя нативной
+	 * поверхности спутника-зомби до следующего render(root). */
+	bool was_open = window->open;
 	if (window->destroy_pending) {
 		/* Задача запросила destroy (deferred-контракт): кадр не открывается,
 		 * фактическое освобождение выполняет повторный forma_window_destroy. */
@@ -802,7 +945,7 @@ static void forma_window_frame(FormaWindow *window) {
 	 * кадра остаются активными для hit-test по неизменному layout;
 	 * layout_frame и focus-состояние не двигаются - stamps виджетов остаются
 	 * валидными. */
-	if (window->floatwin_owner && !window->needs_render) {
+	if (forma_window_is_floatwin(window) && !window->needs_render) {
 		if (forma_platform_window_should_close(window->platform)) {
 			window->open = false;
 			goto finish;
@@ -888,6 +1031,8 @@ finish:
 	forma_tree_mutation_scope_end(&window->tree);
 	window->render_depth--;
 	if (!window->destroy_pending && !window->render_depth) forma_screen_manager_commit_pending_all(window);
+	if (was_open && !window->open && forma_window_is_floatwin(window) && !window->destroy_pending)
+		forma_window_floatwin_sync_visible(window->floatwin_owner, window);
 }
 
 void forma_window_invalidate(FormaWindow *window) {
@@ -988,6 +1133,10 @@ static void forma_window_flush_tasks(FormaWindow *window) {
 			task->fn(window, task->userdata);
 			forma_diag_record(op, task->diag_op, FORMA_DIAG_KIND_STEP,
 				FORMA_DIAG_CAT_LIFECYCLE, FORMA_DIAG_REASON_POST_EXECUTION_END, 0, 0);
+			/* Контракт post_with_dtor: dtor ровно один раз на успешный пост -
+			 * здесь, после тела задачи (отмена - в D07-пути ниже и
+			 * forma_window_tasks_drop). */
+			if (task->dtor) task->dtor(task->userdata);
 			forma_diag_op_ctx_restore(saved);
 			free(task);
 		}
@@ -996,74 +1145,67 @@ static void forma_window_flush_tasks(FormaWindow *window) {
 	window->needs_render = true;
 }
 
-bool forma_window_wait_event(FormaWindow *window, uint32_t timeout_ms) {
-	FORMA_THREAD_REJECT(false);
-	if (!window || !window->platform || !window->open || window->destroy_pending) return false;
-	if (window->needs_render) return true;
-	if (forma_window_tasks_pending(window)) return true;
-	/* Этап 3 (FloatWin): дежурство root будится активностью спутников -
-	 * needs_render (invalidate/post/tooltip-deadline) и pending-задачи
-	 * (wakeup post'а также будит глобальным событием SDL). Ввод спутников
-	 * будит через маршрутизацию platform wait_event (sdl3.c). */
-	if (!window->floatwin_owner) {
-		uint64_t sat_wake_min = 0;
-		for (FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next) {
-			if (sat->needs_render) return true;
-			if (forma_window_tasks_pending(sat)) return true;
-			uint64_t sat_wake = forma_tooltip_next_wake_ms(sat);
-			if (sat_wake && sat_wake <= forma_platform_now_ms()) {
-				/* Этап 3 (FloatWin): deadline спутника помечает dirty сам
-				 * спутник - иначе каскадный кадр не откроет traversal
-				 * (dirty-gate), tooltip-тик не исполнится и wait/render
-				 * выродится в спин-цикл. */
-				sat->needs_render = true;
-				return true;
-			}
-			if (sat_wake && (!sat_wake_min || sat_wake < sat_wake_min)) sat_wake_min = sat_wake;
+/* WIN-11/WIN-10: групповой скан для wait_event. Готовность любого члена
+ * группы (root + спутники, включая self) будит ожидание: раньше скан был
+ * root-only, и wait на спутнике проспал dirty/задачи/дедлайн'ы
+ * остальных. wake_min_io != NULL - кламп блокирующего таймаута по
+ * минимуму tooltip-дедлайнов группы. Истёкший дедлайн помечает dirty
+ * самого члена - иначе каскадный кадр не откроет traversal (dirty-gate),
+ * tooltip-тик не исполнится и wait/render выродится в спин-цикл. */
+static bool forma_window_group_ready_scan(FormaWindow *window, uint64_t *wake_min_io) {
+	FormaWindow *grp = window->floatwin_owner ? window->floatwin_owner : window;
+	uint64_t now = forma_platform_now_ms();
+	uint64_t wake_min = 0;
+	for (FormaWindow *g = grp; g; g = g == grp ? grp->floatwins_head : g->floatwin_next) {
+		if (g->needs_render) return true;
+		if (forma_window_tasks_pending(g)) return true;
+		uint64_t g_wake = forma_tooltip_next_wake_ms(g);
+		if (g_wake && g_wake <= now) {
+			g->needs_render = true;
+			return true;
 		}
-		if (sat_wake_min) {
-			uint64_t now = forma_platform_now_ms();
-			if (sat_wake_min <= now) {
-				window->needs_render = true;
-				return true;
-			}
-			uint64_t remaining = sat_wake_min - now;
-			if (remaining < (uint64_t)timeout_ms) timeout_ms = (uint32_t)remaining;
-		}
+		if (g_wake && (!wake_min || g_wake < wake_min)) wake_min = g_wake;
 	}
-	/* Deadline tooltip: pending показ клампит блокирующее ожидание — панель
-	 * появляется при неподвижной мыши без busy-wait, постоянных кадров и
-	 * таймерных потоков. WAIT_FOREVER (UINT32_MAX) клампится так же.
-	 * Отсутствие pending tooltip не меняет поведение цикла. */
-	uint64_t wake = forma_tooltip_next_wake_ms(window);
-	if (wake) {
-		uint64_t now = forma_platform_now_ms();
-		if (wake <= now) {
+	if (wake_min_io) {
+		if (wake_min && wake_min <= now) {
 			window->needs_render = true;
 			return true;
 		}
-		uint64_t remaining = wake - now;
-		if (remaining < (uint64_t)timeout_ms) timeout_ms = (uint32_t)remaining;
-	}
-	if (forma_platform_wait_event(window->platform, timeout_ms)) return true;
-	/* Ожидание истекло без событий: deadline мог выйти внутри ожидания
-	 * (root либо спутника). */
-	uint64_t now2 = forma_platform_now_ms();
-	if (wake && wake <= now2) {
-		window->needs_render = true;
-		return true;
-	}
-	if (!window->floatwin_owner) {
-		for (FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next) {
-			if (sat->needs_render) return true;
-			uint64_t sat_wake = forma_tooltip_next_wake_ms(sat);
-			if (sat_wake && sat_wake <= now2) {
-				sat->needs_render = true;
-				return true;
-			}
-		}
+		if (wake_min && wake_min - now < *wake_min_io) *wake_min_io = wake_min - now;
 	}
 	return false;
+}
+
+bool forma_window_wait_event(FormaWindow *window, uint32_t timeout_ms) {
+	FORMA_THREAD_REJECT(false);
+	if (!window || !window->platform || !window->open || window->destroy_pending) return false;
+	/* EVT-12: блокирующий wait из callback кадра (render/traversal/задачи
+	 * drain) реентерит pump - события доставляются посреди мутирующего
+	 * состояния кадра. Ambient-guard тот же, что у render(): отказ с
+	 * ERROR-журналом (WINDOW_PHASE_REFUSED, value=2), false, состояние не
+	 * изменено; очередь дождётся следующего frame_begin. */
+	if (window->render_depth || window->task_drain_depth || window->event_core.dispatching) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_WINDOW_PHASE_REFUSED, 0, 2);
+		return false;
+	}
+	/* Этап 3 (FloatWin) / WIN-11: дежурство любого члена группы будится
+	 * активностью всех - needs_render (invalidate/post/tooltip-deadline) и
+	 * pending-задачи (wakeup post'а также будит глобальным событием SDL);
+	 * ввод спутников будит через маршрутизацию platform wait_event
+	 * (sdl3.c). Deadline tooltip'ов клампит блокирующее ожидание — панель
+	 * появляется при неподвижной мыши без busy-wait, постоянных кадров и
+	 * таймерных потоков. WAIT_FOREVER (UINT32_MAX) клампится так же. */
+	uint64_t clamped = timeout_ms;
+	if (forma_window_group_ready_scan(window, &clamped)) return true;
+	if (clamped < (uint64_t)timeout_ms) timeout_ms = (uint32_t)clamped;
+	if (forma_platform_wait_event(window->platform, timeout_ms)) return true;
+	/* WIN-10: повторный скан после истечения. Wakeup-канал мог быть
+	 * недоступен (отказ SDL_RegisterEvents/SDL_PushEvent журналирован на
+	 * платформе): задача, поставленная между проверкой и сном, не
+	 * разбудила ожидание - без рескана она проспала бы до следующего
+	 * внешнего ввода. Рескан закрывает и гонку дедлайнов внутри сна. */
+	return forma_window_group_ready_scan(window, NULL);
 }
 
 FormaWidget *forma_window_get_root(const FormaWindow *window) {
@@ -1080,8 +1222,11 @@ FormaWidget *forma_window_get_root(const FormaWindow *window) {
 /*
  * Ищет виджет по имени; поиска в FormaTree и выделения памяти нет.
  * Находит и attached, и detached виджет — имя живёт до фактического
- * уничтожения виджета. NULL, пустая строка или неизвестное имя
- * возвращают NULL.
+ * уничтожения виджета. Виджет, помеченный к удалению (forma_widget_delete
+ * внутри mutation scope откладывает освобождение), не возвращается:
+ * имя ещё занято, но сам объект уже не переживёт коммит (FUI-06,
+ * паритет с forma_window_get_root). NULL, пустая строка или неизвестное
+ * имя возвращают NULL.
  */
 FormaWidget *forma_window_find_widget(FormaWindow *window, const char *name) {
 	FORMA_THREAD_REJECT(NULL);
@@ -1089,37 +1234,76 @@ FormaWidget *forma_window_find_widget(FormaWindow *window, const char *name) {
 
 	uintptr_t value = 0;
 	if (!forma_namemap_get(&window->name_index, name, &value)) return NULL;
-	return (FormaWidget *)value;
+	FormaWidget *widget = (FormaWidget *)value;
+	FormaTree *tree = &window->tree;
+	FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&widget->object));
+	if (node == FORMA_NODE_INVALID || forma_tree_is_pending_delete(tree, node)) return NULL;
+	return widget;
+}
+
+/* AUD-05: каждый отказ set_root сигнализирован (молчаливая потеря операции
+ * запрещена, Q8). value = FormaDiagCause; kind ERROR, категория TREE;
+ * object_id — root-виджет, если отказ относится к нему. */
+static void forma_window_set_root_refused(FormaObjectId object_id, unsigned long long cause) {
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_TREE,
+		FORMA_DIAG_REASON_WINDOW_SET_ROOT_REFUSED, object_id, cause);
 }
 
 bool forma_window_set_root(FormaWindow *window, FormaWidget *root) {
 	FORMA_THREAD_REJECT(false);
-	if (!window || window->render_depth || window->destroy_pending || window->tree.visit_depth || window->tree.mutation_scope_depth) return false;
+	if (!window) {
+		forma_window_set_root_refused(0, FORMA_DIAG_CAUSE_INVALID_ARGS);
+		return false;
+	}
+	if (window->render_depth || window->destroy_pending || window->tree.visit_depth || window->tree.mutation_scope_depth) {
+		forma_window_set_root_refused(0, FORMA_DIAG_CAUSE_LIFECYCLE);
+		return false;
+	}
 
 	FormaTree *tree = &window->tree;
 	if (root && window->root_id == forma_object_id(&root->object)) {
 		FormaNodeIndex node = forma_tree_find(tree, window->root_id);
-		return node != FORMA_NODE_INVALID && !forma_tree_is_pending_delete(tree, node);
+		if (node == FORMA_NODE_INVALID) {
+			forma_window_set_root_refused(forma_object_id(&root->object), FORMA_DIAG_CAUSE_NOT_IN_TREE);
+			return false;
+		}
+		if (forma_tree_is_pending_delete(tree, node)) {
+			forma_window_set_root_refused(forma_object_id(&root->object), FORMA_DIAG_CAUSE_PENDING_DELETE);
+			return false;
+		}
+		return true;
 	}
 	if (!root && !window->root_id) return true;
 
 	if (root) {
-		if (root->window != window) return false;
-		if (!forma_widget_has_capability(root, FORMA_WIDGET_CAP_LAYOUT_ROOT)) return false;
+		if (root->window != window) {
+			forma_window_set_root_refused(forma_object_id(&root->object), FORMA_DIAG_CAUSE_PARENT_INVALID);
+			return false;
+		}
+		if (!forma_widget_has_capability(root, FORMA_WIDGET_CAP_LAYOUT_ROOT)) {
+			forma_window_set_root_refused(forma_object_id(&root->object), FORMA_DIAG_CAUSE_INVALID_ARGS);
+			return false;
+		}
 
 		/* A1: узел root существует от init; новым корнем может стать только
 		 * staged-верх (unlinked). Виджет из активной topology отклоняется —
 		 * как и «уже в дереве» по старой семантике. */
 		FormaObjectId id = forma_object_id(&root->object);
 		FormaNodeIndex node = id ? forma_tree_find(tree, id) : FORMA_NODE_INVALID;
-		if (node == FORMA_NODE_INVALID || forma_tree_node_linked(tree, node)) return false;
+		if (node == FORMA_NODE_INVALID || forma_tree_node_linked(tree, node)) {
+			forma_window_set_root_refused(id, FORMA_DIAG_CAUSE_LIFECYCLE);
+			return false;
+		}
 	}
 
 	FormaObjectId old_id = window->root_id;
 
 	if (root) {
 		FormaNodeIndex node = forma_tree_attach(tree, root, FORMA_NODE_INVALID);
-		if (node == FORMA_NODE_INVALID) return false;
+		if (node == FORMA_NODE_INVALID) {
+			forma_window_set_root_refused(forma_object_id(&root->object), FORMA_DIAG_CAUSE_OOM);
+			return false;
+		}
 	}
 
 	window->root_id = root ? forma_object_id(&root->object) : 0;
@@ -1156,7 +1340,7 @@ bool forma_window_set_custom_titlebar(FormaWindow *window, FormaWidget *widget) 
 	if (!window || !window->platform || window->render_depth || window->destroy_pending) return false;
 	/* Этап 3 (FloatWin): popup-класс не предоставляет нативного титлбара
 	 * [src: SDL_video.c CHECK_WINDOW_NOT_POPUP] - гейт с диагностикой. */
-	if (window->floatwin_owner) {
+	if (forma_window_is_floatwin(window)) {
 		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
 			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
 		return false;
@@ -1182,7 +1366,7 @@ bool forma_window_set_title(FormaWindow *window, const char *title) {
 	/* Этап 3 (FloatWin): SDL_SetWindowTitle отвергает popup [src:
 	 * SDL_video.c CHECK_WINDOW_NOT_POPUP] - форма не обещает поддержку,
 	 * которую popup не предоставляет: false + диагностическая запись. */
-	if (window->floatwin_owner) {
+	if (forma_window_is_floatwin(window)) {
 		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
 			FORMA_DIAG_REASON_INVALID_ARG, 0, FORMA_DIAG_CAUSE_LIFECYCLE);
 		return false;
@@ -1191,10 +1375,23 @@ bool forma_window_set_title(FormaWindow *window, const char *title) {
 	return true;
 }
 
+/* WIN-21: taskbar-scoped запросы (progress/flash/icon) неприменимы
+ * popup-классу — тот же явный отказ, что у set_title/set_custom_titlebar,
+ * вместо ложного true при нативном no-op. WIN-28: тот же предикат гейтит
+ * runtime-синглтоны per-surface (file dialog, tray) - на спутнике они
+ * mis-parent'ятся к popup-поверхности. */
+bool forma_window_floatwin_role_reject(FormaWindow *window) {
+	if (!forma_window_is_floatwin(window)) return false;
+	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+		FORMA_DIAG_REASON_WINDOW_ROLE_UNSUPPORTED, 0, 0);
+	return true;
+}
+
 bool forma_window_set_progress_state(FormaWindow *window, FormaProgressState state) {
 	FORMA_THREAD_REJECT(false);
 	if (!window || !window->platform || window->destroy_pending) return false;
 	if (state < FORMA_PROGRESS_NONE || state > FORMA_PROGRESS_ERROR) return false;
+	if (forma_window_floatwin_role_reject(window)) return false;
 	return forma_platform_window_set_progress_state(window->platform, state);
 }
 
@@ -1202,12 +1399,14 @@ bool forma_window_set_progress_value(FormaWindow *window, float value) {
 	FORMA_THREAD_REJECT(false);
 	if (!window || !window->platform || window->destroy_pending) return false;
 	if (!isfinite(value) || value < 0.0f || value > 1.0f) return false;
+	if (forma_window_floatwin_role_reject(window)) return false;
 	return forma_platform_window_set_progress_value(window->platform, value);
 }
 
 bool forma_window_set_icon(FormaWindow *window, const char *path) {
 	FORMA_THREAD_REJECT(false);
 	if (!window || !window->platform || window->destroy_pending) return false;
+	if (forma_window_floatwin_role_reject(window)) return false;
 	return forma_platform_window_set_icon(window->platform, path);
 }
 
@@ -1215,12 +1414,22 @@ bool forma_window_flash(FormaWindow *window, FormaFlashOperation operation) {
 	FORMA_THREAD_REJECT(false);
 	if (!window || !window->platform || window->destroy_pending) return false;
 	if (operation < FORMA_FLASH_CANCEL || operation > FORMA_FLASH_UNTIL_FOCUSED) return false;
+	if (forma_window_floatwin_role_reject(window)) return false;
 	return forma_platform_window_flash(window->platform, operation);
 }
 
 void forma_window_hide(FormaWindow *window) {
 	FORMA_THREAD_REJECT_VOID();
-	if (!window || !window->platform || window->destroy_pending || window->render_depth) return;
+	if (!window || !window->platform || window->destroy_pending) return;
+	/* WIN-09: show/hide внутри фазы кадра не применяются - API void, но
+	 * тихий no-op запрещён (Q8): отказ журнализится ERROR
+	 * (WINDOW_PHASE_REFUSED, value=1), состояние не изменено, повтор
+	 * требуется вне кадра. */
+	if (window->render_depth) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_WINDOW_PHASE_REFUSED, 0, 1);
+		return;
+	}
 	if (window->hidden) return;
 	if (!forma_platform_window_set_visible(window->platform, false)) return;
 	window->hidden = true;
@@ -1235,12 +1444,18 @@ void forma_window_hide(FormaWindow *window) {
 
 void forma_window_show(FormaWindow *window) {
 	FORMA_THREAD_REJECT_VOID();
-	if (!window || !window->platform || window->destroy_pending || window->render_depth) return;
+	if (!window || !window->platform || window->destroy_pending) return;
+	/* WIN-09: см. forma_window_hide - отказ внутри фазы кадра с журналом. */
+	if (window->render_depth) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_LIFECYCLE,
+			FORMA_DIAG_REASON_WINDOW_PHASE_REFUSED, 0, 1);
+		return;
+	}
 	if (!window->hidden) return;
 	/* Этап 3 (FloatWin): show спутника под скрытым/свёрнутым root не делает
 	 * поверхность видимой - запрошенная видимость примениется sync'ом
 	 * (немедленно ниже либо в ближайшем каскадном проходе). */
-	if (window->floatwin_owner) {
+	if (forma_window_is_floatwin(window)) {
 		window->hidden = false;
 		window->needs_render = true;
 		forma_window_floatwin_sync_visible(window->floatwin_owner, window);

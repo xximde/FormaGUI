@@ -746,8 +746,9 @@ static int test_text_oom_frame(void) {
 	if (!forma_widget_set_focus(inputs[0])) { forma_window_destroy(window); return 124; }
 	forma_window_render(window);
 
-	/* 65+ событий: raw-батч неполный (OOM), доставки нет; staged текст
-	 * вставляется (нативное потребление не подчиняется OOM доставки). */
+	/* 65+ событий: raw-батч неполный (OOM), доставки нет; staged-текст того
+	 * же кадра НЕ feeding-ся (WIN-25: пакет отклонён целиком) и теряется с
+	 * journal-записью EVENT_TEXT_DROPPED. */
 	forma_platform_raw_event_alloc_hook = forma_test_oom_alloc;
 	static const char xy[] = "xy";
 	for (int i = 0; i < 70; i++)
@@ -757,14 +758,15 @@ static int test_text_oom_frame(void) {
 	forma_platform_raw_event_alloc_hook = NULL;
 
 	const char *ta = NULL;
-	if (!forma_test_text_of(inputs[0], &ta) || strcmp(ta, "xy") != 0) { forma_window_destroy(window); return 125; }
+	if (!forma_test_text_of(inputs[0], &ta) || ta[0] != '\0') { forma_window_destroy(window); return 125; }
 	if (ctx.text_events != 0) { forma_window_destroy(window); return 126; }
 
-	/* Восстановление: следующий кадр доставляет текст штатно. */
+	/* Восстановление: следующий кадр доставляет текст штатно (потерянный
+	 * "xy" не воскресает — staging живёт один кадр). */
 	static const char z[] = "z";
 	forma_test_push_text(z);
 	forma_window_render(window);
-	if (!forma_test_text_of(inputs[0], &ta) || strcmp(ta, "xyz") != 0) { forma_window_destroy(window); return 127; }
+	if (!forma_test_text_of(inputs[0], &ta) || strcmp(ta, "z") != 0) { forma_window_destroy(window); return 127; }
 	if (ctx.text_events != 1) { forma_window_destroy(window); return 128; }
 
 	forma_window_destroy(window);

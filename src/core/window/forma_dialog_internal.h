@@ -9,6 +9,11 @@
 
 #include "platform/platform.h"
 
+/* MEM-08: жёсткий предел числа фильтров file dialog — bounds guard
+ * единственной аллокации массива (см. forma_dialog_show); свыше — отказ
+ * с journal-записью DIALOG_FILTER_LIMIT. */
+#define FORMA_DIALOG_FILTER_MAX 64
+
 /*
  * Контекст одного запущенного диалога (forma_window_show_file_dialog).
  *

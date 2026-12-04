@@ -2,16 +2,16 @@
 build/
 tests/build/
 
-# CPack-выход пользователя (архив SDK пакуется вне канонического build/)
-build-release/
+# Все сборочные деревья вне канонической схемы (Release/SAN/ASan/UBSan/Debug/
+# demo-verify и любые экспериментальные build-<name>/): generalized rule per
+# cleanup-2026-12-05 — новые имена деревьев не должны просачиваться в status
+/build-*/
 
-# Санитайзер-харнесс предыдущих этапов (ASan/UBSan вне канонического build/)
-build-asan/
-build-ubsan/
-build-san/
-
-# Debug-выход пользователя (параллельно canonical build/)
-build-debug/
+# Следы ручных прогонов SDK-проверок и бенчей (канонические выходы — в build/)
+/sdk/
+/build-sdk/
+/bench_results/
+/stage2-battery/
 
 # Python
 __pycache__/
@@ -72,11 +72,19 @@ Thumbs.db
 
 # Временные файлы редакторов
 *~
-build-demo-verify/
+
+# Единый игнорируемый корень для разовых стендов/зондов/бенчей (схема
+# cleanup-2026-12-05); журналы с ценностью пишутся вне репозитория
+/_work/
+/.stage8-logs/
 
 # Visual Quality Lab (tests/vqlab): захваты, эталоны, отчёты — машинно-
-# локальные артефакты, в репозиторий не попадают
-tests/vqlab/golden/
+# локальные артефакты, в репозиторий не попадают. Исключение (TEST-05):
+# закоммиченный golden-сет CI-окружения (env-tag ci-llvmpipe, фиксированный
+# Xvfb + программный GL llvmpipe) — единственный исполняемый пиксельный
+# оракул в CI; обновляется только джобом vqlab_rebaseline вручную.
+tests/vqlab/golden/*
+!tests/vqlab/golden/ci-llvmpipe/
 tests/vqlab/results/
 
 # env-tag — машинно-локальный (GPU/драйвер); CI использует "default"

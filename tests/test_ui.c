@@ -579,10 +579,591 @@ static int test_component_failure(void) {
 	return 0;
 }
 
-/* --- 8a. S07: колбэки компонент не подрывают активную сборку --------------- */
+/* --- 7a. FUI-04: отказ компонента — walker убивает неочищенное содержимое --- */
 
+static FormaUIResult forma_test_dirty_card_build(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	FormaUIResult r = forma_ui_add(parent, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fixed(40.0f),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+			.name = "dirty_card",
+		.children = FUI_CHILDREN(FUI_LABEL(.text = "inner", .name = "dirty_inner"))));
+	if (!forma_ui_ok(r)) return r;
+	/* Отказ без самостоятельной очистки — раньше это содержимое пережило add. */
+	return (FormaUIResult){.error = FORMA_UI_ERR_CREATE, .kind = FORMA_UI_LABEL,
+		.depth = 0, .child_index = 0, .root = NULL};
+}
+
+static FormaUIResult forma_test_clean_card_build(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	return forma_ui_add(parent, FUI_LABEL(.text = "clean", .name = "clean_inner"));
+}
+
+/* Грязный внос не прямо под parent, а в pre-existing child (родительский
+ * снапшот должен покрыть всё поддерево parent). */
+static FormaUIResult forma_test_deep_dirty_build(FormaWidget *parent, void *userdata) {
+	FormaWidget *sibling = userdata;
+	(void)parent;
+	FormaUIResult r = forma_ui_add(sibling, FUI_LABEL(.text = "deep", .name = "deep_added"));
+	if (!forma_ui_ok(r)) return r;
+	return (FormaUIResult){.error = FORMA_UI_ERR_CREATE, .kind = FORMA_UI_LABEL,
+		.depth = 0, .child_index = 0, .root = NULL};
+}
+
+static int test_component_fail_rollback(void) {
+	FormaWindow *window = forma_test_window("ui component rollback");
+	CHECK(window != NULL, 400, "create window");
+	FormaWidget *root = forma_test_root(window);
+	CHECK(root != NULL, 401, "root");
+
+	FormaUIResult r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_dirty_card_build}));
+	CHECK(r.error == FORMA_UI_ERR_COMPONENT, 402, "ERR_COMPONENT");
+	CHECK(window->tree.count == 1, 403, "содержимое колбэка уничтожено");
+	CHECK(forma_window_find_widget(window, "dirty_card") == NULL, 404, "имя выпущено");
+	CHECK(forma_window_find_widget(window, "dirty_inner") == NULL, 405, "subtree выпущен");
+
+	/* успех не затронут: содержимое остаётся */
+	r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_clean_card_build}));
+	CHECK(forma_ui_ok(r) && window->tree.count == 2, 406, "успешный компонент жив");
+
+	/* мутация в глубине parent (не в children самого parent) тоже откатана */
+	FormaWidget *sibling = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
+		.name = "old_child", .padding = forma_padding(0.0f),
+		.spacing = forma_spacing(0.0f), .direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+	CHECK(sibling != NULL && forma_widget_add(root, sibling), 407, "sibling");
+	CHECK(window->tree.count == 3, 408, "root+clean+sibling");
+	r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_deep_dirty_build, .userdata = sibling}));
+	CHECK(r.error == FORMA_UI_ERR_COMPONENT, 409, "ERR_COMPONENT deep");
+	CHECK(window->tree.count == 3, 410, "deep-внос откатан");
+	CHECK(forma_window_find_widget(window, "deep_added") == NULL, 411, "имя deep выпущено");
+
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 7b. FUI-05 (V-A): .out внутри компонента — сессионный журнал ---------
+ * Запись синхронная; слот регистрируется в журнале окна, отказ компонента
+ * обнуляет записи по курсору входа, отказ внешней сессии — весь журнал,
+ * успешное завершение внешней сессии освобождает журнал (адреса слотов
+ * после сессии не хранятся). OOM при регистрации = узел отвергается,
+ * слот не пишется. */
+
+extern void *(*forma_ui_alloc_hook)(void *ptr, size_t size);
+
+static FormaWidget *g_slot_a;
+static FormaWidget *g_slot_b;
+static FormaWidget *g_slot_c;
+static FormaWidget *g_slots[33];
+static bool g_journal_oom;
+
+static void *forma_test_journal_oom(void *ptr, size_t size) {
+	/* Третья граница журнала (cap 32 -> 64): 512B аллоцирует только
+	 * журнал — снапшот-записи по 16B и здесь растут лишь до 256B. */
+	if (g_journal_oom && size == 64 * sizeof(void *)) return NULL;
+	return realloc(ptr, size);
+}
+
+static FormaUIResult forma_test_out_ok_build(FormaWidget *parent, void *userdata) {
+	FormaWidget **slot = userdata;
+	return forma_ui_add(parent, FUI_LABEL(.text = "o", .out = slot));
+}
+
+static FormaUIResult forma_test_out_then_fail_build(FormaWidget *parent, void *userdata) {
+	FormaWidget **slot = userdata;
+	FormaUIResult r = forma_ui_add(parent, FUI_LABEL(.text = "x", .out = slot));
+	if (!forma_ui_ok(r)) return r;
+	return (FormaUIResult){.error = FORMA_UI_ERR_CREATE, .kind = FORMA_UI_LABEL,
+		.depth = 0, .child_index = 0, .root = NULL};
+}
+
+/* Вложенный компонент пишет слот b и падает; внешний пишет слот c и успевает. */
+static FormaUIResult forma_test_nested_out_build(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	FormaUIResult inner = forma_ui_add(parent, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_out_then_fail_build, .userdata = &g_slot_b}));
+	(void)inner; /* отказ вложенного узла изолирован — внешний продолжает */
+	return forma_ui_add(parent, FUI_LABEL(.text = "c", .out = &g_slot_c));
+}
+
+/* Один слот дважды: успех — побеждает последняя запись. */
+static FormaUIResult forma_test_out_twice_build(FormaWidget *parent, void *userdata) {
+	FormaWidget **slot = userdata;
+	FormaUIResult r = forma_ui_add(parent, FUI_LABEL(.text = "1", .name = "j_1", .out = slot));
+	if (!forma_ui_ok(r)) return r;
+	return forma_ui_add(parent, FUI_LABEL(.text = "2", .name = "j_2", .out = slot));
+}
+
+/* Тот же слот дважды, затем отказ — обе записи журнала обнуляются. */
+static FormaUIResult forma_test_out_twice_fail_build(FormaWidget *parent, void *userdata) {
+	FormaWidget **slot = userdata;
+	FormaUIResult r = forma_ui_add(parent, FUI_LABEL(.text = "1", .out = slot));
+	if (!forma_ui_ok(r)) return r;
+	r = forma_ui_add(parent, FUI_LABEL(.text = "2", .out = slot));
+	if (!forma_ui_ok(r)) return r;
+	return (FormaUIResult){.error = FORMA_UI_ERR_CREATE, .kind = FORMA_UI_LABEL,
+		.depth = 0, .child_index = 0, .root = NULL};
+}
+
+/* 33-я регистрация превышает ёмкость 32 и падает на расширении журнала. */
+static FormaUIResult forma_test_out_fill_build(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	for (size_t i = 0; i < 33; i++) {
+		FormaUIResult r = forma_ui_add(parent, FUI_LABEL(.text = "f", .out = &g_slots[i]));
+		if (!forma_ui_ok(r)) return r;
+	}
+	return forma_ui_success();
+}
+
+static int test_component_out_journal(void) {
+	FormaWindow *window = forma_test_window("ui out journal");
+	CHECK(window != NULL, 420, "create window");
+	FormaWidget *root = forma_test_root(window);
+	CHECK(root != NULL, 421, "root");
+
+	/* C1: успех — слот заполнен, журнал освобождён по окончании сессии. */
+	g_slot_a = NULL;
+	FormaUIResult r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_out_ok_build, .userdata = &g_slot_a}));
+	CHECK(forma_ui_ok(r) && g_slot_a != NULL, 422, "слот заполнен (V-A)");
+	CHECK(window->tree.count == 2, 423, "содержимое живо");
+	CHECK(window->ui_out_slots == NULL && window->ui_out_count == 0,
+		424, "журнал не переживает сессию");
+
+	/* C2: отказ компонента — слот обнулён по курсору, содержимое откатано. */
+	size_t before = window->tree.count;
+	g_slot_a = (FormaWidget *)(uintptr_t)1;
+	r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_out_then_fail_build, .userdata = &g_slot_a}));
+	CHECK(r.error == FORMA_UI_ERR_COMPONENT, 425, "ERR_COMPONENT");
+	CHECK(g_slot_a == NULL, 426, "отказ компонента обнулил журнал");
+	CHECK(window->tree.count == before, 427, "содержимое откатано");
+
+	/* C3: компонент успел, внешняя сессия упала — журнал обнулён целиком. */
+	g_slot_a = (FormaWidget *)(uintptr_t)1;
+	r = forma_ui_add(root, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+			.children = FUI_CHILDREN(
+				FUI_COMPONENT(&(const FormaUIComponent){
+					.build = forma_test_out_ok_build, .userdata = &g_slot_a}),
+				(&(const FormaUINode){.kind = (FormaUIKind)9999, .box = NULL}))));
+	CHECK(r.error == FORMA_UI_ERR_KIND, 428, "отказ внешней сессии");
+	CHECK(g_slot_a == NULL, 429, "отказ сессии обнулил журнал");
+	CHECK(window->tree.count == before, 412, "box целиком откатан");
+
+	/* C4: вложенный компонент упал (слот b), внешний записал c и succeeded. */
+	g_slot_b = (FormaWidget *)(uintptr_t)2;
+	g_slot_c = NULL;
+	r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_nested_out_build}));
+	CHECK(forma_ui_ok(r), 413, "внешний компонент успешен");
+	CHECK(g_slot_b == NULL, 414, "откат вложенного обнулил его слот");
+	CHECK(g_slot_c != NULL && window->tree.count == before + 1, 415,
+		"слот внешнего заполнен, содержимое вложенного удалён");
+
+	/* C5: повторное использование одного слота — финал = последняя запись. */
+	g_slot_a = NULL;
+	r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_out_twice_build, .userdata = &g_slot_a}));
+	CHECK(forma_ui_ok(r), 416, "двойная запись успешна");
+	CHECK(g_slot_a == forma_window_find_widget(window, "j_2"), 417,
+		"финальное значение — последний виджет");
+	/* Тот же слот дважды и отказ — обе журнальные записи обнуляют слот. */
+	r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_out_twice_fail_build, .userdata = &g_slot_a}));
+	CHECK(r.error == FORMA_UI_ERR_COMPONENT && g_slot_a == NULL, 418,
+		"отказ обнулил переиспользованный слот");
+
+	/* C6: OOM при расширении журнала — 33-й слот не пишется, узел отвергнут. */
+	before = window->tree.count;
+	for (size_t i = 0; i < 33; i++) g_slots[i] = (FormaWidget *)(uintptr_t)(i + 1);
+	g_journal_oom = true;
+	forma_ui_alloc_hook = forma_test_journal_oom;
+	r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_out_fill_build}));
+	forma_ui_alloc_hook = NULL;
+	g_journal_oom = false;
+	CHECK(r.error == FORMA_UI_ERR_COMPONENT, 457, "ERR_COMPONENT на OOM");
+	/* Адрес виджета не остаётся ни в одном слоте: зарегистрированные
+	 * обнулены журналом, отказный — защитным clear_out на пути отказа
+	 * самого add (запись *out до регистрации не происходит). */
+	bool all_null = true;
+	for (size_t i = 0; i < 33; i++) if (g_slots[i] != NULL) all_null = false;
+	CHECK(all_null, 458, "зарегистрированные обнулены, нерегистрированный не тронут");
+	CHECK(window->tree.count == before && window->ui_out_slots == NULL, 459,
+		"откатанное содержимое уничтожено, журнал освобождён");
+
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 7b2. FUI-04 (R1): откат отменяется, если в хвосте предсуществующий --- */
+
+/* Колбэк пристёгивает предсуществующий (до-снапшотный) detached-виджет в
+ * хвост детей parent и падает: хвостовой кандидат с ObjectId ниже
+ * watermark — уничтожение отменено, дерево остаётся как после колбэка,
+ * diag value=4. */
+static FormaUIResult forma_test_reparent_fail_build(FormaWidget *parent, void *userdata) {
+	FormaWidget *old = userdata;
+	if (!forma_widget_add(parent, old))
+		return (FormaUIResult){.error = FORMA_UI_ERR_ADD, .kind = FORMA_UI_COMPONENT,
+			.depth = 0, .child_index = 0, .root = NULL};
+	FormaUIResult r = forma_ui_add(parent, FUI_LABEL(.text = "cb", .name = "r1_cb"));
+	if (!forma_ui_ok(r)) return r;
+	return (FormaUIResult){.error = FORMA_UI_ERR_CREATE, .kind = FORMA_UI_LABEL,
+		.depth = 0, .child_index = 0, .root = NULL};
+}
+
+/* Колбэк явно удаляет предсуществующего ребёнка (отложенно) и падает:
+ * обход baseline расходится со снапшотом — откат содержимого отменён
+ * (diag value=2), но собственное удаление колбэка исполняется на commit:
+ * границы декларативного отката и побочных эффектов колбэка разделены. */
+static FormaUIResult forma_test_delete_then_fail_build(FormaWidget *parent, void *userdata) {
+	(void)parent;
+	FormaWidget *old = userdata;
+	if (!forma_widget_delete(old))
+		return (FormaUIResult){.error = FORMA_UI_ERR_CREATE, .kind = FORMA_UI_LABEL,
+			.depth = 0, .child_index = 0, .root = NULL};
+	return (FormaUIResult){.error = FORMA_UI_ERR_CREATE, .kind = FORMA_UI_LABEL,
+		.depth = 0, .child_index = 0, .root = NULL};
+}
+
+static uint32_t forma_test_rollback_diag_value(void) {
+	FormaDiagRecord recs[64];
+	size_t n = forma_diag_journal_snapshot(recs, 64);
+	uint32_t value = 0;
+	for (size_t i = 0; i < n; i++)
+		if (recs[i].reason == FORMA_DIAG_REASON_UI_BUILD_ROLLBACK)
+			value = recs[i].value;
+	return value;
+}
+
+static int test_component_reparent_abort(void) {
+	FormaWindow *window = forma_test_window("ui r1 abort");
+	CHECK(window != NULL, 480, "create window");
+	FormaWidget *root = forma_test_root(window);
+	CHECK(root != NULL, 481, "root");
+
+	FormaWidget *old = forma_label_create(window, forma_label_config(.text = "old", .name = "r1_old"));
+	CHECK(old != NULL, 482, "предсуществующий создан detached (id < watermark)");
+	size_t before = window->tree.count;
+
+	FormaUIResult r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_reparent_fail_build, .userdata = old}));
+	CHECK(r.error == FORMA_UI_ERR_COMPONENT, 483, "ERR_COMPONENT");
+	CHECK(forma_window_find_widget(window, "r1_old") == old, 484,
+		"предсуществующий виджет выжил (откат отменён)");
+	CHECK(forma_window_find_widget(window, "r1_cb") != NULL &&
+		window->tree.count == before + 1, 485,
+		"содержимое колбэка живо: дерево как после колбэка");
+	CHECK(forma_test_rollback_diag_value() == 4, 486, "diag value=4");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_component_mismatch_abort(void) {
+	FormaWindow *window = forma_test_window("ui r1 mismatch");
+	CHECK(window != NULL, 487, "create window");
+	FormaWidget *root = forma_test_root(window);
+	CHECK(root != NULL, 488, "root");
+
+	FormaWidget *old = forma_label_create(window, forma_label_config(.text = "old", .name = "r1_del"));
+	CHECK(old != NULL && forma_widget_add(root, old), 489, "предсуществующий пристёгнут");
+
+	FormaUIResult r = forma_ui_add(root, FUI_COMPONENT(&(const FormaUIComponent){
+		.build = forma_test_delete_then_fail_build, .userdata = old}));
+	CHECK(r.error == FORMA_UI_ERR_COMPONENT, 490, "ERR_COMPONENT");
+	/* Собственный effect колбэка исполняется: удаление — отложенное, но
+	 * штатное (commit scope), откат содержимого здесь не при чём. */
+	CHECK(forma_window_find_widget(window, "r1_del") == NULL, 491,
+		"явное удаление колбэка исполнено");
+	CHECK(forma_test_rollback_diag_value() == 2, 492, "diag value=2: рассогласование обхода");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 7c. FUI-06: find_widget не возвращает pending-delete виджеты ---------- */
+
+static bool g_find_live_hit;
+static bool g_find_pending_visible;
+
+static FormaUIResult forma_test_find_pending_build(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	FormaWindow *window = parent->window;
+	FormaUIResult r = forma_ui_add(parent, FUI_LABEL(.text = "p", .name = "pend"));
+	if (!forma_ui_ok(r)) return r;
+	FormaWidget *w = forma_window_find_widget(window, "pend");
+	g_find_live_hit = w == r.root;
+	if (!forma_widget_delete(w)) return r;
+	/* delete отложен scope'ом сессии: имя занято, но виджет уже невалиден. */
+	g_find_pending_visible = forma_window_find_widget(window, "pend") != NULL;
+	return forma_ui_success();
+}
+
+static int test_find_widget_pending(void) {
+	FormaWindow *window = forma_test_window("ui find pending");
+	CHECK(window != NULL, 430, "create window");
+
+	FormaUIResult r = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+		.children = FUI_CHILDREN(FUI_COMPONENT(&(const FormaUIComponent){
+			.build = forma_test_find_pending_build}))));
+	CHECK(forma_ui_ok(r), 431, "build ok");
+	CHECK(g_find_live_hit, 432, "живой виджет находится");
+	CHECK(!g_find_pending_visible, 433, "pending-delete не возвращается");
+	CHECK(forma_window_find_widget(window, "pend") == NULL, 434, "после коммита нет");
+
+	/* имя освободилось на коммите — уникальность позволяет повтор */
+	FormaWidget *root = forma_window_get_root(window);
+	CHECK(root != NULL, 435, "root");
+	r = forma_ui_add(root, FUI_LABEL(.text = "again", .name = "pend"));
+	CHECK(forma_ui_ok(r), 436, "имя выпущено на commit");
+
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 7d. FUI-27: повторный захват titlebar через границу компонента ------- */
+
+static FormaUIResult forma_test_titlebar_card_build(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	return forma_ui_add(parent, FUI_BOX(
+		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+		.meta_titlebar_self = true));
+}
+
+static int test_titlebar_component_claim(void) {
+	FormaWindow *window = forma_test_window("ui titlebar claim");
+	CHECK(window != NULL, 440, "create window");
+
+	/* outer сессия уже объявила titlebar (root) — повтор из колбэка rejected */
+	FormaWidget *root_out = NULL;
+	FormaUIResult r = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+			.meta_titlebar_self = true, .out = &root_out,
+		.children = FUI_CHILDREN(FUI_COMPONENT(&(const FormaUIComponent){
+			.build = forma_test_titlebar_card_build}))));
+	CHECK(r.error == FORMA_UI_ERR_COMPONENT, 441, "повторный захват отклонён");
+	CHECK(root_out == NULL, 442, ".out очищен");
+	CHECK(forma_window_get_root(window) == NULL, 443, "окно без корня (откат)");
+	CHECK(forma_window_get_custom_titlebar(window) == NULL, 444, "titlebar сброшен откатом");
+	CHECK(window->tree.count == 0, 445, "без остатков");
+
+	/* сборка, где объявление ровно одно, проходит */
+	r = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+			.meta_titlebar_self = true,
+		.children = FUI_CHILDREN(FUI_LABEL(.text = "content"))));
+	CHECK(forma_ui_ok(r), 446, "единичное объявление живо");
+	FormaWidget *first = forma_window_get_custom_titlebar(window);
+	CHECK(first != NULL, 447, "titlebar назначен");
+
+	/* отдельный вызов перекрывает прежний — replace-семантика сохранена */
+	r = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+			.meta_titlebar_self = true));
+	CHECK(forma_ui_ok(r), 448, "replace в другом вызове");
+	CHECK(forma_window_get_custom_titlebar(window) != NULL &&
+		forma_window_get_custom_titlebar(window) != first, 449, "новый titlebar");
+
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 7e. FUI-07: depth отказа forma_ui_add — относительно корня вызова ---- */
+
+static FormaUIResult g_probe_result;
+
+static FormaUIResult forma_test_depth_probe_build(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	/* Без .out: зонду достаточно геометрии отказа (ERR_KIND); journal-слоты
+	 * (FUI-05/V-A) здесь не нужны и только замусорили бы проверку. */
+	g_probe_result = forma_ui_add(parent, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+		.children = FUI_CHILDREN(
+			FUI_LABEL(.text = "a"),
+			(&(const FormaUINode){.kind = (FormaUIKind)9999, .box = NULL}))));
+	/* Зонд не валит сессию: результат сохранён, колбэк успешен. */
+	return forma_ui_success();
+}
+
+static int test_add_depth_relative(void) {
+	FormaWindow *window = forma_test_window("ui depth relative");
+	CHECK(window != NULL, 450, "create window");
+
+	FormaUIResult r = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+		.children = FUI_CHILDREN(FUI_COMPONENT(&(const FormaUIComponent){
+			.build = forma_test_depth_probe_build}))));
+	CHECK(forma_ui_ok(r), 451, "build ок (зонд изолирован)");
+	CHECK(g_probe_result.error == FORMA_UI_ERR_KIND, 452, "ERR_KIND из вложенного add");
+	/* От корня вызова вложенного add: node=0, bad child=1 (абсолют сессии дал бы 3). */
+	CHECK(g_probe_result.depth == 1, 453, "depth относителен корня вызова");
+	CHECK(g_probe_result.child_index == 1, 454, "child_index");
+
+	/* верхний add (base=0) уже был относителен — sanity */
+	FormaWidget *root = forma_window_get_root(window);
+	CHECK(root != NULL, 455, "root");
+	r = forma_ui_add(root, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+		.children = FUI_CHILDREN(FUI_LABEL(.text = "b"),
+			(&(const FormaUINode){.kind = (FormaUIKind)9999, .box = NULL}))));
+	CHECK(r.error == FORMA_UI_ERR_KIND && r.depth == 1, 456, "base=0 без изменений");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 7f. FUI-06/FUI-33: отказ popup в сессии — приведение в согласованное
+ * состояние: ghost-содержимое недоступно по имени ещё до коммита --------- */
+
+static bool g_popup_ghost_visible;
+
+static FormaUIResult forma_test_popup_fail_build(FormaWidget *parent, void *userdata) {
+	(void)userdata;
+	FormaWindow *window = parent->window;
+	FormaWidget *slot = NULL;
+	FormaUIResult err;
+	/* bad button валит содержимое popup после материала label-ребёнка. */
+	FormaPopup *p = forma_ui_popup(window, forma_popup_config(.close_on_escape = true),
+		FUI_BOX(
+				.width = forma_size_fixed(200.0f), .height = forma_size_fixed(120.0f),
+				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+				.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+				.out = &slot,
+			.children = FUI_CHILDREN(
+				FUI_LABEL(.text = "ghost", .name = "pghost"),
+				FUI_BUTTON(.text = "x", .name = "Bad Name"))),
+		&err);
+	g_popup_ghost_visible = p == NULL && err.error == FORMA_UI_ERR_CREATE &&
+		forma_window_find_widget(window, "pghost") != NULL;
+	return forma_ui_success();
+}
+
+static int test_popup_fail_consistency(void) {
+	FormaWindow *window = forma_test_window("ui popup fail");
+	CHECK(window != NULL, 460, "create window");
+	const uint32_t base_count = window->tree.count;
+
+	FormaUIResult r = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+		.children = FUI_CHILDREN(FUI_COMPONENT(&(const FormaUIComponent){
+			.build = forma_test_popup_fail_build}))));
+	CHECK(forma_ui_ok(r), 461, "сессия успешна (отказ изолирован в колбэке)");
+	CHECK(!g_popup_ghost_visible, 462, "отказавший popup не оставляет призраков");
+	CHECK(forma_window_find_widget(window, "pghost") == NULL, 463, "имя выпущено");
+	/* FUI-33 доказательство уничтожения (не маскировки): ghost-метка была
+	 * ребёнком хоста, хост ушёл в deferred-очередь (forma_popup_destroy →
+	 * forma_tree_remove в активной сессии), коммит внешнего scope обязан
+	 * освободить subtree физически — счётчик дерева возвращается к базе
+	 * +1 (единственный переживший узел — root-box этой секции), а узел-слот
+	 * и имя переиспользуются. */
+	CHECK(window->tree.count == base_count + 1, 464, "subtree освобождён коммитом");
+	FormaWidget *root_w = forma_window_get_root(window);
+	CHECK(root_w != NULL, 465, "root жив");
+	FormaWidget *reborn = forma_label_create(window, forma_label_config(.text = "reborn"));
+	CHECK(reborn != NULL, 466, "label для переиспользования имени");
+	CHECK(forma_widget_set_name(reborn, "pghost"), 467, "имя снова свободно");
+	CHECK(forma_widget_add(root_w, reborn), 468, "attach переименованного");
+	CHECK(forma_window_find_widget(window, "pghost") == reborn, 469, "новая привязка имени");
+
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 7g. FUI-37: отказ создания root/установки в build очищает .out,
+ * прежнее дерево сохраняет --------------------------------------------- */
+
+static int test_build_create_fail_out_cleared(void) {
+	FormaWindow *window = forma_test_window("ui create fail out");
+	CHECK(window != NULL, 470, "create window");
+
+	FormaWidget *root_out = NULL;
+	FormaUIResult r = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+			.out = &root_out,
+		.children = FUI_CHILDREN(FUI_LABEL(.text = "keep"))));
+	CHECK(forma_ui_ok(r) && root_out != NULL, 471, "первый build");
+	FormaWidget *old_root = root_out;
+
+	/* OOM корня при create: заполняем nodes до ёмкости (иначе рост не
+	 * произойдёт и хук не сработает — паттерн test_oom_add), затем
+	 * forma_tree_alloc_hook валит регистрацию первого узла второго build. */
+	static FormaWidget *filler[128];
+	size_t filler_count = 0;
+	while (window->tree.nodes_count < window->tree.nodes_capacity && filler_count < 128) {
+		FormaWidget *label = forma_label_create(window, forma_label_config(.text = "f"));
+		CHECK(label != NULL && forma_widget_add(old_root, label), 477, "filler");
+		filler[filler_count++] = label;
+	}
+	(void)filler;
+	CHECK(window->tree.nodes_count == window->tree.nodes_capacity, 478, "граница ёмкости");
+	const uint32_t old_count = window->tree.count;
+	forma_tree_alloc_hook = forma_test_fail_alloc;
+	FormaUIResult r2 = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fixed(10.0f),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+			.out = &root_out,
+		.children = FUI_CHILDREN(FUI_LABEL(.text = "second", .out = &root_out))));
+	forma_tree_alloc_hook = NULL;
+	CHECK(r2.error == FORMA_UI_ERR_CREATE, 472, "ERR_CREATE при OOM");
+	CHECK(root_out == NULL, 473, "FUI-37: .out очищен при отказе build");
+	CHECK(forma_window_get_root(window) == old_root, 474, "отказ до установки корня прежнее дерево не трогает");
+	CHECK(window->tree.count == old_count, 475, "без остатков");
+
+	/* восстановление: повторный build проходит */
+	r = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+			.out = &root_out,
+		.children = FUI_CHILDREN(FUI_LABEL(.text = "third"))));
+	CHECK(forma_ui_ok(r) && root_out != NULL && root_out != old_root, 476, "восстановление");
+
+	forma_window_render(window);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 8a. S07: колбэки компонент не подрывают активную сборку --------------- */
 /* Компонент удаляет собственного родителя: delete откладывается scope'ом
- * сессии, walker обязан заметить потерю родителя и откатить сборку. */
+ * сессии, walker обязан заметить потерю родителя и откатить сборку.
+ * FUI-17: колбэк вернул успех — код не ERR_COMPONENT, а «установка корня
+ * не удержана» (потерян корень окна). */
 static FormaUIResult forma_test_parent_deleter_build(FormaWidget *parent, void *userdata) {
 	(void)userdata;
 	forma_widget_delete(parent);
@@ -600,10 +1181,115 @@ static int test_component_deletes_parent(void) {
 		.children = FUI_CHILDREN(
 			FUI_COMPONENT(&(const FormaUIComponent){
 				.build = forma_test_parent_deleter_build}))));
-	CHECK(result.error == FORMA_UI_ERR_COMPONENT, 301, "ERR_COMPONENT");
+	CHECK(result.error == FORMA_UI_ERR_ROOT_INSTALL, 301, "ERR_ROOT_INSTALL (FUI-17)");
 	CHECK(result.root == NULL, 302, "result.root NULL");
 	CHECK(forma_window_get_root(window) == NULL, 303, "окно без корня");
 	CHECK(window->tree.count == 0, 304, "отложенное удаление закоммичено");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* --- 8a2. FUI-17: колбэк вернул успех, но жертва потеряна ------------------ */
+static FormaWidget *g_fui17_victim;
+static FormaWidget **g_fui17_slot;
+
+static FormaUIResult forma_test_fui17_victim_deleter(FormaWidget *parent, void *userdata) {
+	(void)parent; (void)userdata;
+	forma_widget_delete(g_fui17_victim);
+	return forma_ui_success();
+}
+
+/* Удаление корня через .out-слот: build присваивает .out до обхода детей,
+ * поэтому к моменту колбэка указатель на корень уже жив. */
+static FormaUIResult forma_test_fui17_root_deleter(FormaWidget *parent, void *userdata) {
+	(void)parent; (void)userdata;
+	forma_widget_delete(*g_fui17_slot);
+	return forma_ui_success();
+}
+
+/* Последняя UI_BUILD_ROLLBACK-запись с value==5 (потеря victim успешным
+ * колбэком) присутствует в журнале. */
+static int forma_test_fui17_has_loss_record(void) {
+	FormaDiagRecord recs[64];
+	size_t n = forma_diag_journal_snapshot(recs, 64);
+	for (size_t i = 0; i < n; i++)
+		if (recs[i].reason == FORMA_DIAG_REASON_UI_BUILD_ROLLBACK && recs[i].value == 5)
+			return 1;
+	return 0;
+}
+
+/* Глубокий компонент удаляет корень (не своего parent): обход отвержает
+ * цепочку generic ERR_ADD, терминал сборки эскалирует до ROOT_INSTALL. */
+static int test_fui17_deep_root_loss(void) {
+	FormaWindow *window = forma_test_window("fui17 deep root loss");
+	CHECK(window != NULL, 500, "create window");
+	FormaWidget *root_out = NULL;
+	g_fui17_slot = &root_out;
+
+	FormaUIResult result = forma_ui_build(window, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+			.out = &root_out,
+		.children = FUI_CHILDREN(FUI_BOX(
+				.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
+				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+				.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+			.children = FUI_CHILDREN(
+				FUI_COMPONENT(&(const FormaUIComponent){
+					.build = forma_test_fui17_root_deleter}))))));
+	CHECK(result.error == FORMA_UI_ERR_ROOT_INSTALL, 501, "ROOT_INSTALL при глубокой потере корня");
+	CHECK(result.root == NULL, 502, "result.root NULL");
+	CHECK(window->tree.count == 0, 503, "поддерево закоммичено в удаление");
+	CHECK(forma_test_fui17_has_loss_record(), 504, "diag: rollback value=5");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* add: колбэк под промежуточным боксом удаляет аргумент parent — код
+ * ERR_ADD (родитель недоступен), не ERR_COMPONENT. */
+static int test_fui17_add_parent_loss(void) {
+	FormaWindow *window = forma_test_window("fui17 add parent loss");
+	CHECK(window != NULL, 505, "create window");
+	FormaWidget *root = forma_test_root(window);
+	CHECK(root != NULL, 506, "root");
+	FormaWidget *container = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fixed(40.0f),
+		.name = "fui17_container", .padding = forma_padding(0.0f),
+		.spacing = forma_spacing(0.0f), .direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+	CHECK(container != NULL && forma_widget_add(root, container), 507, "container");
+
+	g_fui17_victim = container;
+	FormaUIResult r = forma_ui_add(container, FUI_BOX(
+			.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
+			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+		.children = FUI_CHILDREN(
+			FUI_COMPONENT(&(const FormaUIComponent){
+				.build = forma_test_fui17_victim_deleter}))));
+	CHECK(r.error == FORMA_UI_ERR_ADD, 508, "ERR_ADD при потере родителя");
+	CHECK(forma_window_find_widget(window, "fui17_container") == NULL, 509, "container удалён");
+	CHECK(window->tree.count == 1, 510, "subtree контейнера вычищена");
+	CHECK(forma_test_fui17_has_loss_record(), 511, "diag: rollback value=5");
+
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* popup: контент-компонент удаляет хоста — NULL и out_error ERR_ADD. */
+static int test_fui17_popup_host_loss(void) {
+	FormaWindow *window = forma_test_window("fui17 popup host loss");
+	CHECK(window != NULL, 512, "create window");
+
+	FormaUIResult err;
+	FormaPopup *popup = forma_ui_popup(window, forma_popup_config(.close_on_escape = true),
+		FUI_COMPONENT(&(const FormaUIComponent){
+			.build = forma_test_parent_deleter_build}), &err);
+	CHECK(popup == NULL, 513, "popup отклонён");
+	CHECK(err.error == FORMA_UI_ERR_ADD, 514, "ERR_ADD при потере хоста");
+	CHECK(forma_test_fui17_has_loss_record(), 515, "diag: rollback value=5");
 
 	forma_window_destroy(window);
 	return 0;
@@ -1637,19 +2323,34 @@ static int test_children_single_evaluation(void) {
 /* --- 20. forma_ui_error_name ----------------------------------------------- */
 
 static int test_error_name(void) {
-	static const FormaUIError codes[] = {
-		FORMA_UI_OK, FORMA_UI_ERR_NULL, FORMA_UI_ERR_KIND, FORMA_UI_ERR_CONFIG_MISSING,
-		FORMA_UI_ERR_PROPERTY, FORMA_UI_ERR_CREATE, FORMA_UI_ERR_ADD, FORMA_UI_ERR_EVENT,
-		FORMA_UI_ERR_DEPTH, FORMA_UI_ERR_ROOT_KIND, FORMA_UI_ERR_ROOT_INSTALL,
-		FORMA_UI_ERR_COMPONENT
+	/* FUI-30 (аудит 2026-12-03): полный матричный охват — каждый код enum
+	 * проверяется на точное строковое имя, а не только на префикс. */
+	static const struct { FormaUIError code; const char *name; } codes[] = {
+		{ FORMA_UI_OK, "FORMA_UI_OK" },
+		{ FORMA_UI_ERR_NULL, "FORMA_UI_ERR_NULL" },
+		{ FORMA_UI_ERR_KIND, "FORMA_UI_ERR_KIND" },
+		{ FORMA_UI_ERR_CONFIG_MISSING, "FORMA_UI_ERR_CONFIG_MISSING" },
+		{ FORMA_UI_ERR_PROPERTY, "FORMA_UI_ERR_PROPERTY" },
+		{ FORMA_UI_ERR_CREATE, "FORMA_UI_ERR_CREATE" },
+		{ FORMA_UI_ERR_ADD, "FORMA_UI_ERR_ADD" },
+		{ FORMA_UI_ERR_EVENT, "FORMA_UI_ERR_EVENT" },
+		{ FORMA_UI_ERR_DEPTH, "FORMA_UI_ERR_DEPTH" },
+		{ FORMA_UI_ERR_ROOT_KIND, "FORMA_UI_ERR_ROOT_KIND" },
+		{ FORMA_UI_ERR_ROOT_INSTALL, "FORMA_UI_ERR_ROOT_INSTALL" },
+		{ FORMA_UI_ERR_COMPONENT, "FORMA_UI_ERR_COMPONENT" },
+		{ FORMA_UI_ERR_THREAD, "FORMA_UI_ERR_THREAD" },
+		{ FORMA_UI_ERR_META, "FORMA_UI_ERR_META" }
 	};
 	for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
-		const char *name = forma_ui_error_name(codes[i]);
+		const char *name = forma_ui_error_name(codes[i].code);
 		CHECK(name != NULL, 220, "имя не NULL");
 		CHECK(strncmp(name, "FORMA_UI_", 9) == 0, 221, "префикс FORMA_UI_");
+		CHECK(strcmp(name, codes[i].name) == 0, 222, "точное имя");
 	}
-	CHECK(strcmp(forma_ui_error_name(FORMA_UI_ERR_DEPTH), "FORMA_UI_ERR_DEPTH") == 0,
-		222, "точное имя ERR_DEPTH");
+	/* Вне диапазона — детерминированный fallback, не UB и не NULL. */
+	const char *unknown = forma_ui_error_name((FormaUIError)9999);
+	CHECK(unknown != NULL, 223, "вне диапазона не NULL");
+	CHECK(strncmp(unknown, "FORMA_UI_", 9) == 0, 224, "вне диапазона с префиксом");
 	return 0;
 }
 
@@ -1667,7 +2368,19 @@ int main(void) {
 		{"mixing_imperative", test_mixing_imperative},
 		{"components", test_components},
 		{"component_failure", test_component_failure},
+		{"component_fail_rollback", test_component_fail_rollback},
+		{"component_out_journal", test_component_out_journal},
+		{"component_reparent_abort", test_component_reparent_abort},
+		{"component_mismatch_abort", test_component_mismatch_abort},
+		{"find_widget_pending", test_find_widget_pending},
+		{"titlebar_component_claim", test_titlebar_component_claim},
+		{"add_depth_relative", test_add_depth_relative},
+		{"popup_fail_consistency", test_popup_fail_consistency},
+		{"build_create_fail_out_cleared", test_build_create_fail_out_cleared},
 		{"component_deletes_parent", test_component_deletes_parent},
+		{"fui17_deep_root_loss", test_fui17_deep_root_loss},
+		{"fui17_add_parent_loss", test_fui17_add_parent_loss},
+		{"fui17_popup_host_loss", test_fui17_popup_host_loss},
 		{"component_recursion_bounded", test_component_recursion_bounded},
 		{"build_inside_build_rejected", test_build_inside_build_rejected},
 		{"destroy_inside_build_deferred", test_destroy_inside_build_deferred},

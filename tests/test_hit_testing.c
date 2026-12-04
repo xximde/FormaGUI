@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -1053,6 +1054,327 @@ static int test_tree_mutation_in_frame(void) {
 	return 0;
 }
 
+/* ---------- LAY-15: hit-регионы мостят дробные слоты без разрывов ---------- */
+
+static int test_fractional_slot_tiling(void) {
+	int code;
+
+	/* Подсистемный случай: дробные logical-слоты при масштабе 1.0.
+	 * Три фиксированных высоты 100.6: старый per-component trunc давал
+	 * B=[100,200), C=[201,...) и мёртвый зазор [200,201) — точка 200.5
+	 * проваливалась к root. Edge quantization (floor от суммы) смежные
+	 * регионы объединяет. */
+	FormaWindow *window = forma_test_window("FormaGUI hit fractional tiling");
+	if (!window) return 101;
+
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
+	));
+	FormaWidget *bands[3] = {NULL, NULL, NULL};
+	if (!root || !forma_window_set_root(window, root)) {
+		forma_window_destroy(window); return 102;
+	}
+	for (int i = 0; i < 3; i++) {
+		bands[i] = forma_box_create(window, forma_box_config(
+			.width = forma_size_fill(), .height = forma_size_fixed(100.6f)
+		));
+		if (!bands[i] || !forma_widget_add(root, bands[i])) {
+			forma_window_destroy(window); return 103;
+		}
+	}
+	forma_window_render(window);
+
+	FormaRect rb = {0};
+	if (!forma_widget_get_bounds(bands[1], &rb)) {
+		forma_window_destroy(window); return 104;
+	}
+	/* Пол на границе B/C минус 0.5 — внутри хвоста дробного низа B. */
+	if (!forma_test_expect_target(window, 400.0f, (float)(int)(rb.y + rb.height) - 0.5f,
+		FORMA_HIT_TEST_WIDGET, forma_object_id(&bands[1]->object), true, &code)) {
+		forma_window_destroy(window); return 105;
+	}
+	forma_window_destroy(window);
+
+	/* Фракционный DPI: 301/1.5 = 200.6667 logical — окно с дробным краем.
+	 * Старый код обрезал root-регион до [0,200), последняя device-строка
+	 * (центр 200.33) была некликабельна (NONE). Новый root публикуется
+	 * полными logical-координатами: точка принадлежит root. */
+	SDL_setenv_unsafe("FORMA_UI_SCALE", "1.5", 1);
+	FormaWindow *frac = forma_window_create(forma_window_config(
+		.title = "FormaGUI hit fractional dpi", .width = 301, .height = 301
+	));
+	if (!frac) {
+		SDL_unsetenv_unsafe("FORMA_UI_SCALE");
+		return 106;
+	}
+	FormaWidget *froot = forma_box_create(frac, forma_box_config(
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
+	));
+	FormaWidget *fb[3] = {NULL, NULL, NULL};
+	if (!froot || !forma_window_set_root(frac, froot)) {
+		forma_window_destroy(frac); SDL_unsetenv_unsafe("FORMA_UI_SCALE"); return 107;
+	}
+	for (int i = 0; i < 3; i++) {
+		fb[i] = forma_box_create(frac, forma_box_config(
+			.width = forma_size_fill(), .height = forma_size_fill()
+		));
+		if (!fb[i] || !forma_widget_add(froot, fb[i])) {
+			forma_window_destroy(frac); SDL_unsetenv_unsafe("FORMA_UI_SCALE"); return 108;
+		}
+	}
+	forma_window_render(frac);
+	SDL_unsetenv_unsafe("FORMA_UI_SCALE");
+
+	FormaRect frb = {0};
+	if (!forma_widget_get_bounds(fb[1], &frb)) {
+		forma_window_destroy(frac); return 109;
+	}
+	/* Зазор между B и C: старый B=[66,132), C=[133,...); точка 132.5 теперь B. */
+	if (!forma_test_expect_target(frac, 10.0f, (float)(int)(frb.y + frb.height) - 0.5f,
+		FORMA_HIT_TEST_WIDGET, forma_object_id(&fb[1]->object), true, &code)) {
+		forma_window_destroy(frac); return 110;
+	}
+	/* Крайняя строка/столбец окна: центр последнего device-пикселя. */
+	/* K3 (owner Q1): край полос = 200.667 при scale 1.5 грани
+	 * round-half-away остаётся 200.667 (ровно 301 device-пиксель), поэтому
+	 * последняя device-строка/столбец (центр 200.33) принадлежит полосе —
+	 * как и отрисовка: draw-list снапит те же границы. Ранее int-truncate
+	 * отдавал этот пиксель root. */
+	if (!forma_test_expect_target(frac, 200.33f, 10.0f,
+		FORMA_HIT_TEST_WIDGET, forma_object_id(&fb[0]->object), true, &code)) {
+		forma_window_destroy(frac); return 111;
+	}
+	if (!forma_test_expect_target(frac, 10.0f, 200.33f,
+		FORMA_HIT_TEST_WIDGET, forma_object_id(&fb[2]->object), true, &code)) {
+		forma_window_destroy(frac); return 112;
+	}
+
+	forma_window_destroy(frac);
+	return 0;
+}
+
+/* ---------- 15. R6-local EVT-13: WM-перехват press без двойного потребления ---------- */
+
+/*
+ * Контракт EVT-13: там, где оконный менеджер забирает нажатие
+ * (draggable-полоса титлбара, физическая полоса resize borderless-окна),
+ * Event Core помечает точку BLOCKED: built-in-виджет под ней не
+ * активируется параллельно с системным move/resize, захват не берётся.
+ * Композиция hit-регионов и контракт .draggable не изменены: виджет,
+ * чей регион верхний в полосе (кнопка титлбара), работает как раньше.
+ * SDL_EVENT_WINDOW_HIT_TEST при удерживаемой кнопке чистит Nuklear-input
+ * тем же release_input-путём, что потеря фокуса (без залипания press).
+ */
+
+#define EVT13_ROWS 12
+
+typedef struct {
+	FormaWindow *window;
+	FormaWidget *titlebar;
+	FormaWidget *title_button;
+	FormaWidget *scroller;
+	FormaWidget *rows[EVT13_ROWS];
+} Evt13Scene;
+
+static void evt13_scene_destroy(Evt13Scene *scene) {
+	if (scene->window) forma_window_destroy(scene->window);
+	memset(scene, 0, sizeof(*scene));
+}
+
+static bool evt13_scene_init(Evt13Scene *scene, const char *title, bool resizable) {
+	memset(scene, 0, sizeof(*scene));
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = title, .width = (int)WINDOW_W, .height = (int)WINDOW_H,
+		.resizable = resizable
+	));
+	if (!window) return false;
+	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
+	if (!font || !forma_window_set_font(window, font)) {
+		forma_window_destroy(window);
+		return false;
+	}
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
+	));
+	scene->titlebar = forma_box_create(window, forma_box_config(
+		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+		.width = forma_size_fill(), .height = forma_size_fixed(40.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
+	));
+	scene->title_button = forma_button_create(window, forma_button_config(
+		.text = "X", .width = forma_size_fixed(60.0f), .height = forma_size_fill()
+	));
+	scene->scroller = forma_box_create(window, forma_box_config(
+		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.width = forma_size_fill(), .height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
+		.scrollable = forma_bool(true)
+	));
+	scene->window = window;
+	if (!root || !scene->titlebar || !scene->title_button || !scene->scroller ||
+		!forma_window_set_root(window, root) ||
+		!forma_widget_add(root, scene->titlebar) ||
+		!forma_widget_add(root, scene->scroller) ||
+		!forma_widget_add(scene->titlebar, scene->title_button)) {
+		evt13_scene_destroy(scene);
+		return false;
+	}
+	/* 12 строк по 60 в viewport 560: content 720, max 160, бегунок
+	 * при offset 0 занимает трек y 40..~475 (наш пресс на 300 внутри). */
+	for (int i = 0; i < EVT13_ROWS; i++) {
+		scene->rows[i] = forma_button_create(window, forma_button_config(
+			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+		));
+		if (!scene->rows[i] || !forma_widget_add(scene->scroller, scene->rows[i])) {
+			evt13_scene_destroy(scene);
+			return false;
+		}
+	}
+	if (!forma_window_set_custom_titlebar(window, scene->titlebar)) {
+		evt13_scene_destroy(scene);
+		return false;
+	}
+	forma_window_render(window);
+	forma_window_render(window);
+	return true;
+}
+
+static void forma_test_push_hit_test(void) {
+	SDL_Event ev;
+	SDL_zero(ev);
+	ev.type = SDL_EVENT_WINDOW_HIT_TEST;
+	ev.window.windowID = 0; /* синтетика без владельца: dispatch всем очередям */
+	SDL_PushEvent(&ev);
+}
+
+static int test_evt13_os_press_capture(void) {
+	Evt13Scene scene;
+	if (!evt13_scene_init(&scene, "FormaGUI evt13 wm capture", true)) return 540;
+	FormaWindow *window = scene.window;
+	FormaEventCore *core = &window->event_core;
+	FormaScrollState *state = forma_box_scroll(scene.scroller);
+
+	/* 1. Предикат = тот же критерий, что у WM-callback. */
+	if (!forma_platform_os_captures_press(window->platform, 400.0f, 20.0f)) {
+		evt13_scene_destroy(&scene); return 541; /* draggable-полоса титлбара */
+	}
+	if (forma_platform_os_captures_press(window->platform, 40.0f, 20.0f)) {
+		evt13_scene_destroy(&scene); return 542; /* кнопка титлбара верхняя в полосе */
+	}
+	if (forma_platform_os_captures_press(window->platform, 400.0f, 300.0f)) {
+		evt13_scene_destroy(&scene); return 543; /* обычная тело-точка */
+	}
+	if (!forma_platform_os_captures_press(window->platform, 797.0f, 300.0f)) {
+		evt13_scene_destroy(&scene); return 544; /* физическая полоса resize 6px */
+	}
+	if (forma_platform_os_captures_press(window->platform, 791.0f, 300.0f)) {
+		evt13_scene_destroy(&scene); return 545; /* полоса кончилась, бегунок живой */
+	}
+
+	/* 2. Контроль проходимости: press на бегунке вне полосы начинает drag
+	 * (тот же пресс в захваченной точке обязан быть подавлен). */
+	forma_test_push_motion(791, 300);
+	forma_test_push_button_down(791, 300);
+	forma_window_render(window);
+	if (!state->scrollbar_dragging) {
+		forma_window_render(window);
+		evt13_scene_destroy(&scene); return 546;
+	}
+	forma_test_push_button_up(791, 300);
+	forma_window_render(window);
+
+	/* 3. Полоса resize поверх бегунка: BLOCKED, без захвата, drag не стартует. */
+	forma_test_push_motion(797, 300);
+	forma_test_push_button_down(797, 300);
+	forma_window_render(window);
+	if (!core->frame_press_blocked[0]) {
+		evt13_scene_destroy(&scene); return 547;
+	}
+	if (core->press_capture[0] != 0) {
+		evt13_scene_destroy(&scene); return 548;
+	}
+	if (state->scrollbar_dragging) {
+		evt13_scene_destroy(&scene); return 549;
+	}
+	forma_test_push_button_up(797, 300);
+	forma_window_render(window);
+
+	/* 4. Draggable-полоса титлбара: тот же трактмент. */
+	forma_test_push_motion(400, 20);
+	forma_test_push_button_down(400, 20);
+	forma_window_render(window);
+	if (!core->frame_press_blocked[0] || core->press_capture[0] != 0) {
+		evt13_scene_destroy(&scene); return 550;
+	}
+	forma_test_push_button_up(400, 20);
+	forma_window_render(window);
+
+	/* 5. Негативный контроль: виджеты вне перехвата кликаются как раньше. */
+	int tb_clicks = 0, row_clicks = 0;
+	if (!forma_button_set_on_click(scene.title_button, forma_test_click_count, &tb_clicks) ||
+		!forma_button_set_on_click(scene.rows[4], forma_test_click_count, &row_clicks)) {
+		evt13_scene_destroy(&scene); return 551;
+	}
+	forma_test_push_click(40, 20);
+	forma_window_render(window);
+	forma_test_push_motion(400, 330);
+	forma_test_push_button_down(400, 330);
+	forma_window_render(window);
+	forma_test_push_button_up(400, 330);
+	forma_window_render(window);
+	if (tb_clicks != 1 || row_clicks != 1) {
+		evt13_scene_destroy(&scene); return 552;
+	}
+
+	/* 6. HIT_TEST при удерживаемой кнопке чистит Nuklear-input
+	 * (release_input-путь), не давая widget-press залипать через move/resize;
+	 * Forma-захват при этом живёт своей жизнью до UP. */
+	struct nk_context *nkx = forma_platform_nuklear(window->platform);
+	if (!nkx) { evt13_scene_destroy(&scene); return 553; }
+	forma_test_push_motion(400, 330);
+	forma_test_push_button_down(400, 330);
+	forma_window_render(window);
+	if (!nkx->input.mouse.buttons[NK_BUTTON_LEFT].down || core->press_capture[0] == 0) {
+		forma_test_push_button_up(400, 330);
+		evt13_scene_destroy(&scene); return 554;
+	}
+	forma_test_push_hit_test();
+	forma_window_render(window);
+	if (nkx->input.mouse.buttons[NK_BUTTON_LEFT].down) {
+		evt13_scene_destroy(&scene); return 555;
+	}
+	forma_test_push_button_up(400, 330);
+	forma_window_render(window);
+	if (core->press_capture[0] != 0) {
+		evt13_scene_destroy(&scene); return 556;
+	}
+	evt13_scene_destroy(&scene);
+
+	/* 7. Контроль условности: non-resizable окно с тем же титлбаром полосу
+	 * resize не забирает - бегунок по тем же координатам тянется. */
+	Evt13Scene ctrl;
+	if (!evt13_scene_init(&ctrl, "FormaGUI evt13 ctrl", false)) return 557;
+	if (forma_platform_os_captures_press(ctrl.window->platform, 797.0f, 300.0f)) {
+		evt13_scene_destroy(&ctrl); return 558;
+	}
+	FormaScrollState *ctrl_state = forma_box_scroll(ctrl.scroller);
+	forma_test_push_motion(797, 300);
+	forma_test_push_button_down(797, 300);
+	forma_window_render(ctrl.window);
+	if (!ctrl_state->scrollbar_dragging) {
+		forma_window_render(ctrl.window);
+		evt13_scene_destroy(&ctrl); return 559;
+	}
+	forma_test_push_button_up(797, 300);
+	forma_window_render(ctrl.window);
+	evt13_scene_destroy(&ctrl);
+	return 0;
+}
+
 int main(void) {
 	int code;
 	if ((code = test_single_widget())) { fprintf(stderr, "test_single_widget: FAIL %d\n", code); return code; }
@@ -1083,6 +1405,10 @@ int main(void) {
 	printf("OK regression: input focus, text edit, identity target\n");
 	if ((code = test_tree_mutation_in_frame())) { fprintf(stderr, "test_tree_mutation_in_frame: FAIL %d\n", code); return code; }
 	printf("OK tree mutation in frame: detach from callback, skip-through\n");
+	if ((code = test_fractional_slot_tiling())) { fprintf(stderr, "test_fractional_slot_tiling: FAIL %d\n", code); return code; }
+	printf("OK LAY-15: fractional slots tile without gaps, window edge rows clickable\n");
+	if ((code = test_evt13_os_press_capture())) { fprintf(stderr, "test_evt13_os_press_capture: FAIL %d\n", code); return code; }
+	printf("OK EVT-13: WM-captured point blocks widget press, release_input on HIT_TEST, controls pass\n");
 
 	printf("test_hit_testing: OK\n");
 	return 0;

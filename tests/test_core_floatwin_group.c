@@ -17,6 +17,9 @@
  * применяется drain'ом следующего кадра; destroy спутника из callback
  * (другого — немедленно), из post (своего — отложено), destroy root из
  * callback (отложено) — список владения, каскад и runtime штатны;
+ * кросс-объектный отложенный destroy (TEST-04): post/callback/bind из кадра
+ * спутника, уничтожающие root или другой спутник — отложение по контуру
+ * группы, немедленное освобождение только когда контур цели свободен;
  * повторный runtime после shutdown. */
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -28,6 +31,7 @@
 #include "core/resources/forma_font_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/forma_internal.h"
+#include "platform/platform.h"
 
 extern void (*forma_platform_fonts_build_hook)(void);
 
@@ -45,12 +49,18 @@ static void task_flag(FormaWindow *window, void *userdata) {
 	g_task_done++;
 }
 
+static FormaWindow *g_destroy_target;
+
 static void task_destroy_self(FormaWindow *window, void *userdata) {
 	(void)userdata;
 	forma_window_destroy(window);
 }
 
-static FormaWindow *g_destroy_target;
+static void task_destroy_target(FormaWindow *window, void *userdata) {
+	(void)window; (void)userdata;
+	if (g_destroy_target) forma_window_destroy(g_destroy_target);
+}
+
 static int g_destroy_cb_calls;
 static void cb_destroy_window(FormaEvent *event, void *userdata) {
 	(void)event; (void)userdata;
@@ -81,6 +91,13 @@ static void rtpl_bind(FormaWidget *item, uint64_t index, void *userdata) {
 	forma_button_set(item, forma_button_config(.text = text));
 }
 
+static int g_bind_destroy_calls;
+static void rtpl_bind_destroy(FormaWidget *item, uint64_t index, void *userdata) {
+	rtpl_bind(item, index, userdata);
+	g_bind_destroy_calls++;
+	if (g_destroy_target) forma_window_destroy(g_destroy_target);
+}
+
 static FormaWidget *g_mut_label;
 static int g_mut_cb_calls;
 static void cb_mutate_sat(FormaEvent *event, void *userdata) {
@@ -94,6 +111,60 @@ static void push_focus(bool gained) {
 	SDL_zero(event);
 	event.type = gained ? SDL_EVENT_WINDOW_FOCUS_GAINED : SDL_EVENT_WINDOW_FOCUS_LOST;
 	SDL_PushEvent(&event);
+}
+
+static void drain_sdl(void) {
+	SDL_Event event;
+	while (SDL_PollEvent(&event)) {}
+}
+
+/* Спутники — popup-класс: title к ним не применяется (forma_floatwin.h),
+ * сопоставление нативного окна — по клиентской позиции. */
+static SDL_WindowID sat_win_id(FormaWindow *sat, int *used_x, int *used_y) {
+	int x = 0, y = 0;
+	if (!forma_platform_window_position(sat->platform, &x, &y)) return 0;
+	int count = 0;
+	SDL_Window **wins = SDL_GetWindows(&count);
+	for (int i = 0; i < count; i++) {
+		int wx = 0, wy = 0;
+		SDL_GetWindowPosition(wins[i], &wx, &wy);
+		if (wx == x && wy == y) {
+			if (used_x) *used_x = x;
+			if (used_y) *used_y = y;
+			return SDL_GetWindowID(wins[i]);
+		}
+	}
+	fprintf(stderr, "sat_win_id: pos (%d,%d) not found among %d windows\n", x, y, count);
+	return 0;
+}
+
+static void push_motion_to(SDL_WindowID id, float x, float y) {
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = SDL_EVENT_MOUSE_MOTION;
+	event.motion.windowID = id;
+	event.motion.x = x;
+	event.motion.y = y;
+	SDL_PushEvent(&event);
+}
+
+static void push_button_to(SDL_WindowID id, bool down, float x, float y) {
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+	event.button.windowID = id;
+	event.button.button = SDL_BUTTON_LEFT;
+	event.button.x = x;
+	event.button.y = y;
+	event.button.down = down;
+	event.button.clicks = 1;
+	SDL_PushEvent(&event);
+}
+
+static int g_clicks;
+static void click_count_cb(FormaWidget *widget, void *userdata) {
+	(void)widget; (void)userdata;
+	g_clicks++;
 }
 
 static FormaWidget *panel(FormaWindow *window, const char *text) {
@@ -146,6 +217,10 @@ int main(void) {
 	FormaWindow *root = forma_window_create(
 		forma_window_config(.width = 320, .height = 240, .title = "group-root"));
 	CHECK(root != NULL);
+	/* hide→show: канонический переход, приводящий нативный флаг
+	 * instrumented-поверхности в соответствие видимому ledger. */
+	forma_window_hide(root);
+	forma_window_show(root);
 	FormaWindow *sat = forma_floatwin_create(root,
 		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-sat"}));
 	CHECK(sat != NULL);
@@ -245,6 +320,58 @@ int main(void) {
 		CHECK(forma_window_wait_event(root, 0) == true);
 		forma_window_render(root);
 		CHECK(sat->layout_frame == sat_lf + 1);
+	}
+
+	/* --- 4b: geometry setters (LAY-04/05) ------------------------------ */
+	/* set_position/set_weight/set_pivot идут через measure_cache_touch:
+	 * открывают dirty-gate спутника и будят wait_event(root) без invalidate;
+	 * отклонённое значение не помечает кадр грязным. */
+	{
+		FormaWidget *sroot = forma_window_get_root(sat);
+		FormaWidget *geo = forma_label_create(sat, forma_label_config(
+			.text = "G", .width = forma_size_auto(), .height = forma_size_auto()));
+		CHECK(geo != NULL);
+		CHECK(forma_widget_add(sroot, geo));
+		forma_window_render(root);
+		CHECK(!sat->needs_render);
+
+		uint64_t sat_lf = sat->layout_frame;
+		CHECK(forma_widget_set_position(geo, forma_pos_px(8.0f), forma_pos_px(4.0f)));
+		CHECK(sat->needs_render);
+		CHECK(forma_window_wait_event(root, 0) == true);
+		forma_window_render(root);
+		CHECK(sat->layout_frame == sat_lf + 1);
+
+		sat_lf = sat->layout_frame;
+		CHECK(forma_widget_set_weight(geo, 3.0f));
+		CHECK(sat->needs_render);
+		forma_window_render(root);
+		CHECK(sat->layout_frame == sat_lf + 1);
+
+		sat_lf = sat->layout_frame;
+		CHECK(forma_widget_set_pivot(geo, 0.5f, 0.5f));
+		CHECK(sat->needs_render);
+		forma_window_render(root);
+		CHECK(sat->layout_frame == sat_lf + 1);
+		forma_window_render(root);
+		CHECK(sat->layout_frame == sat_lf + 1); /* чистый: гейт держит */
+
+		CHECK(forma_widget_set_position(geo, forma_pos_px(40000.0f), forma_pos_px(0.0f)) == false);
+		CHECK(forma_widget_set_pivot(geo, 40000.0f, 0.0f) == false);
+		CHECK(!sat->needs_render);
+
+		/* Root: пробуждение wait_event после set_position (визуально кадр
+		 * шёл раньше, но ждущий проспал изменение). */
+		FormaWidget *rgeo = forma_label_create(root, forma_label_config(
+			.text = "R", .width = forma_size_auto(), .height = forma_size_auto()));
+		CHECK(rgeo != NULL);
+		CHECK(forma_widget_add(forma_window_get_root(root), rgeo));
+		forma_window_render(root);
+		CHECK(!root->needs_render);
+		CHECK(forma_widget_set_position(rgeo, forma_pos_px(6.0f), forma_pos_px(2.0f)));
+		CHECK(root->needs_render);
+		CHECK(forma_window_wait_event(root, 0) == true);
+		forma_window_render(root);
 	}
 
 	/* --- 5: групповые ресурсы через спутник ---------------------------------- */
@@ -489,6 +616,192 @@ int main(void) {
 		CHECK(!forma_window_is_open(root));
 		CHECK(native_windows() == 1);
 		forma_window_destroy(root);
+		CHECK(native_windows() == 0);
+		CHECK(!forma_runtime_is_active());
+	}
+
+	/* --- 7b: кросс-объектный отложенный destroy (TEST-04) ----------------------
+	 * Гейт WIN-01 читает контур цели вместе с её спутниками; сценарии а–г
+	 * карточки проверяют четыре формы, где счётчик занятого окна — не цели,
+	 * а другого окна группы (старый гейт по счётчикам цели их не видел). */
+	{
+		/* (а) задача спутника уничтожает root во время drain спутника:
+		 * кадр root уже закрыт, но sat->task_drain_depth != 0 — отложение. */
+		FormaWindow *rA = forma_window_create(
+			forma_window_config(.width = 320, .height = 240, .title = "group-A"));
+		CHECK(rA != NULL);
+		FormaWindow *sA = forma_floatwin_create(rA,
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-a1"}));
+		CHECK(sA != NULL);
+		CHECK(panel(rA, "RA") != NULL && panel(sA, "SA") != NULL);
+		forma_window_show(sA);
+		forma_window_render(rA);
+		CHECK(native_windows() == 2);
+		g_destroy_target = rA;
+		CHECK(forma_window_post(sA, task_destroy_target, NULL));
+		forma_window_render(rA);                       /* задача исполняется в кадре sA */
+		g_destroy_target = NULL;
+		CHECK(!forma_window_is_open(rA));              /* destroy_pending */
+		CHECK(native_windows() == 2);                  /* память цела: UAF-воспроизведение красное */
+		CHECK(rA->destroy_pending && sA->floatwin_owner == rA);
+		forma_window_destroy(rA);                      /* повторный destroy — фактическое освобождение */
+		CHECK(native_windows() == 0);
+		CHECK(!forma_runtime_is_active());
+
+		/* (в) задача одного спутника уничтожает ДРУГОЙ спутник: контур цели
+		 * (сам спутник) не занят — освобождение немедленное, список
+		 * владения и каскад этого же кадра согласованы.
+		 * (б) callback в кадре спутника уничтожает root: render_depth
+		 * спутника != 0 — отложение по контуру группы. */
+		FormaWindow *rB = forma_window_create(
+			forma_window_config(.width = 320, .height = 240, .title = "group-B"));
+		CHECK(rB != NULL);
+		FormaWindow *sB1 = forma_floatwin_create(rB,
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-b1"}));
+		FormaWindow *sB2 = forma_floatwin_create(rB,
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-b2"}));
+		CHECK(sB1 != NULL && sB2 != NULL);
+		CHECK(panel(rB, "RB") != NULL && panel(sB1, "SB1") != NULL && panel(sB2, "SB2") != NULL);
+		forma_window_show(sB1);
+		forma_window_show(sB2);
+		forma_window_render(rB);
+		CHECK(native_windows() == 3);
+		g_destroy_target = sB2;
+		CHECK(forma_window_post(sB1, task_destroy_target, NULL));
+		forma_window_render(rB);
+		g_destroy_target = NULL;
+		CHECK(native_windows() == 2);                  /* sB2 освобождён немедленным путём */
+		CHECK(rB->floatwins_head == sB1 && rB->floatwins_tail == sB1 &&
+			sB1->floatwin_next == NULL);
+		forma_window_render(rB);                       /* каскад по усечённому списку */
+		CHECK(!rB->destroy_pending);
+		CHECK(forma_window_on(sB1, FORMA_EVENT_WINDOW_FOCUS, cb_destroy_window, NULL));
+		g_destroy_cb_calls = 0;
+		g_destroy_target = rB;
+		push_focus(true);
+		forma_window_render(rB);                       /* callback в dispatch-фазе кадра sB1 */
+		g_destroy_target = NULL;
+		CHECK(g_destroy_cb_calls == 1);
+		CHECK(!forma_window_is_open(rB));
+		CHECK(rB->destroy_pending);
+		CHECK(native_windows() == 2);                  /* root и sB1 ещё живы в памяти */
+		forma_window_destroy(rB);                      /* освобождение отложенного root, каскад sB1 */
+		CHECK(native_windows() == 0);
+
+		/* (г) bind рециклера в спутнике уничтожает root во время traversal:
+		 * render_depth спутника != 0 — отложение, повторный destroy освобождает. */
+		FormaWindow *rC = forma_window_create(
+			forma_window_config(.width = 320, .height = 240, .title = "group-C"));
+		CHECK(rC != NULL);
+		FormaWindow *sC = forma_floatwin_create(rC,
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-c1"}));
+		CHECK(sC != NULL);
+		FormaWidget *cRoot = panel(rC, "RC");
+		FormaWidget *sRoot = panel(sC, "SC");
+		CHECK(cRoot != NULL && sRoot != NULL);
+		g_r_window = sC;
+		FormaWidget *rec = forma_recycler_create(sC, forma_recycler_config(
+			.width = forma_size_fill(), .height = forma_size_fixed(60.0f)));
+		CHECK(rec != NULL);
+		CHECK(forma_widget_add(sRoot, rec));
+		FormaRecyclerTemplate rt = {
+			.template_id = 1, .create = rtpl_create, .bind = rtpl_bind_destroy};
+		CHECK(forma_recycler_add_template(rec, &rt));
+		CHECK(forma_recycler_set_count(rec, 2));
+		forma_window_show(sC);
+		g_destroy_target = rC;
+		g_bind_destroy_calls = 0;
+		forma_window_render(rC);                       /* bind внутри traversal sC */
+		CHECK(g_bind_destroy_calls >= 1);
+		CHECK(rC->destroy_pending);
+		CHECK(!forma_window_is_open(rC));
+		CHECK(native_windows() == 2);
+		g_destroy_target = NULL;
+		forma_window_render(rC);                       /* уничтоженный root: кадры не открываются */
+		forma_window_destroy(rC);
+		CHECK(native_windows() == 0);
+		CHECK(!forma_runtime_is_active());
+	}
+
+	/* --- 7c: P12 control-кадр в кадре спутника (TEST-06) -----------------------
+	 * Кадр, потребиший ввод, обязан быть продолжен control-кадром; у спутника
+	 * флаг потребляется открытием traversal, поэтому re-assert 6f0696f здесь —
+	 * отдельный путь. До фикса кейс (а) красный: needs_render(sat) ложен,
+	 * root-гейт усваивает марку, спутник засыпает без контрольного кадра. */
+	{
+		FormaWindow *rP = forma_window_create(
+			forma_window_config(.width = 320, .height = 240, .title = "p12-root"));
+		CHECK(rP != NULL);
+		FormaWindow *sP = forma_floatwin_create(rP,
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "p12-sat"}));
+		FormaWindow *sQ = forma_floatwin_create(rP,
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "p12-btn"}));
+		CHECK(sP != NULL && sQ != NULL);
+		CHECK(panel(rP, "RP") != NULL && panel(sP, "SP") != NULL);
+		FormaWidget *qRoot = forma_box_create(sQ, forma_box_config(
+			.width = forma_size_fill(), .height = forma_size_fill(),
+			.padding = forma_padding(0.0f), .spacing = forma_spacing(4.0f)));
+		CHECK(qRoot != NULL && forma_window_set_root(sQ, qRoot));
+		FormaWidget *labelQ = forma_label_create(sQ, forma_label_config(
+			.text = "Q", .width = forma_size_auto(), .height = forma_size_auto()));
+		CHECK(labelQ != NULL && forma_widget_add(qRoot, labelQ));
+		FormaWidget *btnQ = forma_button_create(sQ, forma_button_config(
+			.text = "p12", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(32.0f),
+			.on_click = click_count_cb));
+		CHECK(btnQ != NULL && forma_widget_add(qRoot, btnQ));
+		forma_window_show(sP);
+		forma_window_show(sQ);
+		/* Несовпадающие позиции: сопоставление спутников нативным окнам. */
+		CHECK(forma_floatwin_set_position(sP, forma_pos_px(0.0f), forma_pos_px(300.0f)));
+		CHECK(forma_floatwin_set_position(sQ, forma_pos_px(220.0f), forma_pos_px(300.0f)));
+		forma_window_render(rP);
+		forma_window_render(rP);
+		drain_sdl();
+		forma_window_render(rP);                       /* полное успокоение группы */
+		CHECK(!forma_window_wait_event(rP, 0));
+
+		/* (а) motion в спутник: ввод consumed → control-кадр остаётся помечен. */
+		SDL_WindowID sid = sat_win_id(sP, NULL, NULL);
+		CHECK(sid != 0);
+		push_motion_to(sid, 40.0f, 90.0f);
+		uint64_t sl = sP->layout_frame;
+		forma_window_render(rP);                       /* input-кадр открыл traversal */
+		CHECK(sP->layout_frame == sl + 1);
+		CHECK(sP->needs_render);                       /* ре-assert P12 после потребления */
+		CHECK(forma_window_wait_event(rP, 0));         /* сигнал доживает до публичного предиката */
+		forma_window_render(rP);                       /* доставка control-кадра без ввода */
+		CHECK(sP->layout_frame == sl + 2);
+		CHECK(!sP->needs_render);                      /* control-кадр потребил марку */
+		CHECK(!forma_window_wait_event(rP, 0));        /* покой: root неактивен, спутник не уснул зря */
+
+		/* (б) клик в спутнике: on_click срабатывает, серия завершается покоем. */
+		forma_window_render(rP);
+		drain_sdl();
+		g_clicks = 0;
+		float bx = btnQ->bounds_x + btnQ->bounds_w / 2.0f;
+		float by = btnQ->bounds_y + btnQ->bounds_h / 2.0f;
+		SDL_WindowID qid = sat_win_id(sQ, NULL, NULL);
+		CHECK(qid != 0);
+		push_motion_to(qid, bx, by);
+		push_button_to(qid, true, bx, by);
+		int frames = 0;
+		bool click_frame_marked = false;
+		while (forma_window_wait_event(rP, 200) && frames < 16) {
+			forma_window_render(rP);
+			frames++;
+			if (frames == 1) {
+				click_frame_marked = sQ->needs_render; /* DOWN-кадр обязан звать контрольный */
+				push_button_to(qid, false, bx, by);
+			}
+		}
+		CHECK(click_frame_marked);
+		CHECK(g_clicks == 1);
+		CHECK(frames >= 2);
+		drain_sdl();
+		forma_window_render(rP);
+		CHECK(!forma_window_wait_event(rP, 0));
+
+		forma_window_destroy(rP);
 		CHECK(native_windows() == 0);
 		CHECK(!forma_runtime_is_active());
 	}

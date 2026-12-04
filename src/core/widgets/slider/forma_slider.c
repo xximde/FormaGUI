@@ -378,7 +378,10 @@ static FormaWidgetSize forma_slider_measure(FormaWidget *widget, void *context) 
 	(void)context;
 	const FormaSlider *slider = (const FormaSlider *)widget;
 	float height = slider->track_height > slider->thumb_height ? slider->track_height : slider->thumb_height;
-	return (FormaWidgetSize){.width = 0.0f, .height = height};
+	/* LAY-33: intrinsic ширина = размер ползунка — AUTO-ширина в Box больше
+	 * не нулевая (контрол виден и хватает), высота = max(track, thumb).
+	 * Длину трека задаёт пользователь через FILL/FIXED/PERCENT. */
+	return (FormaWidgetSize){.width = slider->thumb_width, .height = height};
 }
 
 static void forma_slider_draw(const FormaSlider *slider, struct nk_context *nk, struct nk_rect bounds, FormaSliderVisualState state) {

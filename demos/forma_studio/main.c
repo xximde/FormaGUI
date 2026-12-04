@@ -44,13 +44,14 @@ int main(void)
 		return 1;
 	}
 
-	/* шрифты одним пакетом: одна пересборка atlas */
+	/* шрифты одним пакетом: одна пересборка atlas (пути от exe — PLAT-28) */
+	char font_paths[5][1024];
 	FormaFontDesc descs[] = {
-		{"fonts/sharetech.otf", 13.0f, FORMA_FONT_GLYPHS_TEXT},
-		{"fonts/sharetech.otf", 14.0f, FORMA_FONT_GLYPHS_TEXT},
-		{"fonts/sharetech.otf", 19.0f, FORMA_FONT_GLYPHS_TEXT},
-		{"fonts/sharetech.otf", 26.0f, FORMA_FONT_GLYPHS_TEXT},
-		{"fonts/cascadia.ttf", 13.0f, FORMA_FONT_GLYPHS_TEXT},
+		{fs_asset_path("fonts/sharetech.otf", font_paths[0], sizeof font_paths[0]), 13.0f, FORMA_FONT_GLYPHS_TEXT},
+		{fs_asset_path("fonts/sharetech.otf", font_paths[1], sizeof font_paths[1]), 14.0f, FORMA_FONT_GLYPHS_TEXT},
+		{fs_asset_path("fonts/sharetech.otf", font_paths[2], sizeof font_paths[2]), 19.0f, FORMA_FONT_GLYPHS_TEXT},
+		{fs_asset_path("fonts/sharetech.otf", font_paths[3], sizeof font_paths[3]), 26.0f, FORMA_FONT_GLYPHS_TEXT},
+		{fs_asset_path("fonts/cascadia.ttf", font_paths[4], sizeof font_paths[4]), 13.0f, FORMA_FONT_GLYPHS_TEXT},
 	};
 	FormaFont *fonts[5] = {0};
 	if (!forma_font_load_many(g_app.win, descs, 5, fonts)) {

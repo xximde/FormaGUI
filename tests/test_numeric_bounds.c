@@ -135,7 +135,8 @@ static int test_ushort_boundary(void) {
 	return 0;
 }
 
-/* 3. FloatLayout: x > SHRT_MAX потребляется, x = 32000 сохраняется. */
+/* 3. FloatLayout: position/pivot вне origin-домена Nuklear отклоняются
+ *    сеттером, прежнее значение сохраняется; x = 32000 (off-screen) валиден. */
 static int test_float_position_domain(void) {
 	const int code_base = 30;
 	FormaWidget *root = NULL;
@@ -150,25 +151,62 @@ static int test_float_position_domain(void) {
 		.text = "M", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)
 	));
 	if (!canvas || !moved || !forma_window_set_root(window, canvas) ||
-		!forma_widget_add(canvas, moved) ||
-		!forma_widget_set_position(moved, forma_pos_px(40000.0f), forma_pos_px(0.0f))) {
+		!forma_widget_add(canvas, moved)) {
 		forma_test_destroy(window);
 		return code_base + 1;
 	}
 
+	/* Значение за origin-доменом ([SHRT_MIN, SHRT_MAX]) — отказ, свойства не тронуты. */
+	if (forma_widget_set_position(moved, forma_pos_px(40000.0f), forma_pos_px(0.0f)) ||
+		forma_widget_set_position(moved, forma_pos_px(0.0f), forma_pos_px(-40000.0f)) ||
+		forma_widget_set_position(moved, forma_pos_percent(1.0e30f), forma_pos_px(0.0f)) ||
+		forma_widget_set_pivot(moved, 40000.0f, 0.0f) ||
+		forma_widget_set_pivot(moved, 1.0e30f, 0.0f)) {
+		forma_test_destroy(window);
+		return code_base + 2;
+	}
 	forma_window_render(window);
 
 	FormaRect rect = {0};
-	if (!forma_widget_get_bounds(moved, &rect) || rect.width != 0.0f || rect.height != 0.0f) {
-		fprintf(stderr, "child at x=40000 must be consumed, got %gx%g\n",
-			rect.width, rect.height);
+	if (!forma_widget_get_bounds(moved, &rect) || rect.x != 0.0f || rect.width != 100.0f) {
+		fprintf(stderr, "rejected setters must keep natural placement, got x=%g w=%g\n",
+			rect.x, rect.width);
 		forma_test_destroy(window);
-		return code_base + 2;
+		return code_base + 3;
+	}
+
+	/* Граница домена симметрична origin-критерию bounds_safe: -32768 валиден. */
+	if (!forma_widget_set_position(moved, forma_pos_px(-32768.0f), forma_pos_px(0.0f))) {
+		forma_test_destroy(window);
+		return code_base + 4;
+	}
+	forma_window_render(window);
+	if (!forma_widget_get_bounds(moved, &rect) || rect.x != -32768.0f || rect.width != 100.0f) {
+		fprintf(stderr, "x=-32768 must render intact, got x=%g w=%g\n", rect.x, rect.width);
+		forma_test_destroy(window);
+		return code_base + 5;
+	}
+
+	/* Pivot в домене применяется к placement: x = 10 - 0.5*100 = -40. */
+	if (!forma_widget_set_position(moved, forma_pos_px(10.0f), forma_pos_px(10.0f)) ||
+		!forma_widget_set_pivot(moved, 0.5f, 0.5f)) {
+		forma_test_destroy(window);
+		return code_base + 6;
+	}
+	forma_window_render(window);
+	if (!forma_widget_get_bounds(moved, &rect) || rect.x != -40.0f || rect.width != 100.0f) {
+		fprintf(stderr, "pivot 0.5 must shift placement, got x=%g w=%g\n", rect.x, rect.width);
+		forma_test_destroy(window);
+		return code_base + 7;
+	}
+	if (!forma_widget_set_pivot(moved, 0.0f, 0.0f)) {
+		forma_test_destroy(window);
+		return code_base + 8;
 	}
 
 	if (!forma_widget_set_position(moved, forma_pos_px(32000.0f), forma_pos_px(0.0f))) {
 		forma_test_destroy(window);
-		return code_base + 3;
+		return code_base + 9;
 	}
 	forma_window_render(window);
 
@@ -177,7 +215,7 @@ static int test_float_position_domain(void) {
 		fprintf(stderr, "child at x=32000 must render intact, got x=%g w=%g\n",
 			rect.x, rect.width);
 		forma_test_destroy(window);
-		return code_base + 4;
+		return code_base + 10;
 	}
 
 	forma_test_destroy(window);

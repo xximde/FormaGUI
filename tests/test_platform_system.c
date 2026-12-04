@@ -147,8 +147,12 @@ static int test_clipboard_provider(void) {
 
 static int SDLCALL forma_test_foreign_thread_app_dir(void *userdata) {
 	(void)userdata;
-	/* Чужой поток не владелец: windowless API отклоняется без краха. */
-	return forma_app_dir() == NULL && forma_pref_dir("a", "b") == NULL ? 0 : 1;
+	/* API-53: чистые env-запросы сняты с owner-гейта и работают из чужого
+	 * потока; выделяющая/API с дисциплиной UI (pref_dir) остаётся под
+	 * гейтом и отклоняется без краха. */
+	if (forma_app_dir() == NULL) return 1;
+	if (forma_user_dir(FORMA_USER_FOLDER_HOME) == NULL) return 2;
+	return forma_pref_dir("a", "b") == NULL ? 0 : 3;
 }
 
 static int test_thread_guard(void) {

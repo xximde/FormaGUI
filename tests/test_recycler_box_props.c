@@ -11,7 +11,8 @@
  * идентичной Box семантикой — равные отступы (padding=5, spacing=5: от краёв
  * и между записями ровно 5), обе ориентации, позиции первого/последнего
  * элемента, отсутствие trailing spacing, прокрутка в обоих направлениях,
- * выравнивание и justify по правилам Box, смена direction и layout-свойств
+ * выравнивание по правилам Box; justify главной оси — только START (LAY-24),
+ * отклонение с неизменной раскладкой, смена direction и layout-свойств
  * на лету, вложение Box + RecyclerView. Позиции главной оси материализуются
  * курсором Box при рендере — проверяются через bounds экземпляров. Все
  * ожидания отсчитываются от фактических bounds Recycler (сам Recycler может
@@ -200,8 +201,11 @@ static int test_scroll_both_directions(void) {
 
 	double total = 20.0 * ROW + 19.0 * SPACING;
 	FormaScrollState *scroll = rscroll();
-	CHECK(fabs((double)scroll->content.y - total) < EPS);
-	CHECK(fabs((double)scroll->scroll_max.y - (total - (REC_H - 2.0 * PAD))) < EPS);
+	/* LAY-12: overflow-область включает нижний/правый padding: content =
+	 * total + PAD (прокрутка до конца показывает последнюю строку целиком
+	 * и PAD-зазор под ней). */
+	CHECK(fabs((double)scroll->content.y - (total + PAD)) < EPS);
+	CHECK(fabs((double)scroll->scroll_max.y - (total + PAD - (REC_H - 2.0 * PAD))) < EPS);
 
 	/* scroll_to(1): запись 1 у верхней границы контентной области — на
 	 * расстоянии PAD от края Recycler (padding живёт в viewport). */
@@ -223,7 +227,7 @@ static int test_scroll_both_directions(void) {
 	forma_window_render(g_window);
 	CHECK(recapture_rec());
 	scroll = rscroll();
-	CHECK(fabs((double)scroll->scroll_max.x - (total - (REC_W - 2.0 * PAD))) < EPS);
+	CHECK(fabs((double)scroll->scroll_max.x - (total + PAD - (REC_W - 2.0 * PAD))) < EPS);
 	CHECK(forma_recycler_scroll_to(g_recycler, 2));
 	forma_window_render(g_window);
 	CHECK(row_rect(1, &r1));
@@ -262,30 +266,34 @@ static int test_cross_alignment(void) {
 /* ---------- 5. justify главной оси (semantics Box) ---------- */
 
 static int test_justify_main_axis(void) {
-	/* total 130 < контент 190: остаток 60 распределяется по Box. */
+	/* LAY-24: justify != START отклоняется set'ом целиком (prefix-геометрия
+	 * Recycler несовместима с распределением остатка); позиция не меняется. */
 	CHECK(make_scene(REC_W, REC_H, forma_box_direction(FORMA_BOX_VERTICAL), false));
 	CHECK(add_template(TID_FILL));
 	CHECK(forma_recycler_set_count(g_recycler, 3));
-	CHECK(forma_recycler_set(g_recycler, forma_recycler_config(
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER))));
 	forma_window_render(g_window);
 	CHECK(recapture_rec());
 
 	FormaRect r0, r1;
 	CHECK(row_rect(0, &r0));
 	CHECK(row_rect(1, &r1));
-	double shift = ((REC_H - 2.0 * PAD) - (3.0 * ROW + 2.0 * SPACING)) / 2.0;
-	CHECK(fabs(r0.y - (g_rec.y + PAD + shift)) < EPS);
-	CHECK(fabs(r1.y - (g_rec.y + PAD + shift + STEP)) < EPS);
+	CHECK(fabs(r0.y - (g_rec.y + PAD)) < EPS); /* START: курсор без сдвига */
+	CHECK(fabs(r1.y - (g_rec.y + PAD + STEP)) < EPS);
 
-	/* END: весь остаток в начало. */
-	CHECK(forma_recycler_set(g_recycler, forma_recycler_config(
+	CHECK(!forma_recycler_set(g_recycler, forma_recycler_config(
+		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER))));
+	forma_window_render(g_window);
+	CHECK(recapture_rec());
+	CHECK(row_rect(0, &r0));
+	CHECK(fabs(r0.y - (g_rec.y + PAD)) < EPS); /* отказ Leaves раскладку нетронутой */
+
+	CHECK(!forma_recycler_set(g_recycler, forma_recycler_config(
 		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_END))));
 	forma_window_render(g_window);
 	CHECK(row_rect(0, &r0));
-	CHECK(fabs(r0.y - (g_rec.y + PAD + 2.0 * shift)) < EPS);
+	CHECK(fabs(r0.y - (g_rec.y + PAD)) < EPS);
 
-	/* START: курсор без сдвига — prefix-геометрия. */
+	/* Явный START принимается. */
 	CHECK(forma_recycler_set(g_recycler, forma_recycler_config(
 		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_START))));
 	forma_window_render(g_window);
@@ -364,7 +372,7 @@ static int test_runtime_layout_set(void) {
 	CHECK(fabs(r1.y - (g_rec.y + PAD + ROW + 15.0f)) < EPS);
 	CHECK(fabs(r2.y - (g_rec.y + PAD + 2.0 * ROW + 2.0 * 15.0f)) < EPS);
 	FormaScrollState *scroll = rscroll();
-	CHECK(fabs((double)scroll->content.y - (6.0 * ROW + 5.0 * 15.0f)) < EPS);
+	CHECK(fabs((double)scroll->content.y - (6.0 * ROW + 5.0 * 15.0f + PAD)) < EPS); /* LAY-12: trailing pad в extent */
 
 	/* Смена padding: отступ первой записи от края = новый padding. */
 	CHECK(forma_recycler_set(g_recycler, forma_recycler_config(
@@ -374,7 +382,7 @@ static int test_runtime_layout_set(void) {
 	FormaRect r0;
 	CHECK(row_rect(0, &r0));
 	CHECK(fabs(r0.x - (g_rec.x + 12.0f)) < EPS && fabs(r0.y - (g_rec.y + 12.0f)) < EPS);
-	CHECK(fabs((double)scroll->scroll_max.y - (6.0 * ROW + 5.0 * 15.0f - (g_rec.height - 24.0f))) < EPS);
+	CHECK(fabs((double)scroll->scroll_max.y - (6.0 * ROW + 5.0 * 15.0f + 12.0f - (g_rec.height - 24.0f))) < EPS); /* LAY-12: pad 12 */
 
 	scene_destroy();
 	return 0;

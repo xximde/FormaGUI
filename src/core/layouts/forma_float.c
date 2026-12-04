@@ -355,20 +355,33 @@ static void forma_float_before_child(FormaWidget *widget, FormaWidget *child, vo
 		return;
 	}
 
-	/* Content extent для scroll core: правый/нижний край child в
-	 * координатах content area (layout space минус pad_offset_x — FILL
-	 * children обязаны давать extent ровно viewport, иначе асимметрия
-	 * left > right дала бы фантомный scroll_max). Отрицательные координаты
-	 * не расширяют extent: offset прокрутки неотрицателен, контент левее
-	 * или выше origin недостижим прокруткой. */
+	struct nk_rect slot = nk_rect(x + floating->pad_offset_x, y, width, height);
+	/* LAY-42: источник истины слота — контейнер: unsafe-rect (inf/NaN/выход
+	 * из домена кастов Nuklear) выталкивается пустым слотом и не участвует
+	 * в учёте extent. Домен проверяется в РЕЗОЛВЕННЫХ координатах: у
+	 * прокручиваемого layout content-координата ребёнка может быть вне
+	 * SHRT-домена, а итоговый widget-bound (то, что сверяет forma_widget.c)
+	 * — мал после вычитания offset. */
+	struct nk_rect resolved = slot;
 	if (floating->scrollable) {
+		resolved.x -= floating->scroll.offset.x;
+		resolved.y -= floating->scroll.offset.y;
+	}
+	if (!forma_widget_nuklear_bounds_safe(resolved)) slot = nk_rect(0.0f, 0.0f, 0.0f, 0.0f);
+	else if (floating->scrollable) {
+		/* Content extent для scroll core: правый/нижний край child в
+		 * координатах content area (layout space минус pad_offset_x — FILL
+		 * children обязаны давать extent ровно viewport, иначе асимметрия
+		 * left > right дала бы фантомный scroll_max). Отрицательные координаты
+		 * не расширяют extent: offset прокрутки неотрицателен, контент левее
+		 * или выше origin недостижим прокруткой. */
 		float right = x + width;
 		float bottom = y + height;
 		if (isfinite(right) && right > floating->scroll.content.x) floating->scroll.content.x = right;
 		if (isfinite(bottom) && bottom > floating->scroll.content.y) floating->scroll.content.y = bottom;
 	}
 
-	nk_layout_space_push(nk, nk_rect(x + floating->pad_offset_x, y, width, height));
+	nk_layout_space_push(nk, slot);
 }
 
 /*
@@ -387,6 +400,7 @@ static void forma_float_leave(FormaWidget *widget, void *context) {
 	struct nk_context *nk = context;
 
 	if (floating->scrollable) {
+		forma_scroll_include_trailing_padding(&floating->scroll, floating->padding.right, floating->padding.bottom);
 		forma_scrollbar_leave(widget->window, nk, widget, &floating->scroll);
 		forma_scroll_update_steps(&floating->scroll);
 	}

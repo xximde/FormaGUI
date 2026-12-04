@@ -112,8 +112,15 @@ static void dyn_settle(FormaWindow *window, DynEnv *env) {
 /* ------------------------------------------------------------------ */
 /* Synthetic input helpers                                            */
 
+/* Позиция последнего motion-события: реальный SDL3 заполняет mouse_x/mouse_y
+ * у wheel/button тем же курсором, синтетика обязана воспроизводить это,
+ * иначе EVT-16 роутинг резолвит колесо по служебным аргументам дельты. */
+static float g_last_mx = 0.0f, g_last_my = 0.0f;
+
 static void push_mouse(float x, float y, bool down, bool up) {
     SDL_Event ev;
+    g_last_mx = x;
+    g_last_my = y;
     SDL_zero(ev);
     ev.type = SDL_EVENT_MOUSE_MOTION;
     ev.motion.x = x;
@@ -137,14 +144,14 @@ static void push_mouse(float x, float y, bool down, bool up) {
     }
 }
 
-static void push_wheel(float x, float y) {
+static void push_wheel(float dx, float dy) {
     SDL_Event ev;
     SDL_zero(ev);
     ev.type = SDL_EVENT_MOUSE_WHEEL;
-    ev.wheel.mouse_x = x;
-    ev.wheel.mouse_y = y;
-    ev.wheel.x = 0.0f;
-    ev.wheel.y = y;
+    ev.wheel.mouse_x = g_last_mx;
+    ev.wheel.mouse_y = g_last_my;
+    ev.wheel.x = dx;
+    ev.wheel.y = dy;
     SDL_PushEvent(&ev);
 }
 
@@ -392,7 +399,7 @@ static bool scene_dyn_recycler(FormaWindow *window, DynEnv *env) {
         .width = forma_size_fill(), .height = forma_size_fill(),
         .padding = forma_padding(12.0f)));
     FormaWidget *rc = forma_recycler_create(window, forma_recycler_config(
-        .name = "rc", .direction = FORMA_BOX_VERTICAL,
+        .name = "rc", .direction = forma_box_direction(FORMA_BOX_VERTICAL),
         .width = forma_size_fill(), .height = forma_size_fill(),
         .spacing = forma_spacing(6.0f), .scrollable = forma_bool(true),
         .default_item_height = forma_metric(36.0f),

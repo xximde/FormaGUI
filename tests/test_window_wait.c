@@ -39,16 +39,32 @@ static FormaWidget *test_root(FormaWindow *window) {
 	return root;
 }
 
+/*
+ * Очередь сливается до тишины: на некоторых машинах SDL фоном выдаёт
+ * всплеск device-churn событий (SDL_EVENT_KEYBOARD_ADDED и т.п.) после
+ * первой инициализации ввода. Однократный полл оставил бы их в очереди,
+ * и платформенное wait (SDL_HasEvents по всему диапазону) возвращало бы
+ * true в «покоеевых» assertion'ах. Ограничение — 400 мс.
+ */
 static void drain_sdl(void) {
-	SDL_Event event;
-	SDL_PumpEvents();
-	while (SDL_PollEvent(&event)) {}
+	int quiet = 0;
+	for (int guard = 0; quiet < 4 && guard < 80; guard++) {
+		SDL_Event event;
+		int got = 0;
+		SDL_PumpEvents();
+		while (SDL_PollEvent(&event)) got = 1;
+		if (got) quiet = 0; else { quiet++; SDL_Delay(5); }
+	}
 }
 
-/* Событие в очереди SDL: wait обязана вернуть true и не потребить его. */
+/*
+ * Мышиное событие в очереди SDL: wait обязана вернуть true и не потребить
+ * его. Диапазон намеренно ограничен мышью — pushed-события этого теста
+ * только мышиные, а фоновые device-churn не должны давать ложный PASS.
+ */
 static bool sdl_has_events(void) {
 	SDL_PumpEvents();
-	return SDL_HasEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+	return SDL_HasEvents(SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_UP);
 }
 
 static void push_motion(float x, float y) {

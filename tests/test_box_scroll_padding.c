@@ -392,13 +392,16 @@ static int test_nested(void) {
 	forma_box_scroll(outer)->offset.y = 50.0f;
 	forma_box_scroll(inner)->offset.y = 5000.0f;
 	forma_window_render(window);
-	forma_window_render(window); /* 5000 клампится к scroll_max = 535 - 290 = 245 */
+	forma_window_render(window); /* LAY-12: 5000 клампится к scroll_max =
+	                                * (535 + 5 trailing pad) - 290 = 250 */
 
 	/* Последняя строка inner: x=15, w = 600-2*10-10(полоса outer)
-	 * -10(полоса inner)-2*5 = 550, y=215, h=40. Полосы резервируются со
-	 * второго кадра. */
-	if (!forma_test_find_region(window, 15.0f, 215.0f, 550.0f, 40.0f, 0.0f)) {
-		fprintf(stderr, "nested: inner last row (215..255) not found (count=%zu)\n", window->hit_region_count);
+	 * -10(полоса inner)-2*5 = 550. LAY-12: extent включает нижний padding,
+	 * поэтому в конце прокрутки строка встаёт на 5px выше (y=210, h=40),
+	 * а зазор pad_bottom виден под ней. Полосы резервируются со второго
+	 * кадра. */
+	if (!forma_test_find_region(window, 15.0f, 210.0f, 550.0f, 40.0f, 0.0f)) {
+		fprintf(stderr, "nested: inner last row (210..250) not found (count=%zu)\n", window->hit_region_count);
 		forma_window_destroy(window);
 		return 83;
 	}
@@ -408,7 +411,7 @@ static int test_nested(void) {
 		return 84;
 	}
 	forma_window_render(window);
-	if (!forma_test_find_region(window, 15.0f, 215.0f, 550.0f, 40.0f, 0.0f)) {
+	if (!forma_test_find_region(window, 15.0f, 210.0f, 550.0f, 40.0f, 0.0f)) {
 		forma_window_destroy(window);
 		return 85;
 	}
@@ -479,23 +482,29 @@ static int test_wide_child(void) {
 }
 
 /*
- * Дробные размеры: P=7.5, S=2.5, h=50.5. Hit regions дополнительно
- * трунцируются до int, поэтому проверки ведутся по трунцированным
- * координатам; допуск 2.0 покрывает трункацию hit region.
+ * Дробные размеры: P=7.5, S=2.5, h=50.5. Hit regions квантуются по краям
+ * (origin floor, край floor от суммы), поэтому проверки ведутся по
+ * квантованным координатам; допуск 2.0 покрывает квантование hit region.
  */
 static int test_fractional(void) {
 	Scene scene;
 	if (!scene_build(&scene, 7.5f, 2.5f, 10, 50.5f)) { scene_destroy(&scene); return 101; }
 
 	forma_window_render(scene.window);
-	/* Hit regions трунцируются до int (forma_widget_clip_hit_bounds):
-	 * 7.5 -> 7, 50.5 -> 50. */
+	/* Hit regions квантуются по краям (K3, owner Q1): единый round-half-
+	 * away снап границ на физической сетке (forma_pixel_snap_edge), тот же
+	 * домен, что clipping/отрисовка: origin 7.5 -> 8, низ 58.0 -> 58,
+	 * высота 50 — не независимый floor составляющих (старая сетка:
+	 * origin floor давал 7/51). */
 	if (scene.window->hit_region_count < 3 ||
-		scene.window->hit_regions[2].x != 7.0f || scene.window->hit_regions[2].y != 7.0f ||
+		scene.window->hit_regions[2].x != 8.0f || scene.window->hit_regions[2].y != 8.0f ||
 		scene.window->hit_regions[2].width != 585.0f || scene.window->hit_regions[2].height != 50.0f) {
-		fprintf(stderr, "fractional base: count=%zu y2=%.4f y3=%.4f y4=%.4f\n",
+		fprintf(stderr, "fractional base: count=%zu r2=(%.4f,%.4f,%.4f,%.4f) y3=%.4f y4=%.4f\n",
 			scene.window->hit_region_count,
+			scene.window->hit_region_count > 2 ? scene.window->hit_regions[2].x : -1.0f,
 			scene.window->hit_region_count > 2 ? scene.window->hit_regions[2].y : -1.0f,
+			scene.window->hit_region_count > 2 ? scene.window->hit_regions[2].width : -1.0f,
+			scene.window->hit_region_count > 2 ? scene.window->hit_regions[2].height : -1.0f,
 			scene.window->hit_region_count > 3 ? scene.window->hit_regions[3].y : -1.0f,
 			scene.window->hit_region_count > 4 ? scene.window->hit_regions[4].y : -1.0f);
 		scene_destroy(&scene);
@@ -504,21 +513,22 @@ static int test_fractional(void) {
 	/* scroll_max = 527.5 - (350 - 15) = 192.5. */
 	forma_box_scroll(scene.scroller)->offset.y = 192.5f;
 	forma_window_render(scene.window);
-	/* Идеальный top 292.0 трунцируется в region до 292, h 50.5 -> 50. */
-	float region_top = 292.0f;
-	if (!forma_test_find_region(scene.window, 7.0f, region_top, 575.0f, 50.0f, 0.01f)) {
+	/* K3: идеальный top 292.5 -> origin 293 (half-away), край 343.0 -> 343,
+	 * h 50. */
+	float region_top = 293.0f;
+	if (!forma_test_find_region(scene.window, 8.0f, region_top, 575.0f, 50.0f, 0.01f)) {
 		fprintf(stderr, "fractional: last row top %.2f not found (count=%zu)\n", region_top, scene.window->hit_region_count);
 		scene_destroy(&scene);
 		return 103;
 	}
-	/* Регион-низ 342 против идеала 342.5: расхождение <= 2.0 покрывает
-	 * int-трункацию hit region. */
+	/* Регион-низ 343 против идеала 342.5: расхождение <= 2.0 покрывает
+	 * квантование hit region по краям. */
 	if (fabsf((region_top + 50.0f) - (VIEWPORT_BOTTOM - 7.5f)) > 2.0f) {
 		scene_destroy(&scene);
 		return 104;
 	}
 	forma_window_render(scene.window);
-	if (!forma_test_find_region(scene.window, 7.0f, region_top, 575.0f, 50.0f, 0.01f)) {
+	if (!forma_test_find_region(scene.window, 8.0f, region_top, 575.0f, 50.0f, 0.01f)) {
 		scene_destroy(&scene);
 		return 105;
 	}

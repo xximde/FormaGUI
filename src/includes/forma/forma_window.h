@@ -52,6 +52,13 @@ typedef struct FormaFont FormaFont;
  * rounding (отрицательный либо не-конечный) отвергает всю конфигурацию.
  */
 typedef struct {
+	/* D13 (SONUS): служебный член макроса forma_window_config. Макрос
+	 * всегда инициализирует его первым, поэтому вызов без аргументов
+	 * раскрывается в непустой initializer (пустые {} допустимы только
+	 * с C23) и не пересекается с designated-инициализацией реальных
+	 * членов. Не предназначен для прямого использования. */
+	bool forma_reserved;
+
 	const char *title;
 	int width, height;
 	int min_width, min_height;
@@ -65,7 +72,10 @@ typedef struct {
 #ifdef __cplusplus
 #define forma_window_config(...) (&static_cast<const FormaWindowConfig&>(FormaWindowConfig{__VA_ARGS__}))
 #else
-#define forma_window_config(...) (&(FormaWindowConfig){__VA_ARGS__})
+/* Ведущий designated-член (см. FormaWindowConfig.forma_reserved): пустой
+ * вызов forma_window_config() раскрывается в непустой initializer и остаётся
+ * строгим C17; trailing comma после него валиден. */
+#define forma_window_config(...) (&(FormaWindowConfig){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 /*
@@ -81,6 +91,11 @@ typedef struct {
  *
  * forma_window_render() никогда не освобождает Window.
  * После фактического уничтожения указатель недействителен.
+ *
+ * API2-04: config обязателен (NULL отклоняется) — в отличие от
+ * forma_*_create(widget), где NULL означает штатные значения по умолчанию.
+ * У окна нет безопасного умолчания для первичных атрибутов, поэтому
+ * намеренная асимметрия закреплена контрактом.
  */
 
 FORMA_API FormaWindow *forma_window_create(const FormaWindowConfig *config);
@@ -116,6 +131,12 @@ FORMA_API void forma_window_invalidate(FormaWindow *window);
  * forma_window_post() либо invalidate в этом же потоке; регулярных
  * просыпающихся и опроса нет. Приложения с самыми низкими
  * требованиями к задержке ввода могут по-прежнему рендерить каждый кадр.
+ *
+ * API-55: сентинель лежит внутри домена uint32, поэтому легитимный
+ * таймаут ровно 0xFFFFFFFF мс (~49.7 дней) неотличим от бесконечного
+ * ожидания и трактуется как сентинель; разведение домена (например
+ * int64 с -1 = forever) меняет публичную сигнатуру и отложено на
+ * owner-решение.
  *
  * Ожидание и рендер независимы: возврат false не изменяет состояние
  * Window. Дежурный цикл: while (open) { if (wait(...)) render(); }.
@@ -155,9 +176,42 @@ FORMA_API bool forma_window_wait_event(FormaWindow *window, uint32_t timeout_ms)
  *
  * Возвращает true при постановке; false — NULL window/task, окно
  * уничтожается, OOM узла очереди (задача не выполняется ни в каком кадре).
+ *
+ * Владение userdata: у forma_window_post деструктора нет - userdata весь
+ * срок остаётся собственностью вызывающего кода (и при отказе постановки
+ * тоже).
  */
 typedef void (*FormaWindowTaskFn)(FormaWindow *window, void *userdata);
 FORMA_API bool forma_window_post(FormaWindow *window, FormaWindowTaskFn task, void *userdata);
+
+/*
+ * Вариант постановки с деструктором userdata. Контракт владения:
+ *
+ * - при успешной постановке (true) владение userdata передаётся FormaGUI;
+ *   деструктор вызывается ровно один раз - после выполнения тела задачи
+ *   либо при уничтожении очереди с невыполненной задачей (отмена при
+ *   destroy_pending и снятие очереди при destroy окна);
+ * - при отказе (false) деструктор не вызывается: владение userdata
+ *   остаётся у вызывающего кода.
+ *
+ * Поток выполнения деструктора - поток-владелец Window (UI-поток): в
+ * drain-фазе forma_window_render сразу после тела задачи либо при снятии
+ * очереди в destroy окна (включая каскад группы). Узел очереди
+ * освобождается сразу после вызова деструктора.
+ *
+ * Внутри деструктора допускается освобождение userdata и его ресурсов.
+ * Вызовы Forma API недопустимы: при снятии очереди в destroy деструктор
+ * исполняется с удерживаемой блокировкой очереди (повторный post -
+ * гарантированная блокировка), а на отменённом пути окно уже помечено
+ * уничтожаемым. Деструктор получает только userdata, окно не передаётся.
+ *
+ * Семантика постановки (очередь, FIFO, отказные случаи) совпадает с
+ * forma_window_post(); forma_window_post эквивалентен post_with_dtor с
+ * dtor == NULL.
+ */
+typedef void (*FormaWindowTaskDtorFn)(void *userdata);
+FORMA_API bool forma_window_post_with_dtor(FormaWindow *window, FormaWindowTaskFn task,
+	FormaWindowTaskDtorFn dtor, void *userdata);
 
 /*
  * Назначает единственный корневой layout-контейнер Window.
@@ -177,7 +231,8 @@ FORMA_API bool forma_window_post(FormaWindow *window, FormaWindowTaskFn task, vo
  * Передача NULL уничтожает текущий root и оставляет Window
  * без пользовательского содержимого.
  *
- * При ошибке текущий root сохраняется.
+ * При ошибке текущий root сохраняется; каждый отказ журналируется
+ * WINDOW_SET_ROOT_REFUSED с соответствующим FormaDiagCause.
  * Во время render или уничтожения Window вызов запрещён.
  *
  * Возвращает true при успехе, иначе false.
@@ -201,7 +256,10 @@ FORMA_API FormaWidget *forma_window_get_root(const FormaWindow *window);
  * Имя задаётся через config-поле name конкретного виджета либо
  * forma_widget_set_name(). Имена уникальны в пределах Window. Функция
  * находит и attached, и detached виджет: имя существует до фактического
- * уничтожения виджета, включая время в состоянии отложенного удаления.
+ * уничтожения виджета. Виджет в состоянии отложенного удаления (коммит
+ * ещё не выполнен) не возвращается — имя формально занято, но объект
+ * уже не переживёт коммит; за результатом обращаются после выхода из
+ * mutation scope (forma_window_get_root ведётся так же).
  *
  * Поиск не выделяет памяти. NULL window, NULL, пустая строка либо
  * неизвестное имя возвращают NULL.
@@ -255,7 +313,8 @@ FORMA_API bool forma_window_set_title(FormaWindow *window, const char *title);
 /*
  * Индикатор прогресса в панели задач (Windows 7+: ITaskbarList3). На
  * платформах без поддержки функции возвращают false, состояние окна не
- * изменяется.
+ * изменяется. Только основное окно: для спутника floatwin — false с
+ * диагностической записью (popup-класс не имеет записи панели задач).
  */
 typedef enum {
 	FORMA_PROGRESS_NONE = 0,        /* индикатор не показан */
@@ -278,13 +337,15 @@ FORMA_API bool forma_window_set_progress_value(FormaWindow *window, float value)
  *
  * path == NULL - отказ (сброс иконки платформой не поддерживается).
  * Иконка панели задач на Linux зависит от окружения (Window Manager).
+ * Только основное окно: для спутника floatwin — false с journal.
  */
 FORMA_API bool forma_window_set_icon(FormaWindow *window, const char *path);
 
 /*
  * Привлекает внимание к окну: мигание в панели задач.
  * CANCEL - отменить активное мигание; BRIEFLY - однократное; UNTIL_FOCUSED -
- * до получения окном фокуса.
+ * до получения окном фокуса. Только основное окно: для спутника floatwin —
+ * false с journal.
  */
 typedef enum {
 	FORMA_FLASH_CANCEL = 0,
@@ -408,7 +469,10 @@ FORMA_API void forma_window_request_close(FormaWindow *window);
  *
  * Доставка: в порядке регистрации вместе с доставкой событий кадра
  * (до traversal). Подписчики виджета и window-level подписчики -
- * независимые уровни; bubbling между ними отсутствует. WINDOW_RESIZED
+ * независимые уровни; bubbling между ними
+ * отсутствует (кроме KEY_DOWN/KEY_UP/TEXT_INPUT:
+ * они приходят и окну, и widget-подпискам фокус-
+ * виджета - см. forma_event.h). WINDOW_RESIZED
  * передаёт логический размер клиентской области; TEXT_INPUT - UTF-8
  * текст платформенного ввода (указатель валиден только внутри callback);
  * WINDOW_CLOSE_REQUESTED - запрос закрытия: подписчик отменяет его через

@@ -101,12 +101,19 @@ typedef enum {
 	FORMA_UI_ERR_CONFIG_MISSING,  /* для kind не задано описание узла (ручное построение) */
 	FORMA_UI_ERR_PROPERTY,        /* узловые свойства отклонены setter'ами (pos/weight/font/font_size/tooltip/draggable/meta_titlebar_self) */
 	FORMA_UI_ERR_CREATE,          /* конструктор виджета вернул NULL (OOM/невалидный config) */
-	FORMA_UI_ERR_ADD,             /* forma_widget_add отклонил (parent без accepts_children и т.п.) */
+	FORMA_UI_ERR_ADD,             /* forma_widget_add отклонил (parent без accepts_children и т.п.);
+	                               * FUI-17: сюда же — parent/host удалён успешным
+	                               * колбэком (ревализация границы компонента и
+	                               * потеря родителя/host при успешном обходе) */
 	FORMA_UI_ERR_EVENT,           /* forma_widget_on отклонил подписку (OOM) */
 	FORMA_UI_ERR_DEPTH,           /* глубина дерева превысила установленный предел */
 	FORMA_UI_ERR_ROOT_KIND,       /* forma_ui_build: корень не Box/FloatLayout */
-	FORMA_UI_ERR_ROOT_INSTALL,    /* forma_ui_build: окно занято либо set_root отклонён */
-	FORMA_UI_ERR_COMPONENT,       /* компонент-функция вернула неудачу */
+	FORMA_UI_ERR_ROOT_INSTALL,    /* forma_ui_build: окно занято либо set_root отклонён;
+	                               * FUI-17: сюда же — корень потерян успешным
+	                               * колбэком в сессии сборки (откат выполнен) */
+	FORMA_UI_ERR_COMPONENT,       /* компонент-функция вернула неудачу;
+	                               * FUI-17: уничтожение окна колбэком —
+	                               * отказ принадлежит компоненте здесь же */
 	FORMA_UI_ERR_THREAD,          /* вызов из потока, не являющегося владельцем runtime */
 	FORMA_UI_ERR_META             /* более одного meta_titlebar_self=true в одном декларативном описании */
 } FormaUIError;
@@ -132,13 +139,21 @@ static inline FormaUIResult forma_ui_success(void) {
  * Компонент-функция: вызывается walker'ом в точке соответствующего узла и
  * строит содержимое под parent через forma_ui_add (обычно с FUI-макросами).
  *
- * Контракт при неудаче: callback должен сам удалить созданное им (у него
- * есть parent), либо быть готовым к откату всей сборки вызывающей стороной.
+ * Контракт при неудаче: содержимое, добавленное колбэком под parent этим
+ * вызовом, уничтожается walker'ом (снапшот границы колбэка + верификация
+ * принадлежности по ObjectId). Уничтожение отменяется целиком, если в хвосте
+ * обнаружен предсуществующий колбэку виджет (re-parent) или обход
+ * рассогласован — тогда дерево остаётся как после колбэка, отказ
+ * диагностируется (FORMA_DIAG_REASON_UI_BUILD_ROLLBACK value 4/2).
+ * Самостоятельная очистка callback'ом не обязательна и остаётся безопасной.
  * Возврат результата ошибки пробрасывается как FORMA_UI_ERR_COMPONENT.
  *
- * .out внутри содержимого компонента не поддерживается: дескрипторы
- * компонента временны, гарантий отката для них нет — получайте виджеты
- * через .name и forma_window_find_widget либо собственные переменные.
+ * .out внутри содержимого компонента разрешён (FUI-05/V-A): запись
+ * синхронна, а слот регистрируется в сессионном журнале окна и обнуляется
+ * при отказе компонента или внешней сессии. Адрес слота обязан оставаться
+ * действительным до завершения внешнего build/add/popup (вложенные
+ * компоненты — в той же сессии). Если регистрация слота невозможна (OOM),
+ * слот не записывается и узел отказывается с FORMA_UI_ERR_PROPERTY.
  */
 typedef FormaUIResult (*FormaUIComponentFn)(FormaWidget *parent, void *userdata);
 
@@ -207,15 +222,21 @@ typedef struct FormaUIChildren FormaUIChildren;
  *     (в том числе из-за скрытого предка) даёт FORMA_UI_ERR_PROPERTY.
  *     Два и более узла с meta_titlebar_self=true в одном описании
  *     отклоняются как FORMA_UI_ERR_META до создания каких-либо виджетов;
- *     назначение в разных вызовах (build/add/popup, содержимое компонент)
+ *     в одной декларативной сессии (build/add/popup верхнего уровня вместе
+ *     с содержимым компонент-колбэков) объявление тоже единственное —
+ *     повторный захват через границу компонента отклоняется
+ *     FORMA_UI_ERR_META. Назначение в разных вызовах верхнего уровня
  *     перекрывает прежний titlebar — как повторный императивный вызов.
  *     Уничтожение виджета-titlebar, включая откат неудачной сборки,
  *     автоматически возвращает native decorations;
  *   - events (NULL — без подписок): FormaUIEvents уровня виджета;
  *   - out — выходной указатель: после успешной материализации
  *     соответствующего узла *out получает виджет. При отказе сборки все
- *     заполненные .out описанного дерева очищаются в NULL. Указатель должен
- *     оставаться валидным до завершения вызова build/add/popup;
+ *     заполненные .out описанного дерева очищаются в NULL — включая слоты,
+ *     записанные внутри component-колбэков (сессионный журнал). Указатель
+ *     должен оставаться валидным до завершения внешнего вызова
+ *     build/add/popup, в том числе для слотов содержимого компонентов и
+ *     вложенных компонент;
  *   - children — набор дочерних описаний; без детей поле не задаётся.
  *
  * Порядок материализации узла: создание виджета (поля конфигурации),
@@ -227,6 +248,13 @@ typedef struct FormaUIChildren FormaUIChildren;
  */
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaBoxConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaBoxConfig. */
 	FormaBoxDirectionValue direction;
 	FormaSize width;
@@ -258,6 +286,13 @@ typedef struct {
 } FormaUIBoxNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaBoxConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaFloatConfig. */
 	FormaSize width;
 	FormaSize height;
@@ -286,6 +321,13 @@ typedef struct {
 } FormaUIFloatNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaFloatConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaLabelConfig. */
 	const char *text;
 	FormaSize width;
@@ -319,6 +361,13 @@ typedef struct {
 } FormaUILabelNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaLabelConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaButtonConfig. */
 	const char *text;
 	FormaSize width;
@@ -360,6 +409,13 @@ typedef struct {
 } FormaUIButtonNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaButtonConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaInputConfig. */
 	const char *text;
 	const char *placeholder;
@@ -408,6 +464,13 @@ typedef struct {
 } FormaUIInputNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaInputConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaCheckboxConfig. */
 	FormaBool checked;
 	FormaSize width;
@@ -443,6 +506,13 @@ typedef struct {
 } FormaUICheckboxNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaCheckboxConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaSwitchConfig. */
 	FormaBool checked;
 	FormaSize width;
@@ -477,6 +547,13 @@ typedef struct {
 } FormaUISwitchNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaSwitchConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaSliderConfig. */
 	FormaFloat min;
 	FormaFloat max;
@@ -523,6 +600,13 @@ typedef struct {
 } FormaUISliderNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaSliderConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaSpinnerConfig. */
 	FormaSpinnerValues values;
 	FormaSpinnerSelection selected;
@@ -585,6 +669,13 @@ typedef struct {
 } FormaUISpinnerNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaSpinnerConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaProgressConfig. */
 	FormaFloat min;
 	FormaFloat max;
@@ -615,6 +706,13 @@ typedef struct {
 } FormaUIProgressNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaProgressConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaImageConfig. */
 	FormaImage *source;
 	FormaSize width;
@@ -644,6 +742,13 @@ typedef struct {
 } FormaUIImageNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaImageConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaSeparatorConfig. */
 	FormaSize width;
 	FormaSize height;
@@ -673,6 +778,13 @@ typedef struct {
 } FormaUISeparatorNode;
 
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
+	 * зеркало FormaSeparatorConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * непустой инициализатор строгого C17, а зеркальный префикс узла
+	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
+	 * задаётся. */
+	bool forma_reserved;
+
 	/* Зеркало FormaRecyclerConfig. */
 	const char *name;
 	FormaBoxDirectionValue direction;
@@ -756,11 +868,14 @@ struct FormaUIChildren {
  * rebuild'ит интерфейс. Rebuild не атомарен: при отказе в середине
  * построения откат к прежнему дереву невозможен.
  *
- * Отказ: построенное поддерево удаляется целиком, окно остаётся без корня,
- * заполненные .out очищаются, возвращается диагностика первого отказа.
- * Старое дерево к этому моменту уже уничтожено. Средств сохранить его
- * через API нет: runtime допускает единственное живое окно
- * (forma_runtime_start отклоняет второе), а перенос виджетов между
+ * Отказ: заполненные .out очищаются, возвращается диагностика первого
+ * отказа. Отказ валидации описания (до создания виджетов) и отказ после
+ * установки корня (откат) оставляют окно без корня — старое дерево к этому
+ * моменту уже уничтожено заменой либо уничтожается откатом. Отказ создания
+ * корневого виджета или сама установка set_root прежнее дерево НЕ трогают:
+ * окно сохраняет прежний root. Средства сохранить старое дерево при
+ * откате post-install через API нет: runtime допускает единственное живое
+ * окно (forma_runtime_start отклоняет второе), а перенос виджетов между
  * окнами отклоняет forma_widget_add. Восстановление — повторный
  * forma_ui_build с теми же (или исправленными) дескрипторами: они
  * read-only вход и остаются валидны. Если потеря текущего UI при
@@ -777,8 +892,10 @@ FORMA_API FormaUIResult forma_ui_build(FormaWindow *window, const FormaUINode *r
 /*
  * Материализует дерево под произвольного живого parent в дереве окна
  * (Box/FloatLayout, корень popup и т.п.). Отказ: созданное этим вызовом
- * поддерево удаляется, содержимое parent, построенное раньше, не трогается;
- * .out очищаются.
+ * поддерево — включая содержимое, добавленное component-колбэками, —
+ * удаляется (кроме случая отмены отката по контракту FormaUIComponent);
+ * содержимое parent, построенное раньше, не трогается; .out очищаются
+ * (в том числе журнал слотов внутри компонентов, FUI-05/V-A).
  *
  * Во время dispatch событий (callback-и) отклоняется с FORMA_UI_ERR_ADD —
  * та же семантика, что у forma_widget_add; запросите добавление флагом и
@@ -851,6 +968,23 @@ FORMA_API const char *forma_ui_error_name(FormaUIError error);
  * даёт те же значения по умолчанию, что и нулевой forma_*_config
  * императивного API; явные нулевые значения сохраняются через set-флаги
  * FormaMetric/FormaColor/FormaBool/FormaSize и UNSET=0 перечислений.
+ *
+ * Вызов FUI_<kind>() без аргументов легален в строгом C17 (без
+ * расширений): C-диалект инжектирует ведущий designator .forma_reserved
+ * (D13-паттерн), поэтому раскрытие всегда непустое (пустой {} недопустим
+ * до C23, хвостовая запятая валидна); поле недоступно пользовательскому
+ * списку — переопределений нет.
+ *
+ * Языковой контракт (решение FUI-38): декларативные макросы поддерживают
+ * строгий C17 и C++ начиная с C++20. C++17 не поддерживается:
+ * designated-инициализаторы в C++ появились только в C++20, а compound
+ * literal без блочной области видимости материализуется через cast к
+ * const-ссылке. В C++-ветках дизайнаторы обязаны идти в порядке объявления
+ * членов (иначе — ошибка компиляции), а адреса временных дескрипторов
+ * действительны только до конца полного выражения (контракт FUI-12):
+ * передавайте их сразу в forma_ui_* , не сохраняйте в переменные.
+ * Императивный API (forma_*_create/forma_*_config в C++ через
+ * static_cast-материализацию) этими ограничениями не ограничен.
  */
 
 #ifdef __cplusplus
@@ -868,19 +1002,19 @@ FORMA_API const char *forma_ui_error_name(FormaUIError error);
 #define FUI_SEPARATOR(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_SEPARATOR, .separator = &static_cast<const FormaUISeparatorNode&>(FormaUISeparatorNode{__VA_ARGS__})}))
 #define FUI_RECYCLER(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_RECYCLER, .recycler = &static_cast<const FormaUIRecyclerNode&>(FormaUIRecyclerNode{__VA_ARGS__})}))
 #else
-#define FUI_BOX(...) (&(const FormaUINode){.kind = FORMA_UI_BOX, .box = &(const FormaUIBoxNode){__VA_ARGS__}})
-#define FUI_FLOAT(...) (&(const FormaUINode){.kind = FORMA_UI_FLOAT, .fbox = &(const FormaUIFloatNode){__VA_ARGS__}})
-#define FUI_LABEL(...) (&(const FormaUINode){.kind = FORMA_UI_LABEL, .label = &(const FormaUILabelNode){__VA_ARGS__}})
-#define FUI_BUTTON(...) (&(const FormaUINode){.kind = FORMA_UI_BUTTON, .button = &(const FormaUIButtonNode){__VA_ARGS__}})
-#define FUI_INPUT(...) (&(const FormaUINode){.kind = FORMA_UI_INPUT, .input = &(const FormaUIInputNode){__VA_ARGS__}})
-#define FUI_CHECKBOX(...) (&(const FormaUINode){.kind = FORMA_UI_CHECKBOX, .checkbox = &(const FormaUICheckboxNode){__VA_ARGS__}})
-#define FUI_SWITCH(...) (&(const FormaUINode){.kind = FORMA_UI_SWITCH, .switch_cfg = &(const FormaUISwitchNode){__VA_ARGS__}})
-#define FUI_SLIDER(...) (&(const FormaUINode){.kind = FORMA_UI_SLIDER, .slider = &(const FormaUISliderNode){__VA_ARGS__}})
-#define FUI_SPINNER(...) (&(const FormaUINode){.kind = FORMA_UI_SPINNER, .spinner = &(const FormaUISpinnerNode){__VA_ARGS__}})
-#define FUI_PROGRESS(...) (&(const FormaUINode){.kind = FORMA_UI_PROGRESS, .progress = &(const FormaUIProgressNode){__VA_ARGS__}})
-#define FUI_IMAGE(...) (&(const FormaUINode){.kind = FORMA_UI_IMAGE, .image = &(const FormaUIImageNode){__VA_ARGS__}})
-#define FUI_SEPARATOR(...) (&(const FormaUINode){.kind = FORMA_UI_SEPARATOR, .separator = &(const FormaUISeparatorNode){__VA_ARGS__}})
-#define FUI_RECYCLER(...) (&(const FormaUINode){.kind = FORMA_UI_RECYCLER, .recycler = &(const FormaUIRecyclerNode){__VA_ARGS__}})
+#define FUI_BOX(...) (&(const FormaUINode){.kind = FORMA_UI_BOX, .box = &(const FormaUIBoxNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_FLOAT(...) (&(const FormaUINode){.kind = FORMA_UI_FLOAT, .fbox = &(const FormaUIFloatNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_LABEL(...) (&(const FormaUINode){.kind = FORMA_UI_LABEL, .label = &(const FormaUILabelNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_BUTTON(...) (&(const FormaUINode){.kind = FORMA_UI_BUTTON, .button = &(const FormaUIButtonNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_INPUT(...) (&(const FormaUINode){.kind = FORMA_UI_INPUT, .input = &(const FormaUIInputNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_CHECKBOX(...) (&(const FormaUINode){.kind = FORMA_UI_CHECKBOX, .checkbox = &(const FormaUICheckboxNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_SWITCH(...) (&(const FormaUINode){.kind = FORMA_UI_SWITCH, .switch_cfg = &(const FormaUISwitchNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_SLIDER(...) (&(const FormaUINode){.kind = FORMA_UI_SLIDER, .slider = &(const FormaUISliderNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_SPINNER(...) (&(const FormaUINode){.kind = FORMA_UI_SPINNER, .spinner = &(const FormaUISpinnerNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_PROGRESS(...) (&(const FormaUINode){.kind = FORMA_UI_PROGRESS, .progress = &(const FormaUIProgressNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_IMAGE(...) (&(const FormaUINode){.kind = FORMA_UI_IMAGE, .image = &(const FormaUIImageNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_SEPARATOR(...) (&(const FormaUINode){.kind = FORMA_UI_SEPARATOR, .separator = &(const FormaUISeparatorNode){.forma_reserved = false, __VA_ARGS__}})
+#define FUI_RECYCLER(...) (&(const FormaUINode){.kind = FORMA_UI_RECYCLER, .recycler = &(const FormaUIRecyclerNode){.forma_reserved = false, __VA_ARGS__}})
 #endif
 
 /* Компонент-функция; обычно FormaUIComponent — static const объект. Аргумент
@@ -892,22 +1026,30 @@ FORMA_API const char *forma_ui_error_name(FormaUIError error);
 #define FUI_COMPONENT(...) (&(const FormaUINode){.kind = FORMA_UI_COMPONENT, .component = &(const FormaUIComponentNode){.component = (__VA_ARGS__)}})
 #endif
 
-/* Один или более дочерних узлов; без детей задайте .children = NULL (по умолчанию).
- * C++20: временный массив узлов живёт до конца полного выражения
- * (forma_ui_children_of/FormaTempArray ниже), builder копирует ссылки сразу. */
+/* Ноль или более дочерних узлов: FUI_CHILDREN() — валидный пустой список
+ * (эквивалент .children = NULL). C++20: временный массив узлов живёт до
+ * конца полного выражения (forma_ui_children_of/FormaTempArray ниже),
+ * builder копирует ссылки сразу. */
 #ifdef __cplusplus
 #if __cplusplus >= 202002L
-#define FUI_CHILDREN(...) (&static_cast<const FormaUIChildren&>(forma_ui_children_of(FormaTempArray{__VA_ARGS__})))
+#define FUI_CHILDREN(...) (&static_cast<const FormaUIChildren&>( \
+	forma_ui_children_of(FormaTempArray{__VA_ARGS__ __VA_OPT__(,) forma_ui_children_end()})))
 #else
 #define FUI_CHILDREN(...) (&(const FormaUIChildren){ \
-	.items = (const FormaUINode *const[]){__VA_ARGS__}, \
-	.count = sizeof((const FormaUINode *const[]){__VA_ARGS__}) / sizeof(const FormaUINode *) \
+	.items = (const FormaUINode *const[]){(const FormaUINode *)0, __VA_ARGS__} + 1, \
+	.count = sizeof((const FormaUINode *const[]){(const FormaUINode *)0, __VA_ARGS__}) / sizeof(const FormaUINode *) - 1u \
 })
 #endif
 #else
+/* Строгий C17: в пустом вызове __VA_ARGS__ не даёт ни токена, поэтому
+ * терминатор не может стоять ПОСЛЕ списка (остаётся висячая запятая
+ * `{, NULL}` — вне ISO до C23). Схема pad-first: ведущий
+ * нулевой элемент всегда присутствует (`{0,}` с валидным trailing comma),
+ * .items смещается на него (+1), count = sizeof-1. Пустой FUI_CHILDREN():
+ * items = one-past-end (не разыменовывается при count 0), count = 0. */
 #define FUI_CHILDREN(...) (&(const FormaUIChildren){ \
-	.items = (const FormaUINode *const[]){__VA_ARGS__}, \
-	.count = sizeof((const FormaUINode *const[]){__VA_ARGS__}) / sizeof(const FormaUINode *) \
+	.items = (const FormaUINode *const[]){(const FormaUINode *)0, __VA_ARGS__} + 1, \
+	.count = sizeof((const FormaUINode *const[]){(const FormaUINode *)0, __VA_ARGS__}) / sizeof(const FormaUINode *) - 1u \
 })
 #endif
 
@@ -915,12 +1057,19 @@ FORMA_EXTERN_C_END
 
 #ifdef __cplusplus
 #if __cplusplus >= 202002L
+// Маркер конца списка: FUI_CHILDREN(...) добавляет его как последний
+// элемент, forma_ui_children_of срезает — пустой FUI_CHILDREN() остаётся
+// корректным (count = 0) без расширения FormaTempArray.
+inline const FormaUINode *forma_ui_children_end(void) {
+	static const FormaUINode sentinel = {.kind = FORMA_UI_NONE, .box = nullptr};
+	return &sentinel;
+}
 template <typename T, size_t N>
 inline FormaUIChildren forma_ui_children_of(const FormaTempArray<T, N> &store) {
-	static_assert(N > 0, "FUI_CHILDREN requires at least one child; use .children = NULL for none");
+	static_assert(N > 0, "FUI_CHILDREN invariant: sentinel element missing");
 	FormaUIChildren children;
 	children.items = store.items;
-	children.count = N;
+	children.count = (store.items[N - 1] == forma_ui_children_end()) ? N - 1 : N;
 	return children;
 }
 #endif

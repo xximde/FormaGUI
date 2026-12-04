@@ -22,6 +22,14 @@ struct FormaImage {
 
 	FormaImage *owner_prev;
 	FormaImage *owner_next;
+
+	/*
+	 * GFX-15: latch journal'а IMAGE_DIMENSION_LIMIT — измерение > USHRT_MAX
+	 * недоступно backend-пайплайну (nk region 16-бит), draw пропускается.
+	 * Одна запись на ресурс на измерение (res create - новый latch).
+	 */
+	bool oversize_width_reported;
+	bool oversize_height_reported;
 };
 
 /*
