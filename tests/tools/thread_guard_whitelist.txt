@@ -11,6 +11,8 @@ forma_diag_journal_snapshot	journal-lock; снимок кольца, any thread
 forma_diag_error_last	thread-local last-error; any thread
 forma_diag_error_clear	thread-local last-error; any thread
 forma_diag_error_describe	чистое enum→string; any thread
+forma_diag_journal_capacity	чтение capacity под journal-lock (API2-12); any thread
+forma_diag_journal_set_capacity	замена кольца под постоянным journal-lock (API2-12); any thread
 forma_diag_op_report	per-op счётчик под journal-lock; any thread
 
 # --- Чистые функции без состояния.

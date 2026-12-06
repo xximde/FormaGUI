@@ -38,21 +38,11 @@
 
 #if defined(__linux__)
 /* PLAT-24 (аудит 2026-12-03): OS-truth на Linux через сами SDL-геттеры.
- * SDL_GetWindowPosition на X11 возвращает origin фрейма; клиентский origin
- * root = position + borders (Xvfb/без WM: borders нулевые, reparenting нет —
- * формула вырождается в тождество). Спутник — borderless popup, его
- * frame==content, поэтому экранная позиция сравнима напрямую. Допуск ±1:
- * округление масштаба на WM-стеках Linux не обязано совпадать с
- * lround() forma-книги. */
-static bool test_sdl_content_origin(SDL_Window *win, int *x, int *y) {
-	if (!win || !SDL_GetWindowPosition(win, x, y)) return false;
-	int left = 0, top = 0, right = 0, bottom = 0;
-	if (SDL_GetWindowBordersSize(win, &top, &left, &bottom, &right)) {
-		*x += left;
-		*y += top;
-	}
-	return true;
-}
+ * Спутник — SDL popup (SDL_PROP_WINDOW_CREATE_PARENT): SDL_GetWindowPosition
+ * возвращает координаты относительно родителя (глобальную подстановку в
+ * XMoveWindow делает сам SDL через SDL_RelativeToGlobalForWindow), поэтому
+ * проверяется rel-значение, а не экранный origin. Допуск ±1: округление
+ * масштаба на WM-стеках Linux не обязано совпадать с lround() forma-книги. */
 static bool test_sdl_screen_pos(FormaWindow *window, int *x, int *y) {
 	void *sdl = forma_platform_test_window_handle(window->platform);
 	return sdl && SDL_GetWindowPosition((SDL_Window *)sdl, x, y);
@@ -164,11 +154,12 @@ static int test_geometry_position_outset(void) {
 	CHECK((int)rect.left == origin.x + test_lround_int(100.0 * scale));
 	CHECK((int)rect.top == origin.y + test_lround_int(50.0 * scale));
 #elif defined(__linux__)
-	int ox = 0, oy = 0, sx = 0, sy = 0;
-	CHECK(test_sdl_content_origin((SDL_Window *)forma_platform_test_window_handle(root->platform), &ox, &oy));
+	/* SDL3 popup: SDL_GetWindowPosition возвращает координаты относительно
+	 * родителя (глобальную подстановку делает сам SDL) - проверяем rel. */
+	int sx = 0, sy = 0;
 	CHECK(test_sdl_screen_pos(sat, &sx, &sy));
-	CHECK(test_abs_within(sx, ox + test_lround_int(100.0 * scale), 1));
-	CHECK(test_abs_within(sy, oy + test_lround_int(50.0 * scale), 1));
+	CHECK(test_abs_within(sx, test_lround_int(100.0 * scale), 1));
+	CHECK(test_abs_within(sy, test_lround_int(50.0 * scale), 1));
 #endif
 
 	/* OUTSET: начало спутника на value за концевым краем клиентской области;
@@ -189,11 +180,10 @@ static int test_geometry_position_outset(void) {
 	CHECK((int)rect2.left == origin2.x + test_lround_int((logical_w + 12.0) * scale));
 	CHECK((int)rect2.top == origin2.y + test_lround_int(48.0 * scale));
 #elif defined(__linux__)
-	int ox2 = 0, oy2 = 0, sx2 = 0, sy2 = 0;
-	CHECK(test_sdl_content_origin((SDL_Window *)forma_platform_test_window_handle(root->platform), &ox2, &oy2));
+	int sx2 = 0, sy2 = 0;
 	CHECK(test_sdl_screen_pos(sat, &sx2, &sy2));
-	CHECK(test_abs_within(sx2, ox2 + test_lround_int((logical_w + 12.0) * scale), 1));
-	CHECK(test_abs_within(sy2, oy2 + test_lround_int(48.0 * scale), 1));
+	CHECK(test_abs_within(sx2, test_lround_int((logical_w + 12.0) * scale), 1));
+	CHECK(test_abs_within(sy2, test_lround_int(48.0 * scale), 1));
 #endif
 
 	forma_window_destroy(sat);
@@ -295,11 +285,10 @@ static int test_geometry_follow_root_resize(void) {
 	CHECK((int)rect.left == origin.x + test_lround_int(logical_w * 0.5 * scale));
 	CHECK((int)rect.top == origin.y + test_lround_int(20.0 * scale));
 #elif defined(__linux__)
-	int ox = 0, oy = 0, sx = 0, sy = 0;
-	CHECK(test_sdl_content_origin((SDL_Window *)forma_platform_test_window_handle(root->platform), &ox, &oy));
+	int sx = 0, sy = 0;
 	CHECK(test_sdl_screen_pos(sat, &sx, &sy));
-	CHECK(test_abs_within(sx, ox + test_lround_int(logical_w * 0.5 * scale), 1));
-	CHECK(test_abs_within(sy, oy + test_lround_int(20.0 * scale), 1));
+	CHECK(test_abs_within(sx, test_lround_int(logical_w * 0.5 * scale), 1));
+	CHECK(test_abs_within(sy, test_lround_int(20.0 * scale), 1));
 #endif
 
 	forma_window_destroy(sat);

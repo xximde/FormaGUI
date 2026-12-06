@@ -20,6 +20,7 @@
 #include <SDL3/SDL.h>
 #include <glad/gl.h>
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -605,11 +606,21 @@ static int test_satellite_represent_after_show(void) {
 	CHECK(sat->needs_render);
 	forma_window_render(root);
 	CHECK(sat->layout_frame == traversals_before + 1);
-	CHECK(!sat->needs_render); /* флаг потреблён на открытии traversal */
+	/* Флаг обязан потребиться на открытии traversal; X11 может доставить
+	 * позднее событие (focus/expose после show root) в кадр перехода и
+	 * легитимно взвести dirty повторно - ждём тихую итерацию. */
+	bool settled = false;
+	for (int i = 0; i < 24 && !settled; i++) {
+		forma_window_wait_event(root, 20);
+		forma_window_render(root);
+		settled = !sat->needs_render;
+	}
+	CHECK(settled);
 
 	/* Повторный render без мутаций: dirty-gate снова пропускает спутник. */
+	uint64_t settled_frame = sat->layout_frame;
 	forma_window_render(root);
-	CHECK(sat->layout_frame == traversals_before + 1);
+	CHECK(sat->layout_frame == settled_frame);
 	CHECK(forma_platform_gl_error_check(sat->platform));
 	CHECK(forma_platform_gl_error_check(root->platform));
 

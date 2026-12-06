@@ -276,12 +276,23 @@ int main(void) {
 		CHECK(fresh->layout_frame == 1);
 		forma_window_render(root);
 		CHECK(fresh->layout_frame == 1);              /* каскад: уже в кадре */
-		forma_window_render(root);
 		/* Created-hidden контракт: show() сам выполняет переход видимости
 		 * (hidden=false + sync + set_visible) до render'а, первый кадр
-		 * исполняет прямой render(fresh); переходов в каскаде не осталось,
-		 * чистый спутник гейт держит. */
-		CHECK(fresh->layout_frame == 1);
+		 * исполняет прямой render(fresh). X11 доставляет поздние события
+		 * после show попапа (focus/expose) - каждое легитимно взводит
+		 * dirty, поэтому перед строгой проверкой dirty-gate ждём тишины:
+		 * две подряд итерации без нового traversal и с чистым флагом. */
+		uint64_t fresh_settled = fresh->layout_frame;
+		int quiet = 0;
+		for (int i = 0; i < 24 && quiet < 2; i++) {
+			forma_window_wait_event(root, 20);
+			forma_window_render(root);
+			if (fresh->layout_frame == fresh_settled && !fresh->needs_render) quiet++;
+			else { fresh_settled = fresh->layout_frame; quiet = 0; }
+		}
+		CHECK(quiet == 2);
+		forma_window_render(root);
+		CHECK(fresh->layout_frame == fresh_settled);  /* чистый спутник гейт держит */
 		forma_window_destroy(fresh);
 		forma_window_render(root);
 	}
