@@ -54,12 +54,36 @@ static FormaWidget *panel(FormaWindow *window, const char *text) {
 	return box;
 }
 
+/* Дамп причины отказа test_window: без него CI-лог даёт только
+ * "root != NULL" — причина остаётся в diag-журнале умершего процесса.
+ * CI (X11+llvmpipe) стоит на деградированном teardown-пути, здесь важен
+ * каждый reason. */
+static void fail_dump(const char *stage, const char *title) {
+	char text[512];
+	size_t described = forma_diag_error_describe(text, sizeof text);
+	printf("test_floatwin_dpi: %s failed for '%s'\n", stage, title);
+	printf("test_floatwin_dpi: diag last error: %s\n",
+		described ? text : "(none)");
+	forma_diag_print(stdout);
+	printf("test_floatwin_dpi: SDL_GetError: %s\n", SDL_GetError());
+}
+
 static FormaWindow *test_window(const char *title) {
+	SDL_ClearError();
 	FormaWindow *window = forma_window_create(forma_window_config(
 		.title = title, .width = 800, .height = 600));
-	if (!window) return NULL;
+	if (!window) {
+		fail_dump("forma_window_create", title);
+		return NULL;
+	}
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
-	if (!font || !forma_window_set_font(window, font)) {
+	if (!font) {
+		fail_dump("forma_font_load", title);
+		forma_window_destroy(window);
+		return NULL;
+	}
+	if (!forma_window_set_font(window, font)) {
+		fail_dump("forma_window_set_font", title);
 		forma_window_destroy(window);
 		return NULL;
 	}
