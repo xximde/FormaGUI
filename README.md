@@ -38,6 +38,7 @@ ctest --preset linux-debug
 | `FORMA_DEMO_BASIC_LINK` / `FORMA_DEMO_DRAG_STUDIO_LINK` / `FORMA_DEMO_STUDIO_LINK` | `SHARED` | Вариант линковки конкретной демки: `SHARED` или `STATIC` |
 | `FORMA_SANITIZE_ADDRESS` / `_UNDEFINED` / `_LEAK` | `OFF` | ASan/UBSan/LSan для библиотек и тестов; поддержка пробуется при конфигурации и при отсутствии runtime (например, MinGW-w64) конфигурация падает с явной диагностикой |
 | `BUILD_TESTING` | `ON` | CTest-набор (`include(CTest)`) |
+| `FORMA_BUILD_VQLAB` | `OFF` | Локальная визуальная лаборатория `tests/vqlab` — инструмент разработчика: сборка и прогоны только на машине разработки (включают `windows-*` configure-пресеты; `linux-*` — нет). В CI/CD, релизном процессе и SDK не участвует, golden-сеты в репозиторий не попадают — см. `tests/vqlab/README.md` |
 
 ## Тесты
 

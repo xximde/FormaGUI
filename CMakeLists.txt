@@ -25,6 +25,12 @@ option(FORMA_SANITIZE_UNDEFINED "Instrument FormaGUI and tests with UndefinedBeh
 option(FORMA_SANITIZE_LEAK "Instrument FormaGUI and tests with LeakSanitizer (toolchain support is probed)" OFF)
 option(FORMA_WERROR "Treat FormaGUI warnings as errors (CI gate; fork-header exemptions are narrow)" OFF)
 option(FORMA_REQUIRE_SDK_DEPS_CHECK "Fail configuration if the runtime-deps check tool (objdump/readelf) is missing (CI gate)" OFF)
+# Visual Quality Lab (tests/vqlab) — строго локальный инструмент разработчика:
+# исследование, диагностика и визуальная верификация графики. Не часть CI/CD,
+# релизного процесса или SDK. По умолчанию OFF: серверные пайплайны не собирают
+# лабораторию и не регистрируют её тесты. Локально: -DFORMA_BUILD_VQLAB=ON
+# (включена в configure-пресетах windows-*).
+option(FORMA_BUILD_VQLAB "Build the local Visual Quality Lab (developer-only, never used in CI/CD)" OFF)
 
 # Сборка и тестовая обвязка рассчитаны на одно-конфигурационные генераторы
 # (Ninja, Makefiles): SDK-тесты и проверка выходов ищут артефакты в

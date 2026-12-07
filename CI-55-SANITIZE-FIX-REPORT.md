@@ -49,6 +49,12 @@ GL-имена текстур умирают вместе с контекстом
 
 ## Класс D — vqlab_static_regression: skip в gcc-джобе vs fail в sanitize
 
+> **Снят с действия (2026-12-07).** VQLab выведен из CI/CD целиком (локальный
+> инструмент разработчика, `FORMA_BUILD_VQLAB=OFF` по умолчанию): в серверных
+> джобах лаборатория не собирается и не запускается, поэтому само расхождение
+> gcc/sanitize по этому сьюту больше не может возникнуть. SDL_free-фикс сцены
+> `widgets_hover` остаётся в силе (локальные прогоны).
+
 Сьют: 17 сцен, «0/17 PASS (16 NO-GOLDEN)» → 1 сцена RUN-FAIL (ненулевой exit
 forma_vqlab; FAIL невозможен — golden-ов ci-llvmpipe в репо нет). RUN-FAIL —
 сцена `widgets_hover`: `SDL_GetWindows` без `SDL_free` в scene_forma.c:841.
@@ -56,7 +62,7 @@ forma_vqlab; FAIL невозможен — golden-ов ci-llvmpipe в репо �
 выходе даёт exit 23. В gcc-джобе санитайзеров нет — все 17 сцен NO-GOLDEN →
 exit 2 → SKIP. Расхождение #54/#54 объяснено полностью, не флейк.
 
-Форма `FORMA_VQLAB_REQUIRE_GOLDENS` не задействована (в build.yml и
+Флаг `FORMA_VQLAB_REQUIRE_GOLDENS` не задействован (в build.yml и
 tests/CMakeLists.txt её нет; регресс-раннер флаг читает, CI не ставит).
 
 Фикс: SDL_free в widgets_hover. Локальный прогон сцены: rc=0, BMP записан,

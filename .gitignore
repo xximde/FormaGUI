@@ -79,13 +79,11 @@ Thumbs.db
 /.stage8-logs/
 
 # Visual Quality Lab (tests/vqlab): захваты, эталоны, отчёты — машинно-
-# локальные артефакты, в репозиторий не попадают. Исключение (TEST-05):
-# закоммиченный golden-сет CI-окружения (env-tag ci-llvmpipe, фиксированный
-# Xvfb + программный GL llvmpipe) — единственный исполняемый пиксельный
-# оракул в CI; обновляется только джобом vqlab_rebaseline вручную.
-tests/vqlab/golden/*
-!tests/vqlab/golden/ci-llvmpipe/
+# локальные артефакты локальной лаборатории разработчика. Golden-сеты в
+# репозиторий не попадают вообще (исключений нет): пересъёмка — команда
+# regress.py init на машине разработки.
+tests/vqlab/golden/
 tests/vqlab/results/
 
-# env-tag — машинно-локальный (GPU/драйвер); CI использует "default"
+# env-tag — машинно-локальный (GPU/драйвер/масштаб)
 tests/vqlab/tools/env-tag.txt

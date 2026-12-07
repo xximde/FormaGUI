@@ -26,10 +26,4 @@ bool vqlab_write_bmp_mem(const char *path, const unsigned char *pix,
  * the global cursor to (0,0); elsewhere the SDL window cursor is warped. */
 void vqlab_park_cursor(void);
 
-/* Prints the measured rasterization environment as "VQENV <key> <value>"
- * lines. Needs a current GL context. regress.py pins these into the golden
- * manifest, so a set is only ever compared inside the environment it was
- * captured in. */
-void vqlab_print_env_info(void);
-
 #endif

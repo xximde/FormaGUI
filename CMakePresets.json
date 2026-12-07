@@ -21,7 +21,7 @@
                 "lhs": "${hostSystemName}",
                 "rhs": "Windows"
             },
-            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "FORMA_BUILD_VQLAB": "ON" }
         },
         {
             "name": "windows-release",
@@ -34,7 +34,8 @@
             },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
-                "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG"
+                "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG",
+                "FORMA_BUILD_VQLAB": "ON"
             }
         },
         {
@@ -48,7 +49,8 @@
             },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_C_COMPILER": "clang"
+                "CMAKE_C_COMPILER": "clang",
+                "FORMA_BUILD_VQLAB": "ON"
             }
         },
         {

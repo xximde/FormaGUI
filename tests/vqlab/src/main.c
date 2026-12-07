@@ -15,7 +15,6 @@
 
 #include "platform/platform.h"
 
-#include "capture.h"
 #include "vqlab.h"
 
 /* P3 §1: лабораторный A/B oversample запекания шрифтов (--oversample H[xV]);
@@ -81,34 +80,6 @@ static void vqlab_print_display_info(void) {
     SDL_free(ids);
 }
 
-/* Golden-set environment probe (regress.py --scene info): the GL strings
- * identify the rasterizer that produced the pixels, so they are read from a
- * real context on the same window class the scenes use. */
-static void vqlab_print_env_probe(void) {
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
-    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
-    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
-    SDL_Window *window = SDL_CreateWindow("vqlab-info", 64, 64,
-                                          SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
-    if (!window) {
-        fprintf(stderr, "info: SDL_CreateWindow failed: %s\n", SDL_GetError());
-        return;
-    }
-    SDL_GLContext ctx = SDL_GL_CreateContext(window);
-    if (!ctx) {
-        fprintf(stderr, "info: SDL_GL_CreateContext failed: %s\n", SDL_GetError());
-    } else {
-        vqlab_print_env_info();
-        SDL_GL_DestroyContext(ctx);
-    }
-    SDL_DestroyWindow(window);
-}
-
 static bool vqlab_scene_is_raw(const char *scene) {
     return strncmp(scene, "raw_", 4) == 0;
 }
@@ -160,7 +131,6 @@ int main(int argc, char **argv) {
 
     if (strcmp(args.scene, "info") == 0) {
         vqlab_print_display_info();
-        vqlab_print_env_probe();
         SDL_Quit();
         return 0;
     }

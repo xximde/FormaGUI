@@ -94,9 +94,6 @@ steps:
 
   gcc-debug:
     image: debian:trixie
-    # TEST-05: vqlab-раннеры выбирают закоммиченный CI-сет эталонов.
-    environment:
-      FORMA_VQLAB_ENV_TAG: ci-llvmpipe
     commands:
       - *install_deps
       - git submodule update --init --recursive
@@ -114,8 +111,6 @@ steps:
 
   gcc-release:
     image: debian:trixie
-    environment:
-      FORMA_VQLAB_ENV_TAG: ci-llvmpipe
     commands:
       - *install_deps
       - git submodule update --init --recursive
@@ -140,7 +135,6 @@ steps:
     environment:
       ASAN_OPTIONS: detect_leaks=1:allocator_may_return_null=1
       ASAN_SYMBOLIZER_PATH: /usr/bin/llvm-symbolizer
-      FORMA_VQLAB_ENV_TAG: ci-llvmpipe
     commands:
       - *install_deps
       - git submodule update --init --recursive
@@ -152,10 +146,7 @@ steps:
       # reproduce-канарейка переопределяет LSAN_OPTIONS в дочернем
       # процессе, а test_lsan_control доказывает, что утечки приложения
       # продолжают обнаруживаться при активном файле.
-      # vqlab_temporal_regression исключён: тяжёлые динамические сцены
-      # (recycler 3000+) под llvmpipe+ASan имеют недоказанное время;
-      # temporal-проверки выполняются в gcc-debug/gcc-release.
-      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime LSAN_OPTIONS="suppressions=$PWD/tests/sanitizers/lsan_mesa.supp" xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure --exclude-regex vqlab_temporal_regression"
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime LSAN_OPTIONS="suppressions=$PWD/tests/sanitizers/lsan_mesa.supp" xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure"
       # Сборка и тесты не должны менять отслеживаемые файлы.
       - |
         if [ -n "$(git status --porcelain --untracked-files=no)" ]; then

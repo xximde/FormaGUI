@@ -1121,29 +1121,20 @@ set_tests_properties(forma_source_fetchcontent PROPERTIES TIMEOUT 1800)
 # они унаследовали бы внешние ASAN_OPTIONS, включая неподдерживаемый на
 # Windows detect_leaks=1, и гибли на старте).
 
-# --- Visual Quality Lab (P0 §5/§6): production-code visual regression ------
+# --- Visual Quality Lab (локальный инструмент разработчика) -----------------
+# СТРОГО локальная лаборатория: сборка и запуск только на машине разработки по
+# инициативе разработчика. В CI/CD, релизном процессе и SDK не участвует —
+# опция FORMA_BUILD_VQLAB по умолчанию OFF, поэтому серверные пайплайны
+# лабораторию не конфигурируют, не собирают и не регистрируют её тесты в CTest.
 # Сцены в tests/vqlab/src, раннер tests/vqlab/tools/regress.py (чистый
 # Python, без numpy/PIL). Эталоны (goldens) машинно-специфичны: ключ
-# env-tag (GPU/драйвер/масштаб), сет сравнивается только внутри своего
-# окружения. Золотые артефакты локальной машины в репозиторий не попадают
-# (tests/vqlab/golden/* в .gitignore); исключение — закоммиченный сет
-# ci-llvmpipe, единственный исполняемый пиксельный оракул в CI. На хосте
-# без эталонов статические тесты дают SKIP, детерминизм-сьюты
-# (metrics/geometry/temporal) выполняются всегда: init = запись эталонов
-# (BMP хранятся gzip-ом детерминированно) и побайтовое сравнение второго
-# прогона (воспроизводимость); init вызывается только джобом
-# vqlab_rebaseline, обычный прогон — только run.
-add_subdirectory(vqlab)
-
-if(Python3_FOUND)
-    # Кодеком/шлюз-самопроверка: gzip-кодек эталонов, манифест, детекция
-    # отсутствующих/обрезанных/повреждённых/посторонних файлов, контроль
-    # окружения, запрет записи в golden/ из run и перенос сета через лог CI.
-    # Только stdlib, GL не нужен — работает на любом хосте.
-    add_test(NAME vqlab_golden_codec
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/vqlab/tools/regress.py" selfcheck)
-    set_tests_properties(vqlab_golden_codec PROPERTIES TIMEOUT 300)
+# env-tag (GPU/драйвер/масштаб). Золотые артефакты в репозиторий не
+# попадают (tests/vqlab/golden в .gitignore); на хосте без эталонов
+# статические тесты дают SKIP, детерминизм-сьюты (metrics/geometry/
+# temporal) выполняются всегда: init = запись эталонов первого прогона и
+# побайтовое сравнение второго прогона (воспроизводимость).
+if(FORMA_BUILD_VQLAB)
+    add_subdirectory(vqlab)
 endif()
 
 if(TARGET forma_vqlab AND Python3_FOUND)
@@ -1156,10 +1147,10 @@ if(TARGET forma_vqlab AND Python3_FOUND)
     set_tests_properties(vqlab_selftest PROPERTIES
         TIMEOUT 300 SKIP_RETURN_CODE 2)
 
-    # TEST-05 (аудит 2026-12-03): без --scenes — весь STATIC_SCENES (17):
-    # raw_thin_lines, raw_fractional_grid, raw_nested_clip, widgets_hover
-    # раньше не входили ни в один кейс. props — аналитический (текстовый)
-    # оракул, переносимый между GPU; регистрируется обязательным кейсом.
+    # Без --scenes — весь STATIC_SCENES (17): raw_thin_lines,
+    # raw_fractional_grid, raw_nested_clip, widgets_hover раньше не входили ни
+    # в один кейс. props — аналитический (текстовый) оракул, переносимый между
+    # GPU; регистрируется обязательным кейсом.
     add_test(NAME vqlab_static_regression
         COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run static
             --exe ${FORMA_VQLAB_EXE})
@@ -1172,11 +1163,10 @@ if(TARGET forma_vqlab AND Python3_FOUND)
     set_tests_properties(vqlab_props_regression PROPERTIES
         TIMEOUT 600 SKIP_RETURN_CODE 2)
 
-    # init-кейсы (тавтология «сравни текущий прогон с самим собой») —
-    # только в одноразовом CI-джобе vqlab_rebaseline. Обычный прогон — run:
-    # сравнение с закоммиченным сетом env-tag=ci-llvmpipe; при отсутствии
-    # эталонов видимый SKIP (return 2), а с FORMA_VQLAB_REQUIRE_GOLDENS=1
-    # (релизный шлюз) — падение «pixel layer unverified».
+    # Пересъёмка эталонов — явная локальная команда `regress.py init`
+    # (инициатива разработчика), в CTest она не регистрируется: обычный прогон
+    # = run и сравнение с сетом выбранного env-tag. Нет эталонов — видимый
+    # SKIP (return 2), а не падение: лаборатория не является шлюзом сборки.
     add_test(NAME vqlab_metrics_regression
         COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run metrics
             --exe ${FORMA_VQLAB_EXE})
