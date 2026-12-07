@@ -270,6 +270,7 @@ int main(void) {
 	CHECK(wins != NULL && count == 2);
 	SDL_WindowID ida = SDL_GetWindowID(wins[0]);
 	SDL_WindowID idb = SDL_GetWindowID(wins[1]);
+	SDL_free(wins);
 	struct nk_context *cr = forma_platform_nuklear(root->platform);
 	struct nk_context *cs = forma_platform_nuklear(sat->platform);
 	CHECK(cr != NULL && cs != NULL);
@@ -354,6 +355,7 @@ int main(void) {
 			sat2_id = SDL_GetWindowID(wins2[i]);
 	}
 	CHECK(sat2_id != 0);
+	SDL_free(wins2);
 	SDL_WindowFlags flags = SDL_GetWindowFlags(SDL_GetWindowFromID(sat2_id));
 	CHECK(flags & SDL_WINDOW_NOT_FOCUSABLE);
 
@@ -454,6 +456,7 @@ int main(void) {
 			if (id != root_id && id != sat_id && id != sat2_id) sat3_id = id;
 		}
 		CHECK(sat3_id != 0);
+		SDL_free(wins3);
 		g_cb_hide_window = sat3;
 		g_hidden_in_cb = false;
 		push_motion(sat3_id, 80.0f, 80.0f);
@@ -493,6 +496,7 @@ int main(void) {
 			if (id != root_id && id != sat_id && id != sat2_id) sat4_id = id;
 		}
 		CHECK(sat4_id != 0);
+		SDL_free(wins4);
 		g_cb_destroy_window = sat4;
 		float b4x, b4y;
 		CHECK(widget_center(button4, &b4x, &b4y));

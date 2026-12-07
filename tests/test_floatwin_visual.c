@@ -129,11 +129,16 @@ static SDL_Window *find_sdl_window(int w, int h) {
 	int count = 0;
 	SDL_Window **wins = SDL_GetWindows(&count);
 	if (!wins) return NULL;
+	SDL_Window *found = NULL;
 	for (int i = 0; i < count; i++) {
 		int ww, wh;
-		if (SDL_GetWindowSize(wins[i], &ww, &wh) && ww == w && wh == h) return wins[i];
+		if (SDL_GetWindowSize(wins[i], &ww, &wh) && ww == w && wh == h) {
+			found = wins[i];
+			break;
+		}
 	}
-	return NULL;
+	SDL_free(wins);
+	return found;
 }
 
 /* --- blur-сцена (общая для root и спутника) ---------------------------------- */

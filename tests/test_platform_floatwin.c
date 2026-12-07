@@ -236,6 +236,7 @@ int main(void) {
 		CHECK(wins && count == 2);
 		SDL_WindowID ida = SDL_GetWindowID(wins[0]);
 		SDL_WindowID idb = SDL_GetWindowID(wins[1]);
+		SDL_free(wins);
 
 		/* Атрибуция по факту доставки: motion(ida) смещает ровно одно окно.
 		 * cr - ctx wr (root), cs - ctx ws (спутник); сдвиг указывает, какой

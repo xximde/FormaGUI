@@ -845,6 +845,7 @@ bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
                     SDL_GetWindowSize(wins[i], &w, &h);
                     if (w == 980 && h == 760) { sdl = wins[i]; break; }
                 }
+                SDL_free(wins);
 #ifdef _WIN32
                 HWND hwnd = FindWindowA(NULL, "vqlab-forma");
                 if (hwnd) {

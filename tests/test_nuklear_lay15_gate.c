@@ -62,21 +62,23 @@ int main(void) {
 	/* Общая грань: обе квантованные версии совпадают (мост без зазоров). */
 	if (fabsf(b.y - (a.y + a.h)) > 1e-4f) {
 		printf("lay15: b.y=%f != a-bottom=%f\n", b.y, a.y + a.h);
-		nk_clear(&ctx);
+		nk_free(&ctx);
 		return 12;
 	}
 	/* Все рёбра на физической сетке q (x-рёбра окна, y/x-h грань слота). */
 	if (!grid_edge(a.y, q) || !grid_edge(b.y, q) || !grid_edge(b.y + b.h, q) ||
 		!grid_edge(a.x, q) || !grid_edge(a.x + a.w, q)) {
 		printf("lay15: edge off grid a=(%f,%f,%f,%f) b.y=%f\n", a.x, a.y, a.w, a.h, b.y);
-		nk_clear(&ctx);
+		nk_free(&ctx);
 		return 13;
 	}
 	/* Грань действительно сдвинулась относительно trunc (иначе тест пустой). */
 	if (b.y < (float)((int)(a.y + ROW_H))) {
-		nk_clear(&ctx);
+		nk_free(&ctx);
 		return 14;
 	}
+	/* Контекст жив (nk_clear, не nk_free): второй проход ниже использует
+	 * его повторно; пулы освобождает nk_free перед реинициализацией. */
 	nk_clear(&ctx);
 
 	/* Курсор — центр последнего device-ряда первой полосы (на 0.267 лог.
@@ -94,10 +96,10 @@ int main(void) {
 	if (sa != NK_WIDGET_VALID || sb != NK_WIDGET_ROM) {
 		printf("lay15: ownership sa=%d sb=%d (ожидалось VALID=%d ROM=%d)\n",
 			(int)sa, (int)sb, (int)NK_WIDGET_VALID, (int)NK_WIDGET_ROM);
-		nk_clear(&ctx);
+		nk_free(&ctx);
 		return 16;
 	}
-	nk_clear(&ctx);
+	nk_free(&ctx);
 
 	/* --- 2: q == 0 — прежнее усечение сохранено ------------------------- */
 	if (!nk_init_default(&ctx, &stub_font)) return 20;
@@ -114,10 +116,10 @@ int main(void) {
 	/* trunc: высота усекается до 100, следующий слот начинается с int-грани. */
 	if (fabsf(a.h - 100.0f) > 1e-4f || fabsf(b.y - (a.y + 100.0f)) > 1e-4f) {
 		printf("lay15: legacy trunc a.h=%f b.y=%f (a.y=%f)\n", a.h, b.y, a.y);
-		nk_clear(&ctx);
+		nk_free(&ctx);
 		return 22;
 	}
-	nk_clear(&ctx);
+	nk_free(&ctx);
 
 	printf("test_nuklear_lay15_gate: OK\n");
 	return 0;

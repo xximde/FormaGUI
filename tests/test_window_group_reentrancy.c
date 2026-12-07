@@ -92,7 +92,7 @@ static FormaWidget *panel(FormaWindow *window, const char *text) {
 static int native_windows(void) {
 	int count = 0;
 	SDL_Window **wins = SDL_GetWindows(&count);
-	(void)wins;
+	SDL_free(wins);
 	return count;
 }
 

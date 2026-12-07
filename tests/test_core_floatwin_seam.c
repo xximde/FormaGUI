@@ -153,12 +153,14 @@ int main(void) {
 		int count = 0;
 		SDL_Window **wins = SDL_GetWindows(&count);
 		CHECK(wins && count == 3);
+		SDL_free(wins);
 	}
 	forma_window_destroy(sat2);
 	{
 		int count = 0;
 		SDL_Window **wins = SDL_GetWindows(&count);
 		CHECK(wins && count == 2);
+		SDL_free(wins);
 	}
 	CHECK(root->floatwins_head == sat1 && root->floatwins_tail == sat1);
 	CHECK(sat1->floatwin_next == NULL);

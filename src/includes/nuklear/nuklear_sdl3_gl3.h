@@ -1707,14 +1707,21 @@ NK_API void nk_sdl3_shutdown(struct nk_sdl3_device *dev) {
 /* GFX-03: heap-only release устройства, когда make-current недоступен и
  * GL-половина device_destroy исполнена быть не может. Heap устройства
  * (контекст, командные буферы, регистрация в группе, heap расширения через
- * device_release_heap_begin hook) освобождается полностью; GL-объекты
- * (program/buffers/VAO/fence/приватные слоты) умирают вместе с контекстом,
- * который владелец уничтожает сразу после отказного teardown. */
+ * device_release_heap_begin hook, heap-половина приватных атласных слотов)
+ * освобождается полностью; GL-объекты (program/buffers/VAO/fence/текстуры
+ * приватных слотов) умирают вместе с контекстом, который владелец уничтожает
+ * сразу после отказного teardown. Heap-половина слотов — тот же инвариант,
+ * что у nk_sdl3_share_group_release_heap: nk_font_atlas_clear без GL. */
 NK_API void nk_sdl3_device_release_heap(struct nk_sdl3_device *dev) {
     if (!dev || !dev->win) return;
     SDL_StopTextInput(dev->win);
     if (dev->hooks.device_release_heap_begin)
         dev->hooks.device_release_heap_begin(dev->hooks.userdata);
+    for (int i = 0; i < 2; i++)
+        if (dev->private_fonts[i].initialized)
+            nk_font_atlas_clear(&dev->private_fonts[i].atlas);
+    dev->private_active_slot = -1;
+    dev->private_staging_slot = -1;
     nk_free(&dev->ctx);
     nk_sdl3_group_unregister(dev);
     nk_buffer_free(&dev->cmds);

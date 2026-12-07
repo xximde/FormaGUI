@@ -124,6 +124,7 @@ static SDL_WindowID sat_win_id(FormaWindow *sat, int *used_x, int *used_y) {
 	int x = 0, y = 0;
 	if (!forma_platform_window_position(sat->platform, &x, &y)) return 0;
 	int count = 0;
+	SDL_WindowID found = 0;
 	SDL_Window **wins = SDL_GetWindows(&count);
 	for (int i = 0; i < count; i++) {
 		int wx = 0, wy = 0;
@@ -131,11 +132,14 @@ static SDL_WindowID sat_win_id(FormaWindow *sat, int *used_x, int *used_y) {
 		if (wx == x && wy == y) {
 			if (used_x) *used_x = x;
 			if (used_y) *used_y = y;
-			return SDL_GetWindowID(wins[i]);
+			found = SDL_GetWindowID(wins[i]);
+			break;
 		}
 	}
-	fprintf(stderr, "sat_win_id: pos (%d,%d) not found among %d windows\n", x, y, count);
-	return 0;
+	SDL_free(wins);
+	if (!found)
+		fprintf(stderr, "sat_win_id: pos (%d,%d) not found among %d windows\n", x, y, count);
+	return found;
 }
 
 static void push_motion_to(SDL_WindowID id, float x, float y) {
@@ -181,7 +185,7 @@ static FormaWidget *panel(FormaWindow *window, const char *text) {
 static int native_windows(void) {
 	int count = 0;
 	SDL_Window **wins = SDL_GetWindows(&count);
-	(void)wins;
+	SDL_free(wins);
 	return count;
 }
 
