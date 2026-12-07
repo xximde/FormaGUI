@@ -47,7 +47,7 @@ extern "C" {
 /* Версия загруженной библиотеки. */
 FORMA_API uint32_t forma_version(void);
 
-/* Строка версии библиотеки ("1.0.0"); статическая, освобождать не нужно. */
+/* Строка версии библиотеки ("2.0.0"); статическая, освобождать не нужно. */
 FORMA_API const char *forma_version_string(void);
 
 #ifdef __cplusplus
