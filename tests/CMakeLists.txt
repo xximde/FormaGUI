@@ -1124,12 +1124,27 @@ set_tests_properties(forma_source_fetchcontent PROPERTIES TIMEOUT 1800)
 # --- Visual Quality Lab (P0 §5/§6): production-code visual regression ------
 # Сцены в tests/vqlab/src, раннер tests/vqlab/tools/regress.py (чистый
 # Python, без numpy/PIL). Эталоны (goldens) машинно-специфичны: ключ
-# env-tag (GPU/драйвер/масштаб). Золотые артефакты в репозиторий не
-# попадают (tests/vqlab/golden в .gitignore); на хосте без эталонов
-# статические тесты дают SKIP, детерминизм-сьюты (metrics/geometry/
-# temporal) выполняются всегда: init = запись эталонов первого прогона и
-# побайтовое сравнение второго прогона (воспроизводимость).
+# env-tag (GPU/драйвер/масштаб), сет сравнивается только внутри своего
+# окружения. Золотые артефакты локальной машины в репозиторий не попадают
+# (tests/vqlab/golden/* в .gitignore); исключение — закоммиченный сет
+# ci-llvmpipe, единственный исполняемый пиксельный оракул в CI. На хосте
+# без эталонов статические тесты дают SKIP, детерминизм-сьюты
+# (metrics/geometry/temporal) выполняются всегда: init = запись эталонов
+# (BMP хранятся gzip-ом детерминированно) и побайтовое сравнение второго
+# прогона (воспроизводимость); init вызывается только джобом
+# vqlab_rebaseline, обычный прогон — только run.
 add_subdirectory(vqlab)
+
+if(Python3_FOUND)
+    # Кодеком/шлюз-самопроверка: gzip-кодек эталонов, манифест, детекция
+    # отсутствующих/обрезанных/повреждённых/посторонних файлов, контроль
+    # окружения, запрет записи в golden/ из run и перенос сета через лог CI.
+    # Только stdlib, GL не нужен — работает на любом хосте.
+    add_test(NAME vqlab_golden_codec
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/vqlab/tools/regress.py" selfcheck)
+    set_tests_properties(vqlab_golden_codec PROPERTIES TIMEOUT 300)
+endif()
 
 if(TARGET forma_vqlab AND Python3_FOUND)
     set(FORMA_VQLAB_PY "${CMAKE_CURRENT_SOURCE_DIR}/vqlab/tools/regress.py")
