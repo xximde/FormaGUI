@@ -590,6 +590,7 @@ static int test_layout_resize(void) {
 	int window_count = 0;
 	SDL_Window **windows = SDL_GetWindows(&window_count);
 	if (!windows || window_count != 1) {
+		SDL_free(windows);
 		forma_window_destroy(window);
 		return 12;
 	}

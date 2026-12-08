@@ -152,15 +152,15 @@ int main(void) {
 	{
 		int count = 0;
 		SDL_Window **wins = SDL_GetWindows(&count);
-		CHECK(wins && count == 3);
 		SDL_free(wins);
+		CHECK(count == 3);   /* NULL (нет видео) ⇒ count == 0; при нуле окон массив выделен */
 	}
 	forma_window_destroy(sat2);
 	{
 		int count = 0;
 		SDL_Window **wins = SDL_GetWindows(&count);
-		CHECK(wins && count == 2);
 		SDL_free(wins);
+		CHECK(count == 2);
 	}
 	CHECK(root->floatwins_head == sat1 && root->floatwins_tail == sat1);
 	CHECK(sat1->floatwin_next == NULL);
@@ -180,7 +180,9 @@ int main(void) {
 	forma_window_destroy(root);
 	{
 		int count = 0;
-		(void)SDL_GetWindows(&count);   /* при нуле окон SDL возвращает NULL */
+		SDL_Window **wins = SDL_GetWindows(&count);
+		/* Массив выделяется и при нуле окон — освобождать обязательно. */
+		SDL_free(wins);
 		CHECK(count == 0);
 	}
 	CHECK(!forma_runtime_is_active());
@@ -199,7 +201,8 @@ int main(void) {
 	forma_window_destroy(root2);
 	{
 		int count = 0;
-		(void)SDL_GetWindows(&count);
+		SDL_Window **wins = SDL_GetWindows(&count);
+		SDL_free(wins);
 		CHECK(count == 0);
 	}
 

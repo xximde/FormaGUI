@@ -25,9 +25,11 @@ int main(void) {
 	/* --- 1: атрибуция id→окно, своё windowID доставляется владельцу ----- */
 	int count = 0;
 	SDL_Window **wins = SDL_GetWindows(&count);
-	CHECK(wins && count == 2);
-	SDL_WindowID ida = SDL_GetWindowID(wins[0]);
-	SDL_WindowID idb = SDL_GetWindowID(wins[1]);
+	/* Массив SDL выделяет на каждый вызов — освобождать до любого выхода. */
+	SDL_WindowID ida = (count == 2) ? SDL_GetWindowID(wins[0]) : 0;
+	SDL_WindowID idb = (count == 2) ? SDL_GetWindowID(wins[1]) : 0;
+	SDL_free(wins);
+	CHECK(ida != 0 && idb != 0);
 
 	struct nk_context *ca = forma_platform_frame_begin(wa);
 	CHECK(ca != NULL);

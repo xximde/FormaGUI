@@ -219,7 +219,8 @@ static int test_blur_parity_root_satellite(void) {
 	forma_window_destroy(sat);
 	forma_window_destroy(root);
 	int tail = 0;
-	(void)SDL_GetWindows(&tail);
+	SDL_Window **tail_wins = SDL_GetWindows(&tail);
+	SDL_free(tail_wins);   /* массив выделяется и при нуле окон */
 	CHECK(tail == 0);
 	printf("stage5 blur parity root<->satellite: OK\n");
 	return 0;
@@ -371,7 +372,8 @@ static int test_rounding_root_erase_shape(void) {
 	forma_window_destroy(window);
 	forma_diag_set_level(FORMA_DIAG_ERRORS);
 	int tail = 0;
-	(void)SDL_GetWindows(&tail);
+	SDL_Window **tail_wins = SDL_GetWindows(&tail);
+	SDL_free(tail_wins);   /* массив выделяется и при нуле окон */
 	CHECK(tail == 0);
 	printf("stage5 rounding root gate+recompute: OK\n");
 	return 0;
@@ -632,7 +634,8 @@ static int test_satellite_represent_after_show(void) {
 	forma_window_destroy(sat);
 	forma_window_destroy(root);
 	int tail = 0;
-	(void)SDL_GetWindows(&tail);
+	SDL_Window **tail_wins = SDL_GetWindows(&tail);
+	SDL_free(tail_wins);   /* массив выделяется и при нуле окон */
 	CHECK(tail == 0);
 	printf("stage5 satellite re-present after visibility transition: OK\n");
 	return 0;
@@ -676,7 +679,8 @@ static int test_gaussian_instances_isolation(void) {
 	free(pix_after);
 	forma_window_destroy(root);
 	int tail = 0;
-	(void)SDL_GetWindows(&tail);
+	SDL_Window **tail_wins = SDL_GetWindows(&tail);
+	SDL_free(tail_wins);   /* массив выделяется и при нуле окон */
 	CHECK(tail == 0);
 	printf("stage5 gaussian instance isolation: OK\n");
 	return 0;

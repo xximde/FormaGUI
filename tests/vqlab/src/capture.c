@@ -27,6 +27,7 @@ void vqlab_show_lab_windows(void) {
         const char *t = SDL_GetWindowTitle(wins[i]);
         if (t && strncmp(t, "vqlab-", 6) == 0) SDL_ShowWindow(wins[i]);
     }
+    SDL_free(wins);   /* SDL allocates the array on every call */
 }
 
 /* 32bpp top-down BMP via explicit little-endian byte packing (portable:
@@ -154,6 +155,7 @@ void vqlab_park_cursor(void) {
 #else
     int count = 0;
     SDL_Window **wins = SDL_GetWindows(&count);
-    if (count > 0 && wins[0]) SDL_WarpMouseInWindow(wins[0], 0.0f, 0.0f);
+    if (count > 0 && wins && wins[0]) SDL_WarpMouseInWindow(wins[0], 0.0f, 0.0f);
+    SDL_free(wins);   /* SDL allocates the array on every call */
 #endif
 }

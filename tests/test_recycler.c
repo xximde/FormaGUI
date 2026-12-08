@@ -1210,13 +1210,17 @@ static int test_window_resize(void) {
 
 	int window_count = 0;
 	SDL_Window **windows = SDL_GetWindows(&window_count);
-	if (!windows || window_count < 1) return 5;
+	/* SDL выделяет массив на каждый вызов: забираем хендл и освобождаем до
+	 * ранних выходов (return 5/6/7/8/20+result). */
+	SDL_Window *sdl_win = (window_count >= 1) ? windows[0] : NULL;
+	SDL_free(windows);
+	if (!sdl_win) return 5;
 
 	double *prefix = build_prefix(raw_height_uniform, 100);
 	if (!prefix) return 6;
 
 	/* сжатие: vh 300, overscan 75 */
-	SDL_SetWindowSize(windows[0], 800, 300);
+	SDL_SetWindowSize(sdl_win, 800, 300);
 	forma_window_render(s.window);
 	FormaScrollState *scroll = recycler_scroll(&s);
 	if (!scroll) {
@@ -1235,8 +1239,7 @@ static int test_window_resize(void) {
 	}
 
 	/* рост: vh 900 */
-	SDL_SetWindowSize(windows[0], 800, 900);
-	SDL_free(windows);
+	SDL_SetWindowSize(sdl_win, 800, 900);
 	forma_window_render(s.window);
 	if (!forma_test_near(scroll->viewport.y, 900.0f) ||
 		!forma_test_near(scroll->scroll_max.y, 6000.0f - 900.0f)) {

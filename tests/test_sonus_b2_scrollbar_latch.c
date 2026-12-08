@@ -209,9 +209,11 @@ static bool forma_test_converge_invariant(FormaWindow *window, FormaScrollState 
 static bool forma_test_set_window_size(FormaWindow *window, int width, int height) {
 	int count = 0;
 	SDL_Window **windows = SDL_GetWindows(&count);
-	if (!windows || count != 1) return false;
-	SDL_SetWindowSize(windows[0], width, height);
+	/* SDL выделяет массив на каждый вызов, в том числе при count != 1. */
+	SDL_Window *sdl_win = (count == 1) ? windows[0] : NULL;
 	SDL_free(windows);
+	if (!sdl_win) return false;
+	SDL_SetWindowSize(sdl_win, width, height);
 	return true;
 }
 

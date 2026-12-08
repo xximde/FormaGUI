@@ -34,14 +34,16 @@ typedef struct {
 static SDL_Window *dyn_sdl_window(void) {
     int count = 0;
     SDL_Window **wins = SDL_GetWindows(&count);
+    SDL_Window *found = NULL;
     for (int i = 0; i < count; i++) {
         int w, h;
         SDL_GetWindowSize(wins[i], &w, &h);
         const char *t = SDL_GetWindowTitle(wins[i]);
         printf("[dyn] sdl win %d: '%s' %dx%d\n", i, t ? t : "?", w, h);
-        if (w == DYN_W || (w >= DYN_W - 4 && w <= DYN_W + 4)) return wins[i];
+        if (w == DYN_W || (w >= DYN_W - 4 && w <= DYN_W + 4)) { found = wins[i]; break; }
     }
-    return NULL;
+    SDL_free(wins);   /* SDL allocates the array on every call */
+    return found;
 }
 
 static unsigned fnv1a(const unsigned char *p, size_t n) {

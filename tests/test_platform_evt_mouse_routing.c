@@ -100,17 +100,21 @@ int main(void) {
 	 * pa/pb нужна только для разового маппинга id и SDL-хендлов. */
 	int count = 0;
 	SDL_Window **wins = SDL_GetWindows(&count);
-	CHECK(wins && count == 2);
-	SDL_WindowID ida = SDL_GetWindowID(wins[0]);
-	SDL_WindowID idb = SDL_GetWindowID(wins[1]);
+	/* SDL выделяет массив на каждый вызов: читаем id и хендлы, освобождаем
+	 * массив до CHECK и первых выходов. */
+	SDL_WindowID ida = (count == 2) ? SDL_GetWindowID(wins[0]) : 0;
+	SDL_WindowID idb = (count == 2) ? SDL_GetWindowID(wins[1]) : 0;
+	SDL_Window *w0 = (count == 2) ? wins[0] : NULL;
+	SDL_Window *w1 = (count == 2) ? wins[1] : NULL;
+	SDL_free(wins);
+	CHECK(count == 2 && ida != 0 && idb != 0);
 	float pre_a = ca->input.mouse.pos.x;
 	push_motion_id(ida, 111, 0);
 	CHECK(forma_platform_frame_begin(wa) != NULL);
 	CHECK(forma_platform_frame_begin(wb) != NULL);
 	FormaPlatformWindow *pa = (ca->input.mouse.pos.x != pre_a) ? wa : wb;
-	SDL_Window *sdl_wa = (pa == wa) ? wins[0] : wins[1];
-	SDL_Window *sdl_wb = (pa == wa) ? wins[1] : wins[0];
-	SDL_free(wins);
+	SDL_Window *sdl_wa = (pa == wa) ? w0 : w1;
+	SDL_Window *sdl_wb = (pa == wa) ? w1 : w0;
 	Uint32 id_wa = SDL_GetWindowID(sdl_wa);
 	Uint32 id_wb = SDL_GetWindowID(sdl_wb);
 	CHECK(id_wa != 0 && id_wb != 0 && id_wa != id_wb &&

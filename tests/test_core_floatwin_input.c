@@ -267,10 +267,11 @@ int main(void) {
 	/* Атрибуция: motion(ida) смещает ровно один nk-контекст. */
 	int count = 0;
 	SDL_Window **wins = SDL_GetWindows(&count);
-	CHECK(wins != NULL && count == 2);
-	SDL_WindowID ida = SDL_GetWindowID(wins[0]);
-	SDL_WindowID idb = SDL_GetWindowID(wins[1]);
+	SDL_WindowID ida = (count == 2) ? SDL_GetWindowID(wins[0]) : 0;
+	SDL_WindowID idb = (count == 2) ? SDL_GetWindowID(wins[1]) : 0;
+	/* Массив SDL выделяет на каждый вызов: освобождаем до первых CHECK. */
 	SDL_free(wins);
+	CHECK(ida != 0 && idb != 0);
 	struct nk_context *cr = forma_platform_nuklear(root->platform);
 	struct nk_context *cs = forma_platform_nuklear(sat->platform);
 	CHECK(cr != NULL && cs != NULL);
@@ -348,14 +349,14 @@ int main(void) {
 
 	int count2 = 0;
 	SDL_Window **wins2 = SDL_GetWindows(&count2);
-	CHECK(wins2 != NULL && count2 == 3);
 	SDL_WindowID sat2_id = 0;
 	for (int i = 0; i < count2; i++) {
 		if (SDL_GetWindowID(wins2[i]) != root_id && SDL_GetWindowID(wins2[i]) != sat_id)
 			sat2_id = SDL_GetWindowID(wins2[i]);
 	}
-	CHECK(sat2_id != 0);
 	SDL_free(wins2);
+	CHECK(count2 == 3);
+	CHECK(sat2_id != 0);
 	SDL_WindowFlags flags = SDL_GetWindowFlags(SDL_GetWindowFromID(sat2_id));
 	CHECK(flags & SDL_WINDOW_NOT_FOCUSABLE);
 
@@ -449,14 +450,14 @@ int main(void) {
 		render_group(root);
 		int count3 = 0;
 		SDL_Window **wins3 = SDL_GetWindows(&count3);
-		CHECK(wins3 != NULL && count3 == 4);
 		SDL_WindowID sat3_id = 0;
 		for (int i = 0; i < count3; i++) {
 			SDL_WindowID id = SDL_GetWindowID(wins3[i]);
 			if (id != root_id && id != sat_id && id != sat2_id) sat3_id = id;
 		}
-		CHECK(sat3_id != 0);
 		SDL_free(wins3);
+		CHECK(count3 == 4);
+		CHECK(sat3_id != 0);
 		g_cb_hide_window = sat3;
 		g_hidden_in_cb = false;
 		push_motion(sat3_id, 80.0f, 80.0f);
@@ -489,14 +490,14 @@ int main(void) {
 		render_group(root);
 		int count4 = 0;
 		SDL_Window **wins4 = SDL_GetWindows(&count4);
-		CHECK(wins4 != NULL && count4 == 4);
 		SDL_WindowID sat4_id = 0;
 		for (int i = 0; i < count4; i++) {
 			SDL_WindowID id = SDL_GetWindowID(wins4[i]);
 			if (id != root_id && id != sat_id && id != sat2_id) sat4_id = id;
 		}
-		CHECK(sat4_id != 0);
 		SDL_free(wins4);
+		CHECK(count4 == 4);
+		CHECK(sat4_id != 0);
 		g_cb_destroy_window = sat4;
 		float b4x, b4y;
 		CHECK(widget_center(button4, &b4x, &b4y));
@@ -516,7 +517,8 @@ int main(void) {
 	forma_window_destroy(sat);
 	forma_window_destroy(root);
 	int tail = 0;
-	(void)SDL_GetWindows(&tail);
+	SDL_Window **tail_wins = SDL_GetWindows(&tail);
+	SDL_free(tail_wins);   /* SDL выделяет массив и при нуле окон */
 	CHECK(tail == 0);
 
 	printf("test_core_floatwin_input: PASS\n");

@@ -378,18 +378,21 @@ static int test_window_resize(void) {
 	 * затем до 250 - overflow 50 и полоса. */
 	int window_count = 0;
 	SDL_Window **windows = SDL_GetWindows(&window_count);
-	if (!windows || window_count != 1) { forma_window_destroy(window); return 66; }
-	SDL_SetWindowSize(windows[0], 800, 300);
+	/* SDL выделяет массив на каждый вызов: забираем хендл и освобождаем до
+	 * ранних выходов (destroy+return 66/67/68/69). */
+	SDL_Window *sdl_win = (window_count == 1) ? windows[0] : NULL;
+	SDL_free(windows);
+	if (!sdl_win) { forma_window_destroy(window); return 66; }
+	SDL_SetWindowSize(sdl_win, 800, 300);
 	forma_window_render(window);
 	forma_window_render(window);
 	if (state->bar_v || !forma_test_near(state->scroll_max.y, 0.0f)) { forma_window_destroy(window); return 67; }
 
-	SDL_SetWindowSize(windows[0], 800, 250);
+	SDL_SetWindowSize(sdl_win, 800, 250);
 	if (!forma_test_converge(window, state, 5)) { forma_window_destroy(window); return 68; }
 	if (!state->bar_v || !forma_test_near(state->scroll_max.y, 50.0f)) { forma_window_destroy(window); return 69; }
 
-	SDL_SetWindowSize(windows[0], 800, 600);
-	SDL_free(windows);
+	SDL_SetWindowSize(sdl_win, 800, 600);
 	forma_window_render(window);
 	forma_window_render(window);
 	if (state->bar_v || !forma_test_near(state->scroll_max.y, 0.0f) ||
