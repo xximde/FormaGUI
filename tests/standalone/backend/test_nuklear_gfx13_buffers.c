@@ -293,7 +293,7 @@ static int test_backend_init_oom_recovery(void) {
 }
 
 int main(int argc, char **argv) {
-    const char *font_path = argc > 1 ? argv[1] : "fonts/text.ttf";
+    const char *font_path = argc > 1 ? argv[1] : "fonts/cascadia.ttf";
     int rc;
 
     g_font_path = font_path;

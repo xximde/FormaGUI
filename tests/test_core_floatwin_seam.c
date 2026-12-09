@@ -103,7 +103,7 @@ int main(void) {
 	}
 
 	/* --- 4: шрифт root на спутнике (window- и widget-уровень) -------------- */
-	FormaFont *font = forma_font_load(root, "fonts/text.ttf", 13.0f);
+	FormaFont *font = forma_font_load(root, "fonts/cascadia.ttf", 13.0f);
 	CHECK(font != NULL);
 	CHECK(forma_window_set_font(root, font));
 	CHECK(forma_window_set_font(sat1, font));

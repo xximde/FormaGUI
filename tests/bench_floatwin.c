@@ -252,7 +252,7 @@ int main(void) {
 	/* WGL default swap interval = 1: bench измеряет стоимость CPU-конвейера
 	 * библиотеки, а не каденцию дисплея (root present иначе ждёт ~10 мс). */
 	SDL_GL_SetSwapInterval(0);
-	FormaFont *font = forma_font_load(root, "fonts/text.ttf", 13.0f);
+	FormaFont *font = forma_font_load(root, "fonts/cascadia.ttf", 13.0f);
 	if (!font || !forma_window_set_font(root, font)) return 1;
 	(void)mini_tree(root);
 	/* прогрев: bake атласа до цикла замеров */

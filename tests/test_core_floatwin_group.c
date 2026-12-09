@@ -422,7 +422,7 @@ int main(void) {
 		forma_window_render(sat);                    /* спутник на новом атласе */
 
 		/* load_many через спутник — тот же резолвер владельца. */
-		FormaFontDesc desc = {.path = "fonts/text.ttf", .size = 13.0f,
+		FormaFontDesc desc = {.path = "fonts/cascadia.ttf", .size = 13.0f,
 			.glyphs = FORMA_FONT_GLYPHS_TEXT, .ranges = 0x20};
 		FormaFont *extra = NULL;
 		CHECK(forma_font_load_many(sat, &desc, 1, &extra));
@@ -448,7 +448,7 @@ int main(void) {
 		CHECK(sat_root != NULL);
 
 		/* 6.0 шрифт спутника (нужен последующим виджетам; set_font — метка). */
-		FormaFont *sat_font = forma_font_load(sat, "fonts/text.ttf", 12.0f);
+		FormaFont *sat_font = forma_font_load(sat, "fonts/cascadia.ttf", 12.0f);
 		CHECK(sat_font != NULL);
 		CHECK(forma_window_set_font(sat, sat_font));
 		MUTATION_OPENS();

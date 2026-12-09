@@ -186,7 +186,7 @@ static void test_lifecycle(const char *font_path, int round) {
 }
 
 int main(int argc, char **argv) {
-    const char *font_path = argc > 1 ? argv[1] : "fonts/text.ttf";
+    const char *font_path = argc > 1 ? argv[1] : "fonts/cascadia.ttf";
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());

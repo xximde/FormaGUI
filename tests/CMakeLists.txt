@@ -284,6 +284,10 @@ foreach(t IN LISTS FORMA_TESTS_WHITEBOX)
     set_tests_properties(${t} PROPERTIES TIMEOUT 300)
 endforeach()
 
+# Кернинг-тесты на проприетарных фикстурах (fonts/atom.ttf, fonts/text.ttf —
+# не в git): отсутствие файла даёт exit 77 = SKIP, реальные отказы — FAIL.
+set_tests_properties(test_font_kerning PROPERTIES SKIP_RETURN_CODE 77)
+
 # MC6: дифференциальный тест геометрии (кэш против эталона без кэша,
 # бит-в-бит). Production-кэш един (persistent, MC5) — тест собирается один
 # раз против forma_test_instrumented.
@@ -657,6 +661,7 @@ add_test(NAME test_nuklear_b01_clamp_linear
 add_test(NAME test_nuklear_kern_paths
     COMMAND test_nuklear_kern_paths
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+set_tests_properties(test_nuklear_kern_paths PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME test_nuklear_b03_vertex_fast
     COMMAND test_nuklear_b03_vertex_fast
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})

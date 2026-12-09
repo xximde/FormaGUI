@@ -223,7 +223,7 @@ static void test_font_baking(const char *font_path) {
 }
 
 int main(int argc, char **argv) {
-    const char *font_path = argc > 1 ? argv[1] : "fonts/text.ttf";
+    const char *font_path = argc > 1 ? argv[1] : "fonts/cascadia.ttf";
 
     test_context_lifecycle();
     test_widgets_and_commands();

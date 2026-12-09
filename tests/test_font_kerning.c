@@ -18,6 +18,7 @@
  * usage: test_font_kerning
  * exit: 0 = pass, >0 = код упавшей проверки
  */
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -248,7 +249,21 @@ static int test_newline_rule(void) {
 	return 0;
 }
 
+/* Проприетарные фикстуры atom.ttf/text.ttf не поставляются с репозиторием.
+ * SKIP (exit 77 = ctest SKIP_RETURN_CODE) только при реальном отсутствии
+ * файла (ENOENT); прочие ошибки открытия и отказ загрузки существующего
+ * файла остаются FAIL. fopen + errno portable (glibc/MSVC CRT/mingw). */
+static int fixture_absent(const char *path) {
+	FILE *f = fopen(path, "rb");
+	if (f) { fclose(f); return 0; }
+	return errno == ENOENT;
+}
+
 int main(void) {
+	if (fixture_absent("fonts/atom.ttf") || fixture_absent("fonts/text.ttf")) {
+		printf("font_kerning: SKIP (missing fixtures: fonts/atom.ttf, fonts/text.ttf)\n");
+		return 77;
+	}
 	if (test_atom_load_and_resize()) return 1;
 	if (test_ellipsize()) return 2;
 	if (test_controls()) return 3;

@@ -153,9 +153,9 @@ static void bench_steady_allocs(FormaWindow *window) {
 
 static void bench_font_lifecycle(FormaWindow *window) {
 	static const char *paths[] = {
-		"fonts/sharetech.otf", "fonts/text.ttf", "fonts/cascadia.ttf", "fonts/atom.ttf"
+		"fonts/sharetech.otf", "fonts/cascadia.ttf"
 	};
-	enum { FONTS = 4 };
+	enum { FONTS = 2 };
 	FormaFont *fonts[FONTS] = {0};
 	for (int i = 0; i < FONTS; i++) {
 		double t0 = now_ms();

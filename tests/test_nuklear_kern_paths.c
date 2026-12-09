@@ -27,6 +27,7 @@
  * usage: test_nuklear_kern_paths
  * exit: 0 = pass, >0 = число упавших проверок
  */
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -38,6 +39,16 @@
 #define KERN_FONT "fonts/atom.ttf"
 #define NOKERN_FONT "fonts/sharetech.otf"
 #define EXT_FONT "fonts/text.ttf"
+
+/* Проприетарные фикстуры atom.ttf/text.ttf не поставляются с репозиторием.
+ * SKIP (exit 77 = ctest SKIP_RETURN_CODE) только при реальном отсутствии
+ * файла (ENOENT); прочие ошибки открытия и отказ bake существующего файла
+ * остаются FAIL. fopen + errno portable (glibc/MSVC CRT/mingw). */
+static int fixture_absent(const char *path) {
+	FILE *f = fopen(path, "rb");
+	if (f) { fclose(f); return 0; }
+	return errno == ENOENT;
+}
 
 static int g_checks, g_fails;
 
@@ -328,6 +339,10 @@ static void kern_controls(void)
 
 int main(void)
 {
+	if (fixture_absent(KERN_FONT) || fixture_absent(EXT_FONT)) {
+		printf("kern_paths: SKIP (missing fixtures: " KERN_FONT ", " EXT_FONT ")\n");
+		return 77;
+	}
 	{
 		struct nk_font_atlas atlas;
 		struct nk_font *font = NULL;

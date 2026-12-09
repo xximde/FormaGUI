@@ -87,3 +87,7 @@ tests/vqlab/results/
 
 # env-tag — машинно-локальный (GPU/драйвер/масштаб)
 tests/vqlab/tools/env-tag.txt
+
+# Проприетарные демо/триал-шрифты (локальные тестовые данные, не в Git)
+fonts/atom.ttf
+fonts/text.ttf

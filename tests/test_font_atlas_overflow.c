@@ -10,7 +10,7 @@
 #define NK_IMPLEMENTATION
 #include <nuklear/nuklear.h>
 
-#define FONT_PATH "fonts/text.ttf"
+#define FONT_PATH "fonts/cascadia.ttf"
 
 static int bake_case(float size, const char *label, int expect_success) {
 	struct nk_font_atlas atlas;

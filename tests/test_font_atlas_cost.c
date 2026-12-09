@@ -15,9 +15,9 @@ static double ms_since(clock_t start) {
 
 int main(int argc, char **argv) {
 	const char *paths[3] = {
-		argc > 1 ? argv[1] : "fonts/text.ttf",
-		argc > 2 ? argv[2] : "fonts/cascadia.ttf",
-		argc > 3 ? argv[3] : "fonts/atom.ttf"
+		argc > 1 ? argv[1] : "fonts/cascadia.ttf",
+		argc > 2 ? argv[2] : "fonts/sharetech.otf",
+		argc > 3 ? argv[3] : "fonts/cascadia.ttf"
 	};
 	FormaFont *fonts[3] = {0};
 	FormaWindow *window;

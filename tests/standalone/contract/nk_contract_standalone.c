@@ -151,7 +151,7 @@ static int log_ends_with(const char *suffix, int n) {
 }
 
 int main(int argc, char **argv) {
-    const char *font_path = argc > 1 ? argv[1] : "fonts/text.ttf";
+    const char *font_path = argc > 1 ? argv[1] : "fonts/cascadia.ttf";
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());

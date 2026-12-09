@@ -94,7 +94,7 @@ int main(void) {
 
 	/* --- 4: общий atlas: rebuild root, adopt спутниками, font_set --------- */
 	FormaPlatformFont *fonts[1] = {0};
-	FormaPlatformFontConfig cfg = {.path = "fonts/text.ttf", .size = 13.0f,
+	FormaPlatformFontConfig cfg = {.path = "fonts/cascadia.ttf", .size = 13.0f,
 		.glyphs = FORMA_FONT_GLYPHS_TEXT, .ranges = LATIN};
 	CHECK(forma_platform_fonts_rebuild(root, &cfg, fonts, 1));
 	CHECK(forma_platform_font_nuklear(fonts[0]) != NULL);

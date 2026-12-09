@@ -17,7 +17,7 @@ target_include_directories(nk_core_standalone PRIVATE
 target_link_libraries(nk_core_standalone PRIVATE
     $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
 add_test(NAME nk_core_standalone
-    COMMAND nk_core_standalone fonts/text.ttf
+    COMMAND nk_core_standalone fonts/cascadia.ttf
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(nk_core_standalone PROPERTIES TIMEOUT 120)
 
@@ -31,7 +31,7 @@ target_link_libraries(nk_backend_standalone PRIVATE
     $<$<NOT:$<PLATFORM_ID:Windows>>:GL>
     $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
 add_test(NAME nk_backend_standalone
-    COMMAND nk_backend_standalone fonts/text.ttf
+    COMMAND nk_backend_standalone fonts/cascadia.ttf
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(nk_backend_standalone PROPERTIES TIMEOUT 300)
 
@@ -53,7 +53,7 @@ if(NOT _nk_hooks_pos EQUAL -1)
         $<$<NOT:$<PLATFORM_ID:Windows>>:GL>
         $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
     add_test(NAME nk_contract_standalone
-        COMMAND nk_contract_standalone fonts/text.ttf
+        COMMAND nk_contract_standalone fonts/cascadia.ttf
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     set_tests_properties(nk_contract_standalone PROPERTIES TIMEOUT 300)
 
@@ -68,7 +68,7 @@ if(NOT _nk_hooks_pos EQUAL -1)
         $<$<NOT:$<PLATFORM_ID:Windows>>:GL>
         $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
     add_test(NAME nk_gfx13_standalone
-        COMMAND nk_gfx13_standalone fonts/text.ttf
+        COMMAND nk_gfx13_standalone fonts/cascadia.ttf
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     set_tests_properties(nk_gfx13_standalone PROPERTIES TIMEOUT 300)
 

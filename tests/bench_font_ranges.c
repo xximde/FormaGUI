@@ -85,10 +85,10 @@ int main(int argc, char **argv) {
 	}
 
 	/* Два font'а с разными покрытиями в одном окне: один bake на пакет. */
-	printf("- multi-font window: TEXT 14 + ICONS 20 (fonts/sharetech.otf + fonts/atom.ttf)\n");
+	printf("- multi-font window: TEXT 14 + ICONS 20 (fonts/sharetech.otf + fonts/cascadia.ttf)\n");
 	FormaFontDesc descs[2] = {
 		{.path = "fonts/sharetech.otf", .size = 14.0f, .ranges = FORMA_FONT_RANGE_TEXT},
-		{.path = "fonts/atom.ttf", .size = 20.0f, .ranges = FORMA_FONT_RANGE_ICONS}
+		{.path = "fonts/cascadia.ttf", .size = 20.0f, .ranges = FORMA_FONT_RANGE_ICONS}
 	};
 	FormaFont *fonts[2] = {0};
 	g_builds = 0;
