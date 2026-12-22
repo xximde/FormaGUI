@@ -13,7 +13,171 @@
 
 ## [Unreleased]
 
-_Пусто: изменения после выпуска 2.0.0 накапливаются здесь._
+Изменения после тега `v2.0.0`, накопленные в development-состоянии. API-
+поверхность меняется без соблюдения совместимости до следующего релиза;
+breaking-изменения помечены в заголовках секций ниже.
+
+### Публичный API: каноническая цветовая модель — BREAKING (2026-12-12…22)
+
+`FormaColor` — канонический цвет в линейном свете: RGBA32F, primaries sRGB,
+точка белого D65, альфа straight, флаг `set`. Компоненты не ограничены
+[0, 1]: цвета за пределами sRGB хранятся без искажений; sRGB-кодирование
+выполняется только на границах представления (u8/u8f-конструкторы,
+декомпозиции в кодированные модели, рендер-бэкенд на выводе). NaN или ±Inf в
+любом входном компоненте — результат unset; автоматический гамут-клип
+запрещён, приведение явное.
+
+- Новый заголовок `forma_color.h`: конструкторы из u8/float sRGB
+  (`forma_color_rgb/rgba/rgbf/rgbaf`), линейного света
+  (`forma_color_linear_rgb/a`), hex (`#rrggbb`/`#rrggbbaa`, нижний регистр),
+  CSS Color 4 (`forma_color_hsl/hsla/hsv/hsva/hwb/hwba`), XYZ/Lab/LCh/
+  OKLab/OKLCh/Display P3; обратный формат `forma_color_format_hex`.
+- Декомпозиции `forma_color_to_*` (linear, XYZ, Lab, LCh, OKLab, OKLCh,
+  HSL, HSV, HWB, Display P3) с зафиксированными round-trip допусками.
+- Операции: `forma_color_mix` (пространства sRGB/linear/OKLab/OKLCh,
+  кратчайшая дуга оттенка), lighten/darken/saturate/hue_rotate/invert/
+  grayscale/complementary, `forma_color_over` (source-over в линейном
+  свете), `forma_color_luminance`/`contrast` (WCAG), `distance` (ΔEok),
+  `delta_e2000` (CIEDE2000), `close`, `in_srgb`, `clip_srgb` (гамут-
+  маппинг по OKLCh).
+- Удалены старый u8-представление `FormaColor` из `forma_types.h` и фабрики
+  `forma_rgb`/`forma_rgba` (эквиваленты — `forma_color_rgb`/`forma_color_rgba`).
+
+### Публичный API: унифицированные типы значений — BREAKING (2026-12-12…22)
+
+- Новые типы-опционалы: `FormaString` (заимствованная UTF-8 строка),
+  `FormaRounding` (равномерное скругление), `FormaCount` (счётчик size_t,
+  отличает явный ноль от отсутствия значения), `FormaDuration` (секунды,
+  фабрики `forma_duration_ms`/`forma_duration_sec`), `FormaBorder` (цвет и
+  толщина границы), `FormaFontRef` (ссылка на шрифт с unset-грамматикой).
+  `FormaPadding` применён и к содержимому виджетов (фабрики
+  `forma_padding`/`forma_padding_xy`/`forma_padding_trbl`).
+- `FormaLayout` переименован в `FormaDimensions`; `FormaSpacing` — одно
+  значение на оба направления (сохраняется при смене direction; кросс-
+  spacing и его диагностический путь удалены), фабрика
+  `forma_spacing_xy` удалена.
+- Общие enum'ы вместо повиджетных: `FormaDirection`, `FormaJustify`,
+  `FormaHorizontalAlign`, `FormaVerticalAlign`. Удалены `FormaBoxDirection`
+  и его justify-вариант, `FormaButtonAlign`, `FormaTextAlign`,
+  `FormaTextVerticalAlign`, `FormaSpinnerAlign`, `FormaImageHorizontalAlign`,
+  `FormaImageVerticalAlign`.
+- Конфигурационные структуры виджетов: агрегаты `size` (`FormaDimensions`),
+  `constraints` (`FormaConstraints`), `border`, `padding`, `rounding`
+  вместо плоских полей (`width`/`height`, `min_*`/`max_*`, `border_color` +
+  `border_width`, `padding_x`/`padding_y`, `radius`); строковые поля
+  (`text`, `placeholder`, `title`, `name`, `label`, `tooltip`, `icon_path`,
+  диалоговые `accept`/`cancel`/`location`) — `FormaString`; булевы флаги —
+  `FormaBool`.
+- Переименования функций и макросов: `forma_widget_set/get_layout` →
+  `forma_widget_set/get_dimensions`; `forma_widget_set/get_radius` →
+  `forma_widget_set/get_rounding`; `forma_tooltip_config` →
+  `forma_tooltip_style`; typedef'и колбэков буфера обмена →
+  `FormaClipboardDataFn`/`FormaClipboardCleanupFn`; макрос
+  `forma_image_region(...)` → static inline-функция.
+- Декларативный слой: все макросы `FUI_*` → `Fui*` (14 макросов);
+  `FuiChildren(...)` — дизайнатор-инжектор прямо внутри списка узла;
+  новый `FuiEvents(...)` — инжектор подписок уровня виджета; универсальные
+  свойства узлов типизированы (`weight` — `FormaFloat`, `font` —
+  `FormaFontRef`, `font_size` — `FormaMetric`, `tooltip` — `FormaString`,
+  `draggable`/`meta_titlebar_self` — `FormaBool`); явный
+  `forma_bool(false)` теперь применяется, а не игнорируется.
+- Значения по умолчанию: `max_length` input — unlimited по умолчанию
+  (ранее 1024; unset и `forma_count(0)` — без ограничения);
+  `max_visible_items` spinner — 200 (ранее 8; ноль отклоняется);
+  задержка tooltip — `FormaDuration` (по умолчанию 500 мс).
+- Новый диагностический reason `FORMA_DIAG_REASON_PIPELINE_LINEAR_FALLBACK`
+  (97): устройство живёт в линейном фолбке пайплайна (см. ниже).
+
+### Цветовой пайплайн и рендеринг (2026-12-12…22)
+
+- Линейный свет сквозным пайплайном: sRGB-capable backbuffer
+  (`SDL_GL_FRAMEBUFFER_SRGB_CAPABLE`, HW-энкод при записи); при
+  неподдерживающем устройстве — фоллбек на линейный RGBA16F FBO с
+  encode-blit и одноразовой WARN-диагностикой на окно.
+- Форк Nuklear: `nk_color` хранит линейный float; sRGB decode/encode на
+  границах с кэшем горячего пути; вершинный формат R32G32B32A32_FLOAT;
+  `global_alpha` — float-умножение.
+- Шейдеры: premultiplied-альфа в фрагментном шейдере, blend
+  ONE/ONE_MINUS_SRC_ALPHA; изображения грузятся как GL_SRGB8_ALPHA8
+  (HW-декод при сэмплинге).
+- Аналитические скруглённые формы (SDF-программа, instanced draw):
+  скруглённые прямоугольники и круги рисуются аналитически — меньше
+  вершин и draw-команд, точные углы.
+- Gaussian blur: рабочая пара текстур RGBA16F (промежуточные проходы в
+  линейном float), вход всегда linear-premul (деление на альфу удалено),
+  effect-бридж домен-осведомлён (sRGB backbuffer vs линейный фоллбек).
+- Q8-метрики рендера: GPU-время кадра (GL_TIME_ELAPSED ping-pong), draw
+  calls, upload bytes, число вершин — из производственного бэкенда.
+
+### Платформа и надёжность (2026-12-12…22)
+
+- Очередь событий: глубокое владение строками TEXT_INPUT/DROP_FILE/
+  DROP_TEXT — устранён use-after-free при отложенной обработке (SDL
+  освобождала временные строки на следующем PumpEvents).
+- Диагностический журнал: per-thread состояние — фиксированная таблица
+  слотов по platform thread id вместо TLS; штатная деградация при
+  исчерпании слотов (кольцо продолжает писать).
+- Окна: фон по умолчанию, прозрачность и скругления через типы-опционалы;
+  валидация невалидного rounding отвергает конфигурацию.
+
+### Сборочная система и размер поставки (2026-12-12…22)
+
+- Рычаги минимизации размера (включены по умолчанию):
+  `FORMA_SDL_MINIMAL` (вендорный SDL3 без подсистем, которые FormaGUI не
+  вызывает), `FORMA_SDL_LEAN_AND_MEAN` (апстримный макрос статической
+  SDL3), `FORMA_SDL_NO_DYNAPI` (статический SDL3 без runtime jump-table),
+  `FORMA_RELEASE_GC_SECTIONS` (мусоросборка секций при линковке
+  потребителей в Release; флаг выбирается проверкой линкера).
+- Переключатели возможностей для потребителей SDK (выключены):
+  `FORMA_SDL_VULKAN`, `FORMA_SDL_JOYSTICK`, `FORMA_SDL_POWER`.
+- Исследовательские opt-in рычаги (выключены): `FORMA_SIZE_OS`,
+  `FORMA_SIZE_FN_SECTIONS`, `FORMA_SIZE_FN_NOUNWIND`.
+- Патчи вендора SDL вносит configure одним идемпотентным механизмом
+  (`cmake/forma_vendor_patches.cmake`, протоколы — `vendor/sdl-patches/`);
+  гейт `FORMA_REQUIRE_VENDOR_PATCHES` валит конфигурацию на не той
+  ревизии вендора вместо тихой потери рычага.
+- `FORMA_SDL_PACKAGE_DIR` — импорт готового SDL3-пакета из префикса
+  вместо сборки vendor/SDL (поиск NO_DEFAULT_PATH).
+- гейт регрессий размера `FORMA_SIZE_GUARD` (ctest-форма
+  `forma_size_guard`, манифест `tests/size/`): выключен по умолчанию —
+  эталоны не засееваны ни для одной оси; включение отдельной задачей.
+- Пресет `linux-clang-release` (configure/build/test); проверка
+  «shared-only + динамическая SDL» перенесена до configure/build SDL.
+
+### SDK (2026-12-12…22)
+
+- Seed-сборки SDL3 (`cmake/forma_sdk_sdl_seed.cmake`): чистый цикл
+  configure → build → install вендора в собственный префикс, отдельно
+  shared и static; входы матрицы SDK и source-проверки переиспользуют
+  seed вместо повторной сборки SDL3; SDL3-пакет устанавливается рядом с
+  FormaGUI (контракт `find_dependency` в FormaGUIConfig).
+
+### Тестирование и CI (2026-12-08…22)
+
+- Консолидация whitebox-тестов в тематические suite-исполняемые файлы
+  (18 suite, ≈144 сценария; тела сценариев байт-в-байт прежние): раннер
+  с ре-исполнением изолированных сценариев через `--single` в свежем
+  процессе; fixture-диспетчер хуков аллокатора (vtable) для oom-носителей;
+  fork-класс тестов форка Nuklear через единственную OBJECT-библиотеку.
+- Питон-раннеры используют предсобранные харнессы (CMake-цели `audit_*`,
+  `FORMA_PREBUILT_AUDIT_DIR`); таймауты сокращены; `oom_hardening`
+  регистрируется и на POSIX.
+- Переносимый харнесс памяти: canary lead/trail + ограниченная
+  quarantine + per-owner registry вместо guard pages/VEH.
+- Новые тесты: цветовной контракт (NaN/Inf → unset, клампы доменов,
+  побайтовая идентичность u8 → linear float32 → u8), цветовая математика
+  (golden против production-DLL), sRGB-пайплайн end-to-end (основной путь
+  и форс-фоллбек).
+- Исследовательские бенчмарки переведены на `EXCLUDE_FROM_ALL` —
+  дефолтная сборка их не содержит.
+- CI: джоба `clang-release` (ELF-подтверждение рычагов размера на Clang);
+  гейт вендор-патчей во всех Linux-джобах; эталонные размеры осей печатаются
+  в логи джоб; проверка чистоты дерева после сборок — с исключением
+  намеренной правки vendored SDL.
+- Репозиторий: удалены проприетарные демо/триал-шрифты `fonts/atom.ttf` и
+  `fonts/text.ttf` (локальные тестовые данные, игнорируются); внутренние
+  отчёты приёмки и ссылки на внутреннюю трекер-систему удалены из
+  пользовательских документов.
 
 ## [2.0.0] — 2026-12-07
 

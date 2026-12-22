@@ -11,6 +11,7 @@
 #include "forma_event.h"
 #include "forma_float.h"
 #include "forma_floatwin.h"
+#include "forma_font.h"
 #include "forma_image.h"
 #include "forma_input.h"
 #include "forma_label.h"
@@ -30,7 +31,7 @@ FORMA_EXTERN_C_BEGIN
 /*
  * Декларативный слой построения существующих Forma-виджетов.
  *
- * Дерево описывается временными дескрипторами через FUI-макросы и
+ * Дерево описывается временными дескрипторами через Fui-макросы и
  * материализуется forma_ui_build / forma_ui_add / forma_ui_popup в реальные
  * виджеты через существующие конструкторы, forma_widget_add и Event Core.
  * Отдельного layout engine, второго дерева состояний или обязательной
@@ -46,7 +47,7 @@ FORMA_EXTERN_C_BEGIN
  *
  * Модель владения дескрипторов:
  *
- *   - FUI-макросы создают вложенные compound literals (узел-обёртка
+ *   - Fui-макросы создают вложенные compound literals (узел-обёртка
  *     FormaUINode и его описание FormaUI<Kind>Node) в вызывающем блоке.
  *     Дескрипторы валидны до конца блока; build/add/popup обязаны завершить
  *     чтение всех описаний до возврата — так и происходит. Хранить указатели
@@ -54,7 +55,7 @@ FORMA_EXTERN_C_BEGIN
  *   - Строки text/name/placeholder не копируются дескрипторами; их копируют
  *     конструкторы виджетов по общим правилам императивного API (callback-и
  *     userdata не копируются никогда).
- *   - Массив FUI_CHILDREN временный; читается при материализации.
+ *   - Массив FuiChildren временный; читается при материализации.
  *
  * Смешение с императивным API свободное: построенное поддерево — обычные
  * виджеты, управляемые существующими setters; в дерево, собранное
@@ -115,7 +116,7 @@ typedef enum {
 	                               * FUI-17: уничтожение окна колбэком —
 	                               * отказ принадлежит компоненте здесь же */
 	FORMA_UI_ERR_THREAD,          /* вызов из потока, не являющегося владельцем runtime */
-	FORMA_UI_ERR_META             /* более одного meta_titlebar_self=true в одном декларативном описании */
+	FORMA_UI_ERR_META             /* более одного meta_titlebar_self=forma_bool(true) в одном декларативном описании */
 } FormaUIError;
 
 typedef struct {
@@ -137,7 +138,7 @@ static inline FormaUIResult forma_ui_success(void) {
 
 /*
  * Компонент-функция: вызывается walker'ом в точке соответствующего узла и
- * строит содержимое под parent через forma_ui_add (обычно с FUI-макросами).
+ * строит содержимое под parent через forma_ui_add (обычно с Fui-макросами).
  *
  * Контракт при неудаче: содержимое, добавленное колбэком под parent этим
  * вызовом, уничтожается walker'ом (снапшот границы колбэка + верификация
@@ -168,8 +169,14 @@ typedef struct {
  * userdata виджет-конфигураций (on_click и т.п.) задаётся в конфигурации.
  * Отписки — FormaSubscription от forma_widget_on либо автоматическое
  * освобождение при уничтожении виджета; отдельной отмены в слое нет.
+ * Декларативно набор задаётся дизайнатор-инжектором FuiEvents(...).
  */
 typedef struct {
+	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad для
+	 * дизайнатора FuiEvents; пустой FuiEvents() раскрывается в валидный
+	 * trailing-comma список (пустой {} недопустим до C23). Walker поле
+	 * не читает. */
+	bool forma_reserved;
 	FormaEventCallbackFn on_move;
 	FormaEventCallbackFn on_down;
 	FormaEventCallbackFn on_up;
@@ -190,37 +197,44 @@ typedef struct FormaUIChildren FormaUIChildren;
  * Описание узла конкретного вида: поля конфигурации соответствующего
  * forma_*_config (те же имена, типы и порядок; нулевая инициализация даёт
  * те же значения по умолчанию, что и нулевой config императивного API,
- * явные нули — forma_metric(0), forma_rgba(0,0,0,0), forma_bool(false) —
+ * явные нули — forma_metric(0), forma_color_rgba(0,0,0,0), forma_bool(false) —
  * сохраняются через set-флаги) плюс универсальные узловые свойства:
  *
  *   - pos_x/pos_y (FormaPos, unset — не менять): forma_widget_set_position;
- *   - weight (0 — не менять; <= 0 отклоняется setter'ом — FORMA_UI_ERR_
- *     PROPERTY): forma_widget_set_weight;
- *   - font (NULL — не менять; шрифт чужого Window отклоняется):
+ *   - weight (FormaFloat: unset — не менять; forma_float(0) и отрицательные
+ *     отклоняются setter'ом — FORMA_UI_ERR_PROPERTY): forma_widget_set_weight;
+ *   - font (FormaFontRef: unset — не менять; шрифт чужого Window отклоняется;
+ *     forma_font_ref(NULL) — явный сброс на default font):
  *     forma_widget_set_font; наследования от контейнеров нет: шрифт
  *     действует только на сам виджет узла и не распространяется на children;
- *   - font_size (0 — не менять; конечное > 0 — локальное переопределение
- *     размера текста виджета): forma_widget_set_font_size. Базой служит
- *     font узла (.font) либо default font Window; размер применяется через
- *     кэшированный вариант того же шрифта — без forma_font_set_size и без
- *     перестроения атласа на кадр (см. forma_widget.h);
- *   - tooltip (NULL — не задавать; непустая строка копируется виджетом,
- *     пустая хранится, но не отображается): forma_widget_set_tooltip.
+ *   - font_size (FormaMetric: unset — не менять; forma_metric(0) — явный
+ *     сброс локального переопределения; конечное > 0 — локальное
+ *     переопределение размера текста виджета): forma_widget_set_font_size.
+ *     Базой служит font узла (.font) либо default font Window; размер
+ *     применяется через кэшированный вариант того же шрифта — без
+ *     forma_font_set_size и без перестроения атласа на кадр (см.
+ *     forma_widget.h);
+ *   - tooltip (FormaString: unset — не менять; непустая строка копируется
+ *     виджетом, пустая хранится, но не отображается; forma_string(NULL) —
+ *     явный сброс tooltip): forma_widget_set_tooltip.
  *     Отображение, задержка и позиционирование — общая механика tooltip
  *     уровня Window (forma_widget.h/forma_tooltip.h), собственной логики
  *     у декларативного слоя нет;
- *   - draggable (false — не менять; true делегируется
- *     forma_widget_set_draggable): область виджета используется
+ *   - draggable (FormaBool: unset — не менять; forma_bool(true) делегируется
+ *     forma_widget_set_draggable; forma_bool(false) — явное false):
+ *     область виджета используется
  *     custom-titlebar окном как native draggable region для перетаскивания
  *     окна. Сам виджет остаётся обычным interactive виджетом — hover,
  *     click, focus и tooltip работают без изменений; свойство не
  *     наследуется children и не зависит от вида виджета;
- *   - meta_titlebar_self (false — не менять; true делегируется
- *     forma_window_set_custom_titlebar): виджет узла становится custom
+ *   - meta_titlebar_self (FormaBool: unset — не менять; forma_bool(true)
+ *     делегируется forma_window_set_custom_titlebar; forma_bool(false) —
+ *     явное false): виджет узла становится custom
  *     titlebar своего Window. Требования императивного API действуют
  *     полностью: виджет должен быть attached и видим — скрытый узел
  *     (в том числе из-за скрытого предка) даёт FORMA_UI_ERR_PROPERTY.
- *     Два и более узла с meta_titlebar_self=true в одном описании
+ *     Два и более узла с meta_titlebar_self=forma_bool(true) в одном
+ *     описании
  *     отклоняются как FORMA_UI_ERR_META до создания каких-либо виджетов;
  *     в одной декларативной сессии (build/add/popup верхнего уровня вместе
  *     с содержимым компонент-колбэков) объявление тоже единственное —
@@ -249,198 +263,173 @@ typedef struct FormaUIChildren FormaUIChildren;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaBoxConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaBoxConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
 	bool forma_reserved;
 
 	/* Зеркало FormaBoxConfig. */
-	FormaBoxDirectionValue direction;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaDirection direction;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaPadding padding;
 	FormaSpacing spacing;
 	FormaColor background;
-	FormaMetric radius;
+	FormaRounding rounding;
 	FormaBool scrollable;
 	FormaEffects effects;
-	const char *name;
-	FormaBoxJustifyValue justify;
+	FormaString name;
+	FormaJustify justify;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUIBoxNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaBoxConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaBoxConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
 	bool forma_reserved;
 
 	/* Зеркало FormaFloatConfig. */
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaPadding padding;
 	FormaColor background;
-	FormaMetric radius;
+	FormaRounding rounding;
 	FormaBool scrollable;
 	FormaEffects effects;
-	const char *name;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUIFloatNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaFloatConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaFloatConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
 	bool forma_reserved;
 
 	/* Зеркало FormaLabelConfig. */
-	const char *text;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaString text;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaColor background;
 	FormaColor text_color;
-	FormaMetric padding_x;
-	FormaMetric padding_y;
-	FormaMetric radius;
-	FormaTextAlign alignment;
-	FormaTextVerticalAlign vertical_alignment;
+	FormaPadding padding;
+	FormaRounding rounding;
+	FormaHorizontalAlign horizontal_alignment;
+	FormaVerticalAlign vertical_alignment;
 	FormaTextOverflow overflow;
 	FormaEffects effects;
-	const char *name;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUILabelNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaLabelConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaLabelConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
 	bool forma_reserved;
 
 	/* Зеркало FormaButtonConfig. */
-	const char *text;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaString text;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaColor background;
 	FormaColor hover_background;
 	FormaColor active_background;
 	FormaColor text_color;
 	FormaColor hover_text_color;
 	FormaColor active_text_color;
-	FormaColor border_color;
-	FormaMetric border_width;
-	FormaMetric padding_x;
-	FormaMetric padding_y;
-	FormaMetric radius;
-	FormaButtonAlign alignment;
+	FormaBorder border;
+	FormaPadding padding;
+	FormaRounding rounding;
+	FormaHorizontalAlign horizontal_alignment;
 	FormaTextOverflow overflow;
 	FormaBool disabled;
 	FormaEffects effects;
 	FormaButtonClickFn on_click;
 	void *userdata;
-	const char *name;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUIButtonNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaButtonConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaButtonConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
 	bool forma_reserved;
 
 	/* Зеркало FormaInputConfig. */
-	const char *text;
-	const char *placeholder;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaString text;
+	FormaString placeholder;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaColor background;
 	FormaColor hover_background;
 	FormaColor focus_background;
 	FormaColor text_color;
 	FormaColor placeholder_color;
-	FormaColor border_color;
 	FormaColor cursor_color;
 	FormaColor selection_color;
 	FormaColor selected_text_color;
-	FormaMetric border_width;
-	FormaMetric padding_x;
-	FormaMetric padding_y;
+	FormaBorder border;
+	FormaPadding padding;
 	FormaMetric cursor_width;
 	FormaInputCaret caret;
-	FormaMetric radius;
-	size_t max_length;
+	FormaRounding rounding;
+	FormaCount max_length;
 	FormaBool read_only;
 	FormaBool select_all_on_focus;
 	FormaBool multiline;
@@ -448,24 +437,24 @@ typedef struct {
 	FormaInputChangeFn on_change;
 	FormaInputSubmitFn on_submit;
 	void *userdata;
-	const char *name;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUIInputNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaInputConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaInputConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
@@ -473,12 +462,8 @@ typedef struct {
 
 	/* Зеркало FormaCheckboxConfig. */
 	FormaBool checked;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaColor background;
 	FormaColor hover_background;
 	FormaColor active_background;
@@ -486,28 +471,28 @@ typedef struct {
 	FormaColor mark_color;
 	FormaMetric indicator_size;
 	FormaMetric mark_inset;
-	FormaMetric radius;
+	FormaRounding rounding;
 	FormaBool disabled;
 	FormaCheckboxChangeFn on_change;
 	void *userdata;
-	const char *name;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUICheckboxNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaCheckboxConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaCheckboxConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
@@ -515,40 +500,36 @@ typedef struct {
 
 	/* Зеркало FormaSwitchConfig. */
 	FormaBool checked;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaColor background;
 	FormaColor hover_background;
 	FormaColor active_background;
 	FormaColor checked_background;
 	FormaColor thumb_color;
-	FormaMetric radius;
-	FormaMetric thumb_padding;
+	FormaRounding rounding;
+	FormaPadding thumb_padding;
 	FormaBool disabled;
 	FormaSwitchChangeFn on_change;
 	void *userdata;
-	const char *name;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUISwitchNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaSwitchConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaSwitchConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
@@ -559,12 +540,8 @@ typedef struct {
 	FormaFloat max;
 	FormaFloat value;
 	FormaFloat step;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaColor background;
 	FormaColor hover_background;
 	FormaColor active_background;
@@ -574,34 +551,33 @@ typedef struct {
 	FormaColor thumb_color;
 	FormaColor thumb_hover_color;
 	FormaColor thumb_active_color;
-	FormaColor thumb_border_color;
+	FormaBorder thumb_border;
 	FormaMetric track_height;
-	FormaMetric radius;
+	FormaRounding rounding;
 	FormaMetric thumb_width;
 	FormaMetric thumb_height;
-	FormaMetric thumb_radius;
-	FormaMetric thumb_border_width;
+	FormaRounding thumb_rounding;
 	FormaBool disabled;
 	FormaSliderChangeFn on_change;
 	void *userdata;
-	const char *name;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUISliderNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaSliderConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaSliderConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
@@ -610,35 +586,28 @@ typedef struct {
 	/* Зеркало FormaSpinnerConfig. */
 	FormaSpinnerValues values;
 	FormaSpinnerSelection selected;
-	const char *placeholder;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaString placeholder;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaColor background;
 	FormaColor hover_background;
 	FormaColor active_background;
 	FormaColor open_background;
 	FormaColor text_color;
 	FormaColor placeholder_color;
-	FormaColor border_color;
-	FormaMetric border_width;
-	FormaMetric padding_x;
-	FormaMetric padding_y;
-	FormaMetric radius;
-	FormaSpinnerAlign alignment;
+	FormaBorder border;
+	FormaPadding padding;
+	FormaRounding rounding;
+	FormaHorizontalAlign horizontal_alignment;
 	FormaBool disabled;
 	FormaColor indicator_color;
 	FormaMetric indicator_size;
 	FormaMetric indicator_spacing;
 	FormaColor popup_background;
-	FormaColor popup_border_color;
-	FormaMetric popup_border_width;
-	FormaMetric popup_padding;
+	FormaBorder popup_border;
+	FormaPadding popup_padding;
 	FormaMetric popup_offset;
-	FormaMetric popup_radius;
+	FormaRounding popup_rounding;
 	FormaColor item_background;
 	FormaColor item_hover_background;
 	FormaColor item_active_background;
@@ -647,30 +616,30 @@ typedef struct {
 	FormaColor item_hover_text_color;
 	FormaColor selected_item_text_color;
 	FormaMetric item_height;
-	FormaMetric item_padding_x;
+	FormaPadding item_padding;
 	FormaMetric item_spacing;
-	FormaMetric item_radius;
-	size_t max_visible_items;
+	FormaRounding item_rounding;
+	FormaCount max_visible_items;
 	FormaSpinnerSelectFn on_select;
 	void *userdata;
-	const char *name;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUISpinnerNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaSpinnerConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaSpinnerConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
@@ -680,34 +649,30 @@ typedef struct {
 	FormaFloat min;
 	FormaFloat max;
 	FormaFloat value;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaColor background;
 	FormaColor fill_color;
 	FormaMetric track_height;
-	FormaMetric radius;
-	const char *name;
+	FormaRounding rounding;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUIProgressNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaProgressConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaProgressConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
@@ -715,98 +680,86 @@ typedef struct {
 
 	/* Зеркало FormaImageConfig. */
 	FormaImage *source;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaImageFit fit;
-	FormaImageHorizontalAlign horizontal_alignment;
-	FormaImageVerticalAlign vertical_alignment;
+	FormaHorizontalAlign horizontal_alignment;
+	FormaVerticalAlign vertical_alignment;
 	FormaImageRegion region;
 	FormaColor tint;
-	const char *name;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUIImageNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaImageConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaImageConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
 	bool forma_reserved;
 
 	/* Зеркало FormaSeparatorConfig. */
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaColor color;
 	FormaMetric thickness;
 	FormaMetric dash_length;
 	FormaMetric gap_length;
 	FormaSeparatorStyle style;
 	FormaSeparatorOrientation orientation;
-	const char *name;
+	FormaString name;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
 	const FormaUIEvents *events;
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUISeparatorNode;
 
 typedef struct {
 	/* D13-паттерн (см. FormaPopupConfig.forma_reserved): ведущий pad —
-	 * зеркало FormaSeparatorConfig.forma_reserved; пустой FUI_<kind>() раскрывается в
+	 * зеркало FormaSeparatorConfig.forma_reserved; пустой Fui<Kind>() раскрывается в
 	 * непустой инициализатор строгого C17, а зеркальный префикс узла
 	 * остаётся побайтовым (FORMA_UI_MIRROR_CHECK). Пользователем не
 	 * задаётся. */
 	bool forma_reserved;
 
 	/* Зеркало FormaRecyclerConfig. */
-	const char *name;
-	FormaBoxDirectionValue direction;
-	FormaSize width;
-	FormaSize height;
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaString name;
+	FormaDirection direction;
+	FormaDimensions size;
+	FormaConstraints constraints;
 	FormaPadding padding;
 	FormaSpacing spacing;
 	FormaColor background;
-	FormaMetric radius;
+	FormaRounding rounding;
 	FormaBool scrollable;
 	FormaEffects effects;
-	FormaBoxJustifyValue justify;
+	FormaJustify justify;
 	FormaMetric default_item_height;
 	FormaRecyclerHeightFn height_fn;
 	void *height_userdata;
 	FormaRecyclerTemplateFn template_fn;
 	void *template_userdata;
-	uint32_t max_instances;
+	FormaCount max_instances;
 	FormaMetric overscan;
 	/* Универсальные свойства узла и композиция. */
 	const FormaUIChildren *children;
@@ -814,12 +767,12 @@ typedef struct {
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUIRecyclerNode;
 
 typedef struct {
@@ -832,7 +785,7 @@ typedef struct {
 
 /*
  * Описание одного узла. Описание вида выбирается по kind через анонимный
- * union: несовпадение типа описания и kind ловится компилятором (у FUI-макросов
+ * union: несовпадение типа описания и kind ловится компилятором (у Fui-макросов
  * поле выбирается само).
  */
 struct FormaUINode {
@@ -911,7 +864,7 @@ FORMA_API FormaUIResult forma_ui_add(FormaWidget *parent, const FormaUINode *nod
  * content под корнем его контента и возвращает FormaPopup. Панель НЕ
  * открывается: позиционирование (set_bounds/anchor/open) — через обычный
  * popup API. content — единственный корневой узел; несколько виджетов
- * оборачивайте в FUI_BOX. RecyclerView-шаблоны регистрируются обычным
+ * оборачивайте в FuiBox. RecyclerView-шаблоны регистрируются обычным
  * forma_recycler_add_template после построения (через .out).
  *
  * Отказ: popup уничтожается вместе с частичным содержимым, возвращается
@@ -928,7 +881,7 @@ FORMA_API FormaPopup *forma_ui_popup(FormaWindow *window, const FormaPopupConfig
  * дерева — семантика forma_ui_build на новом окне. Спутник НЕ показывается:
  * видимость — forma_window_show (позиционирование — отдельный floatwin API,
  * этап 7). content — единственный корневой узел, Box или FloatLayout;
- * несколько виджетов оборачивайте в FUI_BOX. Дескриптора окна в декларативном
+ * несколько виджетов оборачивайте в FuiBox. Дескриптора окна в декларативном
  * слое не существует: спутник — полноценное FormaWindow, а не виджет.
  *
  * Отказ: preflight содержания (ROOT_KIND/titlebar) выполняется до создания
@@ -945,35 +898,40 @@ FORMA_API FormaWindow *forma_ui_floatwin(FormaWindow *owner, const FormaFloatWin
 FORMA_API const char *forma_ui_error_name(FormaUIError error);
 
 /*
- * FUI-макросы создают указатель на временный FormaUINode-обёртку, чей
+ * Fui-макросы создают указатель на временный FormaUINode-обёртку, чей
  * union-член указывает на временный FormaUI<Kind>Node с плоским списком
  * свойств: поля конфигурации соответствующего вида (те же имена, что у
  * forma_*_config) плюс узловые поля .children/.events/.out/.pos_x/.pos_y/
  * .weight/.font/.font_size/.tooltip.
  *
- *   forma_ui_build(window, FUI_BOX(
- *       .width = forma_size_fill(), .height = forma_size_fill(),
- *       .direction = forma_box_direction(FORMA_BOX_VERTICAL),
+ *   forma_ui_build(window, FuiBox(
+ *       .size = {.width = forma_size_fill(), .height = forma_size_fill()},
+ *       .direction = FORMA_DIRECTION_VERTICAL,
  *       .spacing = forma_spacing(12.0f),
- *       .children = FUI_CHILDREN(
- *           FUI_LABEL(.text = "Hello", .font = title_font),
- *           FUI_BUTTON(.text = "Ok", .on_click = on_click,
- *               .events = &(const FormaUIEvents){.on_down = on_down})
+ *       FuiChildren(
+ *           FuiLabel(.text = forma_string("Hello"),
+ *               .font = forma_font_ref(title_font)),
+ *           FuiButton(.text = forma_string("Ok"), .on_click = on_click,
+ *               FuiEvents(.on_down = on_down))
  *       ),
  *       .out = &panel
  *   ));
  *
- * Макрос инжектирует только .kind и union-член; остальное — единый
- * designated-список описания узла. Нулевая инициализация неуказанных полей
- * даёт те же значения по умолчанию, что и нулевой forma_*_config
+ * FuiChildren/FuiEvents — дизайнатор-инжекторы полей: раскрываются во
+ * фрагменты `.children = ...` / `.events = ...` и употребляются только
+ * внутри initializer-списка узла (сами по себе, без имени поля, не пишутся).
+ * Fui<Kind>-макросы инжектируют только .kind и union-член; остальное —
+ * единый designated-список описания узла. Нулевая инициализация неуказанных
+ * полей даёт те же значения по умолчанию, что и нулевой forma_*_config
  * императивного API; явные нулевые значения сохраняются через set-флаги
- * FormaMetric/FormaColor/FormaBool/FormaSize и UNSET=0 перечислений.
+ * FormaMetric/FormaColor/FormaBool/FormaSize/FormaString/FormaFloat/
+ * FormaFontRef и UNSET=0 перечислений.
  *
- * Вызов FUI_<kind>() без аргументов легален в строгом C17 (без
- * расширений): C-диалект инжектирует ведущий designator .forma_reserved
- * (D13-паттерн), поэтому раскрытие всегда непустое (пустой {} недопустим
- * до C23, хвостовая запятая валидна); поле недоступно пользовательскому
- * списку — переопределений нет.
+ * Вызов Fui<Kind>()/FuiChildren()/FuiEvents() без аргументов легален в
+ * строгом C17 (без расширений): C-диалект инжектирует ведущий designator
+ * .forma_reserved (D13-паттерн), поэтому раскрытие всегда непустое (пустой
+ * {} недопустим до C23, хвостовая запятая валидна); поле недоступно
+ * пользовательскому списку — переопределений нет.
  *
  * Языковой контракт (решение FUI-38): декларативные макросы поддерживают
  * строгий C17 и C++ начиная с C++20. C++17 не поддерживается:
@@ -988,77 +946,91 @@ FORMA_API const char *forma_ui_error_name(FormaUIError error);
  */
 
 #ifdef __cplusplus
-#define FUI_BOX(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_BOX, .box = &static_cast<const FormaUIBoxNode&>(FormaUIBoxNode{__VA_ARGS__})}))
-#define FUI_FLOAT(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_FLOAT, .fbox = &static_cast<const FormaUIFloatNode&>(FormaUIFloatNode{__VA_ARGS__})}))
-#define FUI_LABEL(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_LABEL, .label = &static_cast<const FormaUILabelNode&>(FormaUILabelNode{__VA_ARGS__})}))
-#define FUI_BUTTON(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_BUTTON, .button = &static_cast<const FormaUIButtonNode&>(FormaUIButtonNode{__VA_ARGS__})}))
-#define FUI_INPUT(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_INPUT, .input = &static_cast<const FormaUIInputNode&>(FormaUIInputNode{__VA_ARGS__})}))
-#define FUI_CHECKBOX(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_CHECKBOX, .checkbox = &static_cast<const FormaUICheckboxNode&>(FormaUICheckboxNode{__VA_ARGS__})}))
-#define FUI_SWITCH(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_SWITCH, .switch_cfg = &static_cast<const FormaUISwitchNode&>(FormaUISwitchNode{__VA_ARGS__})}))
-#define FUI_SLIDER(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_SLIDER, .slider = &static_cast<const FormaUISliderNode&>(FormaUISliderNode{__VA_ARGS__})}))
-#define FUI_SPINNER(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_SPINNER, .spinner = &static_cast<const FormaUISpinnerNode&>(FormaUISpinnerNode{__VA_ARGS__})}))
-#define FUI_PROGRESS(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_PROGRESS, .progress = &static_cast<const FormaUIProgressNode&>(FormaUIProgressNode{__VA_ARGS__})}))
-#define FUI_IMAGE(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_IMAGE, .image = &static_cast<const FormaUIImageNode&>(FormaUIImageNode{__VA_ARGS__})}))
-#define FUI_SEPARATOR(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_SEPARATOR, .separator = &static_cast<const FormaUISeparatorNode&>(FormaUISeparatorNode{__VA_ARGS__})}))
-#define FUI_RECYCLER(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_RECYCLER, .recycler = &static_cast<const FormaUIRecyclerNode&>(FormaUIRecyclerNode{__VA_ARGS__})}))
+#define FuiBox(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_BOX, .box = &static_cast<const FormaUIBoxNode&>(FormaUIBoxNode{__VA_ARGS__})}))
+#define FuiFloat(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_FLOAT, .fbox = &static_cast<const FormaUIFloatNode&>(FormaUIFloatNode{__VA_ARGS__})}))
+#define FuiLabel(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_LABEL, .label = &static_cast<const FormaUILabelNode&>(FormaUILabelNode{__VA_ARGS__})}))
+#define FuiButton(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_BUTTON, .button = &static_cast<const FormaUIButtonNode&>(FormaUIButtonNode{__VA_ARGS__})}))
+#define FuiInput(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_INPUT, .input = &static_cast<const FormaUIInputNode&>(FormaUIInputNode{__VA_ARGS__})}))
+#define FuiCheckbox(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_CHECKBOX, .checkbox = &static_cast<const FormaUICheckboxNode&>(FormaUICheckboxNode{__VA_ARGS__})}))
+#define FuiSwitch(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_SWITCH, .switch_cfg = &static_cast<const FormaUISwitchNode&>(FormaUISwitchNode{__VA_ARGS__})}))
+#define FuiSlider(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_SLIDER, .slider = &static_cast<const FormaUISliderNode&>(FormaUISliderNode{__VA_ARGS__})}))
+#define FuiSpinner(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_SPINNER, .spinner = &static_cast<const FormaUISpinnerNode&>(FormaUISpinnerNode{__VA_ARGS__})}))
+#define FuiProgress(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_PROGRESS, .progress = &static_cast<const FormaUIProgressNode&>(FormaUIProgressNode{__VA_ARGS__})}))
+#define FuiImage(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_IMAGE, .image = &static_cast<const FormaUIImageNode&>(FormaUIImageNode{__VA_ARGS__})}))
+#define FuiSeparator(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_SEPARATOR, .separator = &static_cast<const FormaUISeparatorNode&>(FormaUISeparatorNode{__VA_ARGS__})}))
+#define FuiRecycler(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_RECYCLER, .recycler = &static_cast<const FormaUIRecyclerNode&>(FormaUIRecyclerNode{__VA_ARGS__})}))
 #else
-#define FUI_BOX(...) (&(const FormaUINode){.kind = FORMA_UI_BOX, .box = &(const FormaUIBoxNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_FLOAT(...) (&(const FormaUINode){.kind = FORMA_UI_FLOAT, .fbox = &(const FormaUIFloatNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_LABEL(...) (&(const FormaUINode){.kind = FORMA_UI_LABEL, .label = &(const FormaUILabelNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_BUTTON(...) (&(const FormaUINode){.kind = FORMA_UI_BUTTON, .button = &(const FormaUIButtonNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_INPUT(...) (&(const FormaUINode){.kind = FORMA_UI_INPUT, .input = &(const FormaUIInputNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_CHECKBOX(...) (&(const FormaUINode){.kind = FORMA_UI_CHECKBOX, .checkbox = &(const FormaUICheckboxNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_SWITCH(...) (&(const FormaUINode){.kind = FORMA_UI_SWITCH, .switch_cfg = &(const FormaUISwitchNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_SLIDER(...) (&(const FormaUINode){.kind = FORMA_UI_SLIDER, .slider = &(const FormaUISliderNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_SPINNER(...) (&(const FormaUINode){.kind = FORMA_UI_SPINNER, .spinner = &(const FormaUISpinnerNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_PROGRESS(...) (&(const FormaUINode){.kind = FORMA_UI_PROGRESS, .progress = &(const FormaUIProgressNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_IMAGE(...) (&(const FormaUINode){.kind = FORMA_UI_IMAGE, .image = &(const FormaUIImageNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_SEPARATOR(...) (&(const FormaUINode){.kind = FORMA_UI_SEPARATOR, .separator = &(const FormaUISeparatorNode){.forma_reserved = false, __VA_ARGS__}})
-#define FUI_RECYCLER(...) (&(const FormaUINode){.kind = FORMA_UI_RECYCLER, .recycler = &(const FormaUIRecyclerNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiBox(...) (&(const FormaUINode){.kind = FORMA_UI_BOX, .box = &(const FormaUIBoxNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiFloat(...) (&(const FormaUINode){.kind = FORMA_UI_FLOAT, .fbox = &(const FormaUIFloatNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiLabel(...) (&(const FormaUINode){.kind = FORMA_UI_LABEL, .label = &(const FormaUILabelNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiButton(...) (&(const FormaUINode){.kind = FORMA_UI_BUTTON, .button = &(const FormaUIButtonNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiInput(...) (&(const FormaUINode){.kind = FORMA_UI_INPUT, .input = &(const FormaUIInputNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiCheckbox(...) (&(const FormaUINode){.kind = FORMA_UI_CHECKBOX, .checkbox = &(const FormaUICheckboxNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiSwitch(...) (&(const FormaUINode){.kind = FORMA_UI_SWITCH, .switch_cfg = &(const FormaUISwitchNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiSlider(...) (&(const FormaUINode){.kind = FORMA_UI_SLIDER, .slider = &(const FormaUISliderNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiSpinner(...) (&(const FormaUINode){.kind = FORMA_UI_SPINNER, .spinner = &(const FormaUISpinnerNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiProgress(...) (&(const FormaUINode){.kind = FORMA_UI_PROGRESS, .progress = &(const FormaUIProgressNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiImage(...) (&(const FormaUINode){.kind = FORMA_UI_IMAGE, .image = &(const FormaUIImageNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiSeparator(...) (&(const FormaUINode){.kind = FORMA_UI_SEPARATOR, .separator = &(const FormaUISeparatorNode){.forma_reserved = false, __VA_ARGS__}})
+#define FuiRecycler(...) (&(const FormaUINode){.kind = FORMA_UI_RECYCLER, .recycler = &(const FormaUIRecyclerNode){.forma_reserved = false, __VA_ARGS__}})
 #endif
 
 /* Компонент-функция; обычно FormaUIComponent — static const объект. Аргумент
  * берётся целиком (variadic): запятые внутри {...} инициализатора не разделяют
  * аргументы макроса. */
 #ifdef __cplusplus
-#define FUI_COMPONENT(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_COMPONENT, .component = &static_cast<const FormaUIComponentNode&>(FormaUIComponentNode{.component = (__VA_ARGS__)})}))
+#define FuiComponent(...) (&static_cast<const FormaUINode&>(FormaUINode{.kind = FORMA_UI_COMPONENT, .component = &static_cast<const FormaUIComponentNode&>(FormaUIComponentNode{.component = (__VA_ARGS__)})}))
 #else
-#define FUI_COMPONENT(...) (&(const FormaUINode){.kind = FORMA_UI_COMPONENT, .component = &(const FormaUIComponentNode){.component = (__VA_ARGS__)}})
+#define FuiComponent(...) (&(const FormaUINode){.kind = FORMA_UI_COMPONENT, .component = &(const FormaUIComponentNode){.component = (__VA_ARGS__)}})
 #endif
 
-/* Ноль или более дочерних узлов: FUI_CHILDREN() — валидный пустой список
- * (эквивалент .children = NULL). C++20: временный массив узлов живёт до
- * конца полного выражения (forma_ui_children_of/FormaTempArray ниже),
- * builder копирует ссылки сразу. */
+/* Дизайнатор-инжектор дочерних узлов: FuiChildren(a, b, ...) раскрывается во
+ * фрагмент `.children = &(const FormaUIChildren){...}` и употребляется только
+ * внутри initializer-списка узла. Ноль или более дочерних узлов: FuiChildren()
+ * — валидный пустой список (эквивалент .children = NULL). C++20: временный
+ * массив узлов живёт до конца полного выражения (forma_ui_children_of/
+ * FormaTempArray ниже), builder копирует ссылки сразу. */
 #ifdef __cplusplus
 #if __cplusplus >= 202002L
-#define FUI_CHILDREN(...) (&static_cast<const FormaUIChildren&>( \
-	forma_ui_children_of(FormaTempArray{__VA_ARGS__ __VA_OPT__(,) forma_ui_children_end()})))
+#define FuiChildren(...) .children = &static_cast<const FormaUIChildren&>( \
+	forma_ui_children_of(FormaTempArray{__VA_ARGS__ __VA_OPT__(,) forma_ui_children_end()}))
 #else
-#define FUI_CHILDREN(...) (&(const FormaUIChildren){ \
+#define FuiChildren(...) .children = &(const FormaUIChildren){ \
 	.items = (const FormaUINode *const[]){(const FormaUINode *)0, __VA_ARGS__} + 1, \
 	.count = sizeof((const FormaUINode *const[]){(const FormaUINode *)0, __VA_ARGS__}) / sizeof(const FormaUINode *) - 1u \
-})
+}
 #endif
 #else
 /* Строгий C17: в пустом вызове __VA_ARGS__ не даёт ни токена, поэтому
  * терминатор не может стоять ПОСЛЕ списка (остаётся висячая запятая
  * `{, NULL}` — вне ISO до C23). Схема pad-first: ведущий
  * нулевой элемент всегда присутствует (`{0,}` с валидным trailing comma),
- * .items смещается на него (+1), count = sizeof-1. Пустой FUI_CHILDREN():
+ * .items смещается на него (+1), count = sizeof-1. Пустой FuiChildren():
  * items = one-past-end (не разыменовывается при count 0), count = 0. */
-#define FUI_CHILDREN(...) (&(const FormaUIChildren){ \
+#define FuiChildren(...) .children = &(const FormaUIChildren){ \
 	.items = (const FormaUINode *const[]){(const FormaUINode *)0, __VA_ARGS__} + 1, \
 	.count = sizeof((const FormaUINode *const[]){(const FormaUINode *)0, __VA_ARGS__}) / sizeof(const FormaUINode *) - 1u \
-})
+}
+#endif
+
+/* Дизайнатор-инжектор подписок уровня виджета: FuiEvents(.on_down = cb,
+ * .userdata = ud) раскрывается во фрагмент `.events = &(const FormaUIEvents)
+ * {...}` и употребляется только внутри initializer-списка узла. FuiEvents()
+ * без аргументов легален: ведущий designator .forma_reserved (D13-паттерн)
+ * даёт валидный trailing-comma список. В C++20 дизайнаторы аргументов идут
+ * в порядке объявления членов FormaUIEvents (колбэки до userdata). */
+#ifdef __cplusplus
+#define FuiEvents(...) .events = &static_cast<const FormaUIEvents&>(FormaUIEvents{.forma_reserved = true, __VA_ARGS__})
+#else
+#define FuiEvents(...) .events = &(const FormaUIEvents){.forma_reserved = true, __VA_ARGS__}
 #endif
 
 FORMA_EXTERN_C_END
 
 #ifdef __cplusplus
 #if __cplusplus >= 202002L
-// Маркер конца списка: FUI_CHILDREN(...) добавляет его как последний
-// элемент, forma_ui_children_of срезает — пустой FUI_CHILDREN() остаётся
+// Маркер конца списка: FuiChildren(...) добавляет его как последний
+// элемент, forma_ui_children_of срезает — пустой FuiChildren() остаётся
 // корректным (count = 0) без расширения FormaTempArray.
 inline const FormaUINode *forma_ui_children_end(void) {
 	static const FormaUINode sentinel = {.kind = FORMA_UI_NONE, .box = nullptr};
@@ -1066,7 +1038,7 @@ inline const FormaUINode *forma_ui_children_end(void) {
 }
 template <typename T, size_t N>
 inline FormaUIChildren forma_ui_children_of(const FormaTempArray<T, N> &store) {
-	static_assert(N > 0, "FUI_CHILDREN invariant: sentinel element missing");
+	static_assert(N > 0, "FuiChildren invariant: sentinel element missing");
 	FormaUIChildren children;
 	children.items = store.items;
 	children.count = (store.items[N - 1] == forma_ui_children_end()) ? N - 1 : N;

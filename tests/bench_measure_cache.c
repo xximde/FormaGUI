@@ -66,7 +66,7 @@ static double now_us(void) {
 
 static FormaWindow *bench_window(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "measure cache bench", .width = 800, .height = 600));
+		.title = forma_string("measure cache bench"), .width = 800, .height = 600));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 16.0f);
 	if (!font || !forma_window_set_font(window, font)) {
@@ -74,8 +74,8 @@ static FormaWindow *bench_window(void) {
 		return NULL;
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
 		.spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -88,13 +88,13 @@ static FormaWindow *bench_window(void) {
 static FormaWidget *bench_row(FormaWindow *window, FormaWidget *parent, size_t i) {
 	char text[64];
 	FormaWidget *row = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_auto(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL,
 		.spacing = forma_spacing(0.0f)));
 	snprintf(text, sizeof(text), "row %zu alpha", i);
-	FormaWidget *l0 = forma_label_create(window, forma_label_config(.text = text));
+	FormaWidget *l0 = forma_label_create(window, forma_label_config(.text = forma_string(text)));
 	snprintf(text, sizeof(text), "row %zu beta with more text", i);
-	FormaWidget *l1 = forma_label_create(window, forma_label_config(.text = text));
+	FormaWidget *l1 = forma_label_create(window, forma_label_config(.text = forma_string(text)));
 	if (!row || !l0 || !l1 || !forma_widget_add(parent, row) ||
 		!forma_widget_add(row, l0) || !forma_widget_add(row, l1)) return NULL;
 	return row;

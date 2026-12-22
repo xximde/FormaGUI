@@ -14,39 +14,39 @@
  */
 static int test_box_cross_positions(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI Box cross-axis positions",
+		.title = forma_string("FormaGUI Box cross-axis positions"),
 		.width = 800,
 		.height = 600
 	));
 	if (!window) return 10;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *unset = forma_button_create(window, forma_button_config(
-		.text = "UNSET", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(60.0f)
+		.text = forma_string("UNSET"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(60.0f)
 	));
 	FormaWidget *px = forma_button_create(window, forma_button_config(
-		.text = "PX", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(60.0f)
+		.text = forma_string("PX"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(60.0f)
 	));
 	FormaWidget *percent = forma_button_create(window, forma_button_config(
-		.text = "PERCENT", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(60.0f)
+		.text = forma_string("PERCENT"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(60.0f)
 	));
 	FormaWidget *center = forma_button_create(window, forma_button_config(
-		.text = "CENTER", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(60.0f)
+		.text = forma_string("CENTER"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(60.0f)
 	));
 	FormaWidget *fill = forma_button_create(window, forma_button_config(
-		.text = "FILL", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+		.text = forma_string("FILL"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 	));
 	FormaWidget *hbox = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(60.0f),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *hbox_child = forma_button_create(window, forma_button_config(
-		.text = "H", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(30.0f)
+		.text = forma_string("H"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(30.0f)
 	));
 	if (!root || !unset || !px || !percent || !center || !fill || !hbox || !hbox_child ||
 		!forma_window_set_root(window, root)) {
@@ -137,7 +137,8 @@ static int test_box_cross_positions(void) {
 	return ok ? 0 : 15;
 }
 
-int main(void) {
+int forma_test_entry_test_box_cross_positions(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int status = test_box_cross_positions();
 	if (status) return status;
 	printf("box cross-axis positions: OK\n");

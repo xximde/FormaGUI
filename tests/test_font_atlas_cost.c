@@ -13,7 +13,7 @@ static double ms_since(clock_t start) {
 	return (double)(clock() - start) * 1000.0 / (double)CLOCKS_PER_SEC;
 }
 
-int main(int argc, char **argv) {
+int forma_test_entry_test_font_atlas_cost(int argc, char **argv) {
 	const char *paths[3] = {
 		argc > 1 ? argv[1] : "fonts/cascadia.ttf",
 		argc > 2 ? argv[2] : "fonts/sharetech.otf",
@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
 	FormaWindow *window;
 	int i;
 
-	window = forma_window_create(forma_window_config(.title = "font atlas cost", .width = 400, .height = 300));
+	window = forma_window_create(forma_window_config(.title = forma_string("font atlas cost"), .width = 400, .height = 300));
 	if (!window) { fprintf(stderr, "window create failed (no graphics context?)\n"); return 3; }
 	forma_window_render(window); /* initialize GL + atlas */
 

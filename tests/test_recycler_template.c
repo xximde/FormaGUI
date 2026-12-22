@@ -84,7 +84,7 @@ static Row *row_add(FormaWidget *root) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = (int)WINDOW_W, .height = (int)WINDOW_H
+		.title = forma_string(title), .width = (int)WINDOW_W, .height = (int)WINDOW_H
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -102,12 +102,12 @@ static bool scene_init(Scene *s, const char *title, FormaRecyclerTemplateFn temp
 	if (!s->window) return false;
 	g_scene = *s;
 	s->root = forma_box_create(s->window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!s->root || !forma_window_set_root(s->window, s->root)) return false;
 	s->recycler = forma_recycler_create(s->window, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.template_fn = template_fn
 	});
 	if (!s->recycler || !forma_widget_add(s->root, s->recycler)) return false;
@@ -161,7 +161,7 @@ static FormaWidget *composite_create(unsigned template_id, void *userdata) {
 	(void)template_id;
 	(void)userdata;
 	return forma_box_create(g_scene.window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(0.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(4.0f)
 	));
 }
@@ -180,10 +180,10 @@ static void row_fill(FormaWidget *root, unsigned template_id, void *userdata) {
 	Row *row = row_add(root);
 	if (!row) return;
 	row->label = forma_label_create(root->window, forma_label_config(
-		.text = "", .width = forma_size_fill()
+		.text = forma_string(""), .size.width = forma_size_fill()
 	));
 	row->button = forma_button_create(root->window, forma_button_config(
-		.text = "+", .width = forma_size_fixed(40.0f)
+		.text = forma_string("+"), .size.width = forma_size_fixed(40.0f)
 	));
 	if (row->label && !forma_widget_add(root, row->label)) row->label = NULL;
 	if (row->button && !forma_widget_add(root, row->button)) row->button = NULL;
@@ -196,10 +196,10 @@ static void row_bind(FormaWidget *item, uint64_t index, void *userdata) {
 	Row *row = row_of(item);
 	char text[32];
 	snprintf(text, sizeof(text), "row %llu", (unsigned long long)index);
-	if (row && row->label) forma_label_set(row->label, forma_label_config(.text = text));
+	if (row && row->label) forma_label_set(row->label, forma_label_config(.text = forma_string(text)));
 	/* Негативная проверка D02: вне fill forma_widget_add в render-фазе
 	 * по-прежнему отклоняется. */
-	FormaWidget *orphan = forma_label_create(item->window, forma_label_config(.text = "x"));
+	FormaWidget *orphan = forma_label_create(item->window, forma_label_config(.text = forma_string("x")));
 	if (orphan) {
 		g_orphans_created++;
 		if (forma_widget_add(item, orphan)) g_bind_add_allowed++;
@@ -247,13 +247,13 @@ static int test_composite_row(void) {
 		if (tree_child_count(s.window, row->root) != 2) return 7;
 		if (!row->label || !row->button) return 8;
 		FormaLabelConfig got;
-		if (!forma_label_get(row->label, &got) || !got.text) return 9;
+		if (!forma_label_get(row->label, &got) || !got.text.value) return 9;
 		char expected[32];
 		uint64_t index = 0;
 		/* порядок обхода детей в тесте не важен: ищем текст по индексам 0..2 */
 		for (uint64_t k = 0; k < 3; k++) {
 			snprintf(expected, sizeof(expected), "row %llu", (unsigned long long)k);
-			if (strcmp(got.text, expected) == 0) { index = k + 1; break; }
+			if (strcmp(got.text.value, expected) == 0) { index = k + 1; break; }
 		}
 		if (index == 0) return 10;
 		if (row->button->subscription_count != 1) return 11;
@@ -363,7 +363,8 @@ static int test_fill_optional(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_recycler_template(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_composite_row())) { fprintf(stderr, "test_composite_row: FAIL %d\n", code); return code; }
 	printf("OK composite row via fill: label+button attached, bind text, add rejected outside fill\n");

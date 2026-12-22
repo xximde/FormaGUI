@@ -111,7 +111,7 @@ static void forma_test_push_wheel(float y) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -125,13 +125,13 @@ static FormaWindow *forma_test_window(const char *title) {
 /* Стакан кнопок: row0 y 0..60, row1 y 60..120. */
 static FormaWidget *forma_test_rows(FormaWindow *window, FormaWidget **rows, int count) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	for (int i = 0; i < count; i++) {
 		rows[i] = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 		));
 		if (!rows[i] || !forma_widget_add(root, rows[i])) return NULL;
 	}
@@ -614,22 +614,22 @@ static int test_overlay_blocking(void) {
 	FormaWindow *window = forma_test_window("FormaGUI sub overlay");
 	if (!window) return 110;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(200.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(200.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *row = forma_button_create(window, forma_button_config(
-		.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+		.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 	));
 	static const char *items[2] = {"a", "b"};
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
 		.values = forma_spinner_values(items, 2),
-		.width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 	));
 	if (!root || !scroller || !row || !spinner || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, scroller) || !forma_widget_add(scroller, spinner) ||
@@ -971,7 +971,8 @@ static int test_invalid_arguments(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_subscriptions(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_single_subscription())) { fprintf(stderr, "test_single_subscription: FAIL %d\n", code); return code; }
 	printf("OK single subscription: delivery, exact fields, userdata\n");

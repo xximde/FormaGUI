@@ -11,8 +11,7 @@
  * Геометрия 4-стороннего padding Box/FloatLayout: content area =
  * alloc минус left/top/right/bottom (§4); позиции детей учитывают именно
  * left/top, а не половину суммарного отступа. Horizontal Box использует
- * spacing.x между детьми, Vertical — spacing.y (§5); поперечная ось
- * spacing не применяется. Декларативный слой FUI использует те же типы
+ * spacing между детьми по главной оси (§5). Декларативный слой Fui использует те же типы
  * и фабрики (§6). Старый uniform-синтаксис (forma_metric) больше не
  * компилируется; сценарий uniform эквивалентности фиксирует точные
  * прежние значения геометрии (§3, §8).
@@ -31,7 +30,7 @@ typedef struct {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = (int)WIN_W, .height = (int)WIN_H
+		.title = forma_string(title), .width = (int)WIN_W, .height = (int)WIN_H
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -71,20 +70,20 @@ static bool forma_test_padding_eq(FormaPadding a, FormaPadding b) {
 }
 
 static bool forma_test_spacing_eq(FormaSpacing a, FormaSpacing b) {
-	return a.set == b.set && a.x == b.x && a.y == b.y;
+	return a.set == b.set && a.value == b.value;
 }
 
 /* Корневой Box без отступов: дети начинаются с (0,0) на весь клиент окна. */
 static FormaWidget *forma_test_plain_root(FormaWindow *window) {
 	return forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
 
 static FormaWidget *forma_test_row(FormaWindow *window, float height) {
 	return forma_button_create(window, forma_button_config(
-		.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(height)
+		.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(height)
 	));
 }
 
@@ -96,8 +95,8 @@ static int test_padding_factories(void) {
 
 	FormaWidget *root = forma_test_plain_root(window);
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding_trbl(10.0f, 20.0f, 30.0f, 40.0f)
 	));
 	FormaWidget *rows[3] = {forma_test_row(window, 50.0f), forma_test_row(window, 50.0f), forma_test_row(window, 50.0f)};
@@ -128,8 +127,8 @@ static int test_padding_factories(void) {
 	if (!window) return 14;
 	root = forma_test_plain_root(window);
 	box = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding_xy(30.0f, 5.0f)
 	));
 	rows[0] = forma_test_row(window, 50.0f);
@@ -150,7 +149,7 @@ static int test_padding_factories(void) {
 	return result;
 }
 
-/* ---------- T2: Horizontal Box, spacing.x между детьми ---------- */
+/* ---------- T2: Horizontal Box, spacing между детьми ---------- */
 
 static int test_horizontal_spacing(void) {
 	FormaWindow *window = forma_test_window("horizontal spacing");
@@ -158,14 +157,14 @@ static int test_horizontal_spacing(void) {
 
 	FormaWidget *root = forma_test_plain_root(window);
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(100.0f),
-		.spacing = forma_spacing_xy(25.0f, 5.0f)
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(100.0f),
+		.spacing = forma_spacing(25.0f)
 	));
 	FormaWidget *cells[3];
 	for (int i = 0; i < 3; i++) {
 		cells[i] = forma_button_create(window, forma_button_config(
-			.text = "C", .width = forma_size_fixed(100.0f), .height = forma_size_fill()
+			.text = forma_string("C"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fill()
 		));
 		if (!cells[i] || !forma_widget_add(box, cells[i])) {
 			forma_window_destroy(window);
@@ -183,12 +182,12 @@ static int test_horizontal_spacing(void) {
 		{125.0f, 0.0f, 100.0f, 100.0f},
 		{250.0f, 0.0f, 100.0f, 100.0f}
 	};
-	int result = forma_test_expect(window, cells_rect, 3, 5, 22, "horizontal spacing_xy(25,5)");
+	int result = forma_test_expect(window, cells_rect, 3, 5, 22, "horizontal spacing 25");
 	forma_window_destroy(window);
 	return result;
 }
 
-/* ---------- T3: Vertical Box, spacing.y между детьми ---------- */
+/* ---------- T3: Vertical Box, spacing между детьми ---------- */
 
 static int test_vertical_spacing(void) {
 	FormaWindow *window = forma_test_window("vertical spacing");
@@ -196,9 +195,9 @@ static int test_vertical_spacing(void) {
 
 	FormaWidget *root = forma_test_plain_root(window);
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.spacing = forma_spacing_xy(25.0f, 15.0f)
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.spacing = forma_spacing(15.0f)
 	));
 	FormaWidget *rows[3];
 	for (int i = 0; i < 3; i++) {
@@ -219,7 +218,7 @@ static int test_vertical_spacing(void) {
 		{0.0f, 65.0f, 800.0f, 50.0f},
 		{0.0f, 130.0f, 800.0f, 50.0f}
 	};
-	int result = forma_test_expect(window, rows_rect, 3, 5, 32, "vertical spacing_xy(25,15)");
+	int result = forma_test_expect(window, rows_rect, 3, 5, 32, "vertical spacing 15");
 	forma_window_destroy(window);
 	return result;
 }
@@ -231,15 +230,15 @@ static int test_nested_asymmetric_padding(void) {
 	if (!window) return 40;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding_trbl(10.0f, 20.0f, 30.0f, 40.0f)
 	));
 	FormaWidget *inner = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding_trbl(5.0f, 15.0f, 25.0f, 35.0f)
 	));
 	FormaWidget *child = forma_button_create(window, forma_button_config(
-		.text = "N", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("N"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!root || !inner || !child || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, inner) || !forma_widget_add(inner, child)) {
@@ -266,15 +265,15 @@ static int test_declarative_matches_imperative(void) {
 	/* Декларативная сцена. */
 	FormaWindow *declarative = forma_test_window("declarative padding");
 	if (!declarative) return 50;
-	FormaUIResult built = forma_ui_build(declarative, FUI_BOX(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+	FormaUIResult built = forma_ui_build(declarative, FuiBox(
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding_trbl(10.0f, 20.0f, 30.0f, 40.0f),
 		.spacing = forma_spacing(6.0f),
-		.children = FUI_CHILDREN(
-			FUI_BUTTON(.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(50.0f)),
-			FUI_BUTTON(.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(50.0f)),
-			FUI_BUTTON(.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(50.0f))
+		FuiChildren(
+			FuiButton(.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(50.0f)),
+			FuiButton(.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(50.0f)),
+			FuiButton(.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(50.0f))
 		)
 	));
 	if (!forma_ui_ok(built)) {
@@ -290,8 +289,8 @@ static int test_declarative_matches_imperative(void) {
 	FormaWindow *imperative = forma_test_window("imperative padding");
 	if (!imperative) return 53;
 	FormaWidget *root = forma_box_create(imperative, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding_trbl(10.0f, 20.0f, 30.0f, 40.0f),
 		.spacing = forma_spacing(6.0f)
 	));
@@ -329,7 +328,7 @@ static int test_zero_padding_variants(void) {
 		FormaWindow *window = forma_test_window("zero padding");
 		if (!window) return 60;
 		FormaWidget *root = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = variants[v].padding, .spacing = forma_spacing(0.0f)
 		));
 		FormaWidget *rows[2] = {forma_test_row(window, 50.0f), forma_test_row(window, 50.0f)};
@@ -357,8 +356,8 @@ static int test_uniform_padding_geometry_preserved(void) {
 	if (!window) return 70;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(12.0f), .spacing = forma_spacing(8.0f)
 	));
 	FormaWidget *rows[3];
@@ -386,18 +385,18 @@ static int test_uniform_padding_geometry_preserved(void) {
 	if (result) { forma_window_destroy(window); return result; }
 	forma_window_destroy(window);
 
-	/* Horizontal: spacing.x = 8, cross-FILL height = 600 - 24. */
+	/* Horizontal: spacing = 8, cross-FILL height = 600 - 24. */
 	window = forma_test_window("uniform horizontal");
 	if (!window) return 73;
 	root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(12.0f), .spacing = forma_spacing(8.0f)
 	));
 	FormaWidget *cells[3];
 	for (int i = 0; i < 3; i++) {
 		cells[i] = forma_button_create(window, forma_button_config(
-			.text = "C", .width = forma_size_fixed(100.0f), .height = forma_size_fill()
+			.text = forma_string("C"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fill()
 		));
 		if (!cells[i] || !forma_widget_add(root, cells[i])) {
 			forma_window_destroy(window);
@@ -427,14 +426,14 @@ static int test_float_asymmetric_padding(void) {
 
 	FormaWidget *root = forma_test_plain_root(window);
 	FormaWidget *floating = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(220.0f),
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(220.0f),
 		.padding = forma_padding_trbl(10.0f, 20.0f, 30.0f, 40.0f)
 	));
 	FormaWidget *origin = forma_button_create(window, forma_button_config(
-		.text = "O", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(30.0f)
+		.text = forma_string("O"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(30.0f)
 	));
 	FormaWidget *corner = forma_button_create(window, forma_button_config(
-		.text = "E", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(30.0f)
+		.text = forma_string("E"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(30.0f)
 	));
 	if (!root || !floating || !origin || !corner ||
 		!forma_window_set_root(window, root) || !forma_widget_add(root, floating) ||
@@ -480,7 +479,7 @@ static int test_validation_rejects_invalid(void) {
 	};
 	for (size_t i = 0; i < sizeof(bad_padding) / sizeof(bad_padding[0]); i++) {
 		FormaWidget *box = forma_box_create(window, forma_box_config(
-			.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f),
+			.size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f),
 			.padding = bad_padding[i].padding
 		));
 		if (box) {
@@ -494,12 +493,12 @@ static int test_validation_rejects_invalid(void) {
 		FormaSpacing spacing;
 	} bad_spacing[] = {
 		{forma_spacing(-1.0f)},
-		{forma_spacing_xy(0.0f, -1.0f)},
-		{forma_spacing_xy(NAN, 0.0f)}
+		{forma_spacing(INFINITY)},
+		{forma_spacing(NAN)}
 	};
 	for (size_t i = 0; i < sizeof(bad_spacing) / sizeof(bad_spacing[0]); i++) {
 		FormaWidget *box = forma_box_create(window, forma_box_config(
-			.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f),
+			.size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f),
 			.spacing = bad_spacing[i].spacing
 		));
 		if (box) {
@@ -510,7 +509,7 @@ static int test_validation_rejects_invalid(void) {
 	}
 
 	FormaWidget *floating = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f),
+		.size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f),
 		.padding = forma_padding_trbl(0.0f, -1.0f, 0.0f, 0.0f)
 	));
 	if (floating) {
@@ -522,7 +521,7 @@ static int test_validation_rejects_invalid(void) {
 	/* set() с невалидным padding отклоняется и не меняет геометрию. */
 	FormaWidget *root = forma_test_plain_root(window);
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(10.0f)
 	));
 	FormaWidget *row = forma_test_row(window, 50.0f);
@@ -552,8 +551,8 @@ static int test_runtime_set_and_get(void) {
 
 	FormaWidget *root = forma_test_plain_root(window);
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	FormaWidget *rows[2] = {forma_test_row(window, 50.0f), forma_test_row(window, 50.0f)};
 	if (!root || !box || !rows[0] || !rows[1] || !forma_window_set_root(window, root) ||
@@ -597,10 +596,10 @@ static int test_runtime_set_and_get(void) {
 	if (!window) return 106;
 	root = forma_test_plain_root(window);
 	FormaWidget *floating = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(220.0f)
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(220.0f)
 	));
 	FormaWidget *placed = forma_button_create(window, forma_button_config(
-		.text = "P", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(30.0f)
+		.text = forma_string("P"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(30.0f)
 	));
 	if (!root || !floating || !placed || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, floating) ||
@@ -630,7 +629,79 @@ static int test_runtime_set_and_get(void) {
 	return 0;
 }
 
-int main(void) {
+/* ---------- T11: независимое обновление осей частичным set ----------
+ * unset-члены конфигурации не сбрасывают состояние: width-only set
+ * сохраняет FILL-height, constraints-only set не трогает прочие границы,
+ * padding-only set сохраняет spacing. */
+
+static int test_axis_independent_updates(void) {
+	FormaWindow *window = forma_test_window("axis independent set");
+	if (!window) return 120;
+
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
+	));
+	FormaWidget *box = forma_box_create(window, forma_box_config(
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
+	));
+	if (!root || !box || !forma_window_set_root(window, root) || !forma_widget_add(root, box)) {
+		forma_window_destroy(window);
+		return 121;
+	}
+	forma_window_render(window);
+
+	/* Width-only set: FILL-height не сбрасывается. */
+	if (!forma_box_set(box, forma_box_config(.size.width = forma_size_fixed(300.0f)))) {
+		forma_window_destroy(window);
+		return 122;
+	}
+	forma_window_render(window);
+	FormaBoxConfig read;
+	if (!forma_box_get(box, &read) || !read.size.width.set ||
+		read.size.width.mode != FORMA_SIZE_FIXED || read.size.width.value != 300.0f ||
+		!read.size.height.set || read.size.height.mode != FORMA_SIZE_FILL) {
+		forma_window_destroy(window);
+		return 123;
+	}
+	/* Вертикальный root: FIXED-ширина центрируется (250), высота fill = 600. */
+	Rect sized[] = {{250.0f, 0.0f, 300.0f, 600.0f}};
+	int result = forma_test_expect(window, sized, 1, 2, 124, "width-only set keeps FILL height");
+	if (result) { forma_window_destroy(window); return result; }
+
+	/* Constraints-only set: прочие границы остаются unset. */
+	if (!forma_box_set(box, forma_box_config(.constraints.min_width = forma_metric(120.0f)))) {
+		forma_window_destroy(window);
+		return 125;
+	}
+	if (!forma_box_get(box, &read) ||
+		!read.constraints.min_width.set || read.constraints.min_width.value != 120.0f ||
+		read.constraints.min_height.set || read.constraints.max_width.set ||
+		read.constraints.max_height.set) {
+		forma_window_destroy(window);
+		return 126;
+	}
+
+	/* Padding-only set: spacing сохраняется. */
+	if (!forma_box_set(box, forma_box_config(.padding = forma_padding(8.0f)))) {
+		forma_window_destroy(window);
+		return 127;
+	}
+	if (!forma_box_get(box, &read) ||
+		!forma_test_padding_eq(read.padding, forma_padding(8.0f)) ||
+		!forma_test_spacing_eq(read.spacing, forma_spacing(0.0f))) {
+		forma_window_destroy(window);
+		return 128;
+	}
+	forma_window_destroy(window);
+	return 0;
+}
+
+int forma_test_entry_test_padding_spacing(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int result = test_padding_factories();
 	if (result) return result;
 	result = test_horizontal_spacing();
@@ -651,6 +722,8 @@ int main(void) {
 	if (result) return result;
 	result = test_runtime_set_and_get();
 	if (result) return result;
-	puts("OK padding 1/2/4 factories, horizontal/vertical spacing, nested asymmetric padding, declarative/imperative parity, zero padding, uniform migration geometry, float TRBL padding, validation, runtime set/get");
+	result = test_axis_independent_updates();
+	if (result) return result;
+	puts("OK padding 1/2/4 factories, horizontal/vertical spacing, nested asymmetric padding, declarative/imperative parity, zero padding, uniform migration geometry, float TRBL padding, validation, runtime set/get, axis-independent partial sets");
 	return 0;
 }

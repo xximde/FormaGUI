@@ -49,7 +49,7 @@ static int SDLCALL forma_test_worker_post(void *userdata) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 400, .height = 300
+		.title = forma_string(title), .width = 400, .height = 300
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -58,7 +58,7 @@ static FormaWindow *forma_test_window(const char *title) {
 		return NULL;
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -474,7 +474,7 @@ static int test_post_destroyed_widget_target(void) {
 	if (!window) return 90;
 	FormaWidget *root = forma_window_get_root(window);
 	FormaWidget *victim = forma_input_create(window, forma_input_config(
-		.text = "", .width = forma_size_fill(), .height = forma_size_fixed(40.0f), .name = "victim"
+		.text = forma_string(""), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f), .name = forma_string("victim")
 	));
 	if (!victim || !forma_widget_add(root, victim)) { forma_window_destroy(window); return 91; }
 	forma_window_render(window);
@@ -529,7 +529,8 @@ static int test_post_failed_alloc(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_window_post(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_post_fifo_frame_bound())) { fprintf(stderr, "test_post_fifo_frame_bound: FAIL %d\n", code); return code; }
 	if ((code = test_post_wakes_wait())) { fprintf(stderr, "test_post_wakes_wait: FAIL %d\n", code); return code; }

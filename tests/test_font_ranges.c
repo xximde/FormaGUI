@@ -50,7 +50,7 @@ static void hook_count(void) { g_builds++; }
 
 static FormaWindow *test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 400, .height = 300
+		.title = forma_string(title), .width = 400, .height = 300
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -63,7 +63,7 @@ static FormaWindow *test_window(const char *title) {
 
 static bool test_root_and_render(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return false;
@@ -306,7 +306,8 @@ static int test_atlas_size(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_font_ranges(int argc, char **argv) {
+    (void)argc; (void)argv;
 	forma_platform_fonts_build_hook = hook_count;
 
 	int rc = test_text_preset();

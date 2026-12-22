@@ -552,7 +552,14 @@ struct nk_style_window_header;
 struct nk_style_window;
 
 enum {nk_false, nk_true};
-struct nk_color {nk_byte r,g,b,a;};
+/* Q2 (2026-12-17): nk_color несёт ЛИНЕЙНЫЙ straight float RGBA (0-1,
+ * каналы RGB в линейном свете, альфа линейна по определению). Промежуточное
+ * квантование в sRGB-u8 устранено по всему пути (стили, команды, вершины).
+ * Байтовые конструкторы (nk_rgba/nk_rgb/hex/u32) декодируют sRGB-байты той
+ * же точной кусочной функцией, что forma_color_decode (RD-06) и прежний
+ * вершинный шейдер, поэтому цвета, вошедшие через u8, рендерятся в те же
+ * линейные значения, что раньше (fixpoint решётки u8, RD-08). */
+struct nk_color {float r,g,b,a;};
 struct nk_colorf {float r,g,b,a;};
 struct nk_vec2 {float x,y;};
 struct nk_rect {float x,y,w,h;};
@@ -1296,6 +1303,7 @@ struct nk_convert_config {
 	nk_size vertex_size;      /**!< sizeof one vertex for vertex packing */
 	nk_size vertex_alignment; /**!< vertex alignment: Can be obtained by NK_ALIGNOF */
 	float pixel_round;        /**!< A14: quantum of one physical pixel in draw-list coordinates; glyphs snap to this grid. 0 disables snapping. P3 §3: negative = subpixel-x (horizontal positions stay fractional, vertical still snaps to |pixel_round|) */
+	nk_bool shape_analytic;   /**!< R03 RD-12/13: скруглённые rect'ы/кольца/круги идут аналитическим side-car путём; 0 = прежняя тесс-развёртка (A/B-переключатель) */
 };
 
 /**
@@ -5132,10 +5140,29 @@ struct nk_draw_vertex_layout_element {
 	nk_size offset;
 };
 
+/* R03 RD-12/13: аналитические side-car операции. 0 зарезервирован для
+ * обычных (тесс-путь) draw-команд; ненулевой opcode означает, что команда
+ * не несёт вершинной геометрии и рисуется бэкендом инстанс-путём в точке
+ * своего места в упорядоченном потоке команд. Радиусы форк заполняет
+ * одинаковыми во все четыре угла (nuklear-округление равномерно); поле
+ * ×4 — утверждённая форма payload'а RD-13. */
+enum nk_shape_analytic_op {
+	NK_SHAPE_NONE = 0,
+	NK_SHAPE_ROUNDRECT_FILL,
+	NK_SHAPE_ROUNDRECT_RING,
+	NK_SHAPE_CIRCLE_FILL,
+	NK_SHAPE_CIRCLE_RING
+};
+
 struct nk_draw_command {
 	unsigned int elem_count; /**< number of elements in the current draw batch */
 	struct nk_rect clip_rect; /**< current screen clipping rectangle */
 	nk_handle texture; /**< current texture to set */
+	unsigned int shape_opcode; /**< R03 RD-13: enum nk_shape_analytic_op, 0 = тесс-команда */
+	struct nk_rect shape_rect; /**< геометрия примитива (координаты draw list) */
+	float shape_radii[4]; /**< радиусы углов (равномерное округление форка) */
+	struct nk_color shape_color; /**< Q2: цвет float linear straight (как у вершинных цветов) */
+	float shape_params[4]; /**< [0] thickness кольца (лог. px), прочее резерв */
 	#ifdef NK_INCLUDE_COMMAND_USERDATA
 	nk_handle userdata;
 	#endif
@@ -5200,6 +5227,7 @@ NK_API void nk_draw_list_stroke_poly_line(struct nk_draw_list*, const struct nk_
 
 /* fill */
 NK_API void nk_draw_list_fill_rect(struct nk_draw_list*, struct nk_rect rect, struct nk_color, float rounding);
+NK_API void nk_draw_list_fill_shape(struct nk_draw_list*, unsigned int opcode, struct nk_rect rect, const float* radii, struct nk_color, const float* params);
 NK_API void nk_draw_list_fill_rect_multi_color(struct nk_draw_list*, struct nk_rect rect, struct nk_color left, struct nk_color top, struct nk_color right, struct nk_color bottom);
 NK_API void nk_draw_list_fill_triangle(struct nk_draw_list*, struct nk_vec2 a, struct nk_vec2 b, struct nk_vec2 c, struct nk_color);
 NK_API void nk_draw_list_fill_circle(struct nk_draw_list*, struct nk_vec2 center, float radius, struct nk_color col, unsigned int segs);
@@ -6226,6 +6254,8 @@ template<typename T> struct nk_alignof{struct Big {T x; char c;}; enum {
 #ifdef NK_INCLUDE_STANDARD_VARARGS
 #include <stdarg.h> /* valist, va_start, va_end, ... */
 #endif
+/* Q2: точный кусочный sRGB-перенос (RD-06) в конструкторах цвета использует pow. */
+#include <math.h>
 #ifndef NK_ASSERT
 #include <assert.h>
 #define NK_ASSERT(expr) assert(expr)
@@ -6958,112 +6988,20 @@ NK_LIB int nk_to_upper(int c) {return (c >= 'a' && c <= 'z') ? (c - ('a' - 'A'))
 NK_LIB int nk_to_lower(int c) {return (c >= 'A' && c <= 'Z') ? (c - ('a' + 'A')) : c;}
 
 #ifdef NK_MEMCPY_NEEDED
+#include <string.h>
 NK_LIB void* nk_memcopy(void *dst0, const void *src0, nk_size length)
 {
-	nk_ptr t;
-	char *dst = (char*)dst0;
-	const char *src = (const char*)src0;
-	if (length == 0 || dst == src)
-		goto done;
-
-	#define nk_word int
-	#define nk_wsize sizeof(nk_word)
-	#define nk_wmask (nk_wsize-1)
-	#define NK_TLOOP(s) if (t) NK_TLOOP1(s)
-	#define NK_TLOOP1(s) do { s; } while (--t)
-
-	if (dst < src) {
-		t = (nk_ptr)src; /* only need low bits */
-		if ((t | (nk_ptr)dst) & nk_wmask) {
-			if ((t ^ (nk_ptr)dst) & nk_wmask || length < nk_wsize)
-				t = length;
-			else
-				t = nk_wsize - (t & nk_wmask);
-			length -= t;
-			NK_TLOOP1(*dst++ = *src++);
-		}
-		t = length / nk_wsize;
-		NK_TLOOP(*(nk_word*)(void*)dst = *(const nk_word*)(const void*)src;
-			src += nk_wsize; dst += nk_wsize);
-		t = length & nk_wmask;
-		NK_TLOOP(*dst++ = *src++);
-	} else {
-		src += length;
-		dst += length;
-		t = (nk_ptr)src;
-		if ((t | (nk_ptr)dst) & nk_wmask) {
-			if ((t ^ (nk_ptr)dst) & nk_wmask || length <= nk_wsize)
-				t = length;
-			else
-				t &= nk_wmask;
-			length -= t;
-			NK_TLOOP1(*--dst = *--src);
-		}
-		t = length / nk_wsize;
-		NK_TLOOP(src -= nk_wsize; dst -= nk_wsize;
-			*(nk_word*)(void*)dst = *(const nk_word*)(const void*)src);
-		t = length & nk_wmask;
-		NK_TLOOP(*--dst = *--src);
-	}
-	#undef nk_word
-	#undef nk_wsize
-	#undef nk_wmask
-	#undef NK_TLOOP
-	#undef NK_TLOOP1
-done:
-	return (dst0);
+	/* BSD-memmove word-fill punned through non-char types (TBAA, miscompiled by clang -O3); memmove keeps the overlap contract */
+	memmove(dst0, src0, length);
+	return dst0;
 }
 #endif
 #ifdef NK_MEMSET_NEEDED
+#include <string.h>
 NK_LIB void nk_memset(void *ptr, int c0, nk_size size)
 {
-	#define nk_word unsigned
-	#define nk_wsize sizeof(nk_word)
-	#define nk_wmask (nk_wsize - 1)
-	nk_byte *dst = (nk_byte*)ptr;
-	unsigned c = 0;
-	nk_size t = 0;
-
-	if ((c = (nk_byte)c0) != 0) {
-		c = (c << 8) | c; /* at least 16-bits  */
-		if (sizeof(unsigned int) > 2)
-			c = (c << 16) | c; /* at least 32-bits*/
-	}
-
-	/* too small of a word count */
-	dst = (nk_byte*)ptr;
-	if (size < 3 * nk_wsize) {
-		while (size--) *dst++ = (nk_byte)c0;
-		return;
-	}
-
-	/* align destination */
-	if ((t = NK_PTR_TO_UINT(dst) & nk_wmask) != 0) {
-		t = nk_wsize -t;
-		size -= t;
-		do {
-			*dst++ = (nk_byte)c0;
-		} while (--t != 0);
-	}
-
-	/* fill word */
-	t = size / nk_wsize;
-	do {
-		*(nk_word*)((void*)dst) = c;
-		dst += nk_wsize;
-	} while (--t != 0);
-
-	/* fill trailing bytes */
-	t = (size & nk_wmask);
-	if (t != 0) {
-		do {
-			*dst++ = (nk_byte)c0;
-		} while (--t != 0);
-	}
-
-	#undef nk_word
-	#undef nk_wsize
-	#undef nk_wmask
+	/* word-fill punned through non-char types miscompiled by clang -O3 (TBAA); delegate to CRT */
+	memset(ptr, c0, size);
 }
 #endif
 NK_LIB void nk_zero(void *ptr, nk_size size)
@@ -8168,23 +8106,66 @@ NK_INTERN int nk_parse_hex(const char *p, int length)
 	return i;
 }
 
+/* Q2: точный кусочный sRGB-перенос (IEC 61966-2-1, RD-06). Двойная точность
+ * внутри — bit-в-бит совпадает с forma_color_decode/forma_color_encode_u8
+ * (forma_color.c), поэтому цвета, вошедшие через u8-конструкторы форка и
+ * через FormaColor, дают идентичные линейные значения. Альфа линейна
+ * (гамма-кодированию не подвергается никогда). */
+NK_INTERN float nk_srgb_decode_u8(nk_byte b)
+{
+	double c = (double)b / 255.0;
+	if (c <= 0.04045) return (float)(c / 12.92);
+	return (float)pow((c + 0.055) / 1.055, 2.4);
+}
+NK_INTERN float nk_srgb_decode_f(float c)
+{
+	double d = (double)NK_SATURATE(c);
+	if (d <= 0.04045) return (float)(d / 12.92);
+	return (float)pow((d + 0.055) / 1.055, 2.4);
+}
+NK_INTERN float nk_srgb_encode_f(float c)
+{
+	double d = (double)c;
+	if (!(d > 0.0)) return 0.0f; /* NaN и <= 0 */
+	if (d >= 1.0) return 1.0f;
+	if (d <= 0.0031308) return (float)(12.92 * d);
+	return (float)(1.055 * pow(d, 1.0 / 2.4) - 0.055);
+}
+NK_INTERN nk_byte nk_srgb_encode_u8(float c)
+{
+	double e;
+	if (!(c > 0.0f)) return 0;
+	if (c >= 1.0f) return 255;
+	e = nk_srgb_encode_f(c) * 255.0;
+	if (e >= 254.5) return 255;
+	return (nk_byte)(e + 0.5); /* round-half-away = lround для положительных */
+}
+NK_INTERN nk_byte nk_alpha_u8(float a)
+{
+	if (!(a > 0.0f)) return 0;
+	if (a >= 1.0f) return 255;
+	return (nk_byte)(a * 255.0f + 0.5f);
+}
+
 NK_API struct nk_color nk_rgb_factor(struct nk_color col, float factor)
 {
 	if (factor == 1.0f)
 		return col;
-	col.r = (nk_byte)(col.r * factor);
-	col.g = (nk_byte)(col.g * factor);
-	col.b = (nk_byte)(col.b * factor);
+	/* AL-09: множитель применяется в ЛИНЕЙНОМ свете (прежний путь умножал
+	 * sRGB-u8 байты; при float-хранении домен совпадает с физическим). */
+	col.r = col.r * factor;
+	col.g = col.g * factor;
+	col.b = col.b * factor;
 	return col;
 }
 
 NK_API struct nk_color nk_rgba(int r, int g, int b, int a)
 {
 	struct nk_color ret;
-	ret.r = (nk_byte)NK_CLAMP(0, r, 255);
-	ret.g = (nk_byte)NK_CLAMP(0, g, 255);
-	ret.b = (nk_byte)NK_CLAMP(0, b, 255);
-	ret.a = (nk_byte)NK_CLAMP(0, a, 255);
+	ret.r = nk_srgb_decode_u8((nk_byte)NK_CLAMP(0, r, 255));
+	ret.g = nk_srgb_decode_u8((nk_byte)NK_CLAMP(0, g, 255));
+	ret.b = nk_srgb_decode_u8((nk_byte)NK_CLAMP(0, b, 255));
+	ret.a = (float)NK_CLAMP(0, a, 255) / 255.0f;
 	return ret;
 }
 
@@ -8193,10 +8174,10 @@ NK_API struct nk_color nk_rgb_hex(const char *rgb)
 	struct nk_color col;
 	const char *c = rgb;
 	if (*c == '#') c++;
-	col.r = (nk_byte)nk_parse_hex(c, 2);
-	col.g = (nk_byte)nk_parse_hex(c+2, 2);
-	col.b = (nk_byte)nk_parse_hex(c+4, 2);
-	col.a = 255;
+	col.r = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c, 2));
+	col.g = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c+2, 2));
+	col.b = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c+4, 2));
+	col.a = 1.0f;
 	return col;
 }
 
@@ -8205,24 +8186,30 @@ NK_API struct nk_color nk_rgba_hex(const char *rgb)
 	struct nk_color col;
 	const char *c = rgb;
 	if (*c == '#') c++;
-	col.r = (nk_byte)nk_parse_hex(c, 2);
-	col.g = (nk_byte)nk_parse_hex(c+2, 2);
-	col.b = (nk_byte)nk_parse_hex(c+4, 2);
-	col.a = (nk_byte)nk_parse_hex(c+6, 2);
+	col.r = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c, 2));
+	col.g = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c+2, 2));
+	col.b = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c+4, 2));
+	col.a = (float)nk_parse_hex(c+6, 2) / 255.0f;
 	return col;
 }
 
 NK_API void nk_color_hex_rgba(char *output, struct nk_color col)
 {
 	#define NK_TO_HEX(i) ((i) <= 9 ? '0' + (i): 'A' - 10 + (i))
-	output[0] = (char)NK_TO_HEX((col.r & 0xF0) >> 4);
-	output[1] = (char)NK_TO_HEX((col.r & 0x0F));
-	output[2] = (char)NK_TO_HEX((col.g & 0xF0) >> 4);
-	output[3] = (char)NK_TO_HEX((col.g & 0x0F));
-	output[4] = (char)NK_TO_HEX((col.b & 0xF0) >> 4);
-	output[5] = (char)NK_TO_HEX((col.b & 0x0F));
-	output[6] = (char)NK_TO_HEX((col.a & 0xF0) >> 4);
-	output[7] = (char)NK_TO_HEX((col.a & 0x0F));
+	{
+		nk_byte r = nk_srgb_encode_u8(col.r);
+		nk_byte g = nk_srgb_encode_u8(col.g);
+		nk_byte b = nk_srgb_encode_u8(col.b);
+		nk_byte a = nk_alpha_u8(col.a);
+		output[0] = (char)NK_TO_HEX((r & 0xF0) >> 4);
+		output[1] = (char)NK_TO_HEX((r & 0x0F));
+		output[2] = (char)NK_TO_HEX((g & 0xF0) >> 4);
+		output[3] = (char)NK_TO_HEX((g & 0x0F));
+		output[4] = (char)NK_TO_HEX((b & 0xF0) >> 4);
+		output[5] = (char)NK_TO_HEX((b & 0x0F));
+		output[6] = (char)NK_TO_HEX((a & 0xF0) >> 4);
+		output[7] = (char)NK_TO_HEX((a & 0x0F));
+	}
 	output[8] = '\0';
 	#undef NK_TO_HEX
 }
@@ -8230,12 +8217,17 @@ NK_API void nk_color_hex_rgba(char *output, struct nk_color col)
 NK_API void nk_color_hex_rgb(char *output, struct nk_color col)
 {
 	#define NK_TO_HEX(i) ((i) <= 9 ? '0' + (i): 'A' - 10 + (i))
-	output[0] = (char)NK_TO_HEX((col.r & 0xF0) >> 4);
-	output[1] = (char)NK_TO_HEX((col.r & 0x0F));
-	output[2] = (char)NK_TO_HEX((col.g & 0xF0) >> 4);
-	output[3] = (char)NK_TO_HEX((col.g & 0x0F));
-	output[4] = (char)NK_TO_HEX((col.b & 0xF0) >> 4);
-	output[5] = (char)NK_TO_HEX((col.b & 0x0F));
+	{
+		nk_byte r = nk_srgb_encode_u8(col.r);
+		nk_byte g = nk_srgb_encode_u8(col.g);
+		nk_byte b = nk_srgb_encode_u8(col.b);
+		output[0] = (char)NK_TO_HEX((r & 0xF0) >> 4);
+		output[1] = (char)NK_TO_HEX((r & 0x0F));
+		output[2] = (char)NK_TO_HEX((g & 0xF0) >> 4);
+		output[3] = (char)NK_TO_HEX((g & 0x0F));
+		output[4] = (char)NK_TO_HEX((b & 0xF0) >> 4);
+		output[5] = (char)NK_TO_HEX((b & 0x0F));
+	}
 	output[6] = '\0';
 	#undef NK_TO_HEX
 }
@@ -8253,10 +8245,10 @@ NK_API struct nk_color nk_rgba_bv(const nk_byte *c)
 NK_API struct nk_color nk_rgb(int r, int g, int b)
 {
 	struct nk_color ret;
-	ret.r = (nk_byte)NK_CLAMP(0, r, 255);
-	ret.g = (nk_byte)NK_CLAMP(0, g, 255);
-	ret.b = (nk_byte)NK_CLAMP(0, b, 255);
-	ret.a = (nk_byte)255;
+	ret.r = nk_srgb_decode_u8((nk_byte)NK_CLAMP(0, r, 255));
+	ret.g = nk_srgb_decode_u8((nk_byte)NK_CLAMP(0, g, 255));
+	ret.b = nk_srgb_decode_u8((nk_byte)NK_CLAMP(0, b, 255));
+	ret.a = 1.0f;
 	return ret;
 }
 
@@ -8273,22 +8265,63 @@ NK_API struct nk_color nk_rgb_bv(const nk_byte* c)
 NK_API struct nk_color nk_rgba_u32(nk_uint in)
 {
 	struct nk_color ret;
-	ret.r = (in & 0xFF);
-	ret.g = ((in >> 8) & 0xFF);
-	ret.b = ((in >> 16) & 0xFF);
-	ret.a = (nk_byte)((in >> 24) & 0xFF);
+	/* Q2: u32-упаковка — sRGB-домен (как byte-конструкторы). */
+	ret.r = nk_srgb_decode_u8((nk_byte)(in & 0xFF));
+	ret.g = nk_srgb_decode_u8((nk_byte)((in >> 8) & 0xFF));
+	ret.b = nk_srgb_decode_u8((nk_byte)((in >> 16) & 0xFF));
+	ret.a = (float)((in >> 24) & 0xFF) / 255.0f;
 	return ret;
 }
 
 NK_API struct nk_color nk_rgba_f(float r, float g, float b, float a)
 {
+	/* Q2 (2026-12-17): float-домен конверторов — sRGB-float (домен
+	 * color-picker'а), декодируется в линейное хранилище; AL-05 saturate
+	 * сохранён. Единственная точка sRGB-декода тракта: вершинный писатель
+	 * зовёт её на КАЖДУЮ вершину при переизлучении геометрии из команд,
+	 * а 75-100% входов — повторы одного-двух цветов (col/col_trans
+	 * AA-чередование, текст, стили; ATTRIBUTION.md). Кэш декода RGB по БИТАМ
+	 * входа: попадание возвращает результат той же математики от тех же
+	 * битов — бит-идентично. Ключ u32 различает +0/-0 и payload'ы NaN;
+	 * альфа не декодируется и применяется всегда заново, поэтому пары
+	 * col/col_trans разделяют один декод. Состояние без синхронизации:
+	 * функция чистая, худший случай гонки — повторный пересчёт. Нулевая
+	 * инициализация корректна: единственный вход, совпадающий с нулевым
+	 * ключом — (+0,+0,+0), а decode(+0)=+0.0f точно. */
+	static nk_uint cache_key[2][3];
+	static float cache_rgb[2][3];
+	static int cache_slot = 0;
+	union { float f; nk_uint u; } bits;
+	nk_uint k0, k1, k2;
 	struct nk_color ret;
-	/* AL-05: float->byte color conversion truncated instead of rounding, so
-	 * e.g. 1.0f mapped to 254 at the boundary of the API contract. */
-	ret.r = (nk_byte)(NK_SATURATE(r) * 255.0f + 0.5f);
-	ret.g = (nk_byte)(NK_SATURATE(g) * 255.0f + 0.5f);
-	ret.b = (nk_byte)(NK_SATURATE(b) * 255.0f + 0.5f);
-	ret.a = (nk_byte)(NK_SATURATE(a) * 255.0f + 0.5f);
+
+	bits.f = r; k0 = bits.u;
+	bits.f = g; k1 = bits.u;
+	bits.f = b; k2 = bits.u;
+	if (cache_key[0][0] == k0 && cache_key[0][1] == k1 && cache_key[0][2] == k2) {
+		ret.r = cache_rgb[0][0];
+		ret.g = cache_rgb[0][1];
+		ret.b = cache_rgb[0][2];
+	} else if (cache_key[1][0] == k0 && cache_key[1][1] == k1 && cache_key[1][2] == k2) {
+		ret.r = cache_rgb[1][0];
+		ret.g = cache_rgb[1][1];
+		ret.b = cache_rgb[1][2];
+	} else {
+		float dr = nk_srgb_decode_f(NK_SATURATE(r));
+		float dg = nk_srgb_decode_f(NK_SATURATE(g));
+		float db = nk_srgb_decode_f(NK_SATURATE(b));
+		cache_key[cache_slot][0] = k0;
+		cache_key[cache_slot][1] = k1;
+		cache_key[cache_slot][2] = k2;
+		cache_rgb[cache_slot][0] = dr;
+		cache_rgb[cache_slot][1] = dg;
+		cache_rgb[cache_slot][2] = db;
+		cache_slot ^= 1;
+		ret.r = dr;
+		ret.g = dg;
+		ret.b = db;
+	}
+	ret.a = NK_SATURATE(a);
 	return ret;
 }
 
@@ -8305,11 +8338,10 @@ NK_API struct nk_color nk_rgba_cf(struct nk_colorf c)
 NK_API struct nk_color nk_rgb_f(float r, float g, float b)
 {
 	struct nk_color ret;
-	/* AL-05: same rounding fix as nk_rgba_f. */
-	ret.r = (nk_byte)(NK_SATURATE(r) * 255.0f + 0.5f);
-	ret.g = (nk_byte)(NK_SATURATE(g) * 255.0f + 0.5f);
-	ret.b = (nk_byte)(NK_SATURATE(b) * 255.0f + 0.5f);
-	ret.a = 255;
+	ret.r = nk_srgb_decode_f(NK_SATURATE(r));
+	ret.g = nk_srgb_decode_f(NK_SATURATE(g));
+	ret.b = nk_srgb_decode_f(NK_SATURATE(b));
+	ret.a = 1.0f;
 	return ret;
 }
 
@@ -8401,6 +8433,8 @@ NK_API struct nk_colorf nk_hsva_colorfv(const float *c)
 
 NK_API struct nk_color nk_hsva_f(float h, float s, float v, float a)
 {
+	/* Q2: HSV-float конверторы работают в sRGB-домене (как и byte-варианты),
+	 * поэтому результат проходит через nk_rgba_f с декодированием. */
 	struct nk_colorf c = nk_hsva_colorf(h, s, v, a);
 	return nk_rgba_f(c.r, c.g, c.b, c.a);
 }
@@ -8412,20 +8446,23 @@ NK_API struct nk_color nk_hsva_fv(const float *c)
 
 NK_API nk_uint nk_color_u32(struct nk_color in)
 {
-	nk_uint out = (nk_uint)in.r;
-	out |= ((nk_uint)in.g << 8);
-	out |= ((nk_uint)in.b << 16);
-	out |= ((nk_uint)in.a << 24);
+	/* Q2: выход в sRGB-домене u32 (обратен nk_rgba_u32); внутренних
+	 * потребителей нет — вершины пишутся напрямую float-полями. */
+	nk_uint out = (nk_uint)nk_srgb_encode_u8(in.r);
+	out |= ((nk_uint)nk_srgb_encode_u8(in.g) << 8);
+	out |= ((nk_uint)nk_srgb_encode_u8(in.b) << 16);
+	out |= ((nk_uint)nk_alpha_u8(in.a) << 24);
 	return out;
 }
 
 NK_API void nk_color_f(float *r, float *g, float *b, float *a, struct nk_color in)
 {
-	NK_STORAGE const float s = 1.0f/255.0f;
-	*r = (float)in.r * s;
-	*g = (float)in.g * s;
-	*b = (float)in.b * s;
-	*a = (float)in.a * s;
+	/* Q2: выход — sRGB-float (домен color-picker'а), кодирование из линейного
+	 * хранилища; альфа линейна. */
+	*r = nk_srgb_encode_f(in.r);
+	*g = nk_srgb_encode_f(in.g);
+	*b = nk_srgb_encode_f(in.b);
+	*a = in.a;
 }
 
 NK_API void nk_color_fv(float *c, struct nk_color in)
@@ -8442,11 +8479,10 @@ NK_API struct nk_colorf nk_color_cf(struct nk_color in)
 
 NK_API void nk_color_d(double *r, double *g, double *b, double *a, struct nk_color in)
 {
-	NK_STORAGE const double s = 1.0/255.0;
-	*r = (double)in.r * s;
-	*g = (double)in.g * s;
-	*b = (double)in.b * s;
-	*a = (double)in.a * s;
+	*r = (double)nk_srgb_encode_f(in.r);
+	*g = (double)nk_srgb_encode_f(in.g);
+	*b = (double)nk_srgb_encode_f(in.b);
+	*a = (double)in.a;
 }
 
 NK_API void nk_color_dv(double *c, struct nk_color in)
@@ -10186,6 +10222,12 @@ NK_INTERN struct nk_draw_command* nk_draw_list_push_command(struct nk_draw_list 
 	cmd->elem_count = 0;
 	cmd->clip_rect = clip;
 	cmd->texture = texture;
+	/* Side-car поля не входят в пуш: nk_buffer_alloc не зануляет память
+	 * (NK_ZERO_COMMAND_MEMORY не определён), а буфер команд переиспользуется
+	 * между кадрами - стейл/мусорный opcode превратил бы регулярную команду
+	 * в фантомный shape в цикле рендера. Payload fill_shape перезаписывает
+	 * поля сам; каждая иная команда обязана видеть opcode=0. */
+	cmd->shape_opcode = 0;
 #ifdef NK_INCLUDE_COMMAND_USERDATA
 	cmd->userdata = list->userdata;
 #endif
@@ -10369,6 +10411,9 @@ NK_INTERN void nk_draw_vertex_color(void *attr, const float *vals, enum nk_draw_
 {
 	/* if this triggers you tried to provide a value format for a color */
 	float val[4];
+	/* Q2: vals — sRGB-float (домен nk_colorf); байтовые/u32-форматы пакуют
+	 * sRGB-значения напрямую (как прежние nk_byte-поля), float/double-форматы
+	 * декодируются в линейный свет (шейдер декодирование больше не делает). */
 	NK_ASSERT(format >= NK_FORMAT_COLOR_BEGIN);
 	NK_ASSERT(format <= NK_FORMAT_COLOR_END);
 	if (format < NK_FORMAT_COLOR_BEGIN || format > NK_FORMAT_COLOR_END) return;
@@ -10382,13 +10427,20 @@ NK_INTERN void nk_draw_vertex_color(void *attr, const float *vals, enum nk_draw_
 	default: NK_ASSERT(0 && "Invalid vertex layout color format"); break;
 	case NK_FORMAT_R8G8B8A8:
 	case NK_FORMAT_R8G8B8: {
-		struct nk_color col = nk_rgba_fv(val);
-		NK_MEMCPY(attr, &col.r, sizeof(col));
+		nk_byte col[4];
+		col[0] = (nk_byte)(val[0] * 255.0f + 0.5f);
+		col[1] = (nk_byte)(val[1] * 255.0f + 0.5f);
+		col[2] = (nk_byte)(val[2] * 255.0f + 0.5f);
+		col[3] = (nk_byte)(val[3] * 255.0f + 0.5f);
+		NK_MEMCPY(attr, col, sizeof(col));
 	} break;
 	case NK_FORMAT_B8G8R8A8: {
-		struct nk_color col = nk_rgba_fv(val);
-		struct nk_color bgra = nk_rgba(col.b, col.g, col.r, col.a);
-		NK_MEMCPY(attr, &bgra, sizeof(bgra));
+		nk_byte col[4];
+		col[0] = (nk_byte)(val[2] * 255.0f + 0.5f);
+		col[1] = (nk_byte)(val[1] * 255.0f + 0.5f);
+		col[2] = (nk_byte)(val[0] * 255.0f + 0.5f);
+		col[3] = (nk_byte)(val[3] * 255.0f + 0.5f);
+		NK_MEMCPY(attr, col, sizeof(col));
 	} break;
 	case NK_FORMAT_R16G15B16: {
 		nk_ushort col[3];
@@ -10420,22 +10472,32 @@ NK_INTERN void nk_draw_vertex_color(void *attr, const float *vals, enum nk_draw_
 		col[3] = (nk_uint)(val[3]*(float)NK_UINT_MAX);
 		NK_MEMCPY(attr, col, sizeof(col));
 	} break;
-	case NK_FORMAT_R32G32B32A32_FLOAT:
-		NK_MEMCPY(attr, val, sizeof(float)*4);
-		break;
+	case NK_FORMAT_R32G32B32A32_FLOAT: {
+		float col[4];
+		col[0] = nk_srgb_decode_f(val[0]);
+		col[1] = nk_srgb_decode_f(val[1]);
+		col[2] = nk_srgb_decode_f(val[2]);
+		col[3] = val[3];
+		NK_MEMCPY(attr, col, sizeof(col));
+	} break;
 	case NK_FORMAT_R32G32B32A32_DOUBLE: {
 		double col[4];
-		col[0] = (double)val[0];
-		col[1] = (double)val[1];
-		col[2] = (double)val[2];
+		col[0] = (double)nk_srgb_decode_f(val[0]);
+		col[1] = (double)nk_srgb_decode_f(val[1]);
+		col[2] = (double)nk_srgb_decode_f(val[2]);
 		col[3] = (double)val[3];
 		NK_MEMCPY(attr, col, sizeof(col));
 	} break;
 	case NK_FORMAT_RGB32:
 	case NK_FORMAT_RGBA32: {
-		struct nk_color col = nk_rgba_fv(val);
-		nk_uint color = nk_color_u32(col);
-		NK_MEMCPY(attr, &color, sizeof(color));
+		nk_byte col[4];
+		nk_uint packed;
+		col[0] = (nk_byte)(val[0] * 255.0f + 0.5f);
+		col[1] = (nk_byte)(val[1] * 255.0f + 0.5f);
+		col[2] = (nk_byte)(val[2] * 255.0f + 0.5f);
+		col[3] = (nk_byte)(val[3] * 255.0f + 0.5f);
+		NK_MEMCPY(&packed, col, sizeof(packed));
+		NK_MEMCPY(attr, &packed, sizeof(packed));
 	} break; }
 }
 
@@ -10503,27 +10565,25 @@ NK_INTERN int nk_draw_vertex_layout_is_fast(const struct nk_convert_config *conf
 	if (!e) return 0;
 	if (e[0].attribute != NK_VERTEX_POSITION || e[0].format != NK_FORMAT_FLOAT || e[0].offset != 0) return 0;
 	if (e[1].attribute != NK_VERTEX_TEXCOORD || e[1].format != NK_FORMAT_FLOAT || e[1].offset != (nk_size)sizeof(struct nk_vec2)) return 0;
-	if (e[2].attribute != NK_VERTEX_COLOR || e[2].format != NK_FORMAT_RGBA32 || e[2].offset != (nk_size)(2 * sizeof(struct nk_vec2))) return 0;
+	if (e[2].attribute != NK_VERTEX_COLOR || e[2].format != NK_FORMAT_R32G32B32A32_FLOAT || e[2].offset != (nk_size)(2 * sizeof(struct nk_vec2))) return 0;
 	if (!nk_draw_vertex_layout_element_is_end_of_layout(&e[3])) return 0;
-	if (config->vertex_size < (nk_size)(2 * sizeof(struct nk_vec2) + sizeof(nk_uint))) return 0;
+	if (config->vertex_size < (nk_size)(2 * sizeof(struct nk_vec2) + 4 * sizeof(float))) return 0;
 	return 1;
 }
 
 NK_INTERN void* nk_draw_vertex(void *dst, const struct nk_draw_list *list, struct nk_vec2 pos, struct nk_vec2 uv, struct nk_colorf color)
 {
 	if (list->fast_vertex_layout) {
-		/* B03: те же преобразования, что и общий путь (nk_rgba_fv затем
-		 * nk_color_u32), без обхода лейаута и формата-переключателей. */
+		/* B03/Q2: те же преобразования, что и общий путь (saturate + sRGB-
+		 * decode в линейный float), без обхода лейаута и формата-свитчей. */
 		float *out = (float*)dst;
 		struct nk_color col;
-		nk_uint packed;
 		out[0] = pos.x;
 		out[1] = pos.y;
 		out[2] = uv.x;
 		out[3] = uv.y;
-		col = nk_rgba_fv(&color.r);
-		packed = nk_color_u32(col);
-		NK_MEMCPY(out + 4, &packed, sizeof(packed));
+		col = nk_rgba_f(color.r, color.g, color.b, color.a);
+		NK_MEMCPY(out + 4, &col.r, 4 * sizeof(float));
 		return (void*)((char*)dst + list->config.vertex_size);
 	} else {
 		void *result = (void*)((char*)dst + list->config.vertex_size);
@@ -10564,7 +10624,8 @@ NK_API void nk_draw_list_stroke_poly_line(struct nk_draw_list *list, const struc
 	nk_draw_list_push_userdata(list, list->userdata);
 #endif
 
-	color.a = (nk_byte)((float)color.a * list->config.global_alpha);
+	/* Q2: альфа линейна, множитель применяется в float-домене. */
+	color.a = color.a * list->config.global_alpha;
 	nk_color_fv(&col.r, color);
 	col_trans = col;
 	col_trans.a = 0;
@@ -10816,7 +10877,8 @@ NK_API void nk_draw_list_fill_poly_convex(struct nk_draw_list *list, const struc
 	nk_draw_list_push_userdata(list, list->userdata);
 #endif
 
-	color.a = (nk_byte)((float)color.a * list->config.global_alpha);
+	/* Q2: альфа линейна, множитель применяется в float-домене. */
+	color.a = color.a * list->config.global_alpha;
 	nk_color_fv(&col.r, color);
 	col_trans = col;
 	col_trans.a = 0;
@@ -11253,6 +11315,54 @@ NK_API void nk_draw_list_stroke_circle(struct nk_draw_list *list, struct nk_vec2
 	nk_draw_list_path_stroke(list, col, NK_STROKE_CLOSED, thickness);
 }
 
+/* R03 RD-13: side-car аналитический примитив. Команда не несёт геометрии:
+ * бэкенд рисует её инстанс-путём в точке своего места в потоке. Прямоугольные
+ * операции снапятся к физической сетке тем же A14/P2-механизмом, что и
+ * тесс-путь (границы рёбер совпадают бит-в-бит; различается только форма
+ * AA-фринжа на дугах), круги снапу не подлежат (как и в тессе). Кламп радиуса
+ * половиной меньшей СНАПНУТОЙ стороны повторяет path_rect_to (A10).
+ * После shape-команды пушится хвостовая пустая команда: все слияния пустой
+ * последней команды (add_clip B05, push_image, push_userdata) обязаны
+ * оперировать ею, а не shape-командой, иначе последующая геометрия прирастит
+ * elem_count к payload-команде. */
+NK_API void nk_draw_list_fill_shape(struct nk_draw_list *list, unsigned int opcode, struct nk_rect rect, const float *radii, struct nk_color col, const float *params)
+{
+	struct nk_draw_command *cmd;
+	float clamped[4];
+	int i;
+	NK_ASSERT(list);
+	if (!list || !col.a) return;
+	if (opcode == NK_SHAPE_NONE) return;
+	if ((opcode == NK_SHAPE_CIRCLE_FILL || opcode == NK_SHAPE_CIRCLE_RING) &&
+		(!radii || radii[0] <= 0.0f)) return;
+	if (opcode == NK_SHAPE_ROUNDRECT_FILL || opcode == NK_SHAPE_ROUNDRECT_RING) {
+		float r, hw, hh;
+		if (!radii) return;
+		rect = nk_draw_list_snap_rect_edges(list, rect);
+		r = radii[0];
+		hw = rect.w * 0.5f;
+		hh = rect.h * 0.5f;
+		if (hw > 0.0f) r = NK_MIN(r, hw);
+		if (hh > 0.0f) r = NK_MIN(r, hh);
+		clamped[0] = clamped[1] = clamped[2] = clamped[3] = r;
+		radii = clamped;
+	}
+	cmd = nk_draw_list_push_command(list, list->clip_rect, list->config.tex_null.texture);
+	if (!cmd) { list->command_alloc_failed = 1; return; }
+	cmd->elem_count = 0;
+	cmd->shape_opcode = opcode;
+	cmd->shape_rect = rect;
+	for (i = 0; i < 4; i++)
+		cmd->shape_radii[i] = radii ? radii[i] : 0.0f;
+	cmd->shape_color = col;
+	for (i = 0; i < 4; i++)
+		cmd->shape_params[i] = params ? params[i] : 0.0f;
+	if (!nk_draw_list_push_command(list, list->clip_rect, list->config.tex_null.texture))
+		list->command_alloc_failed = 1;
+	else
+		list->command_alloc_failed = 0;
+}
+
 NK_API void nk_draw_list_stroke_curve(struct nk_draw_list *list, struct nk_vec2 p0, struct nk_vec2 cp0, struct nk_vec2 cp1, struct nk_vec2 p1, struct nk_color col, unsigned int segments, float thickness)
 {
 	NK_ASSERT(list);
@@ -11379,7 +11489,8 @@ NK_API void nk_draw_list_add_text(struct nk_draw_list *list, const struct nk_use
 	if (!glyphs) return;
 
 	/* draw every glyph image */
-	fg.a = (nk_byte)((float)fg.a * list->config.global_alpha);
+	/* Q2: альфа линейна, множитель применяется в float-домене. */
+	fg.a = fg.a * list->config.global_alpha;
 	nk_color_fv(&col.r, fg);
 	index = (nk_draw_index)list->vertex_count;
 	vtx = nk_draw_list_alloc_vertices(list, (nk_size)glyphs * 4);
@@ -11520,12 +11631,43 @@ NK_API nk_flags nk_convert(struct nk_context *ctx, struct nk_buffer *cmds, struc
 			if (width <= 0.0f || height <= 0.0f || thickness <= 0.0f) break;
 			if (rounding < 0.0f) rounding = 0.0f;
 
+			/* R03 RD-12/13: скруглённое кольцо (stroke) — аналитический side-car;
+			 * геометрия после инсета идентична тесс-пути (stroke_rect по тем же
+			 * границам), толщина передаётся в payload. Прямоугольные рамки
+			 * остаются в тессе (план RD-12). */
+			if (config->shape_analytic && rounding > 0.0f &&
+				config->line_AA == NK_ANTI_ALIASING_ON &&
+				config->shape_AA == NK_ANTI_ALIASING_ON) {
+				float radii[4];
+				float params[4];
+				radii[0] = radii[1] = radii[2] = radii[3] = rounding;
+				params[0] = thickness;
+				params[1] = 0.0f; params[2] = 0.0f; params[3] = 0.0f;
+				nk_draw_list_fill_shape(&ctx->draw_list, NK_SHAPE_ROUNDRECT_RING,
+					nk_rect(r->x + inset, r->y + inset, width, height),
+					radii, r->color, params);
+				break;
+			}
+
 			nk_draw_list_stroke_rect(&ctx->draw_list,
 				nk_rect(r->x + inset, r->y + inset, width, height),
 				r->color, rounding, thickness);
 		} break;
 		case NK_COMMAND_RECT_FILLED: {
 			const struct nk_command_rect_filled *r = (const struct nk_command_rect_filled*)cmd;
+			/* R03 RD-12/13: скруглённый fill — аналитический side-car. Снап и
+			 * кламп радиуса выполняются внутри fill_shape на тех же механизмах,
+			 * что в тесс-пути (A14/P2/A10); plain rect (rounding == 0) остаётся
+			 * в тессе по плану RD-12. */
+			if (config->shape_analytic && r->rounding > 0.0f &&
+				config->line_AA == NK_ANTI_ALIASING_ON &&
+				config->shape_AA == NK_ANTI_ALIASING_ON) {
+				float radii[4];
+				radii[0] = radii[1] = radii[2] = radii[3] = r->rounding;
+				nk_draw_list_fill_shape(&ctx->draw_list, NK_SHAPE_ROUNDRECT_FILL,
+					nk_rect(r->x, r->y, r->w, r->h), radii, r->color, NULL);
+				break;
+			}
 			nk_draw_list_fill_rect(&ctx->draw_list, nk_rect(r->x, r->y, r->w, r->h),
 				r->color, r->rounding);
 		} break;
@@ -11536,12 +11678,38 @@ NK_API nk_flags nk_convert(struct nk_context *ctx, struct nk_buffer *cmds, struc
 		} break;
 		case NK_COMMAND_CIRCLE: {
 			const struct nk_command_circle *c = (const struct nk_command_circle*)cmd;
+			/* R03 RD-12/13: кольцо-окружность — аналитический side-car. Радиус
+			 * совпадает с тесс-путём (w/2, центр по габаритам); нулевой радиус
+			 * fill_shape отбрасывает (тесс тоже не рисует). */
+			if (config->shape_analytic && c->line_thickness > 0.0f && c->w > 0.0f &&
+				config->line_AA == NK_ANTI_ALIASING_ON &&
+				config->shape_AA == NK_ANTI_ALIASING_ON) {
+				float radii[4];
+				float params[4];
+				radii[0] = radii[1] = radii[2] = radii[3] = c->w * 0.5f;
+				params[0] = c->line_thickness;
+				params[1] = 0.0f; params[2] = 0.0f; params[3] = 0.0f;
+				nk_draw_list_fill_shape(&ctx->draw_list, NK_SHAPE_CIRCLE_RING,
+					nk_rect(c->x, c->y, c->w, c->h), radii, c->color, params);
+				break;
+			}
 			nk_draw_list_stroke_circle(&ctx->draw_list, nk_vec2(c->x + c->w/2,
 				c->y + c->h/2), c->w/2, c->color,
 				config->circle_segment_count, c->line_thickness);
 		} break;
 		case NK_COMMAND_CIRCLE_FILLED: {
 			const struct nk_command_circle_filled *c = (const struct nk_command_circle_filled *)cmd;
+			/* R03 RD-12/13: fill-окружность — аналитический side-car (72→4
+			 * вершины, дуги без хордовой погрешности). */
+			if (config->shape_analytic && c->w > 0.0f &&
+				config->line_AA == NK_ANTI_ALIASING_ON &&
+				config->shape_AA == NK_ANTI_ALIASING_ON) {
+				float radii[4];
+				radii[0] = radii[1] = radii[2] = radii[3] = c->w * 0.5f;
+				nk_draw_list_fill_shape(&ctx->draw_list, NK_SHAPE_CIRCLE_FILL,
+					nk_rect(c->x, c->y, c->w, c->h), radii, c->color, NULL);
+				break;
+			}
 			nk_draw_list_fill_circle(&ctx->draw_list, nk_vec2(c->x + c->w/2,
 				c->y + c->h/2), c->w/2, c->color,
 				config->circle_segment_count);
@@ -19242,8 +19410,8 @@ NK_API void nk_style_default(struct nk_context *ctx){nk_style_from_table(ctx, 0)
 	NK_COLOR(NK_COLOR_KNOB_CURSOR_HOVER,        120,120,120,255) \
 	NK_COLOR(NK_COLOR_KNOB_CURSOR_ACTIVE,       150,150,150,255)
 
-NK_GLOBAL const struct nk_color
-nk_default_color_style[NK_COLOR_COUNT] = {
+NK_GLOBAL const nk_byte
+nk_default_color_style[NK_COLOR_COUNT][4] = {
 #define NK_COLOR(a,b,c,d,e) {b,c,d,e},
 	NK_COLOR_MAP(NK_COLOR)
 #undef NK_COLOR
@@ -19308,11 +19476,25 @@ NK_API void nk_style_from_table(struct nk_context *ctx, const struct nk_color *t
 	struct nk_style_chart *chart;
 	struct nk_style_tab *tab;
 	struct nk_style_window *win;
+	struct nk_color decoded[NK_COLOR_COUNT];
 
 	NK_ASSERT(ctx);
 	if (!ctx) return;
 	style = &ctx->style;
-	table = (!table) ? nk_default_color_style: table;
+	/* Q2: nk_color = линейный float; дефолтная таблица хранит sRGB-байты,
+	 * декод идёт в точке потребления (статический инициализатор в C
+	 * константный — вызывать nk_rgba из него нельзя). decoded обязан жить
+	 * до конца функции: table читается всеми присваиваниями ниже, а время
+	 * жизни внутреннего блока заканчивалось раньше использований. */
+	{
+		nk_size ci;
+		for (ci = 0; ci < NK_COLOR_COUNT; ci++)
+			decoded[ci] = nk_rgba(nk_default_color_style[ci][0],
+				nk_default_color_style[ci][1],
+				nk_default_color_style[ci][2],
+				nk_default_color_style[ci][3]);
+	}
+	if (!table) table = decoded;
 
 	/* default text */
 	text = &style->text;
@@ -24744,7 +24926,11 @@ NK_API void nk_value_float(struct nk_context *ctx, const char *prefix, float val
 
 NK_API void nk_value_color_byte(struct nk_context *ctx, const char *p, struct nk_color c)
 {
-	nk_labelf(ctx, NK_TEXT_LEFT, "%s: (%d, %d, %d, %d)", p, c.r, c.g, c.b, c.a);
+	/* Q2: nk_color несёт линейный float — печатаем sRGB-байты, как до Q2
+	 * (энкод в nk_srgb_encode_u8/nk_alpha_u8), иначе %d принимает float. */
+	nk_labelf(ctx, NK_TEXT_LEFT, "%s: (%d, %d, %d, %d)", p,
+		(int)nk_srgb_encode_u8(c.r), (int)nk_srgb_encode_u8(c.g),
+		(int)nk_srgb_encode_u8(c.b), (int)nk_alpha_u8(c.a));
 }
 
 NK_API void nk_value_color_float(struct nk_context *ctx, const char *p, struct nk_color color)
@@ -30392,8 +30578,8 @@ NK_LIB void nk_draw_color_picker(struct nk_command_buffer *o, const struct nk_re
 	nk_colorf_hsva_fv(hsva, col);
 	for (i = 0; i < 6; ++i) {
 		NK_GLOBAL const struct nk_color hue_colors[] = {
-			{255, 0, 0, 255}, {255,255,0,255}, {0,255,0,255}, {0, 255,255,255},
-			{0,0,255,255}, {255, 0, 255, 255}, {255, 0, 0, 255}
+			{1, 0, 0, 1}, {1,1,0,1}, {0,1,0,1}, {0, 1,1,1},
+			{0,0,1,1}, {1, 0, 1, 1}, {1, 0, 0, 1}
 		};
 		nk_fill_rect_multi_color(o,
 			nk_rect(hue_bar->x, hue_bar->y + (float)i * (hue_bar->h/6.0f) + 0.5f,

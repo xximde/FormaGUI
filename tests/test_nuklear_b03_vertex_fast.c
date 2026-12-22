@@ -1,7 +1,8 @@
 /* B03: специализированная запись вершин для стандартного лейаута
- * float2(pos)+float2(uv)+RGBA32(color). Путь выбирается один раз в
- * nk_draw_list_setup (nk_draw_vertex_layout_is_fast) и обязан давать
- * побитово ту же геометрию, что общий путь разбора лейаута.
+ * float2(pos)+float2(uv)+R32G32B32A32_FLOAT(color) (Q2: линейный float RGBA,
+ * 32 байта на вершину). Путь выбирается один раз в nk_draw_list_setup
+ * (nk_draw_vertex_layout_is_fast) и обязан давать побитово ту же геометрию,
+ * что общий путь разбора лейаута.
  *
  * Два draw list'а с одинаковым конфигом: fast (флаг выставлен setup'ом) и
  * generic (флаг сброшен вручную). В оба записывается одна и та же
@@ -9,8 +10,9 @@
  * multi-color rect, image-команда). Сравниваются число вершин, элементов,
  * команд и побайтово vertex/index буферы.
  *
- * Дополнительно: нестандартный лейаут не распознаётся как fast (флаг 0) и
- * продолжает работать общим путём.
+ * Дополнительно: нестандартный лейаут (SSHORT-позиции, RGBA32-цвет,
+ * vertex_size 16) не распознаётся как fast (флаг 0) и продолжает работать
+ * общим путём — заодно покрывает u8-упаковку RGBA32 в nk_draw_vertex_color.
  *
  * usage: test_nuklear_b03_vertex_fast
  * exit: 0 = pass, >0 = число упавших проверок
@@ -19,19 +21,20 @@
 #include "nuklear_config.h"
 #include "nuklear.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 typedef struct {
 	float pos[2];
 	float uv[2];
-	nk_uint color;
+	float color[4];
 } b03_vertex;
 
 static const struct nk_draw_vertex_layout_element b03_layout[] = {
 	{ NK_VERTEX_POSITION, NK_FORMAT_FLOAT, 0 },
 	{ NK_VERTEX_TEXCOORD, NK_FORMAT_FLOAT, 8 },
-	{ NK_VERTEX_COLOR, NK_FORMAT_RGBA32, 16 },
+	{ NK_VERTEX_COLOR, NK_FORMAT_R32G32B32A32_FLOAT, 16 },
 	{ NK_VERTEX_LAYOUT_END }
 };
 
@@ -148,22 +151,53 @@ int main(void) {
 
 	v_bytes = (size_t)b03_fast.vertex_count * cfg.vertex_size;
 
-	/* вершины: float-поля побитово, RGBA32 через те же nk_rgba_fv/nk_color_u32 */
+	/* вершины: побитово float-поля и линейный float-цвет через один и тот
+	 * же nk_rgba_f (fast) / nk_draw_vertex_color-FLOAT-кейс (general) */
 	if (!fails && v_bytes) {
 		const b03_vertex *a = b03_vertices[0].memory.ptr;
 		const b03_vertex *b = b03_vertices[1].memory.ptr;
 		for (vi = 0; vi < b03_fast.vertex_count; vi++) {
 			if (memcmp(&a[vi], &b[vi], sizeof(b03_vertex)) != 0) {
 				printf("b03 vertices: FAIL mismatch at vertex %u: "
-					"pos=(%f,%f) uv=(%f,%f) color=%08x vs pos=(%f,%f) uv=(%f,%f) color=%08x\n",
-					vi, a[vi].pos[0], a[vi].pos[1], a[vi].uv[0], a[vi].uv[1], a[vi].color,
-					b[vi].pos[0], b[vi].pos[1], b[vi].uv[0], b[vi].uv[1], b[vi].color);
+					"pos=(%f,%f) uv=(%f,%f) color=(%.6f,%.6f,%.6f,%.6f) vs "
+					"pos=(%f,%f) uv=(%f,%f) color=(%.6f,%.6f,%.6f,%.6f)\n",
+					vi, a[vi].pos[0], a[vi].pos[1], a[vi].uv[0], a[vi].uv[1],
+					a[vi].color[0], a[vi].color[1], a[vi].color[2], a[vi].color[3],
+					b[vi].pos[0], b[vi].pos[1], b[vi].uv[0], b[vi].uv[1],
+					b[vi].color[0], b[vi].color[1], b[vi].color[2], b[vi].color[3]);
 				fails++;
 				break;
 			}
 		}
 	}
 	if (!fails && v_bytes) printf("b03 vertices: ok (%u vertices)\n", b03_fast.vertex_count);
+
+	/* Q2: семантика домена — первый fill_rect (nk_rgb(200,30,90)) обязан нести
+	 * sRGB-decode байтов ровно один раз (линейный float, альфа 1.0). */
+	if (!fails && v_bytes) {
+		const b03_vertex *a = b03_vertices[0].memory.ptr;
+		double c0 = 200.0/255.0, c1 = 30.0/255.0, c2 = 90.0/255.0;
+		float e0 = (float)((c0 <= 0.04045) ? c0/12.92 : pow((c0+0.055)/1.055, 2.4));
+		float e1 = (float)((c1 <= 0.04045) ? c1/12.92 : pow((c1+0.055)/1.055, 2.4));
+		float e2 = (float)((c2 <= 0.04045) ? c2/12.92 : pow((c2+0.055)/1.055, 2.4));
+		float d;
+		int sem_fail = 0;
+		d = a[0].color[0] - e0; if (d < 0) d = -d;
+		if (d > 1e-6f) sem_fail = 1;
+		d = a[0].color[1] - e1; if (d < 0) d = -d;
+		if (d > 1e-6f) sem_fail = 1;
+		d = a[0].color[2] - e2; if (d < 0) d = -d;
+		if (d > 1e-6f) sem_fail = 1;
+		if (a[0].color[3] != 1.0f) sem_fail = 1;
+		if (sem_fail) {
+			printf("b03 domain: FAIL vertex 0 color=(%.8f,%.8f,%.8f,%.8f) "
+				"expected linear decode of (200,30,90,255)\n",
+				a[0].color[0], a[0].color[1], a[0].color[2], a[0].color[3]);
+			fails++;
+		} else {
+			printf("b03 domain: ok (linear decode applied once)\n");
+		}
+	}
 
 	/* индексы побайтово */
 	{

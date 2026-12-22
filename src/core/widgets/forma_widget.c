@@ -107,7 +107,7 @@ bool forma_widget_init(FormaWidget *widget, FormaWindow *window, const FormaWidg
 	widget->window = window;
 	widget->klass = klass;
 	widget->measure_revision = 1;
-	widget->layout = (FormaLayout){
+	widget->dimensions = (FormaDimensions){
 		.width = forma_size_auto(),
 		.height = forma_size_auto()
 	};
@@ -118,7 +118,7 @@ bool forma_widget_init(FormaWidget *widget, FormaWindow *window, const FormaWidg
 	widget->min_height = (FormaMetric){0};
 	widget->max_height = (FormaMetric){0};
 	widget->background = (FormaColor){0};
-	widget->radius = 0.0f;
+	widget->rounding = 0.0f;
 	widget->font = NULL;
 	widget->font_size = 0.0f;
 	widget->draggable = false;
@@ -608,20 +608,20 @@ bool forma_widget_delete(FormaWidget *widget) {
 
 FormaSize forma_widget_resolve_size(FormaSize size) { return forma_size_is_set(size) ? size : forma_size_auto(); }
 
-bool forma_widget_set_layout(FormaWidget *widget, FormaLayout layout) {
+bool forma_widget_set_dimensions(FormaWidget *widget, FormaDimensions dimensions) {
 	FORMA_THREAD_REJECT(false);
-	if (!widget || !forma_required_size_valid(layout.width) || !forma_required_size_valid(layout.height)) return false;
+	if (!widget || !forma_required_size_valid(dimensions.width) || !forma_required_size_valid(dimensions.height)) return false;
 
-	widget->layout = layout;
+	widget->dimensions = dimensions;
 	forma_widget_measure_cache_touch(widget);
 	return true;
 }
 
-FormaLayout forma_widget_get_layout(const FormaWidget *widget) {
-	FORMA_THREAD_REJECT(((FormaLayout){.width = forma_size_auto(), .height = forma_size_auto()}));
-	if (widget) return widget->layout;
+FormaDimensions forma_widget_get_dimensions(const FormaWidget *widget) {
+	FORMA_THREAD_REJECT(((FormaDimensions){.width = forma_size_auto(), .height = forma_size_auto()}));
+	if (widget) return widget->dimensions;
 
-	return (FormaLayout){
+	return (FormaDimensions){
 		.width = forma_size_auto(),
 		.height = forma_size_auto()
 	};
@@ -870,18 +870,18 @@ bool forma_widget_clear_background(FormaWidget *widget) {
 	return true;
 }
 
-bool forma_widget_set_radius(FormaWidget *widget, float radius) {
+bool forma_widget_set_rounding(FormaWidget *widget, float rounding) {
 	FORMA_THREAD_REJECT(false);
-	if (!widget || !forma_float_nonnegative_valid(radius)) return false;
+	if (!widget || !forma_float_nonnegative_valid(rounding)) return false;
 
-	widget->radius = radius;
+	widget->rounding = rounding;
 	if (widget->window) widget->window->needs_render = true;
 	return true;
 }
 
-float forma_widget_get_radius(const FormaWidget *widget) {
+float forma_widget_get_rounding(const FormaWidget *widget) {
 	FORMA_THREAD_REJECT(0.0f);
-	return widget ? widget->radius : 0.0f;
+	return widget ? widget->rounding : 0.0f;
 }
 
 bool forma_widget_set_font(FormaWidget *widget, FormaFont *font) {
@@ -1456,7 +1456,7 @@ FormaWidgetSize forma_widget_measure_constrained(FormaWidget *widget, void *cont
 float forma_widget_resolve_intrinsic_axis_constrained(FormaWidget *widget, FormaWidgetAxis axis, float available_width, void *context) {
 	if (!widget) return 0.0f;
 
-	FormaSize size = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->layout.width : widget->layout.height;
+	FormaSize size = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->dimensions.width : widget->dimensions.height;
 	FormaMetric min_metric = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->min_width : widget->min_height;
 	FormaMetric max_metric = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->max_width : widget->max_height;
 
@@ -1476,7 +1476,7 @@ float forma_widget_resolve_intrinsic_axis_constrained(FormaWidget *widget, Forma
 float forma_widget_resolve_intrinsic_axis(FormaWidget *widget, FormaWidgetAxis axis, void *context) {
 	if (!widget) return 0.0f;
 
-	FormaSize size = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->layout.width : widget->layout.height;
+	FormaSize size = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->dimensions.width : widget->dimensions.height;
 	FormaMetric min_metric = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->min_width : widget->min_height;
 	FormaMetric max_metric = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->max_width : widget->max_height;
 
@@ -1497,7 +1497,7 @@ float forma_widget_resolve_intrinsic_axis(FormaWidget *widget, FormaWidgetAxis a
 float forma_widget_resolve_axis(FormaWidget *widget, FormaWidgetAxis axis, float fill_size, void *context) {
 	if (!widget) return 0.0f;
 
-	FormaSize size = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->layout.width : widget->layout.height;
+	FormaSize size = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->dimensions.width : widget->dimensions.height;
 	if (size.mode == FORMA_SIZE_FILL || size.mode == FORMA_SIZE_PERCENT) {
 		FormaMetric min_metric = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->min_width : widget->min_height;
 		FormaMetric max_metric = axis == FORMA_WIDGET_AXIS_WIDTH ? widget->max_width : widget->max_height;

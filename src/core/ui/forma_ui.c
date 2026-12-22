@@ -55,16 +55,12 @@
 /* FormaUIBoxNode зеркалит FormaBoxConfig по каждому полю */
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, forma_reserved);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, direction);
-FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, padding);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, spacing);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, background);
-FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, radius);
+FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, scrollable);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, effects);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, name);
@@ -72,15 +68,11 @@ FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, justify);
 
 /* FormaUIFloatNode зеркалит FormaFloatConfig по каждому полю */
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, forma_reserved);
-FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, padding);
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, background);
-FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, radius);
+FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, scrollable);
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, effects);
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, name);
@@ -88,18 +80,13 @@ FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, name);
 /* FormaUILabelNode зеркалит FormaLabelConfig по каждому полю */
 FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, forma_reserved);
 FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, text);
-FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, text_color);
-FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, padding_x);
-FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, padding_y);
-FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, radius);
-FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, alignment);
+FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, padding);
+FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, rounding);
+FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, horizontal_alignment);
 FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, vertical_alignment);
 FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, overflow);
 FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, effects);
@@ -108,24 +95,18 @@ FORMA_UI_MIRROR_FIELD(FormaUILabelNode, FormaLabelConfig, name);
 /* FormaUIButtonNode зеркалит FormaButtonConfig по каждому полю */
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, forma_reserved);
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, text);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, hover_background);
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, active_background);
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, text_color);
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, hover_text_color);
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, active_text_color);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, border_color);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, border_width);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, padding_x);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, padding_y);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, radius);
-FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, alignment);
+FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, border);
+FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, padding);
+FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, rounding);
+FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, horizontal_alignment);
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, overflow);
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, disabled);
 FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, effects);
@@ -137,27 +118,21 @@ FORMA_UI_MIRROR_FIELD(FormaUIButtonNode, FormaButtonConfig, name);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, forma_reserved);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, text);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, placeholder);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, hover_background);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, focus_background);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, text_color);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, placeholder_color);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, border_color);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, cursor_color);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, selection_color);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, selected_text_color);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, border_width);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, padding_x);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, padding_y);
+FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, border);
+FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, padding);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, cursor_width);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, caret);
-FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, radius);
+FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, max_length);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, read_only);
 FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, select_all_on_focus);
@@ -171,12 +146,8 @@ FORMA_UI_MIRROR_FIELD(FormaUIInputNode, FormaInputConfig, name);
 /* FormaUICheckboxNode зеркалит FormaCheckboxConfig по каждому полю */
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, forma_reserved);
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, checked);
-FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, hover_background);
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, active_background);
@@ -184,7 +155,7 @@ FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, checked_backgrou
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, mark_color);
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, indicator_size);
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, mark_inset);
-FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, radius);
+FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, disabled);
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, on_change);
 FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, userdata);
@@ -193,18 +164,14 @@ FORMA_UI_MIRROR_FIELD(FormaUICheckboxNode, FormaCheckboxConfig, name);
 /* FormaUISwitchNode зеркалит FormaSwitchConfig по каждому полю */
 FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, forma_reserved);
 FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, checked);
-FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, hover_background);
 FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, active_background);
 FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, checked_background);
 FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, thumb_color);
-FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, radius);
+FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, thumb_padding);
 FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, disabled);
 FORMA_UI_MIRROR_FIELD(FormaUISwitchNode, FormaSwitchConfig, on_change);
@@ -217,12 +184,8 @@ FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, min);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, max);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, value);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, step);
-FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, hover_background);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, active_background);
@@ -232,13 +195,12 @@ FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, fill_active_color);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, thumb_color);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, thumb_hover_color);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, thumb_active_color);
-FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, thumb_border_color);
+FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, thumb_border);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, track_height);
-FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, radius);
+FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, thumb_width);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, thumb_height);
-FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, thumb_radius);
-FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, thumb_border_width);
+FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, thumb_rounding);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, disabled);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, on_change);
 FORMA_UI_MIRROR_FIELD(FormaUISliderNode, FormaSliderConfig, userdata);
@@ -249,34 +211,27 @@ FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, forma_reserved);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, values);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, selected);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, placeholder);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, hover_background);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, active_background);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, open_background);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, text_color);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, placeholder_color);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, border_color);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, border_width);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, padding_x);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, padding_y);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, radius);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, alignment);
+FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, border);
+FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, padding);
+FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, rounding);
+FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, horizontal_alignment);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, disabled);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, indicator_color);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, indicator_size);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, indicator_spacing);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, popup_background);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, popup_border_color);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, popup_border_width);
+FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, popup_border);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, popup_padding);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, popup_offset);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, popup_radius);
+FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, popup_rounding);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_background);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_hover_background);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_active_background);
@@ -285,9 +240,9 @@ FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_text_color);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_hover_text_color);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, selected_item_text_color);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_height);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_padding_x);
+FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_padding);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_spacing);
-FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_radius);
+FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, item_rounding);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, max_visible_items);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, on_select);
 FORMA_UI_MIRROR_FIELD(FormaUISpinnerNode, FormaSpinnerConfig, userdata);
@@ -298,27 +253,19 @@ FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, forma_reserved);
 FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, min);
 FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, max);
 FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, value);
-FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, fill_color);
 FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, track_height);
-FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, radius);
+FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUIProgressNode, FormaProgressConfig, name);
 
 /* FormaUIImageNode зеркалит FormaImageConfig по каждому полю */
 FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, forma_reserved);
 FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, source);
-FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, fit);
 FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, horizontal_alignment);
 FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, vertical_alignment);
@@ -328,12 +275,8 @@ FORMA_UI_MIRROR_FIELD(FormaUIImageNode, FormaImageConfig, name);
 
 /* FormaUISeparatorNode зеркалит FormaSeparatorConfig по каждому полю */
 FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, forma_reserved);
-FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, color);
 FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, thickness);
 FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, dash_length);
@@ -346,16 +289,12 @@ FORMA_UI_MIRROR_FIELD(FormaUISeparatorNode, FormaSeparatorConfig, name);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, forma_reserved);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, name);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, direction);
-FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, width);
-FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, height);
-FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, min_width);
-FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, max_width);
-FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, min_height);
-FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, max_height);
+FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, size);
+FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, constraints);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, padding);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, spacing);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, background);
-FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, radius);
+FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, scrollable);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, effects);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, justify);
@@ -461,12 +400,12 @@ typedef struct {
 	FormaWidget **out;
 	FormaPos pos_x;
 	FormaPos pos_y;
-	float weight;
-	FormaFont *font;
-	float font_size;
-	const char *tooltip;
-	bool draggable;
-	bool meta_titlebar_self;
+	FormaFloat weight;
+	FormaFontRef font;
+	FormaMetric font_size;
+	FormaString tooltip;
+	FormaBool draggable;
+	FormaBool meta_titlebar_self;
 } FormaUINodeCommon;
 
 /* Единый срез общих полей узла: имена перечислены ровно один раз (FUI-09). */
@@ -548,7 +487,7 @@ static bool forma_ui_config_present(const FormaUINode *node) {
 		case FORMA_UI_IMAGE: return node->image != NULL;
 		case FORMA_UI_SEPARATOR: return node->separator != NULL;
 		case FORMA_UI_RECYCLER: return node->recycler != NULL;
-		/* SONUS B6: FUI_COMPONENT(NULL) — проверяем и внешний descriptor,
+		/* SONUS B6: FuiComponent(NULL) — проверяем и внешний descriptor,
 		 * и сам component: разыменование NULL-компонента контролированно
 		 * даёт CONFIG_MISSING, а не краш. */
 		case FORMA_UI_COMPONENT: return node->component != NULL &&
@@ -564,16 +503,12 @@ static bool forma_ui_config_present(const FormaUINode *node) {
 static FormaWidget *forma_ui_create_box(FormaWindow *window, const FormaUIBoxNode *n) {
 	FormaBoxConfig cfg = {0};
 	cfg.direction = n->direction;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.padding = n->padding;
 	cfg.spacing = n->spacing;
 	cfg.background = n->background;
-	cfg.radius = n->radius;
+	cfg.rounding = n->rounding;
 	cfg.scrollable = n->scrollable;
 	cfg.effects = n->effects;
 	cfg.name = n->name;
@@ -583,15 +518,11 @@ static FormaWidget *forma_ui_create_box(FormaWindow *window, const FormaUIBoxNod
 
 static FormaWidget *forma_ui_create_float(FormaWindow *window, const FormaUIFloatNode *n) {
 	FormaFloatConfig cfg = {0};
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.padding = n->padding;
 	cfg.background = n->background;
-	cfg.radius = n->radius;
+	cfg.rounding = n->rounding;
 	cfg.scrollable = n->scrollable;
 	cfg.effects = n->effects;
 	cfg.name = n->name;
@@ -601,18 +532,13 @@ static FormaWidget *forma_ui_create_float(FormaWindow *window, const FormaUIFloa
 static FormaWidget *forma_ui_create_label(FormaWindow *window, const FormaUILabelNode *n) {
 	FormaLabelConfig cfg = {0};
 	cfg.text = n->text;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.background = n->background;
 	cfg.text_color = n->text_color;
-	cfg.padding_x = n->padding_x;
-	cfg.padding_y = n->padding_y;
-	cfg.radius = n->radius;
-	cfg.alignment = n->alignment;
+	cfg.padding = n->padding;
+	cfg.rounding = n->rounding;
+	cfg.horizontal_alignment = n->horizontal_alignment;
 	cfg.vertical_alignment = n->vertical_alignment;
 	cfg.overflow = n->overflow;
 	cfg.effects = n->effects;
@@ -623,24 +549,18 @@ static FormaWidget *forma_ui_create_label(FormaWindow *window, const FormaUILabe
 static FormaWidget *forma_ui_create_button(FormaWindow *window, const FormaUIButtonNode *n) {
 	FormaButtonConfig cfg = {0};
 	cfg.text = n->text;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.background = n->background;
 	cfg.hover_background = n->hover_background;
 	cfg.active_background = n->active_background;
 	cfg.text_color = n->text_color;
 	cfg.hover_text_color = n->hover_text_color;
 	cfg.active_text_color = n->active_text_color;
-	cfg.border_color = n->border_color;
-	cfg.border_width = n->border_width;
-	cfg.padding_x = n->padding_x;
-	cfg.padding_y = n->padding_y;
-	cfg.radius = n->radius;
-	cfg.alignment = n->alignment;
+	cfg.border = n->border;
+	cfg.padding = n->padding;
+	cfg.rounding = n->rounding;
+	cfg.horizontal_alignment = n->horizontal_alignment;
 	cfg.overflow = n->overflow;
 	cfg.disabled = n->disabled;
 	cfg.effects = n->effects;
@@ -654,27 +574,21 @@ static FormaWidget *forma_ui_create_input(FormaWindow *window, const FormaUIInpu
 	FormaInputConfig cfg = {0};
 	cfg.text = n->text;
 	cfg.placeholder = n->placeholder;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.background = n->background;
 	cfg.hover_background = n->hover_background;
 	cfg.focus_background = n->focus_background;
 	cfg.text_color = n->text_color;
 	cfg.placeholder_color = n->placeholder_color;
-	cfg.border_color = n->border_color;
 	cfg.cursor_color = n->cursor_color;
 	cfg.selection_color = n->selection_color;
 	cfg.selected_text_color = n->selected_text_color;
-	cfg.border_width = n->border_width;
-	cfg.padding_x = n->padding_x;
-	cfg.padding_y = n->padding_y;
+	cfg.border = n->border;
+	cfg.padding = n->padding;
 	cfg.cursor_width = n->cursor_width;
 	cfg.caret = n->caret;
-	cfg.radius = n->radius;
+	cfg.rounding = n->rounding;
 	cfg.max_length = n->max_length;
 	cfg.read_only = n->read_only;
 	cfg.select_all_on_focus = n->select_all_on_focus;
@@ -690,12 +604,8 @@ static FormaWidget *forma_ui_create_input(FormaWindow *window, const FormaUIInpu
 static FormaWidget *forma_ui_create_checkbox(FormaWindow *window, const FormaUICheckboxNode *n) {
 	FormaCheckboxConfig cfg = {0};
 	cfg.checked = n->checked;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.background = n->background;
 	cfg.hover_background = n->hover_background;
 	cfg.active_background = n->active_background;
@@ -703,7 +613,7 @@ static FormaWidget *forma_ui_create_checkbox(FormaWindow *window, const FormaUIC
 	cfg.mark_color = n->mark_color;
 	cfg.indicator_size = n->indicator_size;
 	cfg.mark_inset = n->mark_inset;
-	cfg.radius = n->radius;
+	cfg.rounding = n->rounding;
 	cfg.disabled = n->disabled;
 	cfg.on_change = n->on_change;
 	cfg.userdata = n->userdata;
@@ -714,18 +624,14 @@ static FormaWidget *forma_ui_create_checkbox(FormaWindow *window, const FormaUIC
 static FormaWidget *forma_ui_create_switch(FormaWindow *window, const FormaUISwitchNode *n) {
 	FormaSwitchConfig cfg = {0};
 	cfg.checked = n->checked;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.background = n->background;
 	cfg.hover_background = n->hover_background;
 	cfg.active_background = n->active_background;
 	cfg.checked_background = n->checked_background;
 	cfg.thumb_color = n->thumb_color;
-	cfg.radius = n->radius;
+	cfg.rounding = n->rounding;
 	cfg.thumb_padding = n->thumb_padding;
 	cfg.disabled = n->disabled;
 	cfg.on_change = n->on_change;
@@ -740,12 +646,8 @@ static FormaWidget *forma_ui_create_slider(FormaWindow *window, const FormaUISli
 	cfg.max = n->max;
 	cfg.value = n->value;
 	cfg.step = n->step;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.background = n->background;
 	cfg.hover_background = n->hover_background;
 	cfg.active_background = n->active_background;
@@ -755,13 +657,12 @@ static FormaWidget *forma_ui_create_slider(FormaWindow *window, const FormaUISli
 	cfg.thumb_color = n->thumb_color;
 	cfg.thumb_hover_color = n->thumb_hover_color;
 	cfg.thumb_active_color = n->thumb_active_color;
-	cfg.thumb_border_color = n->thumb_border_color;
+	cfg.thumb_border = n->thumb_border;
 	cfg.track_height = n->track_height;
-	cfg.radius = n->radius;
+	cfg.rounding = n->rounding;
 	cfg.thumb_width = n->thumb_width;
 	cfg.thumb_height = n->thumb_height;
-	cfg.thumb_radius = n->thumb_radius;
-	cfg.thumb_border_width = n->thumb_border_width;
+	cfg.thumb_rounding = n->thumb_rounding;
 	cfg.disabled = n->disabled;
 	cfg.on_change = n->on_change;
 	cfg.userdata = n->userdata;
@@ -774,34 +675,27 @@ static FormaWidget *forma_ui_create_spinner(FormaWindow *window, const FormaUISp
 	cfg.values = n->values;
 	cfg.selected = n->selected;
 	cfg.placeholder = n->placeholder;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.background = n->background;
 	cfg.hover_background = n->hover_background;
 	cfg.active_background = n->active_background;
 	cfg.open_background = n->open_background;
 	cfg.text_color = n->text_color;
 	cfg.placeholder_color = n->placeholder_color;
-	cfg.border_color = n->border_color;
-	cfg.border_width = n->border_width;
-	cfg.padding_x = n->padding_x;
-	cfg.padding_y = n->padding_y;
-	cfg.radius = n->radius;
-	cfg.alignment = n->alignment;
+	cfg.border = n->border;
+	cfg.padding = n->padding;
+	cfg.rounding = n->rounding;
+	cfg.horizontal_alignment = n->horizontal_alignment;
 	cfg.disabled = n->disabled;
 	cfg.indicator_color = n->indicator_color;
 	cfg.indicator_size = n->indicator_size;
 	cfg.indicator_spacing = n->indicator_spacing;
 	cfg.popup_background = n->popup_background;
-	cfg.popup_border_color = n->popup_border_color;
-	cfg.popup_border_width = n->popup_border_width;
+	cfg.popup_border = n->popup_border;
 	cfg.popup_padding = n->popup_padding;
 	cfg.popup_offset = n->popup_offset;
-	cfg.popup_radius = n->popup_radius;
+	cfg.popup_rounding = n->popup_rounding;
 	cfg.item_background = n->item_background;
 	cfg.item_hover_background = n->item_hover_background;
 	cfg.item_active_background = n->item_active_background;
@@ -810,9 +704,9 @@ static FormaWidget *forma_ui_create_spinner(FormaWindow *window, const FormaUISp
 	cfg.item_hover_text_color = n->item_hover_text_color;
 	cfg.selected_item_text_color = n->selected_item_text_color;
 	cfg.item_height = n->item_height;
-	cfg.item_padding_x = n->item_padding_x;
+	cfg.item_padding = n->item_padding;
 	cfg.item_spacing = n->item_spacing;
-	cfg.item_radius = n->item_radius;
+	cfg.item_rounding = n->item_rounding;
 	cfg.max_visible_items = n->max_visible_items;
 	cfg.on_select = n->on_select;
 	cfg.userdata = n->userdata;
@@ -825,16 +719,12 @@ static FormaWidget *forma_ui_create_progress(FormaWindow *window, const FormaUIP
 	cfg.min = n->min;
 	cfg.max = n->max;
 	cfg.value = n->value;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.background = n->background;
 	cfg.fill_color = n->fill_color;
 	cfg.track_height = n->track_height;
-	cfg.radius = n->radius;
+	cfg.rounding = n->rounding;
 	cfg.name = n->name;
 	return forma_progress_create(window, &cfg);
 }
@@ -842,12 +732,8 @@ static FormaWidget *forma_ui_create_progress(FormaWindow *window, const FormaUIP
 static FormaWidget *forma_ui_create_image(FormaWindow *window, const FormaUIImageNode *n) {
 	FormaImageConfig cfg = {0};
 	cfg.source = n->source;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.fit = n->fit;
 	cfg.horizontal_alignment = n->horizontal_alignment;
 	cfg.vertical_alignment = n->vertical_alignment;
@@ -859,12 +745,8 @@ static FormaWidget *forma_ui_create_image(FormaWindow *window, const FormaUIImag
 
 static FormaWidget *forma_ui_create_separator(FormaWindow *window, const FormaUISeparatorNode *n) {
 	FormaSeparatorConfig cfg = {0};
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.color = n->color;
 	cfg.thickness = n->thickness;
 	cfg.dash_length = n->dash_length;
@@ -879,16 +761,12 @@ static FormaWidget *forma_ui_create_recycler(FormaWindow *window, const FormaUIR
 	FormaRecyclerConfig cfg = {0};
 	cfg.name = n->name;
 	cfg.direction = n->direction;
-	cfg.width = n->width;
-	cfg.height = n->height;
-	cfg.min_width = n->min_width;
-	cfg.max_width = n->max_width;
-	cfg.min_height = n->min_height;
-	cfg.max_height = n->max_height;
+	cfg.size = n->size;
+	cfg.constraints = n->constraints;
 	cfg.padding = n->padding;
 	cfg.spacing = n->spacing;
 	cfg.background = n->background;
-	cfg.radius = n->radius;
+	cfg.rounding = n->rounding;
 	cfg.scrollable = n->scrollable;
 	cfg.effects = n->effects;
 	cfg.justify = n->justify;
@@ -1135,7 +1013,7 @@ static FormaUIResult forma_ui_validate_titlebar(const FormaUINode *node, uint32_
 	 * ERR_CONFIG_MISSING, что и до precheck. */
 	if (!forma_ui_config_present(node)) return forma_ui_success();
 	FormaUINodeCommon common = forma_ui_node_common(node);
-	if (common.meta_titlebar_self) {
+	if (forma_bool_is_set(common.meta_titlebar_self) && common.meta_titlebar_self.value) {
 		if (*claimed) return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_META);
 		*claimed = true;
 	}
@@ -1153,25 +1031,32 @@ static FormaUIResult forma_ui_apply_node(FormaWindow *window, const FormaUINode 
 	if ((forma_pos_is_set(common.pos_x) || forma_pos_is_set(common.pos_y)) &&
 		!forma_widget_set_position(widget, common.pos_x, common.pos_y))
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
-	if (common.weight != 0.0f && !forma_widget_set_weight(widget, common.weight))
+	/* .weight: unset — не менять; forma_float(0) и отрицательные отклоняет
+	 * setter (ERR_PROPERTY). */
+	if (forma_float_is_set(common.weight) && !forma_widget_set_weight(widget, common.weight.value))
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
-	if (common.font && !forma_widget_set_font(widget, common.font))
+	/* .font: unset — не менять; forma_font_ref(NULL) — явный сброс на
+	 * default font (set_font(NULL) возвращает widget к default font). */
+	if (forma_font_ref_is_set(common.font) && !forma_widget_set_font(widget, common.font.value))
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
 	/* .font применяется раньше .font_size: set_font сбрасывает size-override,
 	 * поэтому базой переопределения становится font узла (или default font). */
-	if (common.font_size != 0.0f && !forma_widget_set_font_size(widget, common.font_size))
+	/* .font_size: unset — не менять; forma_metric(0) — явный сброс локального
+	 * переопределения (set_font_size(0)). */
+	if (forma_metric_is_set(common.font_size) && !forma_widget_set_font_size(widget, common.font_size.value))
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
-	/* .tooltip: NULL — не задавать (сеттер с NULL удаляет tooltip, для
-	 * декларативного описания это означало бы скрытое свойство); непустая
-	 * строка и пустая строка применяются как в императивном API. */
-	if (common.tooltip && !forma_widget_set_tooltip(widget, common.tooltip))
+	/* .tooltip: unset — не менять; forma_string(NULL) — явный сброс tooltip
+	 * (set_tooltip(NULL) удаляет tooltip); пустая строка хранится, но не
+	 * отображается — как в императивном API. */
+	if (forma_string_is_set(common.tooltip) && !forma_widget_set_tooltip(widget, common.tooltip.value))
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
-	/* .draggable: false — не менять (set_draggable(false) сбросил бы
-	 * императивно выставленный флаг); true делегируется напрямую. */
-	if (common.draggable && !forma_widget_set_draggable(widget, true))
+	/* .draggable: unset — не менять; forma_bool(true) и forma_bool(false)
+	 * применяются как в императивном API (false сбрасывает флаг). */
+	if (forma_bool_is_set(common.draggable) && !forma_widget_set_draggable(widget, common.draggable.value))
 		return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_PROPERTY);
-	/* .meta_titlebar_self: false — не менять; true — виджет уже в дереве
-	 * (add/корень root install'ятся до apply), требования императивного
+	/* .meta_titlebar_self: unset и forma_bool(false) — виджет не titlebar,
+	 * действия нет; forma_bool(true) — виджет уже в дереве (add/корень
+	 * root install'ятся до apply), требования императивного
 	 * API — attached+visible — действуют полностью; отказ window после
 	 * назначения откатом безопасен: уничтожение виджета-titlebar само
 	 * возвращает native decorations.
@@ -1180,7 +1065,7 @@ static FormaUIResult forma_ui_apply_node(FormaWindow *window, const FormaUINode 
 	 * (предел описания уже покрыт forma_ui_validate_titlebar); перекрывание
 	 * в отдельных вызовах сохраняет императивную replace-семантику —
 	 * маркер сессии сбрасывается на старте build/add/popup верхнего уровня. */
-	if (common.meta_titlebar_self) {
+	if (forma_bool_is_set(common.meta_titlebar_self) && common.meta_titlebar_self.value) {
 		if (window->ui_titlebar_claim)
 			return forma_ui_fail(node->kind, depth, child_index, FORMA_UI_ERR_META);
 		if (!forma_window_set_custom_titlebar(window, widget))

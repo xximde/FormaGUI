@@ -93,6 +93,17 @@ def sanitizer_flags(compiler):
 def build(compiler, key, mode):
     suffix = ".exe" if sys.platform.startswith("win") else ""
     exe = os.path.join(BUILD, "%s.%s%s" % (key, mode, suffix))
+    # G (этап 1): харнессы собираются CMake-целями audit_<key>_<mode> с теми
+    # же флагами; раннер только копирует готовый exe в рабочую копию.
+    # Отсутствие готового exe фиксируется как BUILD FAILED в отчёте.
+    pre = os.environ.get("FORMA_PREBUILT_AUDIT_DIR")
+    if pre:
+        src = os.path.join(pre, "%s.%s%s" % (key, mode, suffix))
+        if os.path.isfile(src):
+            shutil.copy2(src, exe)
+            return exe, subprocess.CompletedProcess([], 0, "", ""), "prebuilt: %s" % src
+        return exe, subprocess.CompletedProcess(
+            [], 1, "", "prebuilt harness missing: %s" % src), "prebuilt: %s" % src
     cmd = [compiler, "-std=gnu17", "-O0", "-g", "-Wall", "-Wextra",
            "-Wno-unused-function", "-Wno-unused-parameter",
            "-I", os.path.join(PROJECT, "src", "includes"),
@@ -189,18 +200,20 @@ def fmt_code(code):
 def make_workdir():
     """B02: disposable copy of the runner inputs.
 
-    The runner compiles its harnesses and writes every artifact (probe exes,
-    results) only inside this copy; the source tree is only ever read. Returns
-    the work root laid out as <work>/{tests,src/includes,fonts}.
+    The runner writes every artifact (probe exes, results) only inside this
+    copy; the source tree is only ever read. Returns the work root laid out
+    as <work>/{tests,src/includes,fonts}. With prebuilt harnesses (этап 1, G)
+    the compile inputs are not needed: only fonts are copied.
     """
     work = tempfile.mkdtemp(prefix="forma-nk-audit-")
     tests_dst = os.path.join(work, "tests")
     os.makedirs(tests_dst)
-    for name in os.listdir(ROOT):
-        if name.endswith((".c", ".h")):
-            shutil.copy2(os.path.join(ROOT, name), os.path.join(tests_dst, name))
-    shutil.copytree(os.path.join(PROJECT, "src", "includes"),
-                    os.path.join(work, "src", "includes"))
+    if not os.environ.get("FORMA_PREBUILT_AUDIT_DIR"):
+        for name in os.listdir(ROOT):
+            if name.endswith((".c", ".h")):
+                shutil.copy2(os.path.join(ROOT, name), os.path.join(tests_dst, name))
+        shutil.copytree(os.path.join(PROJECT, "src", "includes"),
+                        os.path.join(work, "src", "includes"))
     fonts_dst = os.path.join(work, "fonts")
     os.makedirs(fonts_dst)
     shutil.copy2(os.path.join(PROJECT, "fonts", "sharetech.otf"),
@@ -210,12 +223,12 @@ def make_workdir():
 
 def main():
     if sys.platform.startswith("win"):
-        mechanism = "PAGE_NOACCESS guard pages + owner-registry allocators + VEH"
+        mechanism = "canary+quarantine + owner-registry allocators (Q7, portable)"
     elif sys.platform.startswith(("linux", "darwin")) or "posix" in sys.platform:
-        mechanism = "PROT_NONE guard pages + owner-registry allocators + SIGSEGV/SIGBUS"
+        mechanism = "canary+quarantine + owner-registry allocators (Q7, portable)"
     else:
-        print("nuklear_audit: unsupported platform %r - no fault-detection "
-              "harness (VEH or POSIX signals); NOT counted as passed" % sys.platform)
+        print("nuklear_audit: unsupported platform %r - no C compiler harness; "
+              "NOT counted as passed" % sys.platform)
         return 2
     global ROOT, PROJECT, TESTS, BUILD, RESULTS
     work = make_workdir()
@@ -316,10 +329,10 @@ def main():
             label, "yes" if rec["compiled"] else "NO", fmt_code(rec["code"]),
             diag, rec["verified"]))
     log.append(line)
-    log.append("Legend: exit 86 = guard-page fault caught by the harness VEH;")
+    log.append("Legend: exit 86 = canary/quarantine violation (Q7) or sanitizer abort;")
     log.append("        exit 3/134/sig6 = assert abort; 0 = ran to completion.")
-    log.append("A 'no diagnostic' row is NOT a refutation: the guard-page layout only")
-    log.append("faults when the offending access actually leaves the committed block.")
+    log.append("A 'no diagnostic' row is NOT a refutation: in plain builds OOB/UAF")
+    log.append("READS are silent; the SAN build's ASan covers them.")
 
     text = "\n".join(log) + "\n"
     with open(RESULTS, "w", encoding="utf-8") as f:

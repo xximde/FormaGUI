@@ -47,14 +47,14 @@ static const float BLUR_RADIUS = 24.0f;
 
 static FormaWidget *make_panel(FormaWindow *window) {
 	return forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed((float)PANEL),
-		.height = forma_size_fixed((float)PANEL),
+		.size.width = forma_size_fixed((float)PANEL),
+		.size.height = forma_size_fixed((float)PANEL),
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(BLUR_RADIUS)))));
 }
 
 static int bench_count(size_t k) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "gaussian effects bench", .width = 800, .height = 600));
+		.title = forma_string("gaussian effects bench"), .width = 800, .height = 600));
 	if (!window) { fprintf(stderr, "window failed\n"); return 1; }
 	SDL_GL_SetSwapInterval(0); /* без вертикальной синхронизации - чистое CPU-время */
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 14.0f);
@@ -63,8 +63,8 @@ static int bench_count(size_t k) {
 		return 2;
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
 		.spacing = forma_spacing(6.0f)));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -76,8 +76,8 @@ static int bench_count(size_t k) {
 	for (size_t i = 0; i < k; i += per_row) {
 		size_t count = k - i < per_row ? k - i : per_row;
 		FormaWidget *row = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fixed((float)PANEL),
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed((float)PANEL),
+			.direction = FORMA_DIRECTION_HORIZONTAL,
 			.spacing = forma_spacing(6.0f)));
 		if (!row || !forma_widget_add(root, row)) { forma_window_destroy(window); return 4; }
 		for (size_t j = 0; j < count; j++) {

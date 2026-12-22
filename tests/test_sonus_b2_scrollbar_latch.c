@@ -40,7 +40,7 @@
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -53,7 +53,7 @@ static FormaWindow *forma_test_window(const char *title) {
 
 static FormaWindow *forma_test_window_sized(const char *title, int width, int height) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = (float)width, .height = (float)height
+		.title = forma_string(title), .width = (float)width, .height = (float)height
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -72,16 +72,16 @@ static FormaWindow *forma_test_window_sized(const char *title, int width, int he
  */
 static FormaWidget *forma_test_percent_content(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroll = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(100.0f),
 		.scrollable = forma_bool(true),
 		.padding = forma_padding(0.0f)
 	));
 	FormaWidget *panel = forma_box_create(window, forma_box_config(
-		.width = forma_size_percent(1.05f), .height = forma_size_percent(1.05f)
+		.size.width = forma_size_percent(1.05f), .size.height = forma_size_percent(1.05f)
 	));
 	forma_widget_set_position(panel, forma_pos_px(-4.75f), forma_pos_px(-4.75f));
 	if (!root || !scroll || !panel) { fprintf(stderr, "percent: widget create failed root=%p scroll=%p panel=%p\n", (void*)root, (void*)scroll, (void*)panel); forma_window_destroy(window); return NULL; }
@@ -93,16 +93,16 @@ static FormaWidget *forma_test_percent_content(FormaWindow *window) {
 /* Фиксированный контент 95×95 без зависимости от резерва. */
 static FormaWidget *forma_test_fixed_content(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroll = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(100.0f),
 		.scrollable = forma_bool(true),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *child = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(95.0f), .height = forma_size_fixed(95.0f)
+		.size.width = forma_size_fixed(95.0f), .size.height = forma_size_fixed(95.0f)
 	));
 	if (!root || !scroll || !child || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, scroll) || !forma_widget_add(scroll, child)) {
@@ -283,16 +283,16 @@ static int test_resize_latch_lifecycle(void) {
 	FormaWindow *window = forma_test_window_sized("B2 resize latch", 100, 100);
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroll = forma_float_create(window, forma_float_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.scrollable = forma_bool(true),
 		.padding = forma_padding(0.0f)
 	));
 	FormaWidget *panel = forma_box_create(window, forma_box_config(
-		.width = forma_size_percent(1.05f), .height = forma_size_percent(1.05f)
+		.size.width = forma_size_percent(1.05f), .size.height = forma_size_percent(1.05f)
 	));
 	if (!root || !scroll || !panel || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, scroll) || !forma_widget_add(scroll, panel)) {
@@ -362,16 +362,16 @@ static int test_content_removal_reappearance(void) {
 	FormaWindow *window = forma_test_window("B2 content removal");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroll = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(100.0f),
 		.scrollable = forma_bool(true),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *child = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(150.0f), .height = forma_size_fixed(150.0f)
+		.size.width = forma_size_fixed(150.0f), .size.height = forma_size_fixed(150.0f)
 	));
 	if (!root || !scroll || !child || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, scroll) || !forma_widget_add(scroll, child)) {
@@ -394,8 +394,8 @@ static int test_content_removal_reappearance(void) {
 	/* Удаление контента: 150 -> 80 при том же viewport. Latch не активен,
 	 * release идёт по свежей переходной функции; ring остаётся ограничен. */
 	FormaBoxConfig shrink = {0};
-	shrink.width = forma_size_fixed(80.0f);
-	shrink.height = forma_size_fixed(80.0f);
+	shrink.size.width = forma_size_fixed(80.0f);
+	shrink.size.height = forma_size_fixed(80.0f);
 	if (!forma_box_set(child, &shrink)) { forma_window_destroy(window); return 6; }
 	for (int i = 0; i < 6; i++) {
 		forma_window_render(window);
@@ -406,8 +406,8 @@ static int test_content_removal_reappearance(void) {
 
 	/* Возврат overflow: 80 -> 150, полосы возвращаются и сходятся. */
 	FormaBoxConfig grow = {0};
-	grow.width = forma_size_fixed(150.0f);
-	grow.height = forma_size_fixed(150.0f);
+	grow.size.width = forma_size_fixed(150.0f);
+	grow.size.height = forma_size_fixed(150.0f);
 	if (!forma_box_set(child, &grow)) { forma_window_destroy(window); return 9; }
 	if (!forma_test_converge_invariant(window, state, 8)) { forma_window_destroy(window); return 10; }
 	if (!state->bar_v || !state->bar_h || !forma_test_near(state->scroll_max.y, 60.0f)) {
@@ -431,21 +431,20 @@ static int test_measure_cache_stability(void) {
 	FormaWindow *window = forma_test_window("B2 measure stability");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroll = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(100.0f),
 		.scrollable = forma_bool(true),
 		.padding = forma_padding(0.0f)
 	));
 	FormaWidget *panel = forma_box_create(window, forma_box_config(
-		.width = forma_size_percent(1.05f), .height = forma_size_percent(1.05f)
+		.size.width = forma_size_percent(1.05f), .size.height = forma_size_percent(1.05f)
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "measure probe", .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f)
-	));
+		.text = forma_string("measure probe"), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f)));
 	if (!root || !scroll || !panel || !label || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, scroll) || !forma_widget_add(scroll, panel) ||
 		!forma_widget_add(panel, label)) { forma_window_destroy(window); return 2; }
@@ -490,7 +489,8 @@ static int test_measure_cache_stability(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_sonus_b2_scrollbar_latch(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int failures = 0;
 	int result;
 

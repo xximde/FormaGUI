@@ -163,11 +163,12 @@ static int test_thread_guard(void) {
 	return result;
 }
 
-int main(void) {
+int forma_test_entry_test_platform_system(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 
 	g_window = forma_window_create(forma_window_config(
-		.title = "FormaGUI system/clipboard", .width = 320, .height = 240
+		.title = forma_string("FormaGUI system/clipboard"), .width = 320, .height = 240
 	));
 	if (!g_window) { fprintf(stderr, "main: window create FAIL\n"); return 1; }
 

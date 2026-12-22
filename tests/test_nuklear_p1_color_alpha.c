@@ -1,14 +1,16 @@
-/* P1: AL-05 (nk_rgba_f/nk_rgb_f float->byte rounding) и AL-06 (двойное
+/* P1: AL-05 (float-конверторы цвета: домен и границы) и AL-06 (двойное
  * применение global_alpha в AA-stroke пути draw list'а).
  *
- * AL-05: преобразование усекало (nk_byte)(x*255.0f), поэтому 0.5f давало 127
- * (а не 128), 0.999f давало 254 на границе контракта API. Исправление —
- * округление +0.5f перед усечением; SATURATE ограничивает 1.0f -> 255.5f -> 255.
+ * AL-05 (до Q2): преобразование усекало (nk_byte)(x*255.0f), поэтому 0.5f
+ * давало 127; исправлено округлением. С Q2 nk_rgba_f/nk_rgb_f возвращают
+ * ЛИНЕЙНЫЙ float (sRGB-float вход декодируется кусочным переносом RD-06),
+ * saturate границ сохранён; u8-упаковка sRGB-значений живёт в writer'е
+ * вершин (NK_FORMAT_R8G8B8A8/RGBA32) и проверяется решёткой ниже.
  *
  * AL-06: nk_draw_list_stroke_poly_line умножал color.a на global_alpha дважды
  * (до nk_color_fv и повторно в сайте nk_color_fv), поэтому AA-stroke при
- * global_alpha=0.5 рисовался с alpha*G*G (63 вместо 127 на белом цвете).
- * Исправление: единственное применение в сайте nk_color_fv, как в fill/text.
+ * global_alpha=0.5 рисовался с alpha*G*G. Исправление: единственное
+ * применение в сайте nk_color_fv, как в fill/text.
  *
  * usage: test_nuklear_p1_color_alpha
  * exit: 0 = pass, >0 = число упавших проверок
@@ -94,56 +96,95 @@ static int p1_count_alpha(int expect_min, int expect_max, int stride, int ofs, i
 	return fails;
 }
 
-static void test_al05(void) {
+static int nearf(float v, float e, float tol) {
+	float d = v - e;
+	if (d < 0.0f) d = -d;
+	return d <= tol;
+}
+
+static char hex_char(int i) {
+	return (char)(i <= 9 ? '0' + i : 'A' - 10 + i);
+}
+
+static int test_al05(void) {
 	int fails = 0;
 	struct nk_color c;
+	/* sRGB-decode (RD-06, двойная точность): 0.5 -> 0.21404114,
+	 * 0.999 -> 0.99772660, 0.25 -> 0.05087609. */
+	const float DEC05 = 0.21404114f;
+	const float DEC999 = 0.99772660f;
+	const float DEC025 = 0.05087609f;
 
-	/* 0.5f -> 128 (усечение давало 127) */
+	/* sRGB-float вход декодируется в линейный float; альфа линейна. */
 	c = nk_rgba_f(0.5f, 0.5f, 0.5f, 0.5f);
-	if (c.r != 128 || c.g != 128 || c.b != 128 || c.a != 128) {
-		printf("al05: FAIL nk_rgba_f(0.5) -> (%u,%u,%u,%u) expected (128,128,128,128)\n",
-			c.r, c.g, c.b, c.a);
+	if (!nearf(c.r, DEC05, 1e-6f) || !nearf(c.g, DEC05, 1e-6f) ||
+		!nearf(c.b, DEC05, 1e-6f) || c.a != 0.5f) {
+		printf("al05: FAIL nk_rgba_f(0.5) -> (%.8f,%.8f,%.8f,%.8f) expected (%.8f,%.8f,%.8f,0.5)\n",
+			c.r, c.g, c.b, c.a, DEC05, DEC05, DEC05);
 		fails++;
 	}
 
-	/* граница контракта: 1.0f -> 255 (было 254 при усечении из-за
-	 * погрешности умножения), 0.999f -> 255 (254.745 -> 255) */
+	/* границы: 1.0f -> 1.0f, 0.999f -> decode(0.999) */
 	c = nk_rgba_f(1.0f, 1.0f, 1.0f, 1.0f);
-	if (c.r != 255 || c.g != 255 || c.b != 255 || c.a != 255) {
-		printf("al05: FAIL nk_rgba_f(1.0) -> (%u,%u,%u,%u) expected (255,255,255,255)\n",
+	if (c.r != 1.0f || c.g != 1.0f || c.b != 1.0f || c.a != 1.0f) {
+		printf("al05: FAIL nk_rgba_f(1.0) -> (%.8f,%.8f,%.8f,%.8f) expected (1,1,1,1)\n",
 			c.r, c.g, c.b, c.a);
 		fails++;
 	}
 	c = nk_rgba_f(0.999f, 0.999f, 0.999f, 0.999f);
-	if (c.r != 255 || c.g != 255 || c.b != 255 || c.a != 255) {
-		printf("al05: FAIL nk_rgba_f(0.999) -> (%u,%u,%u,%u) expected (255,255,255,255)\n",
-			c.r, c.g, c.b, c.a);
+	if (!nearf(c.r, DEC999, 1e-6f) || !nearf(c.g, DEC999, 1e-6f) ||
+		!nearf(c.b, DEC999, 1e-6f) || c.a != 0.999f) {
+		printf("al05: FAIL nk_rgba_f(0.999) -> (%.8f,%.8f,%.8f,%.8f) expected (%.8f x3, 0.999)\n",
+			c.r, c.g, c.b, c.a, DEC999);
 		fails++;
 	}
 
 	/* 0 -> 0, SATURATE за пределами [0,1] */
 	c = nk_rgba_f(0.0f, 0.0f, 0.0f, 0.0f);
-	if (c.r != 0 || c.g != 0 || c.b != 0 || c.a != 0) {
-		printf("al05: FAIL nk_rgba_f(0.0) -> (%u,%u,%u,%u) expected 0\n",
+	if (c.r != 0.0f || c.g != 0.0f || c.b != 0.0f || c.a != 0.0f) {
+		printf("al05: FAIL nk_rgba_f(0.0) -> (%.8f,%.8f,%.8f,%.8f) expected 0\n",
 			c.r, c.g, c.b, c.a);
 		fails++;
 	}
 	c = nk_rgba_f(-0.25f, 1.5f, -1.0f, 2.0f);
-	if (c.r != 0 || c.g != 255 || c.b != 0 || c.a != 255) {
-		printf("al05: FAIL nk_rgba_f(out of range) -> (%u,%u,%u,%u) expected (0,255,0,255)\n",
+	if (c.r != 0.0f || c.g != 1.0f || c.b != 0.0f || c.a != 1.0f) {
+		printf("al05: FAIL nk_rgba_f(out of range) -> (%.8f,%.8f,%.8f,%.8f) expected (0,1,0,1)\n",
 			c.r, c.g, c.b, c.a);
 		fails++;
 	}
 
-	/* 0.25f -> 64 (усечение давало 63) */
 	c = nk_rgb_f(0.5f, 0.25f, 1.0f);
-	if (c.r != 128 || c.g != 64 || c.b != 255) {
-		printf("al05: FAIL nk_rgb_f(0.5,0.25,1.0) -> (%u,%u,%u) expected (128,64,255)\n",
-			c.r, c.g, c.b);
+	if (!nearf(c.r, DEC05, 1e-6f) || !nearf(c.g, DEC025, 1e-6f) ||
+		c.b != 1.0f || c.a != 1.0f) {
+		printf("al05: FAIL nk_rgb_f(0.5,0.25,1.0) -> (%.8f,%.8f,%.8f,%.8f) expected (%.8f,%.8f,1,1)\n",
+			c.r, c.g, c.b, c.a, DEC05, DEC025);
 		fails++;
 	}
 
-	if (fails == 0) printf("al05: OK nk_rgba_f/nk_rgb_f rounding\n");
+	/* u8-решётка (AL-05 округление теперь в encode_u8): byte -> decode_u8 ->
+	 * encode_u8 == byte bit-в-bit на репрезентативных точках решётки,
+	 * включая сегментные границы 12/13 и верх 254/255. */
+	{
+		const int lattice[] = { 0, 1, 12, 13, 25, 50, 100, 128, 200, 254, 255 };
+		char hex[8];
+		nk_size i;
+		for (i = 0; i < sizeof(lattice)/sizeof(lattice[0]); i++) {
+			/* hex = "RRGGBB": позиции 0/2/4 — старший nibble, 1/3/5 — младший. */
+			nk_color_hex_rgb(hex, nk_rgba(lattice[i], lattice[i], lattice[i], 255));
+			if (hex[0] != hex_char(lattice[i] >> 4) ||
+				hex[1] != hex_char(lattice[i] & 15) ||
+				hex[2] != hex_char(lattice[i] >> 4) ||
+				hex[3] != hex_char(lattice[i] & 15) ||
+				hex[4] != hex_char(lattice[i] >> 4) ||
+				hex[5] != hex_char(lattice[i] & 15)) {
+				printf("al05: FAIL lattice %d -> hex '%s'\n", lattice[i], hex);
+				fails++;
+			}
+		}
+	}
+
+	if (fails == 0) printf("al05: OK nk_rgba_f/nk_rgb_f linear domain + u8 lattice\n");
+	return fails;
 }
 
 static int test_al06_thin(void) {
@@ -200,7 +241,7 @@ static int test_al06_unit(void) {
 
 int main(void) {
 	int fails = 0;
-	test_al05();
+	fails += test_al05();
 	fails += test_al06_thin();
 	fails += test_al06_thick();
 	fails += test_al06_fill();

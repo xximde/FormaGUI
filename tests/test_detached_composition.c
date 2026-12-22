@@ -29,11 +29,11 @@ static FormaWindow *g_window;
 
 static FormaWidget *scene(void) {
 	g_window = forma_window_create(forma_window_config(
-		.title = "detached composition", .width = 400, .height = 300
+		.title = forma_string("detached composition"), .width = 400, .height = 300
 	));
 	if (!g_window) return NULL;
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(g_window, root)) return NULL;
 	return root;
@@ -46,7 +46,7 @@ static int test_init_node_invariant(void) {
 	FormaWidget *root = scene();
 	CHECK(root, 1, "scene");
 
-	FormaWidget *fresh = forma_button_create(g_window, forma_button_config(.text = ""));
+	FormaWidget *fresh = forma_button_create(g_window, forma_button_config(.text = forma_string("")));
 	CHECK(fresh, 2, "create");
 	FormaObjectId id = wid(fresh);
 
@@ -77,17 +77,17 @@ static int test_staged_compose_and_link(void) {
 	FormaWidget *root = scene();
 	CHECK(root, 1, "scene");
 
-	FormaWidget *top = forma_box_create(g_window, forma_box_config(.width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f)));
+	FormaWidget *top = forma_box_create(g_window, forma_box_config(.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(100.0f)));
 	CHECK(top, 2, "staged top");
 	FormaNodeIndex top_node = forma_tree_find(&g_window->tree, wid(top));
 	CHECK(top_node != FORMA_NODE_INVALID && !forma_tree_node_linked(&g_window->tree, top_node), 3, "staged top unlinked");
 
-	FormaWidget *mid = forma_box_create(g_window, forma_box_config(.width = forma_size_fill(), .height = forma_size_fill()));
-	FormaWidget *mid2 = forma_box_create(g_window, forma_box_config(.width = forma_size_fill(), .height = forma_size_fill()));
+	FormaWidget *mid = forma_box_create(g_window, forma_box_config(.size.width = forma_size_fill(), .size.height = forma_size_fill()));
+	FormaWidget *mid2 = forma_box_create(g_window, forma_box_config(.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(mid && mid2, 4, "mid boxes");
 	CHECK(forma_widget_add(top, mid) && forma_widget_add(top, mid2), 5, "add under staged parent");
 
-	FormaWidget *leaf = forma_button_create(g_window, forma_button_config(.text = ""));
+	FormaWidget *leaf = forma_button_create(g_window, forma_button_config(.text = forma_string("")));
 	CHECK(leaf, 6, "leaf");
 	CHECK(forma_widget_add(mid, leaf), 7, "depth-3 composition under staged");
 
@@ -123,11 +123,11 @@ static int test_staged_destroy_promotes_children(void) {
 
 	FormaWidget *top = forma_box_create(g_window, forma_box_config());
 	CHECK(top, 2, "top");
-	FormaWidget *a = forma_button_create(g_window, forma_button_config(.text = ""));
+	FormaWidget *a = forma_button_create(g_window, forma_button_config(.text = forma_string("")));
 	FormaWidget *b = forma_box_create(g_window, forma_box_config());
 	CHECK(a && b, 3, "children");
 	CHECK(forma_widget_add(top, a) && forma_widget_add(top, b), 4, "compose");
-	FormaWidget *leaf = forma_button_create(g_window, forma_button_config(.text = ""));
+	FormaWidget *leaf = forma_button_create(g_window, forma_button_config(.text = forma_string("")));
 	CHECK(leaf && forma_widget_add(b, leaf), 5, "nested leaf");
 
 	FormaObjectId a_id = wid(a), b_id = wid(b), leaf_id = wid(leaf), top_id = wid(top);
@@ -163,7 +163,7 @@ static int test_staged_delete_recursive(void) {
 		kids[i] = forma_box_create(g_window, forma_box_config());
 		CHECK(kids[i], 3, "kid create");
 		CHECK(forma_widget_add(top, kids[i]), 4, "kid add");
-		FormaWidget *leaf = forma_button_create(g_window, forma_button_config(.text = ""));
+		FormaWidget *leaf = forma_button_create(g_window, forma_button_config(.text = forma_string("")));
 		CHECK(leaf && forma_widget_add(kids[i], leaf), 5, "leaf add");
 	}
 
@@ -187,9 +187,9 @@ static int test_set_root_staged(void) {
 	scene();
 	CHECK(g_window, 1, "scene");
 
-	FormaWidget *r1 = forma_box_create(g_window, forma_box_config(.width = forma_size_fill(), .height = forma_size_fill()));
+	FormaWidget *r1 = forma_box_create(g_window, forma_box_config(.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(r1, 2, "r1");
-	FormaWidget *inner = forma_button_create(g_window, forma_button_config(.text = ""));
+	FormaWidget *inner = forma_button_create(g_window, forma_button_config(.text = forma_string("")));
 	CHECK(inner && forma_widget_add(r1, inner), 3, "compose r1");
 	FormaObjectId inner_id = wid(inner);
 
@@ -200,7 +200,7 @@ static int test_set_root_staged(void) {
 	CHECK(!forma_window_set_root(g_window, inner), 8, "set_root of active child must fail");
 
 	/* Замена: старое поддерево уничтожается (контракт set_root). */
-	FormaWidget *r2 = forma_box_create(g_window, forma_box_config(.width = forma_size_fill(), .height = forma_size_fill()));
+	FormaWidget *r2 = forma_box_create(g_window, forma_box_config(.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(r2 && forma_window_set_root(g_window, r2), 9, "swap root");
 	CHECK(forma_tree_find(&g_window->tree, inner_id) == FORMA_NODE_INVALID, 10, "old subtree destroyed on swap");
 	CHECK(forma_window_get_root(g_window) == r2, 11, "new root active");
@@ -220,7 +220,7 @@ static int test_reparent_staged_active_and_cycles(void) {
 
 	FormaWidget *staged_top = forma_box_create(g_window, forma_box_config());
 	CHECK(staged_top, 3, "staged top");
-	FormaWidget *staged_kid = forma_button_create(g_window, forma_button_config(.text = ""));
+	FormaWidget *staged_kid = forma_button_create(g_window, forma_button_config(.text = forma_string("")));
 	CHECK(staged_kid && forma_widget_add(staged_top, staged_kid), 4, "staged kid");
 
 	/* staged -> active: поддерево целиком становится активным. */
@@ -258,7 +258,7 @@ static int test_large_staged_tree(void) {
 		branches[i] = forma_box_create(g_window, forma_box_config());
 		if (!branches[i] || !forma_widget_add(top, branches[i])) { free(branches); return 4; }
 		for (int k = 0; k < KIDS; k++) {
-			FormaWidget *leaf = forma_button_create(g_window, forma_button_config(.text = ""));
+			FormaWidget *leaf = forma_button_create(g_window, forma_button_config(.text = forma_string("")));
 			if (!leaf || !forma_widget_add(branches[i], leaf)) { free(branches); return 5; }
 		}
 	}
@@ -291,7 +291,7 @@ static int test_window_destroy_with_staged(void) {
 	for (int i = 0; i < 5; i++) {
 		FormaWidget *top = forma_box_create(g_window, forma_box_config());
 		CHECK(top, 2, "staged top");
-		CHECK(forma_widget_add(top, forma_button_create(g_window, forma_button_config(.text = ""))), 3, "compose staged");
+		CHECK(forma_widget_add(top, forma_button_create(g_window, forma_button_config(.text = forma_string("")))), 3, "compose staged");
 		/* часть остаётся staged до конца окна */
 	}
 
@@ -301,7 +301,8 @@ static int test_window_destroy_with_staged(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_detached_composition(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_init_node_invariant())) return code;
 	if ((code = test_staged_compose_and_link())) return code;

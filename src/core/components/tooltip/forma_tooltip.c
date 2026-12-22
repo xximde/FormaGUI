@@ -15,6 +15,7 @@
 #include "core/components/tooltip/forma_tooltip_internal.h"
 #include "core/events/forma_event_internal.h"
 #include "core/forma_internal.h"
+#include "core/forma_validate_internal.h"
 #include "core/resources/forma_font_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/widgets/forma_nuklear_internal.h"
@@ -38,22 +39,29 @@
 
 static FormaColor forma_tooltip_background(const FormaWindow *window) {
 	const FormaTooltipStyle *style = &window->tooltip_style;
-	return forma_color_is_set(style->background) ? style->background : forma_rgb(38, 38, 38);
+	return forma_color_is_set(style->background) ? style->background : forma_color_rgb(38, 38, 38);
 }
 
 static FormaColor forma_tooltip_text_color(const FormaWindow *window) {
 	const FormaTooltipStyle *style = &window->tooltip_style;
-	return forma_color_is_set(style->text_color) ? style->text_color : forma_rgb(235, 235, 235);
+	return forma_color_is_set(style->text_color) ? style->text_color : forma_color_rgb(235, 235, 235);
 }
 
-static float forma_tooltip_padding(const FormaWindow *window) {
+static float forma_tooltip_padding_x(const FormaWindow *window) {
 	const FormaTooltipStyle *style = &window->tooltip_style;
-	return forma_metric_is_set(style->padding) ? style->padding.value : FORMA_TOOLTIP_DEFAULT_PADDING;
+	if (!forma_padding_is_set(style->padding)) return FORMA_TOOLTIP_DEFAULT_PADDING;
+	return (style->padding.left + style->padding.right) * 0.5f;
+}
+
+static float forma_tooltip_padding_y(const FormaWindow *window) {
+	const FormaTooltipStyle *style = &window->tooltip_style;
+	if (!forma_padding_is_set(style->padding)) return FORMA_TOOLTIP_DEFAULT_PADDING;
+	return (style->padding.top + style->padding.bottom) * 0.5f;
 }
 
 static float forma_tooltip_radius(const FormaWindow *window) {
 	const FormaTooltipStyle *style = &window->tooltip_style;
-	return forma_metric_is_set(style->radius) ? style->radius.value : FORMA_TOOLTIP_DEFAULT_RADIUS;
+	return forma_rounding_is_set(style->rounding) ? style->rounding.value : FORMA_TOOLTIP_DEFAULT_RADIUS;
 }
 
 static float forma_tooltip_max_width(const FormaWindow *window) {
@@ -61,9 +69,11 @@ static float forma_tooltip_max_width(const FormaWindow *window) {
 	return forma_metric_is_set(style->max_width) ? style->max_width.value : FORMA_TOOLTIP_DEFAULT_MAX_WIDTH;
 }
 
+/* FormaDuration хранится в секундах (SI); SDL-граница принимает миллисекунды
+ * — конвертация на границе (P17). */
 static uint64_t forma_tooltip_delay_ms(const FormaWindow *window) {
 	const FormaTooltipStyle *style = &window->tooltip_style;
-	double delay = forma_metric_is_set(style->delay_ms) ? (double)style->delay_ms.value : (double)FORMA_TOOLTIP_DEFAULT_DELAY_MS;
+	double delay = forma_duration_is_set(style->delay) ? style->delay.seconds * 1000.0 : (double)FORMA_TOOLTIP_DEFAULT_DELAY_MS;
 	if (delay < 0.0) return 0;
 	if (delay > 1.0e9) delay = 1.0e9;
 	return (uint64_t)delay;
@@ -74,7 +84,7 @@ static uint64_t forma_tooltip_delay_ms(const FormaWindow *window) {
  * запрещено; отсутствующий вариант — деградация к базовому шрифту кадра). */
 static FormaFont *forma_tooltip_effective_font(FormaWindow *window) {
 	const FormaTooltipStyle *style = &window->tooltip_style;
-	FormaFont *font = style->font ? style->font : window->font;
+	FormaFont *font = style->font.value ? style->font.value : window->font;
 	if (font && forma_metric_is_set(style->font_size) && style->font_size.value > 0.0f) {
 		FormaFont *variant = forma_font_variant_lookup(window, font, style->font_size.value);
 		if (variant) font = variant;
@@ -166,8 +176,9 @@ static void forma_tooltip_render(FormaWindow *window, struct nk_context *nk, voi
 	/* Scoped подавление hit-регионов: только traversal контента этой панели.
 	 * Подложка неинтерактивного overlay также не добавляется (overlay layer). */
 	window->suppress_hit_regions = true;
-	float padding = forma_tooltip_padding(window);
-	forma_overlay_render_content(window, nk, tooltip->content_id, padding, padding);
+	float pad_x = forma_tooltip_padding_x(window);
+	float pad_y = forma_tooltip_padding_y(window);
+	forma_overlay_render_content(window, nk, tooltip->content_id, pad_x, pad_y);
 	window->suppress_hit_regions = false;
 }
 
@@ -178,7 +189,7 @@ static void forma_tooltip_apply_label_style(FormaWindow *window, FormaTooltip *t
 	FormaWidget *label = forma_tooltip_resolve(window, tooltip->label_id);
 	if (!label) return;
 	const FormaTooltipStyle *style = &window->tooltip_style;
-	(void)forma_widget_set_font(label, style->font);
+	(void)forma_widget_set_font(label, style->font.value);
 	(void)forma_widget_set_font_size(label, forma_metric_is_set(style->font_size) ? style->font_size.value : 0.0f);
 	FormaLabelConfig config = {0};
 	config.text_color = forma_tooltip_text_color(window);
@@ -219,9 +230,8 @@ static bool forma_tooltip_ensure_content(FormaWindow *window, FormaTooltip *tool
 	tooltip->overlay_id = 0;
 
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(),
-		.height = forma_size_fill()
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size = {.width = forma_size_fill(), .height = forma_size_fill()}
 	));
 	if (!box) return false;
 	if (forma_tree_attach(&window->tree, box, FORMA_NODE_INVALID) == FORMA_NODE_INVALID) {
@@ -230,9 +240,8 @@ static bool forma_tooltip_ensure_content(FormaWindow *window, FormaTooltip *tool
 	}
 
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "",
-		.width = forma_size_fill(),
-		.height = forma_size_fill(),
+		.text = forma_string(""),
+		.size = {.width = forma_size_fill(), .height = forma_size_fill()},
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	if (!label) {
@@ -271,7 +280,7 @@ static bool forma_tooltip_present(FormaWindow *window, FormaTooltip *tooltip, st
 
 	forma_tooltip_apply_label_style(window, tooltip);
 	FormaLabelConfig text_config = {0};
-	text_config.text = owner->tooltip;
+	text_config.text = forma_string(owner->tooltip);
 	if (!forma_label_set(label, &text_config)) return false;
 
 	FormaFont *font = forma_tooltip_effective_font(window);
@@ -279,18 +288,19 @@ static bool forma_tooltip_present(FormaWindow *window, FormaTooltip *tooltip, st
 	 * обычным enter-путём каждого виджета, восстановления не требуется. */
 	if (!forma_platform_font_set(window->platform, font ? font->platform : NULL)) return false;
 
-	const float padding = forma_tooltip_padding(window);
+	const float pad_x = forma_tooltip_padding_x(window);
+	const float pad_y = forma_tooltip_padding_y(window);
 	float panel_w;
 	float panel_h;
 	FormaWidgetSize natural = label->klass->measure(label, nk);
-	float inner_max = forma_tooltip_max_width(window) - 2.0f * padding;
+	float inner_max = forma_tooltip_max_width(window) - 2.0f * pad_x;
 	if (natural.width <= inner_max) {
-		panel_w = natural.width + 2.0f * padding;
-		panel_h = natural.height + 2.0f * padding;
+		panel_w = natural.width + 2.0f * pad_x;
+		panel_h = natural.height + 2.0f * pad_y;
 	} else {
 		FormaWidgetSize wrapped = label->klass->measure_constrained(label, nk, inner_max);
 		panel_w = forma_tooltip_max_width(window);
-		panel_h = wrapped.height + 2.0f * padding;
+		panel_h = wrapped.height + 2.0f * pad_y;
 	}
 	if (!isfinite(panel_w) || !isfinite(panel_h) || panel_w <= 0.0f || panel_h <= 0.0f) return false;
 
@@ -471,14 +481,12 @@ void forma_tooltip_on_widget_tooltip_changed(FormaWindow *window, const FormaWid
 static bool forma_tooltip_style_valid(const FormaTooltipStyle *style) {
 	if (forma_metric_is_set(style->font_size) &&
 		(!isfinite(style->font_size.value) || style->font_size.value <= 0.0f)) return false;
-	if (forma_metric_is_set(style->padding) &&
-		(!isfinite(style->padding.value) || style->padding.value < 0.0f)) return false;
-	if (forma_metric_is_set(style->radius) &&
-		(!isfinite(style->radius.value) || style->radius.value < 0.0f)) return false;
+	if (!forma_padding_nonnegative_valid(style->padding)) return false;
+	if (!forma_rounding_nonnegative_valid(style->rounding)) return false;
 	if (forma_metric_is_set(style->max_width) &&
 		(!isfinite(style->max_width.value) || style->max_width.value <= 0.0f)) return false;
-	if (forma_metric_is_set(style->delay_ms) &&
-		(!isfinite(style->delay_ms.value) || style->delay_ms.value < 0.0f)) return false;
+	if (forma_duration_is_set(style->delay) &&
+		(!isfinite(style->delay.seconds) || style->delay.seconds < 0.0)) return false;
 	return true;
 }
 
@@ -491,8 +499,8 @@ bool forma_window_set_tooltip_style(FormaWindow *window, const FormaTooltipStyle
 	 * принадлежит owner'у (font->window = root группы) — пер-окно сравнение
 	 * отклоняло корректное назначение. Тот же предикат, что у
 	 * forma_window_set_font/forma_widget_set_font: same-or-share-group. */
-	if (style->font && style->font->window != window &&
-		!forma_window_font_cross_group_allowed(window, style->font)) return false;
+	if (style->font.value && style->font.value->window != window &&
+		!forma_window_font_cross_group_allowed(window, style->font.value)) return false;
 	if (!forma_tooltip_style_valid(style)) return false;
 
 	window->tooltip_style = *style;

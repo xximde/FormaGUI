@@ -40,7 +40,7 @@ static void *test_realloc_fail(void *ptr, size_t size) {
 
 static FormaWindow *test_window(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "popup registry", .width = 400, .height = 300
+		.title = forma_string("popup registry"), .width = 400, .height = 300
 	));
 	return window;
 }
@@ -144,7 +144,8 @@ static int test_destroy_idempotent_registry(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_popup_registry_fail(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_box_create_failure_unlinks())) return code;
 	if ((code = test_attach_failure_unlinks())) return code;

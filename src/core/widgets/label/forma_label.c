@@ -26,10 +26,9 @@ typedef struct {
 	char *ellipsis_buffer;
 	size_t ellipsis_capacity;
 	FormaColor text_color;
-	float padding_x;
-	float padding_y;
-	FormaTextAlign alignment;
-	FormaTextVerticalAlign vertical_alignment;
+	FormaPadding padding;
+	FormaHorizontalAlign horizontal_alignment;
+	FormaVerticalAlign vertical_alignment;
 	FormaTextOverflow overflow;
 } FormaLabel;
 
@@ -66,23 +65,23 @@ static void forma_label_ellipsis_release(FormaLabel *label) {
 
 static FormaLabel *forma_label_from_widget(FormaWidget *widget) { return widget && widget->klass == &forma_label_class ? (FormaLabel *)widget : NULL; }
 static const FormaLabel *forma_label_from_const_widget(const FormaWidget *widget) { return widget && widget->klass == &forma_label_class ? (const FormaLabel *)widget : NULL; }
-static bool forma_label_text_valid(const char *text) { return !text || strlen(text) <= INT_MAX - 1; }
-static bool forma_label_alignment_valid(FormaTextAlign alignment) {
+static bool forma_label_text_valid(FormaString text) { return !forma_string_is_set(text) || !text.value || strlen(text.value) <= INT_MAX - 1; }
+static bool forma_label_alignment_valid(FormaHorizontalAlign alignment) {
 	switch (alignment) {
-		case FORMA_TEXT_ALIGN_UNSET:
-		case FORMA_TEXT_ALIGN_LEFT:
-		case FORMA_TEXT_ALIGN_CENTER:
-		case FORMA_TEXT_ALIGN_RIGHT: return true;
+		case FORMA_HORIZONTAL_ALIGN_UNSET:
+		case FORMA_HORIZONTAL_ALIGN_LEFT:
+		case FORMA_HORIZONTAL_ALIGN_CENTER:
+		case FORMA_HORIZONTAL_ALIGN_RIGHT: return true;
 		default: return false;
 	}
 }
 
-static bool forma_label_vertical_alignment_valid(FormaTextVerticalAlign alignment) {
+static bool forma_label_vertical_alignment_valid(FormaVerticalAlign alignment) {
 	switch (alignment) {
-		case FORMA_TEXT_VERTICAL_ALIGN_UNSET:
-		case FORMA_TEXT_VERTICAL_ALIGN_TOP:
-		case FORMA_TEXT_VERTICAL_ALIGN_MIDDLE:
-		case FORMA_TEXT_VERTICAL_ALIGN_BOTTOM: return true;
+		case FORMA_VERTICAL_ALIGN_UNSET:
+		case FORMA_VERTICAL_ALIGN_TOP:
+		case FORMA_VERTICAL_ALIGN_CENTER:
+		case FORMA_VERTICAL_ALIGN_BOTTOM: return true;
 		default: return false;
 	}
 }
@@ -91,20 +90,20 @@ static bool forma_label_overflow_valid(FormaTextOverflow overflow) {
 	return overflow == FORMA_TEXT_OVERFLOW_UNSET || overflow == FORMA_TEXT_OVERFLOW_CLIP || overflow == FORMA_TEXT_OVERFLOW_ELLIPSIS || overflow == FORMA_TEXT_OVERFLOW_WRAP;
 }
 
-static nk_flags forma_label_horizontal_alignment(FormaTextAlign alignment) {
+static nk_flags forma_label_horizontal_alignment(FormaHorizontalAlign alignment) {
 	switch (alignment) {
-		case FORMA_TEXT_ALIGN_CENTER: return NK_TEXT_ALIGN_CENTERED;
-		case FORMA_TEXT_ALIGN_RIGHT: return NK_TEXT_ALIGN_RIGHT;
-		case FORMA_TEXT_ALIGN_LEFT:
+		case FORMA_HORIZONTAL_ALIGN_CENTER: return NK_TEXT_ALIGN_CENTERED;
+		case FORMA_HORIZONTAL_ALIGN_RIGHT: return NK_TEXT_ALIGN_RIGHT;
+		case FORMA_HORIZONTAL_ALIGN_LEFT:
 		default: return NK_TEXT_ALIGN_LEFT;
 	}
 }
 
-static nk_flags forma_label_vertical_alignment(FormaTextVerticalAlign alignment) {
+static nk_flags forma_label_vertical_alignment(FormaVerticalAlign alignment) {
 	switch (alignment) {
-		case FORMA_TEXT_VERTICAL_ALIGN_TOP: return NK_TEXT_ALIGN_TOP;
-		case FORMA_TEXT_VERTICAL_ALIGN_BOTTOM: return NK_TEXT_ALIGN_BOTTOM;
-		case FORMA_TEXT_VERTICAL_ALIGN_MIDDLE:
+		case FORMA_VERTICAL_ALIGN_TOP: return NK_TEXT_ALIGN_TOP;
+		case FORMA_VERTICAL_ALIGN_BOTTOM: return NK_TEXT_ALIGN_BOTTOM;
+		case FORMA_VERTICAL_ALIGN_CENTER:
 		default: return NK_TEXT_ALIGN_MIDDLE;
 	}
 }
@@ -144,12 +143,12 @@ static FormaWidgetSize forma_label_measure(FormaWidget *widget, void *context) {
 		}
 		if (lines < 1) lines = 1;
 		return (FormaWidgetSize){
-			.width = max_line_width + label->padding_x * 2.0f,
-			.height = (float)lines * font->height + label->padding_y * 2.0f
+			.width = max_line_width + label->padding.left + label->padding.right,
+			.height = (float)lines * font->height + label->padding.top + label->padding.bottom
 		};
 	}
 	float width = font->width(font->userdata, font->height, label->text, length);
-	return (FormaWidgetSize){.width = width + label->padding_x * 2.0f, .height = font->height + label->padding_y * 2.0f};
+	return (FormaWidgetSize){.width = width + label->padding.left + label->padding.right, .height = font->height + label->padding.top + label->padding.bottom};
 }
 
 static nk_rune forma_label_separators[] = {' '};
@@ -200,7 +199,7 @@ static FormaWidgetSize forma_label_measure_constrained(FormaWidget *widget, void
 	if (!nk || !nk->style.font || !nk->style.font->width) return (FormaWidgetSize){0};
 
 	const struct nk_user_font *font = nk->style.font;
-	float text_width = available_width - label->padding_x * 2.0f;
+	float text_width = available_width - (label->padding.left + label->padding.right);
 	int len = (int)strlen(label->text);
 
 	int lines = 0;
@@ -214,8 +213,8 @@ static FormaWidgetSize forma_label_measure_constrained(FormaWidget *widget, void
 	if (lines < 1) lines = 1;
 
 	return (FormaWidgetSize){
-		.width = text_width > 0.0f ? available_width : label->padding_x * 2.0f,
-		.height = (float)lines * font->height + label->padding_y * 2.0f
+		.width = text_width > 0.0f ? available_width : label->padding.left + label->padding.right,
+		.height = (float)lines * font->height + label->padding.top + label->padding.bottom
 	};
 }
 
@@ -229,7 +228,7 @@ static void forma_label_draw_wrapped(FormaLabel *label, struct nk_context *nk, s
 	const struct nk_user_font *font = nk->style.font;
 	if (!font || !font->width || !label->text[0]) return;
 
-	float text_width = bounds.w - label->padding_x * 2.0f;
+	float text_width = bounds.w - (label->padding.left + label->padding.right);
 	if (text_width <= 0.0f) return;
 
 	int len = (int)strlen(label->text);
@@ -246,16 +245,16 @@ static void forma_label_draw_wrapped(FormaLabel *label, struct nk_context *nk, s
 
 	float line_height = font->height;
 	float total_height = (float)lines * line_height;
-	float bottom = bounds.y + bounds.h - label->padding_y;
+	float bottom = bounds.y + bounds.h - label->padding.bottom;
 
 	float y;
-	if (total_height > bounds.h - label->padding_y * 2.0f) {
+	if (total_height > bounds.h - (label->padding.top + label->padding.bottom)) {
 		/* Не влезает: рисуем сверху (позиции не центрируются за пределы bounds). */
-		y = bounds.y + label->padding_y;
+		y = bounds.y + label->padding.top;
 	} else {
 		switch (label->vertical_alignment) {
-			case FORMA_TEXT_VERTICAL_ALIGN_TOP: y = bounds.y + label->padding_y; break;
-			case FORMA_TEXT_VERTICAL_ALIGN_BOTTOM: y = bottom - total_height; break;
+			case FORMA_VERTICAL_ALIGN_TOP: y = bounds.y + label->padding.top; break;
+			case FORMA_VERTICAL_ALIGN_BOTTOM: y = bottom - total_height; break;
 			default: y = bounds.y + (bounds.h - total_height) * 0.5f; break;
 		}
 	}
@@ -272,10 +271,10 @@ static void forma_label_draw_wrapped(FormaLabel *label, struct nk_context *nk, s
 		if (line_len < 0) break;
 
 		float x;
-		switch (label->alignment) {
-			case FORMA_TEXT_ALIGN_CENTER: x = bounds.x + (bounds.w - width) * 0.5f; break;
-			case FORMA_TEXT_ALIGN_RIGHT: x = bounds.x + bounds.w - label->padding_x - width; break;
-			default: x = bounds.x + label->padding_x; break;
+		switch (label->horizontal_alignment) {
+			case FORMA_HORIZONTAL_ALIGN_CENTER: x = bounds.x + (bounds.w - width) * 0.5f; break;
+			case FORMA_HORIZONTAL_ALIGN_RIGHT: x = bounds.x + bounds.w - label->padding.right - width; break;
+			default: x = bounds.x + label->padding.left; break;
 		}
 
 		if (line_len > 0)
@@ -299,19 +298,23 @@ static FormaVisitResult forma_label_enter(FormaWidget *widget, void *context) {
 		return FORMA_VISIT_CHILDREN;
 	}
 
-	forma_effect_state_draw(&label->effects, nk, bounds, widget->radius);
+	forma_effect_state_draw(&label->effects, nk, bounds, widget->rounding);
 
 	if (has_background) {
 		struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
-		nk_fill_rect(canvas, bounds, widget->radius, forma_nuklear_color(widget->background));
+		nk_fill_rect(canvas, bounds, widget->rounding, forma_nuklear_color(widget->background));
 	}
 
 	unsigned vec2s = 0, colors = 0;
-	vec2s += nk_style_push_vec2(nk, &nk->style.text.padding, nk_vec2(label->padding_x, label->padding_y));
+	/* nk_label применяет vec2 симметрично, поэтому сумма сторон padding
+	 * распределяется поровну на обе стороны оси (собственный WRAP-путь
+	 * использует стороны напрямую). */
+	vec2s += nk_style_push_vec2(nk, &nk->style.text.padding,
+		nk_vec2((label->padding.left + label->padding.right) * 0.5f, (label->padding.top + label->padding.bottom) * 0.5f));
 	colors += nk_style_push_color(nk, &nk->style.window.background, nk_rgba(0, 0, 0, 0));
 	if (has_text_color) colors += nk_style_push_color(nk, &nk->style.text.color, forma_nuklear_color(label->text_color));
 
-	nk_flags alignment = forma_label_horizontal_alignment(label->alignment) | forma_label_vertical_alignment(label->vertical_alignment);
+	nk_flags alignment = forma_label_horizontal_alignment(label->horizontal_alignment) | forma_label_vertical_alignment(label->vertical_alignment);
 	const char *render_text = label->text;
 
 	/* B02: текст вне canvas-clip всё равно отбрасывается в nk_draw_text по
@@ -338,7 +341,7 @@ static FormaVisitResult forma_label_enter(FormaWidget *widget, void *context) {
 	}
 
 	if (label->overflow == FORMA_TEXT_OVERFLOW_ELLIPSIS && label->ellipsis_buffer && nk->style.font) {
-		float available = bounds.w - label->padding_x * 2.0f;
+		float available = bounds.w - (label->padding.left + label->padding.right);
 		size_t capacity = forma_text_ellipsis_capacity(label->text);
 
 		if (forma_text_ellipsize(nk->style.font, label->text, available, label->ellipsis_buffer, capacity)) render_text = label->ellipsis_buffer;
@@ -361,22 +364,17 @@ static const FormaWidgetClass forma_label_class = {
 FormaWidget *forma_label_create(FormaWindow *window, const FormaLabelConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
-	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	if (config && config->name.set && config->name.value && !forma_widget_name_valid(config->name.value)) return NULL;
 
 	FormaLabelConfig initial = {0};
 	if (config) initial = *config;
 
-	if (!forma_optional_size_valid(initial.width) || !forma_optional_size_valid(initial.height)) return NULL;
-	if (!forma_metric_nonnegative_valid(initial.padding_x) || !forma_metric_nonnegative_valid(initial.padding_y) || !forma_metric_nonnegative_valid(initial.radius)) return NULL;
-	if (!forma_label_alignment_valid(initial.alignment) || !forma_label_vertical_alignment_valid(initial.vertical_alignment)) return NULL;
+	if (!forma_optional_size_valid(initial.size.width) || !forma_optional_size_valid(initial.size.height)) return NULL;
+	if (!forma_padding_nonnegative_valid(initial.padding) || !forma_rounding_nonnegative_valid(initial.rounding)) return NULL;
+	if (!forma_label_alignment_valid(initial.horizontal_alignment) || !forma_label_vertical_alignment_valid(initial.vertical_alignment)) return NULL;
 	if (!forma_label_overflow_valid(initial.overflow) || !forma_label_text_valid(initial.text)) return NULL;
 
-	FormaConstraints constraints = {
-		.min_width = initial.min_width,
-		.max_width = initial.max_width,
-		.min_height = initial.min_height,
-		.max_height = initial.max_height
-	};
+	FormaConstraints constraints = initial.constraints;
 	if (!forma_widget_constraints_state_valid(constraints)) return NULL;
 
 	FormaEffectState effects = {0};
@@ -389,7 +387,7 @@ FormaWidget *forma_label_create(FormaWindow *window, const FormaLabelConfig *con
 		return NULL;
 	}
 
-	label->text = forma_label_copy_text(initial.text);
+	label->text = forma_label_copy_text(initial.text.set ? initial.text.value : NULL);
 	if (!label->text) {
 		forma_widget_destroy_unchecked(&label->widget);
 		return NULL;
@@ -405,24 +403,23 @@ FormaWidget *forma_label_create(FormaWindow *window, const FormaLabelConfig *con
 
 	label->effects = effects;
 	label->text_color = initial.text_color;
-	label->padding_x = forma_metric_is_set(initial.padding_x) ? initial.padding_x.value : 0.0f;
-	label->padding_y = forma_metric_is_set(initial.padding_y) ? initial.padding_y.value : 0.0f;
-	label->alignment = initial.alignment != FORMA_TEXT_ALIGN_UNSET ? initial.alignment : FORMA_TEXT_ALIGN_LEFT;
-	label->vertical_alignment = initial.vertical_alignment != FORMA_TEXT_VERTICAL_ALIGN_UNSET ? initial.vertical_alignment : FORMA_TEXT_VERTICAL_ALIGN_MIDDLE;
+	label->padding = forma_padding_is_set(initial.padding) ? initial.padding : forma_padding(0.0f);
+	label->horizontal_alignment = initial.horizontal_alignment != FORMA_HORIZONTAL_ALIGN_UNSET ? initial.horizontal_alignment : FORMA_HORIZONTAL_ALIGN_LEFT;
+	label->vertical_alignment = initial.vertical_alignment != FORMA_VERTICAL_ALIGN_UNSET ? initial.vertical_alignment : FORMA_VERTICAL_ALIGN_CENTER;
 
-	FormaLayout layout = {.width = forma_widget_resolve_size(initial.width), .height = forma_widget_resolve_size(initial.height)};
-	float radius = forma_metric_is_set(initial.radius) ? initial.radius.value : 0.0f;
+	FormaDimensions dimensions = {.width = forma_widget_resolve_size(initial.size.width), .height = forma_widget_resolve_size(initial.size.height)};
+	float rounding = forma_rounding_is_set(initial.rounding) ? initial.rounding.value : 0.0f;
 
-	if (!forma_widget_set_layout(&label->widget, layout) ||
+	if (!forma_widget_set_dimensions(&label->widget, dimensions) ||
 		(forma_color_is_set(initial.background) && !forma_widget_set_background(&label->widget, initial.background)) ||
-		!forma_widget_set_radius(&label->widget, radius)) {
+		!forma_widget_set_rounding(&label->widget, rounding)) {
 		forma_widget_destroy_unchecked(&label->widget);
 		return NULL;
 	}
 
 	forma_widget_constraints_apply(&label->widget, &constraints);
 
-	if (config && !forma_widget_name_register(&label->widget, config->name)) {
+	if (config && config->name.set && config->name.value && !forma_widget_name_register(&label->widget, config->name.value)) {
 		forma_widget_destroy_unchecked(&label->widget);
 		return NULL;
 	}
@@ -434,38 +431,37 @@ bool forma_label_set(FormaWidget *widget, const FormaLabelConfig *config) {
 	FormaLabel *label = forma_label_from_widget(widget);
 	if (!label || !config) return false;
 
-	if (!forma_optional_size_valid(config->width) || !forma_optional_size_valid(config->height)) return false;
-	if (!forma_metric_nonnegative_valid(config->padding_x) || !forma_metric_nonnegative_valid(config->padding_y) || !forma_metric_nonnegative_valid(config->radius)) return false;
-	if (!forma_label_alignment_valid(config->alignment) || !forma_label_vertical_alignment_valid(config->vertical_alignment)) return false;
+	if (!forma_optional_size_valid(config->size.width) || !forma_optional_size_valid(config->size.height)) return false;
+	if (!forma_padding_nonnegative_valid(config->padding) || !forma_rounding_nonnegative_valid(config->rounding)) return false;
+	if (!forma_label_alignment_valid(config->horizontal_alignment) || !forma_label_vertical_alignment_valid(config->vertical_alignment)) return false;
 	if (!forma_label_overflow_valid(config->overflow) || !forma_label_text_valid(config->text)) return false;
 
-	FormaConstraints constraints = {
-		.min_width = config->min_width,
-		.max_width = config->max_width,
-		.min_height = config->min_height,
-		.max_height = config->max_height
-	};
+	FormaConstraints constraints = config->constraints;
 	if (!forma_widget_constraints_valid(widget, &constraints)) return false;
 
 	FormaEffectState effects = label->effects;
 	if (!forma_effect_state_prepare(&effects, config->effects)) return false;
 
-	FormaLayout layout = label->widget.layout;
-	if (forma_size_is_set(config->width)) layout.width = config->width;
-	if (forma_size_is_set(config->height)) layout.height = config->height;
+	FormaDimensions dimensions = label->widget.dimensions;
+	if (forma_size_is_set(config->size.width)) dimensions.width = config->size.width;
+	if (forma_size_is_set(config->size.height)) dimensions.height = config->size.height;
 
 	char *staged_name = NULL;
-	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+	if (config->name.set && config->name.value && !forma_widget_name_stage(widget, config->name.value, &staged_name)) return false;
 
 	char *text = NULL;
 
 	/* P07: тот же текст не перераспределяет буферы; копирование до
-	 * освобождения старого — config->text может псевдонимить label->text. */
-	if (config->text && strcmp(config->text, label->text) != 0) {
-		text = forma_label_copy_text(config->text);
-		if (!text) {
-			free(staged_name);
-			return false;
+	 * освобождения старого — config->text.value может псевдонимить
+	 * label->text. forma_string(NULL) — явная очистка в пустую строку. */
+	if (config->text.set) {
+		const char *requested = config->text.value ? config->text.value : "";
+		if (strcmp(requested, label->text) != 0) {
+			text = forma_label_copy_text(requested);
+			if (!text) {
+				free(staged_name);
+				return false;
+			}
 		}
 	}
 
@@ -487,14 +483,13 @@ bool forma_label_set(FormaWidget *widget, const FormaLabelConfig *config) {
 	}
 
 	label->effects = effects;
-	label->widget.layout = layout;
+	label->widget.dimensions = dimensions;
 	if (forma_color_is_set(config->background)) label->widget.background = config->background;
 	if (forma_color_is_set(config->text_color)) label->text_color = config->text_color;
-	if (forma_metric_is_set(config->padding_x)) label->padding_x = config->padding_x.value;
-	if (forma_metric_is_set(config->padding_y)) label->padding_y = config->padding_y.value;
-	if (forma_metric_is_set(config->radius)) label->widget.radius = config->radius.value;
-	if (config->alignment != FORMA_TEXT_ALIGN_UNSET) label->alignment = config->alignment;
-	if (config->vertical_alignment != FORMA_TEXT_VERTICAL_ALIGN_UNSET) label->vertical_alignment = config->vertical_alignment;
+	if (forma_padding_is_set(config->padding)) label->padding = config->padding;
+	if (forma_rounding_is_set(config->rounding)) label->widget.rounding = config->rounding.value;
+	if (config->horizontal_alignment != FORMA_HORIZONTAL_ALIGN_UNSET) label->horizontal_alignment = config->horizontal_alignment;
+	if (config->vertical_alignment != FORMA_VERTICAL_ALIGN_UNSET) label->vertical_alignment = config->vertical_alignment;
 	if (config->overflow != FORMA_TEXT_OVERFLOW_UNSET) label->overflow = config->overflow;
 
 	if (staged_name) forma_widget_name_commit(widget, staged_name);
@@ -509,23 +504,23 @@ bool forma_label_get(const FormaWidget *widget, FormaLabelConfig *config) {
 	if (!label || !config) return false;
 
 	*config = (FormaLabelConfig){
-		.text = label->text,
-		.width = label->widget.layout.width,
-		.height = label->widget.layout.height,
-		.min_width = label->widget.min_width,
-		.max_width = label->widget.max_width,
-		.min_height = label->widget.min_height,
-		.max_height = label->widget.max_height,
+		.text = forma_string(label->text),
+		.size = label->widget.dimensions,
+		.constraints = {
+			.min_width = label->widget.min_width,
+			.max_width = label->widget.max_width,
+			.min_height = label->widget.min_height,
+			.max_height = label->widget.max_height
+		},
 		.background = label->widget.background,
 		.text_color = label->text_color,
-		.padding_x = forma_metric(label->padding_x),
-		.padding_y = forma_metric(label->padding_y),
-		.radius = forma_metric(label->widget.radius),
-		.alignment = label->alignment,
+		.padding = label->padding,
+		.rounding = forma_rounding(label->widget.rounding),
+		.horizontal_alignment = label->horizontal_alignment,
 		.vertical_alignment = label->vertical_alignment,
 		.overflow = label->overflow,
 		.effects = forma_effect_state_get(&label->effects),
-		.name = label->widget.name
+		.name = forma_string(label->widget.name)
 	};
 	return true;
 }

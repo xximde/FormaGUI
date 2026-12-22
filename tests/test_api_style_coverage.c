@@ -4,7 +4,7 @@
  *  - set/clear-симметрия стилевых override'ов (label ×1, button ×5,
  *    spinner ×10): clear снимает mark (forma_color_is_set ложно), повторный
  *    clear идемпотентен, set после clear возвращает override;
- *  - forma_widget_get_radius: fallback 0 до set, точное значение после;
+ *  - forma_widget_get_rounding: fallback 0 до set, точное значение после;
  *  - forma_progress_get: round-trip значения/конфига;
  *  - forma_input_set_on_change: смена колбэка после создания работает;
  *  - forma_popup_set_close_on_escape / set_close_on_outside_click: политика
@@ -71,7 +71,7 @@ static void push_text(const char *utf8) {
 
 static FormaWindow *test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600));
+		.title = forma_string(title), .width = 800, .height = 600));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (!font || !forma_window_set_font(window, font)) {
@@ -84,18 +84,17 @@ static FormaWindow *test_window(const char *title) {
 /* Корень-бокс с одной кнопкой 800x60 сверху (якорь попапа). */
 static FormaWidget *test_root(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "anchor", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)));
+		.text = forma_string("anchor"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)));
 	if (!button || !forma_widget_add(root, button)) return NULL;
 	return root;
 }
 
 static FormaColor rgb(uint8_t r, uint8_t g, uint8_t b) {
-	FormaColor c = {.r = r, .g = g, .b = b, .a = 255, .set = true};
-	return c;
+	return forma_color_rgb(r, g, b);
 }
 
 /* ---------- 1. label text_color: set → clear → set ---------- */
@@ -105,14 +104,16 @@ static int test_label_color_clear(void) {
 	CHECK(w != NULL);
 	CHECK(test_root(w) != NULL);
 	FormaWidget *label = forma_label_create(w, forma_label_config(
-		.text = "L", .width = forma_size_auto(), .height = forma_size_auto(),
+		.text = forma_string("L"), .size.width = forma_size_auto(), .size.height = forma_size_auto(),
 		.text_color = rgb(10, 20, 30)));
 	CHECK(label != NULL && forma_widget_add(forma_window_get_root(w), label));
 	forma_window_render(w);
 
 	FormaLabelConfig cfg;
 	CHECK(forma_label_get(label, &cfg));
-	CHECK(cfg.text_color.set && cfg.text_color.r == 10);
+	/* Канон R03 хранит linear-каналы: set/get roundtrip сверяется с
+	 * ожидаемым значением типа, а не с u8-литералом входа. */
+	CHECK(cfg.text_color.set && forma_color_eq(cfg.text_color, rgb(10, 20, 30)));
 	CHECK(forma_label_clear_text_color(label));
 	CHECK(forma_label_get(label, &cfg));
 	CHECK(!cfg.text_color.set);
@@ -121,7 +122,7 @@ static int test_label_color_clear(void) {
 	/* Возврат override после clear. */
 	CHECK(forma_label_set(label, forma_label_config(.text_color = rgb(40, 50, 60))));
 	CHECK(forma_label_get(label, &cfg));
-	CHECK(cfg.text_color.set && cfg.text_color.r == 40);
+	CHECK(cfg.text_color.set && forma_color_eq(cfg.text_color, rgb(40, 50, 60)));
 	forma_window_destroy(w);
 	return 0;
 }
@@ -133,7 +134,7 @@ static int test_button_color_clear(void) {
 	CHECK(w != NULL);
 	CHECK(test_root(w) != NULL);
 	FormaWidget *b = forma_button_create(w, forma_button_config(
-		.text = "B", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(32.0f),
+		.text = forma_string("B"), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(32.0f),
 		.text_color = rgb(1, 1, 1), .hover_background = rgb(2, 2, 2),
 		.active_background = rgb(3, 3, 3), .hover_text_color = rgb(4, 4, 4),
 		.active_text_color = rgb(5, 5, 5)));
@@ -176,7 +177,7 @@ static int test_spinner_color_clear(void) {
 	static const char *const items[] = {"one", "two"};
 	FormaWidget *sp = forma_spinner_create(w, forma_spinner_config(
 		.values = forma_spinner_values(items, 2),
-		.width = forma_size_fixed(160.0f), .height = forma_size_fixed(32.0f)));
+		.size.width = forma_size_fixed(160.0f), .size.height = forma_size_fixed(32.0f)));
 	CHECK(sp != NULL && forma_widget_add(forma_window_get_root(w), sp));
 	forma_window_render(w);
 
@@ -229,7 +230,7 @@ static int test_spinner_color_clear(void) {
 	return 0;
 }
 
-/* ---------- 4. forma_widget_get_radius: fallback + точность ---------- */
+/* ---------- 4. forma_widget_get_rounding: fallback + точность ---------- */
 
 static int test_widget_get_radius(void) {
 	FormaWindow *w = test_window("style radius");
@@ -237,18 +238,18 @@ static int test_widget_get_radius(void) {
 	FormaWidget *root = test_root(w);
 	CHECK(root != NULL);
 	FormaWidget *label = forma_label_create(w, forma_label_config(
-		.text = "R", .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string("R"), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	CHECK(label != NULL && forma_widget_add(root, label));
 	forma_window_render(w);
 	/* Без set — конечный fallback (0), не мусор. */
-	float r0 = forma_widget_get_radius(label);
+	float r0 = forma_widget_get_rounding(label);
 	CHECK(r0 >= 0.0f && r0 == r0);
-	CHECK(forma_widget_set_radius(label, 8.0f));
-	CHECK(forma_widget_get_radius(label) == 8.0f);
-	CHECK(forma_widget_set_radius(label, 0.0f));
-	CHECK(forma_widget_get_radius(label) == 0.0f);
-	CHECK(!forma_widget_set_radius(label, -1.0f));   /* отрицательный недопустим */
-	CHECK(forma_widget_get_radius(label) == 0.0f);   /* отказ не мутирует значение */
+	CHECK(forma_widget_set_rounding(label, 8.0f));
+	CHECK(forma_widget_get_rounding(label) == 8.0f);
+	CHECK(forma_widget_set_rounding(label, 0.0f));
+	CHECK(forma_widget_get_rounding(label) == 0.0f);
+	CHECK(!forma_widget_set_rounding(label, -1.0f));   /* отрицательный недопустим */
+	CHECK(forma_widget_get_rounding(label) == 0.0f);   /* отказ не мутирует значение */
 	forma_window_destroy(w);
 	return 0;
 }
@@ -261,7 +262,7 @@ static int test_progress_get(void) {
 	CHECK(test_root(w) != NULL);
 	FormaWidget *p = forma_progress_create(w, forma_progress_config(
 		.min = forma_float(0.0f), .max = forma_float(1.0f), .value = forma_float(0.25f),
-		.width = forma_size_fill(), .height = forma_size_fixed(8.0f)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(8.0f)));
 	CHECK(p != NULL && forma_widget_add(forma_window_get_root(w), p));
 	forma_window_render(w);
 	FormaProgressConfig cfg;
@@ -285,7 +286,7 @@ static int test_input_set_on_change(void) {
 	CHECK(w != NULL);
 	CHECK(test_root(w) != NULL);
 	FormaWidget *input = forma_input_create(w, forma_input_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(24.0f)));
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(24.0f)));
 	CHECK(input != NULL && forma_widget_add(forma_window_get_root(w), input));
 	forma_window_render(w);
 	CHECK(forma_input_set_on_change(input, on_change_cb, NULL));
@@ -307,7 +308,7 @@ static int test_input_set_on_change(void) {
 	CHECK(forma_input_set_on_change(input, on_change_cb, NULL));
 	FormaInputConfig cfg;
 	CHECK(forma_input_get(input, &cfg));
-	CHECK(cfg.text && strstr(cfg.text, "x") != NULL); /* колбэк стрелял по реальному изменению */
+	CHECK(cfg.text.value && strstr(cfg.text.value, "x") != NULL); /* колбэк стрелял по реальному изменению */
 	forma_window_destroy(w);
 	return 0;
 }
@@ -325,7 +326,7 @@ static int test_popup_close_policy_setters(void) {
 	FormaWidget *host = forma_popup_get_content(popup);
 	CHECK(host != NULL);
 	FormaWidget *item = forma_button_create(w, forma_button_config(
-		.text = "item", .width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f),
+		.text = forma_string("item"), .size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(40.0f),
 		.on_click = click_cb, .userdata = &g_clicks));
 	CHECK(item != NULL && forma_widget_add(host, item));
 	CHECK(forma_popup_set_bounds(popup, 100.0f, 100.0f, 220.0f, 60.0f));
@@ -366,7 +367,8 @@ static int test_popup_close_policy_setters(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_api_style_coverage(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 	int failures = 0;
 	int r;

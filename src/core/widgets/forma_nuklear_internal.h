@@ -19,11 +19,13 @@
  */
 
 /*
- * Переводит публичный FormaColor в представление Nuklear.
+ * Переводит публичный канон FormaColor (RGBA32F linear, R03) в
+ * представление Nuklear: nk_color хранит линейный float, поэтому мост
+ * — прямая копия каналов без промежуточного sRGB-u8 квантования
+ * (encode sRGB выполняет рендер-бэкенд на выводе кадра). Не static
+ * inline: определение — platform/nuklear.c.
  */
-static inline struct nk_color forma_nuklear_color(FormaColor color) {
-	return nk_rgba(color.r, color.g, color.b, color.a);
-}
+struct nk_color forma_nuklear_color(FormaColor color);
 
 /* Фон контейнера: прозрачный, если конфигурация фон не задала. */
 static inline struct nk_style_item forma_nuklear_background(FormaColor background) {

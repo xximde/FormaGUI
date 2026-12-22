@@ -22,20 +22,21 @@
 
 static FormaWidget *panel(FormaWindow *window, const char *text) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = text, .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string(text), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	if (box && label) forma_widget_add(box, label);
 	return box;
 }
 
-int main(void) {
+int forma_test_entry_test_platform_gfx26_detach(int argc, char **argv) {
+    (void)argc; (void)argv;
 	FormaWindow *root = forma_window_create(forma_window_config(
-		.width = 320, .height = 240, .title = "gfx26-root"));
+		.width = 320, .height = 240, .title = forma_string("gfx26-root")));
 	CHECK(root != NULL);
 	FormaWindow *sat = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "gfx26-sat"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("gfx26-sat")}));
 	CHECK(sat != NULL);
 	CHECK(panel(root, "R") != NULL);
 	CHECK(panel(sat, "S") != NULL);

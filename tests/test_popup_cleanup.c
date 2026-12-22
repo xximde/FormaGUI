@@ -38,38 +38,46 @@
 /* ---------- обёртки аллокатора ---------- */
 
 #include "forma_alloc_hooks.h"
+#include "forma_test_fixture.h"
 
 static long g_live;
 
-void *forma_test_malloc(size_t size) {
+static void *fixture_malloc(size_t size, void *site) {
+	(void)site;
 	void *ptr = malloc(size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *forma_test_calloc(size_t nmemb, size_t size) {
+static void *fixture_calloc(size_t nmemb, size_t size, void *site) {
+	(void)site;
 	void *ptr = calloc(nmemb, size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *forma_test_realloc(void *ptr, size_t size) {
+static void *fixture_realloc(void *ptr, size_t size, void *site) {
+	(void)site;
 	if (ptr) g_live--;
 	void *out = realloc(ptr, size);
 	if (out) g_live++;
 	return out;
 }
 
-void forma_test_free(void *ptr) {
+static void fixture_free(void *ptr) {
 	if (ptr) g_live--;
 	free(ptr);
 }
+
+static const forma_test_alloc_vtable s_fixture_vtable = {
+	fixture_malloc, fixture_calloc, fixture_realloc, fixture_free,
+};
 
 /* ---------- каркас ---------- */
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 400, .height = 300
+		.title = forma_string(title), .width = 400, .height = 300
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -78,7 +86,7 @@ static FormaWindow *forma_test_window(const char *title) {
 		return NULL;
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -215,7 +223,7 @@ static int scenario_implicit_destroy(void) {
 	FormaWidget *host = forma_popup_get_content(popup);
 	if (!host) return 4;
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "panel item"));
+		.text = forma_string("panel item")));
 	if (!label || !forma_widget_add(host, label)) return 5;
 	if (!forma_popup_set_bounds(popup, 40.0f, 30.0f, 200.0f, 120.0f)) return 6;
 	if (!forma_popup_open(popup)) return 7;
@@ -231,7 +239,7 @@ static int scenario_multiple_modal_anchor(void) {
 	if (!window) return 1;
 	FormaWidget *root = forma_window_get_root(window);
 	FormaWidget *anchor = forma_button_create(window, forma_button_config(
-		.text = "anchor", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)));
+		.text = forma_string("anchor"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f)));
 	if (!anchor || !forma_widget_add(root, anchor)) return 2;
 	forma_window_render(window);
 
@@ -240,7 +248,7 @@ static int scenario_multiple_modal_anchor(void) {
 	if (!forma_popup_set_bounds(plain, 10.0f, 10.0f, 150.0f, 80.0f)) return 4;
 	if (!forma_popup_open(plain)) return 5;
 
-	FormaPopup *modal = forma_popup_create(window, forma_popup_config(.modal = true));
+	FormaPopup *modal = forma_popup_create(window, forma_popup_config(.modal = forma_bool(true)));
 	if (!modal) return 6;
 	if (!forma_popup_set_bounds(modal, 120.0f, 100.0f, 160.0f, 90.0f)) return 7;
 	if (!forma_popup_open(modal)) return 8;
@@ -284,9 +292,9 @@ static int scenario_popup_children(void) {
 	if (!popup) return 2;
 	FormaWidget *host = forma_popup_get_content(popup);
 	if (!host) return 3;
-	FormaWidget *label = forma_label_create(window, forma_label_config(.text = "title"));
+	FormaWidget *label = forma_label_create(window, forma_label_config(.text = forma_string("title")));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "close", .width = forma_size_fixed(80.0f), .height = forma_size_fixed(30.0f)));
+		.text = forma_string("close"), .size.width = forma_size_fixed(80.0f), .size.height = forma_size_fixed(30.0f)));
 	if (!label || !button || !forma_widget_add(host, label) || !forma_widget_add(host, button)) return 4;
 	if (!forma_popup_set_bounds(popup, 30.0f, 30.0f, 220.0f, 120.0f)) return 5;
 	if (!forma_popup_open(popup)) return 6;
@@ -345,7 +353,7 @@ static int scenario_destroy_from_overlay_render(void) {
 	FormaWidget *host = forma_popup_get_content(popup);
 	if (!host) return 3;
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "destroy", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f),
+		.text = forma_string("destroy"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f),
 		.on_click = forma_test_click_destroy_popup));
 	if (!button || !forma_widget_add(host, button)) return 4;
 	if (!forma_popup_set_bounds(popup, 100.0f, 10.0f, 200.0f, 120.0f)) return 5;
@@ -403,7 +411,7 @@ static int scenario_deferred_oom(void) {
 	FormaWidget *host = forma_popup_get_content(popup);
 	if (!host) return 3;
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "destroy", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f),
+		.text = forma_string("destroy"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f),
 		.on_click = forma_test_click_destroy_popup));
 	if (!button || !forma_widget_add(host, button)) return 4;
 	if (!forma_popup_set_bounds(popup, 100.0f, 10.0f, 200.0f, 120.0f)) return 5;
@@ -562,7 +570,7 @@ static int scenario_anchor_deleted(void) {
 	if (!window) return 1;
 	FormaWidget *root = forma_window_get_root(window);
 	FormaWidget *anchor = forma_button_create(window, forma_button_config(
-		.text = "anchor", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)));
+		.text = forma_string("anchor"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f)));
 	if (!anchor || !forma_widget_add(root, anchor)) return 2;
 	forma_window_render(window);
 
@@ -615,7 +623,10 @@ static int scenario_closed_at_destroy(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_popup_cleanup(int argc, char **argv) {
+	(void)argc;
+	(void)argv;
+	forma_test_fixture_install(&s_fixture_vtable);
 	/* Прогрев ленивых кэшей SDL и библиотеки ДО измерений: первый
 	 * SDL_Init и первый курсор/клавиатура остаются жить после destroy
 	 * окна (+сотни блоков), поэтому сами прогревочные циклы не

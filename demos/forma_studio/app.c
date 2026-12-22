@@ -49,7 +49,7 @@ static void progress_cb(FormaWidget *w, float value, void *ud)
 	(void)w; (void)ud;
 	snprintf(dlg.progress_buf, sizeof dlg.progress_buf, "%d%%", (int)(value + 0.5f));
 	if (dlg.progress_value)
-		forma_label_set(dlg.progress_value, forma_label_config(.text = dlg.progress_buf));
+		forma_label_set(dlg.progress_value, forma_label_config(.text = forma_string(dlg.progress_buf)));
 }
 
 static void save_cb(FormaWidget *w, void *ud)
@@ -68,11 +68,11 @@ static void save_cb(FormaWidget *w, void *ud)
 		return;
 	}
 
-	if (!name_cfg.text || !name_cfg.text[0]) {
+	if (!name_cfg.text.value || !name_cfg.text.value[0]) {
 		snprintf(g_app.dialog.error_buf, sizeof g_app.dialog.error_buf, "name must not be empty");
 		if (g_app.dialog.error_label)
 			forma_label_set(g_app.dialog.error_label, forma_label_config(
-				.text = g_app.dialog.error_buf, .text_color = fs_theme()->err));
+				.text = forma_string(g_app.dialog.error_buf), .text_color = fs_theme()->err));
 		return;
 	}
 
@@ -86,7 +86,7 @@ static void save_cb(FormaWidget *w, void *ud)
 			snprintf(g_app.dialog.error_buf, sizeof g_app.dialog.error_buf, "workspace is full (128)");
 			if (g_app.dialog.error_label)
 				forma_label_set(g_app.dialog.error_label, forma_label_config(
-					.text = g_app.dialog.error_buf, .text_color = fs_theme()->err));
+					.text = forma_string(g_app.dialog.error_buf), .text_color = fs_theme()->err));
 			return;
 		}
 		r = &g_app.ws.items[g_app.ws.count++];
@@ -95,9 +95,9 @@ static void save_cb(FormaWidget *w, void *ud)
 		inserted = true;
 	}
 
-	snprintf(r->name, sizeof r->name, "%s", name_cfg.text);
+	snprintf(r->name, sizeof r->name, "%s", name_cfg.text.value);
 	snprintf(r->region, sizeof r->region, "%s",
-		region_cfg.text && region_cfg.text[0] ? region_cfg.text : "eu-1");
+		region_cfg.text.value && region_cfg.text.value[0] ? region_cfg.text.value : "eu-1");
 	r->category = (FsCategory)cat_cfg.selected.index;
 	r->status = (FsItemStatus)st_cfg.selected.index;
 	r->progress = (int)(prog_cfg.value.value + 0.5f);
@@ -158,10 +158,10 @@ static const FormaPopupConfig *dialog_popup_config(void)
 	static FormaPopupConfig cfg;
 	const FsTheme *t = fs_theme();
 	cfg = (FormaPopupConfig){
-		.modal = true,
-		.close_on_escape = true,
+		.modal = forma_bool(true),
+		.close_on_escape = forma_bool(true),
 		.background = t->card_alt,
-		.radius = forma_metric(fs_corner() + 4.0f),
+		.rounding = forma_rounding(fs_corner() + 4.0f),
 	};
 	return &cfg;
 }
@@ -179,170 +179,170 @@ static bool build_edit_dialog(FsRecord *r)
 	/* Поддеревья собираются в переменные блока: каждое описание не глубже
 	 * двух уровней, а compound literals живут до конца блока. */
 
-	const FormaUINode *name_field = FUI_BOX(
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
-		.children = FUI_CHILDREN(
-			FUI_LABEL(
-				.text = "NAME", .text_color = t->text_faint),
-			FUI_INPUT(
-					.text = r ? r->name : "",
-					.placeholder = "service name",
+	const FormaUINode *name_field = FuiBox(
+			.direction = FORMA_DIRECTION_VERTICAL,
+			.size.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
+		FuiChildren(
+			FuiLabel(
+				.text = forma_string("NAME"), .text_color = t->text_faint),
+			FuiInput(
+					.text = forma_string(r ? r->name : ""),
+					.placeholder = forma_string("service name"),
 					.background = t->input_bg, .text_color = t->text,
 					.placeholder_color = t->text_faint,
-					.border_color = t->border_soft,
+					.border.color = t->border_soft,
 					.cursor_color = t->accent,
 					.selection_color = t->selection,
-					.radius = forma_metric(fs_corner()),
-					.width = forma_size_fill(),
-					.height = forma_size_fixed(32.0f),
-					.padding_x = forma_metric(10.0f),
+					.rounding = forma_rounding(fs_corner()),
+					.size.width = forma_size_fill(),
+					.size.height = forma_size_fixed(32.0f),
+					.padding = forma_padding_xy(10.0f, 0.0f),
 				.out = &dlg.name_input)));
 
-	const FormaUINode *category_field = FUI_BOX(
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
-		.children = FUI_CHILDREN(
-			FUI_LABEL(
-				.text = "CATEGORY", .text_color = t->text_faint),
-			FUI_SPINNER(
+	const FormaUINode *category_field = FuiBox(
+			.direction = FORMA_DIRECTION_VERTICAL,
+			.size.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
+		FuiChildren(
+			FuiLabel(
+				.text = forma_string("CATEGORY"), .text_color = t->text_faint),
+			FuiSpinner(
 					.values = forma_spinner_values(FS_CATEGORY_NAMES, FS_CAT_COUNT),
 					.selected = forma_spinner_selection(r ? r->category : 0),
 					.background = t->input_bg, .text_color = t->text,
-					.border_color = t->border_soft,
+					.border.color = t->border_soft,
 					.indicator_color = t->text_faint,
 					.popup_background = t->card_alt,
-					.popup_border_color = t->border,
+					.popup_border.color = t->border,
 					.item_text_color = t->text_dim,
 					.item_hover_background = fs_alpha(t->text, 16),
 					.item_hover_text_color = t->text,
 					.selected_item_background = t->accent_deep,
 					.selected_item_text_color = t->text_bright,
 					.item_height = forma_metric(26.0f),
-					.max_visible_items = 4,
-					.radius = forma_metric(fs_corner()),
-					.width = forma_size_fill(),
-					.height = forma_size_fixed(32.0f),
-					.padding_x = forma_metric(10.0f),
+					.max_visible_items = forma_count(4),
+					.rounding = forma_rounding(fs_corner()),
+					.size.width = forma_size_fill(),
+					.size.height = forma_size_fixed(32.0f),
+					.padding = forma_padding_xy(10.0f, 0.0f),
 				.out = &dlg.category_spinner)));
 
-	const FormaUINode *region_field = FUI_BOX(
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
-		.children = FUI_CHILDREN(
-			FUI_LABEL(
-				.text = "REGION", .text_color = t->text_faint),
-			FUI_INPUT(
-					.text = r ? r->region : "eu-1",
+	const FormaUINode *region_field = FuiBox(
+			.direction = FORMA_DIRECTION_VERTICAL,
+			.size.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
+		FuiChildren(
+			FuiLabel(
+				.text = forma_string("REGION"), .text_color = t->text_faint),
+			FuiInput(
+					.text = forma_string(r ? r->region : "eu-1"),
 					.background = t->input_bg, .text_color = t->text,
 					.placeholder_color = t->text_faint,
-					.border_color = t->border_soft,
+					.border.color = t->border_soft,
 					.cursor_color = t->accent,
-					.radius = forma_metric(fs_corner()),
-					.width = forma_size_fill(),
-					.height = forma_size_fixed(32.0f),
-					.padding_x = forma_metric(10.0f),
+					.rounding = forma_rounding(fs_corner()),
+					.size.width = forma_size_fill(),
+					.size.height = forma_size_fixed(32.0f),
+					.padding = forma_padding_xy(10.0f, 0.0f),
 				.out = &dlg.region_input)));
 
-	const FormaUINode *cat_region_row = FUI_BOX(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .spacing = forma_spacing(12.0f),
-		.children = FUI_CHILDREN(category_field, region_field));
+	const FormaUINode *cat_region_row = FuiBox(
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fill(), .spacing = forma_spacing(12.0f),
+		FuiChildren(category_field, region_field));
 
-	const FormaUINode *status_field = FUI_BOX(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
-		.children = FUI_CHILDREN(
-			FUI_LABEL(
-				.text = "STATUS", .text_color = t->text_faint),
-			FUI_SPINNER(
+	const FormaUINode *status_field = FuiBox(
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
+		FuiChildren(
+			FuiLabel(
+				.text = forma_string("STATUS"), .text_color = t->text_faint),
+			FuiSpinner(
 					.values = forma_spinner_values(STATUS_ITEMS, WS_STATUS_COUNT),
 					.selected = forma_spinner_selection(r ? r->status : 0),
 					.background = t->input_bg, .text_color = t->text,
-					.border_color = t->border_soft,
+					.border.color = t->border_soft,
 					.indicator_color = t->text_faint,
 					.popup_background = t->card_alt,
-					.popup_border_color = t->border,
+					.popup_border.color = t->border,
 					.item_text_color = t->text_dim,
 					.item_hover_background = fs_alpha(t->text, 16),
 					.item_hover_text_color = t->text,
 					.selected_item_background = t->accent_deep,
 					.selected_item_text_color = t->text_bright,
 					.item_height = forma_metric(26.0f),
-					.max_visible_items = 4,
-					.radius = forma_metric(fs_corner()),
-					.width = forma_size_fill(),
-					.height = forma_size_fixed(32.0f),
-					.padding_x = forma_metric(10.0f),
+					.max_visible_items = forma_count(4),
+					.rounding = forma_rounding(fs_corner()),
+					.size.width = forma_size_fill(),
+					.size.height = forma_size_fixed(32.0f),
+					.padding = forma_padding_xy(10.0f, 0.0f),
 				.out = &dlg.status_spinner)));
 
-	const FormaUINode *progress_row = FUI_BOX(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
-		.children = FUI_CHILDREN(
-			FUI_LABEL(
-				.text = "PROGRESS", .text_color = t->text_faint,
-				.width = forma_size_fixed(76.0f),
-				.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE),
-			FUI_SLIDER(
+	const FormaUINode *progress_row = FuiBox(
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
+		FuiChildren(
+			FuiLabel(
+				.text = forma_string("PROGRESS"), .text_color = t->text_faint,
+				.size.width = forma_size_fixed(76.0f),
+				.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER),
+			FuiSlider(
 					.min = forma_float(0.0f), .max = forma_float(100.0f),
 					.value = forma_float(r ? (float)r->progress : 50.0f),
 					.step = forma_float(5.0f),
 					.background = t->inset, .fill_color = t->accent,
-					.thumb_color = t->text_bright, .thumb_radius = forma_metric(7.0f),
+					.thumb_color = t->text_bright, .thumb_rounding = forma_rounding(7.0f),
 					.thumb_width = forma_metric(14.0f), .thumb_height = forma_metric(14.0f),
 					.track_height = forma_metric(6.0f),
-					.radius = forma_metric(3.0f),
-					.width = forma_size_fill(), .height = forma_size_fixed(24.0f),
+					.rounding = forma_rounding(3.0f),
+					.size.width = forma_size_fill(), .size.height = forma_size_fixed(24.0f),
 					.on_change = progress_cb,
 				.out = &dlg.progress_slider),
-			FUI_LABEL(
-					.text = dlg.progress_buf, .text_color = t->text_dim,
-					.width = forma_size_fixed(44.0f),
-					.alignment = FORMA_TEXT_ALIGN_RIGHT,
-					.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE,
+			FuiLabel(
+					.text = forma_string(dlg.progress_buf), .text_color = t->text_dim,
+					.size.width = forma_size_fixed(44.0f),
+					.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_RIGHT,
+					.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER,
 				.out = &dlg.progress_value)));
 
-	const FormaUINode *status_progress_box = FUI_BOX(
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
-		.children = FUI_CHILDREN(status_field, progress_row));
+	const FormaUINode *status_progress_box = FuiBox(
+			.direction = FORMA_DIRECTION_VERTICAL,
+			.size.width = forma_size_fill(), .spacing = forma_spacing(4.0f),
+		FuiChildren(status_field, progress_row));
 
-	const FormaUINode *dialog_buttons = FUI_BOX(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
-			.justify = forma_box_justify(FORMA_BOX_JUSTIFY_END),
-		.children = FUI_CHILDREN(
-			FUI_BUTTON(
-				.text = "Cancel", .on_click = cancel_cb,
+	const FormaUINode *dialog_buttons = FuiBox(
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
+			.justify = FORMA_JUSTIFY_END,
+		FuiChildren(
+			FuiButton(
+				.text = forma_string("Cancel"), .on_click = cancel_cb,
 				.background = t->card, .hover_background = t->border_soft,
 				.text_color = t->text_dim,
-				.height = forma_size_fixed(32.0f),
-				.padding_x = forma_metric(16.0f),
-				.radius = forma_metric(fs_corner())),
-			FUI_BUTTON(
-				.text = "Save", .on_click = save_cb,
+				.size.height = forma_size_fixed(32.0f),
+				.padding = forma_padding_xy(16.0f, 0.0f),
+				.rounding = forma_rounding(fs_corner())),
+			FuiButton(
+				.text = forma_string("Save"), .on_click = save_cb,
 				.background = t->accent, .hover_background = t->accent_dim,
 				.active_background = t->accent_deep,
 				.text_color = t->on_accent,
-				.height = forma_size_fixed(32.0f),
-				.padding_x = forma_metric(16.0f),
-				.radius = forma_metric(fs_corner()),
+				.size.height = forma_size_fixed(32.0f),
+				.padding = forma_padding_xy(16.0f, 0.0f),
+				.rounding = forma_rounding(fs_corner()),
 				.out = &g_app.dialog.save_btn)));
 
 	FormaUIResult err;
 	g_app.dialog.popup = forma_ui_popup(g_app.win, dialog_popup_config(),
-		FUI_BOX(
-				.width = forma_size_fill(), .height = forma_size_fill(),
-				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		FuiBox(
+				.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+				.direction = FORMA_DIRECTION_VERTICAL,
 				.padding = forma_padding(18.0f), .spacing = forma_spacing(12.0f),
-			.children = FUI_CHILDREN(
-				FUI_LABEL(
-						.text = r ? "Edit record" : "New record",
+			FuiChildren(
+				FuiLabel(
+						.text = forma_string(r ? "Edit record" : "New record"),
 						.text_color = t->text_bright,
 					.out = &g_app.dialog.title_label),
-				FUI_LABEL(
-						.text = "", .text_color = t->err,
+				FuiLabel(
+						.text = forma_string(""), .text_color = t->err,
 					.out = &g_app.dialog.error_label),
 				name_field,
 				cat_region_row,
@@ -361,46 +361,46 @@ static bool build_confirm_dialog(const char *title, const char *message, bool da
 	const FsTheme *t = fs_theme();
 	dlg.confirm_danger = danger;
 
-	const FormaUINode *message_label = FUI_LABEL(
-		.text = message, .text_color = t->text_dim,
+	const FormaUINode *message_label = FuiLabel(
+		.text = forma_string(message), .text_color = t->text_dim,
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP,
 		.out = &dlg.confirm_text);
 
-	const FormaUINode *cancel_button = FUI_BUTTON(
-		.text = "Cancel", .on_click = cancel_cb,
+	const FormaUINode *cancel_button = FuiButton(
+		.text = forma_string("Cancel"), .on_click = cancel_cb,
 		.background = t->card, .hover_background = t->border_soft,
 		.text_color = t->text_dim,
-		.height = forma_size_fixed(32.0f),
-		.padding_x = forma_metric(16.0f),
-		.radius = forma_metric(fs_corner()));
+		.size.height = forma_size_fixed(32.0f),
+		.padding = forma_padding_xy(16.0f, 0.0f),
+		.rounding = forma_rounding(fs_corner()));
 
-	const FormaUINode *confirm_button = FUI_BUTTON(
-		.text = danger ? "Remove" : "Restart",
+	const FormaUINode *confirm_button = FuiButton(
+		.text = forma_string(danger ? "Remove" : "Restart"),
 		.on_click = confirm_cb,
 		.background = danger ? fs_alpha(t->err, 60) : t->accent,
 		.hover_background = danger ? t->err : t->accent_dim,
 		.active_background = danger ? t->err : t->accent_deep,
 		.text_color = t->on_accent,
-		.height = forma_size_fixed(32.0f),
-		.padding_x = forma_metric(16.0f),
-		.radius = forma_metric(fs_corner()),
+		.size.height = forma_size_fixed(32.0f),
+		.padding = forma_padding_xy(16.0f, 0.0f),
+		.rounding = forma_rounding(fs_corner()),
 		.out = &dlg.confirm_btn);
 
-	const FormaUINode *dialog_buttons = FUI_BOX(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
-			.justify = forma_box_justify(FORMA_BOX_JUSTIFY_END),
-		.children = FUI_CHILDREN(cancel_button, confirm_button));
+	const FormaUINode *dialog_buttons = FuiBox(
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fill(), .spacing = forma_spacing(8.0f),
+			.justify = FORMA_JUSTIFY_END,
+		FuiChildren(cancel_button, confirm_button));
 
 	FormaUIResult err;
 	g_app.dialog.popup = forma_ui_popup(g_app.win, dialog_popup_config(),
-		FUI_BOX(
-				.width = forma_size_fill(), .height = forma_size_fill(),
-				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		FuiBox(
+				.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+				.direction = FORMA_DIRECTION_VERTICAL,
 				.padding = forma_padding(18.0f), .spacing = forma_spacing(12.0f),
-			.children = FUI_CHILDREN(
-				FUI_LABEL(
-					.text = title, .text_color = t->text_bright),
+			FuiChildren(
+				FuiLabel(
+					.text = forma_string(title), .text_color = t->text_bright),
 				message_label,
 				dialog_buttons)),
 		&err);
@@ -436,16 +436,16 @@ static void menu_item(FormaWidget *parent, const char *text, FormaButtonClickFn 
 {
 	const FsTheme *t = fs_theme();
 	FormaWidget *b = forma_button_create(g_app.win, forma_button_config(
-		.text = text, .on_click = cb,
-		.alignment = FORMA_BUTTON_ALIGN_LEFT,
-		.background = forma_rgba(0, 0, 0, 0),
+		.text = forma_string(text), .on_click = cb,
+		.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_LEFT,
+		.background = forma_color_rgba(0, 0, 0, 0),
 		.hover_background = fs_alpha(danger ? t->err : t->text, 18),
 		.active_background = fs_alpha(danger ? t->err : t->text, 30),
 		.text_color = danger ? t->err : t->text_dim,
 		.hover_text_color = danger ? t->err : t->text,
-		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
-		.padding_x = forma_metric(12.0f),
-		.radius = forma_metric(6.0f)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
+		.padding = forma_padding_xy(12.0f, 0.0f),
+		.rounding = forma_rounding(6.0f)));
 	if (b) forma_widget_add(parent, b);
 }
 
@@ -458,14 +458,14 @@ void fs_open_ctx_menu(float x, float y)
 	const FsTheme *t = fs_theme();
 
 	g_app.ctx_menu = forma_popup_create(g_app.win, &(FormaPopupConfig){
-		.modal = false, .close_on_outside_click = true, .close_on_escape = true,
-		.background = t->card_alt, .radius = forma_metric(fs_corner() + 2.0f)});
+		.modal = forma_bool(false), .close_on_outside_click = forma_bool(true), .close_on_escape = forma_bool(true),
+		.background = t->card_alt, .rounding = forma_rounding(fs_corner() + 2.0f)});
 	if (!g_app.ctx_menu) return;
 
 	FormaWidget *content = forma_popup_get_content(g_app.ctx_menu);
 	FormaWidget *col = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(6.0f), .spacing = forma_spacing(2.0f)));
 	if (!col || !forma_widget_add(content, col)) {
 		forma_popup_destroy(g_app.ctx_menu);

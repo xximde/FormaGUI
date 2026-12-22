@@ -143,7 +143,7 @@ struct FormaWidget {
 	FormaObject object;
 	FormaWindow *window;
 	const FormaWidgetClass *klass;
-	FormaLayout layout;
+	FormaDimensions dimensions;
 	FormaPos position_x;
 	FormaPos position_y;
 	FormaMetric min_width;
@@ -151,7 +151,7 @@ struct FormaWidget {
 	FormaMetric min_height;
 	FormaMetric max_height;
 	FormaColor background;
-	float radius;
+	float rounding;
 	FormaFont *font;
 	/*
 	 * Локальное переопределение размера шрифта (forma_widget_set_font_size);
@@ -324,8 +324,8 @@ static inline float forma_widget_clamp_axis(float value, FormaMetric min_metric,
  * собственный min в intrinsic-расчёты parent.
  */
 static inline FormaWidgetSize forma_widget_measure_both_axes(FormaWidget *child, void *context) {
-	FormaSize width = child->layout.width;
-	FormaSize height = child->layout.height;
+	FormaSize width = child->dimensions.width;
+	FormaSize height = child->dimensions.height;
 	FormaWidgetSize measured = {0};
 	if (width.mode == FORMA_SIZE_AUTO || height.mode == FORMA_SIZE_AUTO) measured = forma_widget_measure(child, context);
 	return (FormaWidgetSize){

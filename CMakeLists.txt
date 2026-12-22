@@ -19,6 +19,12 @@ project(FormaGUI
 option(FORMA_BUILD_SHARED "Build the shared library FormaGUI::Shared (FormaGUI.dll / libFormaGUI.so)" ON)
 option(FORMA_BUILD_STATIC "Build the static library FormaGUI::Static (libFormaGUI.a)" ON)
 option(FORMA_SDL_STATIC "Link the vendored SDL3 statically into FormaGUI (OFF: SDL3::SDL3-shared)" ON)
+# Opt-in импорт готового SDL3-пакета (префикс с lib/cmake/SDL3/SDL3Config.cmake)
+# вместо сборки vendor/SDL: путь реального потребителя с собственным SDL3
+# (пакетный менеджер/системная сборка). Пусто — вендор-путь по умолчанию.
+# SDK-инфраструктура использует его для переиспользования seed-сборки SDL3
+# между совместимыми циклами (одна clean-machine сборка SDL3 на конфигурацию).
+option(FORMA_SDL_PACKAGE_DIR "Use a pre-built SDL3 package from this prefix instead of building vendor/SDL" "")
 option(FORMA_BUILD_DEMOS "Build demo applications from demos/" ON)
 option(FORMA_SANITIZE_ADDRESS "Instrument FormaGUI and tests with AddressSanitizer (toolchain support is probed)" OFF)
 option(FORMA_SANITIZE_UNDEFINED "Instrument FormaGUI and tests with UndefinedBehaviorSanitizer (toolchain support is probed)" OFF)
@@ -31,6 +37,66 @@ option(FORMA_REQUIRE_SDK_DEPS_CHECK "Fail configuration if the runtime-deps chec
 # лабораторию и не регистрируют её тесты. Локально: -DFORMA_BUILD_VQLAB=ON
 # (включена в configure-пресетах windows-*).
 option(FORMA_BUILD_VQLAB "Build the local Visual Quality Lab (developer-only, never used in CI/CD)" OFF)
+
+# --- Минимизация размера конечного приложения -----------------------------
+#
+# Интеграция рычагов исследования binary-size-2026-12-17 (приёмка владельца
+# 18.12). Один переключатель на один рычаг: независимый эффект каждого замерен
+# отдельно, значения по умолчанию равны принятой конфигурации fin0 (рычаг E —
+# исключение, он opt-in). Порядок: A задаёт cache-значения SDL ДО
+# add_subdirectory(vendor/SDL), A′/B/E применяются к цели SDL3-static ПОСЛЕ
+# него, D — к линковке потребителей FormaGUI::Static.
+#
+# A. Подсистемы vendored SDL3, которые FormaGUI не вызывает: аудио, камера,
+#    GPU-, 2D-render и sensor-стек, haptic, HIDAPI. Снимаются бэкенды и
+#    инициализация; ядро-файлы SDL остаются в архиве (измерено), публичные
+#    SDL-символы не исчезают. Три спорных переключателя вынесены явно —
+#    это публичные возможности SDL у потребителя FormaGUI::Static.
+option(FORMA_SDL_MINIMAL "Configure the vendored SDL3 without the subsystems FormaGUI does not use (OFF restores SDL upstream defaults)" ON)
+option(FORMA_SDL_VULKAN "Keep the SDL3 Vulkan video backend (cost +11 776 B stripped)" OFF)
+option(FORMA_SDL_JOYSTICK "Keep the SDL3 joystick/gamepad subsystem (gamepad input for SDK consumers)" OFF)
+option(FORMA_SDL_POWER "Keep the SDL3 power/battery subsystem (battery polling for SDK consumers)" OFF)
+# A′. Апстримный макрос препроцесса SDL (действует только при статической
+#     линковке): выключает неиспользуемые реализации программного blit/RLE/YUV.
+option(FORMA_SDL_LEAN_AND_MEAN "Build the vendored SDL3 with SDL_LEAN_AND_MEAN (drops unused software blit/RLE/YUV implementations)" ON)
+# B. Отказ от runtime-таблицы dynapi в статической поставке. Требует правки
+#    vendored SDL (vendor/sdl-patches/) — см. probe ниже.
+option(FORMA_SDL_NO_DYNAPI "Build the vendored static SDL3 without the dynamic API jump table (needs vendor/sdl-patches)" ON)
+# E. -Os только для vendored SDL3-static (собственный код FormaGUI и Nuklear
+#    остаются на флагах пресета). Экспериментальный opt-in: становится ли он
+#    production-значением — решение владельца после полной верификации.
+option(FORMA_SIZE_OS "Compile the vendored SDL3-static with -Os in Release (opt-in size experiment)" OFF)
+# D. Мусоросборка секций при линковке конечного приложения потребителя
+#    (распространяется через INTERFACE, архивы не меняются).
+option(FORMA_RELEASE_GC_SECTIONS "Link FormaGUI::Static consumers with dead-code section collection in Release" ON)
+# F/G. Точечная нарезка функций на секции — только для vendored SDL3-static и
+#    TU Nuklear (собственные модули FormaGUI не трогаем: глобальный вариант
+#    измерен и отвергнут из-за переноса .bss в .data). Смысл — дать рычагу D
+#    вырезать недостижимые функции ВНУТРИ translation unit: без секций весь TU
+#    удерживается одной живой ссылкой (доказано на SDL_render.c.obj: 38 992 Б
+#    кода рендерера остаются при SDL_RENDER=OFF, потому что живая
+#    SDL_QuitRender() стоит в той же единственной .text).
+#    G дополнительно снимает асинхронные unwind-таблицы: на COFF именно
+#    .pdata/.xdata являются тем, что корневые для лоадера, и без их удаления
+#    F даёт лишь перекомпоновку секций. Цена G — раскрутка стека при падении в
+#    этих единицах перевода теряет точные фреймы. Оба — исследовательские
+#    opt-in, production-значениями не становятся без решения владельца.
+option(FORMA_SIZE_FN_SECTIONS "Compile vendored SDL3-static and the Nuklear TU with -ffunction-sections in Release (opt-in size experiment)" OFF)
+option(FORMA_SIZE_FN_NOUNWIND "With FORMA_SIZE_FN_SECTIONS: also drop asynchronous unwind tables for those units (loses precise crash backtraces there)" OFF)
+# CI-гейт: на clean-клоне vendored SDL без применённых патчей сборка молча
+# теряет рычаг B (разница измеряется сотнями килобайт). В включённом состоянии
+# отсутствие патча валит конфигурацию вместо предупреждения.
+option(FORMA_REQUIRE_VENDOR_PATCHES "Fail configuration if a required vendor/SDL patch is not applied (CI gate)" OFF)
+# Гейт регрессий размера (регистрация — tests/CMakeLists.txt): требует строки
+# своей оси в tests/size/formagui.size.manifest.txt. Новая ось (другой
+# компилятор/конфигурация) обязана быть переснята, иначе проверка была бы
+# молча зелёной. По умолчанию ВЫКЛЮЧЕН: манифест засеян ни для одной оси, и
+# при включённом гейте `ctest` падает на отсутствующем эталоне (проверено
+# 18.12: rc=1, «эталон … отсутствует»). Включение — отдельной задачей после
+# пересъёмки Windows- и Linux-осей; CI уже передаёт -DFORMA_SIZE_GUARD=OFF.
+option(FORMA_SIZE_GUARD "Register the ctest size-regression gate over final apps and libraries (needs a seeded tests/size manifest)" OFF)
+set(FORMA_SIZE_GUARD_MAX_GROWTH_PCT "2" CACHE STRING
+    "Allowed growth over the recorded size manifest, integer percent")
 
 # Сборка и тестовая обвязка рассчитаны на одно-конфигурационные генераторы
 # (Ninja, Makefiles): SDK-тесты и проверка выходов ищут артефакты в
@@ -53,6 +119,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 set(FORMA_LIBRARY_SOURCES
     src/core/forma.c
+    src/core/color/forma_color.c
     src/core/diag/forma_diag.c
     src/core/forma_idmap.c
     src/core/forma_namemap.c
@@ -98,6 +165,32 @@ set(FORMA_LIBRARY_SOURCES
     src/platform/nuklear.c
     src/platform/sdl3.c
 )
+
+# Рычаги F/G (исследовательский opt-in, см. опции выше): нарезка функций TU
+# Nuklear на секции, чтобы рычаг D мог вырезать неиспользуемые виджеты внутри
+# одного TU. Source-свойство не поддерживает генераторные выражения, поэтому
+# условие по типу сборки — строковое сравнение: acceptable, потому что
+# одноконфигурационные генераторы (Ninja/Makefiles) задают сборку именно так,
+# а для многоконфигурационных пробы размера и так используются с явным
+# -DCMAKE_BUILD_TYPE.
+# Флаг-переменная объявляется всегда: INTERNAL-кэш переживает переконфигурацию
+# того же дерева, и иначе выключенные оси оставляли бы тестовым копиям флаги.
+set(FORMA_SIZE_FN_COMPILE_OPTIONS "" CACHE INTERNAL
+    "FormaGUI: флаги нарезки TU Nuklear на секции функций (оси F/G)" FORCE)
+if(FORMA_SIZE_FN_SECTIONS AND NOT TARGET forma_sanitizers
+        AND CMAKE_BUILD_TYPE STREQUAL "Release" AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    set(_forma_fn_sections "-ffunction-sections")
+    if(FORMA_SIZE_FN_NOUNWIND)
+        list(APPEND _forma_fn_sections "-fno-asynchronous-unwind-tables")
+    endif()
+    set_source_files_properties(src/platform/nuklear.c PROPERTIES
+        COMPILE_OPTIONS "${_forma_fn_sections}")
+    # Source-свойство CMake хранится по директории, где задано: в tests/ оно не
+    # видно. Копии библиотечных источников для тестов обязаны получить тот же
+    # codegen, иначе батарея проверяет не тот объект, что уходит в релиз.
+    set(FORMA_SIZE_FN_COMPILE_OPTIONS "${_forma_fn_sections}" CACHE INTERNAL
+        "FormaGUI: флаги нарезки TU Nuklear на секции функций (оси F/G)" FORCE)
+endif()
 
 # Абсолютные пути: список используется и в tests/ (инструментированная
 # сборка), где относительные пути резолвились бы от tests/, а не от корня.
@@ -145,6 +238,34 @@ endif()
 # когда SDL добавляется через add_subdirectory (SDL3_MAINPROJECT = false),
 # поэтому `cmake --install` проекта не затрагивает SDL.
 
+# SHARED-only сборка с динамической SDL3 не поддерживается: FormaGUI.dll
+# импортировала бы SDL3.dll, а install-правила SDL в этой комбинации
+# выключены (SDL_INSTALL ставится только ради статического варианта), то
+# есть установленный SDK не доставляет рантайм-зависимость. Тест
+# forma_sdk_deps_dll запрещает SDL3.dll в импортах FormaGUI.dll по той же
+# причине. Ошибка конфигурации вместо сломанного SDK после установки.
+# Валидация стоит ДО любого configure/build SDL: отказ конфигурации с этим
+# же сообщением не должен платить работу с SDL (forma_sdk_matrix_guard).
+if(FORMA_BUILD_SHARED AND NOT FORMA_BUILD_STATIC AND NOT FORMA_SDL_STATIC)
+    message(FATAL_ERROR
+        "FORMA_BUILD_SHARED=ON with FORMA_BUILD_STATIC=OFF requires FORMA_SDL_STATIC=ON: "
+        "a shared-only FormaGUI must link SDL3 statically, otherwise the installed SDK "
+        "does not deliver the SDL3.dll / libSDL3.so runtime that FormaGUI imports.")
+endif()
+
+if(FORMA_SDL_PACKAGE_DIR)
+    # Готовый SDL3-пакет из указанного префикса. Поиск без системных путей:
+    # FormaGUI линкуется именно с тем SDL3, на который указали, а не с первым
+    # найденным (vcpkg/системная сборка могли бы отличаться версией/опциями).
+    find_package(SDL3 CONFIG REQUIRED
+        PATHS "${FORMA_SDL_PACKAGE_DIR}"
+        NO_DEFAULT_PATH)
+    if(FORMA_SDL_STATIC)
+        set(FORMA_SDL_TARGET SDL3::SDL3-static)
+    else()
+        set(FORMA_SDL_TARGET SDL3::SDL3-shared)
+    endif()
+else()
 if(FORMA_SDL_STATIC)
     set(SDL_SHARED OFF CACHE BOOL "" FORCE)
     set(SDL_STATIC ON CACHE BOOL "" FORCE)
@@ -167,6 +288,25 @@ endif()
 # скрипта установки, а FormaGUI::Static обязана ставить SDL3-пакет рядом
 # с собой (его требует FormaGUIConfig через find_dependency). SDL всё равно
 # всегда собирается как зависимость библиотеки.
+# Рычаг A (binary-size-2026-12-17): штатные SDL-опции подсистем, которые
+# FormaGUI не вызывает. Только vendored-сборка: при FORMA_SDL_PACKAGE_DIR
+# подсистемы решает тот, кто собрал пакет. SDL_VIDEO/DIALOG/TRAY остаются
+# включёнными — их вызывает src/platform/sdl3.c. SDL_ASSERTIONS и SDL_XINPUT
+# не трогаются: по замеру цена диагностики +512 Б stripped, а XINPUT при
+# SDL_JOYSTICK=OFF стоит 0 Б, то есть их выключение — молчаливая потеря
+# возможностей без выгоды.
+if(FORMA_SDL_MINIMAL)
+    set(SDL_AUDIO OFF CACHE BOOL "" FORCE)
+    set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
+    set(SDL_GPU OFF CACHE BOOL "" FORCE)
+    set(SDL_RENDER OFF CACHE BOOL "" FORCE)
+    set(SDL_SENSOR OFF CACHE BOOL "" FORCE)
+    set(SDL_HAPTIC OFF CACHE BOOL "" FORCE)
+    set(SDL_HIDAPI OFF CACHE BOOL "" FORCE)
+    set(SDL_JOYSTICK ${FORMA_SDL_JOYSTICK} CACHE BOOL "" FORCE)
+    set(SDL_POWER ${FORMA_SDL_POWER} CACHE BOOL "" FORCE)
+    set(SDL_VULKAN ${FORMA_SDL_VULKAN} CACHE BOOL "" FORCE)
+endif()
 # SDL3 подключается как Git submodule (vendor/SDL, тег release-3.4.20 — см.
 # .gitmodules). Автоматическое скачивание при конфигурации не выполняется.
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/SDL/CMakeLists.txt")
@@ -175,6 +315,16 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/SDL/CMakeLists.txt")
         "    git submodule update --init --recursive\n"
         "or clone the repository with --recurse-submodules.")
 endif()
+# Рычаг B физически невозможен без правки файла вендора: у апстрима нет опции
+# SDL_DYNAMIC_API, а командная попытка валится в #error
+# (vendor/SDL/src/dynapi/SDL_dynapi.h:38-40). Поэтому правка вносится здесь —
+# на этапе configure, ОДНИМ механизмом для локального клона, SDK-сборки, CI и
+# release (директива 2 волны 2). Идемпотентно; при несовпадении ревизии вендора
+# — FATAL_ERROR в CI/release и сборка с dynapi иначе, тихой подмены нет.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/forma_vendor_patches.cmake")
+if(FORMA_SDL_NO_DYNAPI)
+    forma_apply_vendor_patches("${CMAKE_CURRENT_SOURCE_DIR}/vendor/SDL")
+endif()
 add_subdirectory(vendor/SDL)
 if(FORMA_SDL_STATIC)
     set(FORMA_SDL_TARGET SDL3::SDL3-static)
@@ -182,24 +332,75 @@ else()
     set(FORMA_SDL_TARGET SDL3::SDL3-shared)
 endif()
 
-# SHARED-only сборка с динамической SDL3 не поддерживается: FormaGUI.dll
-# импортировала бы SDL3.dll, а install-правила SDL в этой комбинации
-# выключены (SDL_INSTALL ставится только ради статического варианта), то
-# есть установленный SDK не доставляет рантайм-зависимость. Тест
-# forma_sdk_deps_dll запрещает SDL3.dll в импортах FormaGUI.dll по той же
-# причине. Ошибка конфигурации вместо сломанного SDK после установки.
-if(FORMA_BUILD_SHARED AND NOT FORMA_BUILD_STATIC AND NOT FORMA_SDL_STATIC)
-    message(FATAL_ERROR
-        "FORMA_BUILD_SHARED=ON with FORMA_BUILD_STATIC=OFF requires FORMA_SDL_STATIC=ON: "
-        "a shared-only FormaGUI must link SDL3 statically, otherwise the installed SDK "
-        "does not deliver the SDL3.dll / libSDL3.so runtime that FormaGUI imports.")
-endif()
-
 # SDL3-static собирается без PIC; на Linux её объекты не линкуются в
 # FormaGUI.so без позиционно-независимого кода. Windows x86_64 требования
 # не имеет (статика SDL уже живёт в FormaGUI.dll).
 if(FORMA_SDL_STATIC AND FORMA_BUILD_SHARED AND NOT WIN32)
     set_target_properties(SDL3-static PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
+# Рычаги A′/B/E (binary-size-2026-12-17) — скоуп строго цель SDL3-static:
+# собственные TU FormaGUI и Nuklear, публичные заголовки SDL и потребители
+# затронуты не бывают. При внешнем SDL3-пакете (FORMA_SDL_PACKAGE_DIR) цели
+# SDL3-static нет — там флаги задает сборщик пакета, и рычаги молча
+# неприменимы.
+if(TARGET SDL3-static)
+    if(FORMA_SDL_LEAN_AND_MEAN)
+        target_compile_definitions(SDL3-static PRIVATE SDL_LEAN_AND_MEAN)
+    endif()
+
+    # Апстрим намеренно не даёт переключателя для dynapi и валит любую
+    # командную попытку в #error (vendor/SDL/src/dynapi/SDL_dynapi.h:38-40),
+    # поэтому отказ от jump-table требует правки вендора. vendor/SDL —
+    # сабмодуль апстрима: `git submodule update` возвращает чистый файл,
+    # макрос становится инертным, и сборка молча получает dynapi обратно.
+    # Probe делает расхождение видимым вместо тихой смены бинарника.
+    if(FORMA_SDL_NO_DYNAPI)
+        set(FORMA_SDL_DYNAPI_HEADER
+            "${CMAKE_CURRENT_SOURCE_DIR}/vendor/SDL/src/dynapi/SDL_dynapi.h")
+        set(FORMA_SDL_DYNAPI_PATCHED FALSE)
+        if(EXISTS "${FORMA_SDL_DYNAPI_HEADER}")
+            file(READ "${FORMA_SDL_DYNAPI_HEADER}" forma_dynapi_header)
+            if(forma_dynapi_header MATCHES "SDL_FORMA_NO_DYNAPI")
+                set(FORMA_SDL_DYNAPI_PATCHED TRUE)
+                target_compile_definitions(SDL3-static PRIVATE SDL_FORMA_NO_DYNAPI)
+            endif()
+        endif()
+        if(NOT FORMA_SDL_DYNAPI_PATCHED)
+            set(FORMA_VENDOR_PATCH_MSG
+                "FormaGUI: рычаг B (SDL_FORMA_NO_DYNAPI) НЕ применён — "
+                "${FORMA_SDL_DYNAPI_HEADER} не содержит маркера патча, несмотря на "
+                "попытку configure внести её сам (см. сообщения «FormaGUI: правка "
+                "vendor/SDL» выше). SDL3-static собирается с dynapi.")
+            if(FORMA_REQUIRE_VENDOR_PATCHES)
+                message(FATAL_ERROR "${FORMA_VENDOR_PATCH_MSG}")
+            else()
+                message(WARNING "${FORMA_VENDOR_PATCH_MSG}")
+            endif()
+        endif()
+    endif()
+
+    # Гейт по типу сборки через генераторный выражение, а не строковое
+    # сравнение CMAKE_BUILD_TYPE: корректно и для multi-config генератора.
+    # Второе условие обязательно — санитайзерная ветка собирается с
+    # CMAKE_BUILD_TYPE=Release (toolchain задаёт только CMAKE_C_FLAGS_INIT),
+    # поэтому один тип сборки её не отсекает; forma_sanitizers существует
+    # ровно когда включён хотя бы один FORMA_SANITIZE_*.
+    if(FORMA_SIZE_OS AND NOT TARGET forma_sanitizers)
+        target_compile_options(SDL3-static PRIVATE "$<$<CONFIG:Release>:-Os>")
+    endif()
+
+    # F/G к цели SDL3-static (тот же гейт по санитайзерам, что и у E): без
+    # нарезки на секции TU рендерера/джойстиков входит целиком из-за одной
+    # живой ссылки, см. формулировку у опций.
+    if(FORMA_SIZE_FN_SECTIONS AND NOT TARGET forma_sanitizers)
+        target_compile_options(SDL3-static PRIVATE "$<$<CONFIG:Release>:-ffunction-sections>")
+        if(FORMA_SIZE_FN_NOUNWIND)
+            target_compile_options(SDL3-static PRIVATE
+                "$<$<CONFIG:Release>:-fno-asynchronous-unwind-tables>")
+        endif()
+    endif()
+endif()
 endif()
 
 # --- Общие флаги предупреждений и Debug-профиля --------------------------
@@ -245,6 +446,36 @@ function(forma_copy_runtime_dlls target)
                 $<TARGET_FILE_DIR:${target}>
         COMMAND_EXPAND_LISTS)
 endfunction()
+
+# Рычаг D (E16) и D-SHM: флаг мусоросборки секций выбирается по СЕМЕЙСТВУ ЛИНКЕРА,
+# а не по имени компилятора — один и тот же clang стоит за BFD, ld64 и link.exe.
+# Вычисление вынесено до блоков целей, потому что флаг нужен обеим поставкам:
+# INTERFACE статическому потребителю (мусор режется на линковке его exe) и PRIVATE
+# самой FormaGUI.dll. Архив при линковке не участвует, поэтому мусоросборка секций
+# внутри самой библиотеки появляется только на её собственной линковке.
+function(forma_resolve_gc_section_flag)
+    set(_fgsf "")
+    if(FORMA_RELEASE_GC_SECTIONS)
+        include(CheckLinkerFlag)
+        check_linker_flag(C "-Wl,--gc-sections" FORMA_LINKER_GC_BFD)
+        check_linker_flag(C "-Wl,-dead_strip" FORMA_LINKER_GC_LD64)
+        check_linker_flag(C "/OPT:REF" FORMA_LINKER_GC_MSVC)
+        if(FORMA_LINKER_GC_BFD)
+            set(_fgsf "-Wl,--gc-sections")
+        elseif(FORMA_LINKER_GC_LD64)
+            set(_fgsf "-Wl,-dead_strip")
+        elseif(FORMA_LINKER_GC_MSVC)
+            set(_fgsf "/OPT:REF")
+        endif()
+        if(NOT _fgsf)
+            message(STATUS
+                "FormaGUI: линкер не принимает ни один флаг сборки мусора секций — "
+                "рычаг D в этой конфигурации отсутствует")
+        endif()
+    endif()
+    set(FORMA_GC_SECTION_FLAG "${_fgsf}" PARENT_SCOPE)
+endfunction()
+forma_resolve_gc_section_flag()
 
 # --- Библиотека FormaGUI: SHARED и STATIC из одного списка исходников ----
 # Отдельная компиляция исходников для каждого варианта разрешена и нужна:
@@ -300,6 +531,15 @@ if(FORMA_BUILD_SHARED)
     # потребителя не затрагивается.
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
         target_link_options(FormaGUI PRIVATE -static-libgcc)
+    endif()
+
+    # D-SHM: --gc-sections на линковке самой FormaGUI.dll. Публичные экспорты
+    # (265 FORMA_API) при этом не меняются: таблица экспорта — корень
+    # мусоросборки, а недостижимое из неё вырезается вместе с метаданными.
+    # Только Release, как и рычаг D: в Debug потребитель ждёт полную линковку.
+    if(FORMA_GC_SECTION_FLAG)
+        target_link_options(FormaGUI
+            PRIVATE "$<$<CONFIG:Release>:${FORMA_GC_SECTION_FLAG}>")
     endif()
 
     # Windows: рантайм-артефакт называется FormaGUI.dll (MinGW по умолчанию
@@ -359,6 +599,20 @@ if(FORMA_BUILD_STATIC)
         target_link_options(FormaGUIStatic INTERFACE ${FORMA_SANITIZE_FLAGS})
     endif()
 
+    # Рычаг D (E16): мусоросборка недостижимых секций в КОНЕЧНОМ приложении
+    # потребителя, а не в архиве. INTERFACE — потому что эффект появляется
+    # только на линковке EXE/DLL потребителя и переносится export'ом;
+    # libFormaGUI.a и libSDL3.a остаются побайтно идентичными. Значение флага
+    # вычислено выше (forma_resolve_gc_section_flag) и используется обеими
+    # поставками.
+    if(FORMA_GC_SECTION_FLAG)
+        # Гейт по конфигу — генераторное выражение: в Debug потребитель
+        # сохраняет полную отладочную линковку, и корректно ведёт себя
+        # multi-config генератор, где CMAKE_BUILD_TYPE пуст.
+        target_link_options(FormaGUIStatic
+            INTERFACE "$<$<CONFIG:Release>:${FORMA_GC_SECTION_FLAG}>")
+    endif()
+
     # Windows: импорт-библиотека SHARED-варианта называется
     # libFormaGUI.dll.a; у статической .a собственное имя, чтобы ни при
     # каком генераторе имена не столкнулись. На non-Windows — libFormaGUI.a.
@@ -372,6 +626,34 @@ if(FORMA_BUILD_STATIC)
     if(WIN32)
         set_target_properties(FormaGUIStatic PROPERTIES OUTPUT_NAME FormaGUIStatic)
     endif()
+endif()
+
+# Сводка рычагов и предупреждения по ним — на верхнем уровне, а не внутри
+# блока STATIC: иначе в сборке только с SHARED (FORMA_BUILD_STATIC=OFF)
+# конфигурация молчала о применённых опциях размера.
+list(JOIN FORMA_SANITIZE_FLAGS "+" FORMA_SAN_DESC)
+if(NOT FORMA_SAN_DESC)
+    set(FORMA_SAN_DESC "нет")
+endif()
+message(STATUS
+    "FormaGUI size levers: A=${FORMA_SDL_MINIMAL} (vulkan=${FORMA_SDL_VULKAN} "
+    "joystick=${FORMA_SDL_JOYSTICK} power=${FORMA_SDL_POWER}) A'=${FORMA_SDL_LEAN_AND_MEAN} "
+    "B=${FORMA_SDL_NO_DYNAPI} C=strip(потребитель) D='${FORMA_GC_SECTION_FLAG}' "
+    "E=${FORMA_SIZE_OS} F=${FORMA_SIZE_FN_SECTIONS} G=${FORMA_SIZE_FN_NOUNWIND} "
+    "sanitizers=[${FORMA_SAN_DESC}]")
+
+if(FORMA_SIZE_FN_SECTIONS AND NOT FORMA_RELEASE_GC_SECTIONS)
+    message(WARNING
+        "FormaGUI: F включён без D — нарезка функций на секции без мусоросборки "
+        "секций при линковке эффекта не даёт (размер обычно растёт из-за имён секций).")
+endif()
+if(FORMA_SIZE_FN_NOUNWIND)
+    message(WARNING
+        "FormaGUI: G включён — для TU Nuklear и vendored SDL3-static добавляется "
+        "-fno-asynchronous-unwind-tables (действует только вместе с F и только в Release). "
+        "Вырезаются unwind-таблицы (.pdata/.xdata на PE, .eh_frame на ELF): точные бэктрейсы "
+        "при падении, стек-профилирование и раскрутка стека на Windows в этих единицах "
+        "перестают работать; opt-in для измерений, не для поставки.")
 endif()
 
 # --- Демо и тесты ---------------------------------------------------------

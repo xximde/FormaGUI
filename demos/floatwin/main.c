@@ -15,7 +15,7 @@
  *    видимость forma_window_is_hidden не меняется), set_anchor(NULL)
  *    отвязывает, уничтожение anchor открепляет с последней позицией;
  *  - программный размер forma_floatwin_set_size (логические px спутника);
- *  - декларативный спутник: forma_ui_floatwin с FUI-содержимым, созданный
+ *  - декларативный спутник: forma_ui_floatwin с Fui-содержимым, созданный
  *    скрытым и показанный forma_window_show;
  *  - групповые ресурсы: шрифт грузится через root, спутники наследуют его
  *    и обслуживаются общим циклом forma_window_render(root).
@@ -30,12 +30,12 @@
 
 /* ---------- палитра ---------- */
 
-#define C_ROOT    forma_rgb(24, 26, 32)
-#define C_PANEL   forma_rgb(34, 38, 48)
-#define C_ACCENT  forma_rgb(72, 132, 224)
-#define C_TEXT    forma_rgb(224, 228, 236)
-#define C_MUT     forma_rgb(150, 156, 170)
-#define C_ORANGE  forma_rgb(228, 150, 74)
+#define C_ROOT    forma_color_rgb(24, 26, 32)
+#define C_PANEL   forma_color_rgb(34, 38, 48)
+#define C_ACCENT  forma_color_rgb(72, 132, 224)
+#define C_TEXT    forma_color_rgb(224, 228, 236)
+#define C_MUT     forma_color_rgb(150, 156, 170)
+#define C_ORANGE  forma_color_rgb(228, 150, 74)
 
 /* ---------- состояние ---------- */
 
@@ -70,7 +70,7 @@ static const int g_panel_sizes[3][2] = {
 static void set_status(const char *text) {
 	snprintf(g_app.status_buf, sizeof g_app.status_buf, "%s", text);
 	forma_label_set(g_app.status,
-		forma_label_config(.text = g_app.status_buf, .text_color = C_MUT));
+		forma_label_config(.text = forma_string(g_app.status_buf), .text_color = C_MUT));
 }
 
 /* ---------- callback-и: только флаги, применение между кадрами ---------- */
@@ -167,28 +167,28 @@ static void apply_actions(void) {
 
 static bool build_root(void) {
 	g_app.root_box = forma_box_create(g_app.root, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(12.0f), .spacing = forma_spacing(10.0f),
 		.background = C_ROOT));
 	if (!g_app.root_box) return false;
 
 	FormaWidget *title = forma_label_create(g_app.root, forma_label_config(
-		.text = "FloatingWindow demo", .text_color = C_TEXT));
+		.text = forma_string("FloatingWindow demo"), .text_color = C_TEXT));
 	FormaWidget *hint = forma_label_create(g_app.root, forma_label_config(
-		.text = "one render loop, two satellite surfaces", .text_color = C_MUT));
+		.text = forma_string("one render loop, two satellite surfaces"), .text_color = C_MUT));
 	g_app.status = forma_label_create(g_app.root, forma_label_config(
-		.text = "ready", .text_color = C_MUT));
+		.text = forma_string("ready"), .text_color = C_MUT));
 	FormaWidget *b_panel = forma_button_create(g_app.root, forma_button_config(
-		.text = "Toggle panel (OUTSET at root edge)", .on_click = on_toggle_panel,
+		.text = forma_string("Toggle panel (OUTSET at root edge)"), .on_click = on_toggle_panel,
 		.background = C_ACCENT));
 	FormaWidget *b_anchored = forma_button_create(g_app.root, forma_button_config(
-		.text = "Toggle anchored floatwin", .on_click = on_toggle_anchored));
+		.text = forma_string("Toggle anchored floatwin"), .on_click = on_toggle_anchored));
 	g_app.anchor_button = forma_button_create(g_app.root, forma_button_config(
-		.text = "Toggle anchor visibility (detach/attach)",
+		.text = forma_string("Toggle anchor visibility (detach/attach)"),
 		.on_click = on_toggle_anchor));
 	FormaWidget *b_resize = forma_button_create(g_app.root, forma_button_config(
-		.text = "Cycle panel size", .on_click = on_resize_panel));
+		.text = forma_string("Cycle panel size"), .on_click = on_resize_panel));
 
 	FormaWidget *widgets[] = {title, hint, g_app.status, b_panel, b_anchored,
 		g_app.anchor_button, b_resize};
@@ -204,24 +204,24 @@ static bool build_panel(void) {
 	g_app.panel = forma_floatwin_create(g_app.root, forma_floatwin_config(
 		.window = {
 			.width = 280, .height = 180,
-			.root_color = C_PANEL, .rounding = 10.0f
+			.root_color = C_PANEL, .rounding = forma_rounding(10.0f)
 		},
 		.focusable = forma_bool(false)));
 	if (!g_app.panel) return false;
 
 	FormaWidget *box = forma_box_create(g_app.panel, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(10.0f), .spacing = forma_spacing(8.0f),
 		.background = C_PANEL));
 	if (!box) return false;
 
 	FormaWidget *title = forma_label_create(g_app.panel, forma_label_config(
-		.text = "Floating panel", .text_color = C_TEXT));
+		.text = forma_string("Floating panel"), .text_color = C_TEXT));
 	FormaWidget *hint = forma_label_create(g_app.panel, forma_label_config(
-		.text = "OUTSET right, PX top, unfocusable", .text_color = C_MUT));
+		.text = forma_string("OUTSET right, PX top, unfocusable"), .text_color = C_MUT));
 	FormaWidget *close = forma_button_create(g_app.panel, forma_button_config(
-		.text = "Hide me", .on_click = on_panel_close));
+		.text = forma_string("Hide me"), .on_click = on_panel_close));
 	if (!title || !hint || !close ||
 		!forma_widget_add(box, title) ||
 		!forma_widget_add(box, hint) ||
@@ -241,21 +241,21 @@ static bool build_anchored(void) {
 	g_app.anchored = forma_ui_floatwin(g_app.root, forma_floatwin_config(
 			.window = {
 				.width = 240, .height = 150,
-				.root_color = C_PANEL, .rounding = 8.0f
+				.root_color = C_PANEL, .rounding = forma_rounding(8.0f)
 			},
 			.focusable = forma_bool(false)),
-		FUI_BOX(
-				.width = forma_size_fill(), .height = forma_size_fill(),
-				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		FuiBox(
+				.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+				.direction = FORMA_DIRECTION_VERTICAL,
 				.padding = forma_padding(10.0f), .spacing = forma_spacing(8.0f),
 				.background = C_PANEL,
-			.children = FUI_CHILDREN(
-				FUI_LABEL(
-					.text = "Anchored floatwin", .text_color = C_TEXT),
-				FUI_LABEL(
-					.text = "follows the anchor button", .text_color = C_MUT),
-				FUI_BUTTON(
-					.text = "Hide me", .on_click = on_anchored_close))),
+			FuiChildren(
+				FuiLabel(
+					.text = forma_string("Anchored floatwin"), .text_color = C_TEXT),
+				FuiLabel(
+					.text = forma_string("follows the anchor button"), .text_color = C_MUT),
+				FuiButton(
+					.text = forma_string("Hide me"), .on_click = on_anchored_close))),
 		&err);
 	if (!forma_ui_ok(err)) return false;
 
@@ -276,7 +276,7 @@ static const char *demo_path(const char *rel, char *buf, size_t cap) {
 
 int main(void) {
 	g_app.root = forma_window_create(forma_window_config(
-		.title = "FormaGUI - FloatingWindow demo", .width = 720, .height = 420));
+		.title = forma_string("FormaGUI - FloatingWindow demo"), .width = 720, .height = 420));
 	if (!g_app.root) return 1;
 
 	char font_path[1024];

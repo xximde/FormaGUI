@@ -54,8 +54,8 @@ FORMA_API void forma_free(void *memory) { forma_platform_free(memory); }
  * потоке, cleanup получает исходный userdata.
  */
 typedef struct {
-	FormaClipboardDataCallback callback;
-	FormaClipboardCleanupCallback cleanup;
+	FormaClipboardDataFn callback;
+	FormaClipboardCleanupFn cleanup;
 	void *userdata;
 } FormaClipboardProviderCtx;
 
@@ -79,7 +79,7 @@ static const void *forma_clipboard_provider_trampoline(void *userdata, const cha
 
 static void forma_clipboard_cleanup_trampoline(void *userdata) {
 	FormaClipboardProviderCtx *ctx = userdata;
-	FormaClipboardCleanupCallback cleanup = ctx->cleanup;
+	FormaClipboardCleanupFn cleanup = ctx->cleanup;
 	void *user = ctx->userdata;
 	ctx->cleanup = NULL;
 	if (cleanup) {
@@ -109,8 +109,8 @@ FORMA_API bool forma_clipboard_has_text(void) {
 	return forma_platform_clipboard_has_text();
 }
 
-FORMA_API bool forma_clipboard_set_data(FormaClipboardDataCallback callback,
-	FormaClipboardCleanupCallback cleanup, void *userdata,
+FORMA_API bool forma_clipboard_set_data(FormaClipboardDataFn callback,
+	FormaClipboardCleanupFn cleanup, void *userdata,
 	const char *const *mime_types, size_t mime_type_count) {
 	FORMA_THREAD_REJECT(false);
 	if (forma_clipboard_reentry_reject()) return false;

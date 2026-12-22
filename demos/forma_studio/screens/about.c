@@ -36,8 +36,8 @@ static FormaWidget *c_bullet(FormaWidget *parent, const char *text)
 static FormaWidget *c_para(FormaWidget *parent, const char *text)
 {
 	FormaWidget *l = forma_label_create(g_app.win, forma_label_config(
-		.text = text, .text_color = fs_theme()->text_dim,
-		.width = forma_size_fill(), .overflow = FORMA_TEXT_OVERFLOW_WRAP));
+		.text = forma_string(text), .text_color = fs_theme()->text_dim,
+		.size.width = forma_size_fill(), .overflow = FORMA_TEXT_OVERFLOW_WRAP));
 	track_label(l, LBL_DIM);
 	if (l) forma_widget_add(parent, l);
 	return l;
@@ -94,7 +94,7 @@ static FormaWidget *card(FormaWidget *parent, const char *title)
 static void bullet_list(FormaWidget *parent, const char *const *items, int count)
 {
 	for (int i = 0; i < count; i++) {
-		FormaWidget *row = fs_box(parent, FORMA_BOX_HORIZONTAL, 6.0f);
+		FormaWidget *row = fs_box(parent, FORMA_DIRECTION_HORIZONTAL, 6.0f);
 		c_bullet(row, items[i]);
 	}
 }
@@ -108,8 +108,8 @@ FormaWidget *fs_about_build(FormaWidget *host)
 	float r = fs_corner();
 
 	s.root = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(16.0f), .spacing = forma_spacing(12.0f),
 		.scrollable = forma_bool(true)));
 	if (!s.root || !forma_widget_add(host, s.root)) return NULL;
@@ -117,26 +117,26 @@ FormaWidget *fs_about_build(FormaWidget *host)
 	/* hero */
 	FormaWidget *hero = fs_card(s.root, 16.0f, r + 4.0f);
 	s.cards[0] = hero;
-	FormaWidget *hrow = fs_box(hero, FORMA_BOX_HORIZONTAL, 12.0f);
+	FormaWidget *hrow = fs_box(hero, FORMA_DIRECTION_HORIZONTAL, 12.0f);
 	s.logo = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fixed(30.0f), .height = forma_size_fixed(30.0f),
-		.background = t->accent, .radius = forma_metric(9.0f)));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fixed(30.0f), .size.height = forma_size_fixed(30.0f),
+		.background = t->accent, .rounding = forma_rounding(9.0f)));
 	if (s.logo) {
 		forma_widget_add(hrow, s.logo);
 		s.logo_core = forma_box_create(g_app.win, forma_box_config(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f),
-			.background = t->on_accent, .radius = forma_metric(5.0f)));
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f),
+			.background = t->on_accent, .rounding = forma_rounding(5.0f)));
 		if (s.logo_core) {
 			forma_widget_add(s.logo, s.logo_core);
 			forma_widget_set_position(s.logo_core,
 				forma_pos_center(0.5f), forma_pos_center(0.5f));
 		}
 	}
-	FormaWidget *hcol = fs_box(hrow, FORMA_BOX_VERTICAL, 2.0f);
+	FormaWidget *hcol = fs_box(hrow, FORMA_DIRECTION_VERTICAL, 2.0f);
 	FormaWidget *htitle = forma_label_create(g_app.win, forma_label_config(
-		.text = "FormaGUI Studio", .text_color = t->text_bright));
+		.text = forma_string("FormaGUI Studio"), .text_color = t->text_bright));
 	track_label(htitle, LBL_BRIGHT);
 	if (htitle) {
 		forma_widget_set_font(htitle, g_app.font_title);
@@ -144,7 +144,7 @@ FormaWidget *fs_about_build(FormaWidget *host)
 	}
 	c_caption(hcol, "FormaGUI 1.0.0 - flagship desktop demo");
 
-	FormaWidget *chips = fs_box(hero, FORMA_BOX_HORIZONTAL, 8.0f);
+	FormaWidget *chips = fs_box(hero, FORMA_DIRECTION_HORIZONTAL, 8.0f);
 	s.version_chips[0] = fs_chip(chips, "C17", fs_alpha(t->accent, 38), t->accent);
 	s.version_chips[1] = fs_chip(chips, "SDL3 + GPU renderer", fs_alpha(t->accent, 38), t->accent);
 	s.version_chips[2] = fs_chip(chips, "public API only", fs_alpha(t->accent, 38), t->accent);
@@ -162,12 +162,12 @@ FormaWidget *fs_about_build(FormaWidget *host)
 	/* возможности */
 	FormaWidget *caps = card(s.root, "CAPABILITIES SHOWCASED");
 	s.cards[2] = caps;
-	FormaWidget *cols = fs_box(caps, FORMA_BOX_HORIZONTAL, 24.0f);
-	FormaWidget *left = fs_box(cols, FORMA_BOX_VERTICAL, 6.0f);
-	forma_widget_set_layout(left, (FormaLayout){
+	FormaWidget *cols = fs_box(caps, FORMA_DIRECTION_HORIZONTAL, 24.0f);
+	FormaWidget *left = fs_box(cols, FORMA_DIRECTION_VERTICAL, 6.0f);
+	forma_widget_set_dimensions(left, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_auto()});
-	FormaWidget *right = fs_box(cols, FORMA_BOX_VERTICAL, 6.0f);
-	forma_widget_set_layout(right, (FormaLayout){
+	FormaWidget *right = fs_box(cols, FORMA_DIRECTION_VERTICAL, 6.0f);
+	forma_widget_set_dimensions(right, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_auto()});
 	bullet_list(left, CAP_LEFT, 4);
 	bullet_list(right, CAP_RIGHT, 4);
@@ -210,13 +210,13 @@ void fs_about_apply_theme(void)
 
 	for (int i = 0; i < 6; i++)
 		forma_box_set(s.cards[i], forma_box_config(
-			.background = t->card, .radius = forma_metric(
+			.background = t->card, .rounding = forma_rounding(
 				i == 0 ? r + 4.0f : r + 2.0f)));
 
 	forma_box_set(s.logo, forma_box_config(
-		.background = t->accent, .radius = forma_metric(9.0f)));
+		.background = t->accent, .rounding = forma_rounding(9.0f)));
 	forma_box_set(s.logo_core, forma_box_config(
-		.background = t->on_accent, .radius = forma_metric(5.0f)));
+		.background = t->on_accent, .rounding = forma_rounding(5.0f)));
 
 	for (int i = 0; i < 3; i++)
 		forma_label_set(s.version_chips[i], forma_label_config(

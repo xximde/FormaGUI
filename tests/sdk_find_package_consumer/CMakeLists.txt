@@ -6,7 +6,7 @@ find_package(FormaGUI CONFIG REQUIRED)
 # Матрица B01: установленный пакет может содержать оба варианта или один
 # (см. cmake/forma_sdk_matrix.cmake) — targets условны по наличию
 # импортированной цели. C-потребители проверяют линковку ABI, C++20 —
-# компилируемость макро-поверхности (forma_*_config, forma_effects, FUI_*).
+# компилируемость макро-поверхности (forma_*_config, forma_effects, Fui*).
 
 if(TARGET FormaGUI::Shared)
     add_executable(consumer_shared main.c)

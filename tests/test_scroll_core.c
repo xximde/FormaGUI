@@ -261,7 +261,8 @@ static void test_thumb_geometry(void) {
 	CHECK(!forma_scroll_thumb(0.0f, 100.0f, -1.0f, 400.0f, 8.0f).visible);
 }
 
-int main(void) {
+int forma_test_entry_test_scroll_core(int argc, char **argv) {
+    (void)argc; (void)argv;
 	test_zero_initialization();
 	test_degenerate_sizes();
 	test_offset_clamping();

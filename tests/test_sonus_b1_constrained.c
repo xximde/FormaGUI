@@ -33,7 +33,7 @@ static void forma_test_init_text(void) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -47,7 +47,7 @@ static FormaWindow *forma_test_window(const char *title) {
 /* Корень: вертикальный FILL×FILL Box, spacing/padding = 0. */
 static FormaWidget *forma_test_vroot(FormaWindow *window) {
 	return forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
@@ -62,22 +62,20 @@ static FormaWidget *forma_test_vroot(FormaWindow *window) {
  */
 static FormaWidget *forma_test_scenario(FormaWindow *window, FormaWidget *root, FormaSize width_mode, float max_width) {
 	FormaWidget *inner = forma_box_create(window, forma_box_config(
-		.width = width_mode, .height = forma_size_auto(),
-		.max_width = max_width > 0.0f ? forma_metric(max_width) : (FormaMetric){0}));
+		.size.width = width_mode, .size.height = forma_size_auto(),
+		.constraints.max_width = max_width > 0.0f ? forma_metric(max_width) : (FormaMetric){0}));
 	g_last_inner = inner;
 	FormaWidget *donor = forma_label_create(window, forma_label_config(
-		.text = "donor", .width = forma_size_fixed(300.0f), .height = forma_size_fixed(10.0f),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f)
-	));
+		.text = forma_string("donor"), .size.width = forma_size_fixed(300.0f), .size.height = forma_size_fixed(10.0f),
+		.padding = forma_padding_xy(0.0f, 0.0f)));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = g_text, .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string(g_text), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	FormaWidget *sibling = forma_label_create(window, forma_label_config(
-		.text = "marker", .width = forma_size_fill(), .height = forma_size_fixed(30.0f),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f)
-	));
+		.text = forma_string("marker"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
+		.padding = forma_padding_xy(0.0f, 0.0f)));
 	if (!inner || !donor || !label || !sibling || !forma_widget_add(root, inner) ||
 		!forma_widget_add(inner, donor) || !forma_widget_add(inner, label) ||
 		!forma_widget_add(root, sibling))
@@ -155,16 +153,15 @@ static int test_float_fixed_max(void) {
 	FormaWidget *root_a = forma_test_vroot(window);
 	if (!root_a || !forma_window_set_root(window, root_a)) { forma_window_destroy(window); return 2; }
 	FormaWidget *float_a = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_auto()));
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_auto()));
 	FormaWidget *label_a = forma_label_create(window, forma_label_config(
-		.text = g_text, .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string(g_text), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	FormaWidget *sibling_a = forma_label_create(window, forma_label_config(
-		.text = "marker", .width = forma_size_fill(), .height = forma_size_fixed(30.0f),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f)
-	));
+		.text = forma_string("marker"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
+		.padding = forma_padding_xy(0.0f, 0.0f)));
 	if (!float_a || !label_a || !sibling_a || !forma_widget_add(root_a, float_a) ||
 		!forma_widget_add(float_a, label_a) || !forma_widget_add(root_a, sibling_a)) {
 		forma_window_destroy(window); return 3;
@@ -177,17 +174,16 @@ static int test_float_fixed_max(void) {
 	FormaWidget *root_b = forma_test_vroot(window);
 	if (!root_b || !forma_window_set_root(window, root_b)) { forma_window_destroy(window); return 5; }
 	FormaWidget *float_b = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_auto(),
-		.max_width = forma_metric(200.0f)));
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_auto(),
+		.constraints.max_width = forma_metric(200.0f)));
 	FormaWidget *label_b = forma_label_create(window, forma_label_config(
-		.text = g_text, .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string(g_text), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	FormaWidget *sibling_b = forma_label_create(window, forma_label_config(
-		.text = "marker", .width = forma_size_fill(), .height = forma_size_fixed(30.0f),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f)
-	));
+		.text = forma_string("marker"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
+		.padding = forma_padding_xy(0.0f, 0.0f)));
 	if (!float_b || !label_b || !sibling_b || !forma_widget_add(root_b, float_b) ||
 		!forma_widget_add(float_b, label_b) || !forma_widget_add(root_b, sibling_b)) {
 		forma_window_destroy(window); return 6;
@@ -205,7 +201,8 @@ static int test_float_fixed_max(void) {
 	return ok ? 0 : 8;
 }
 
-int main(void) {
+int forma_test_entry_test_sonus_b1_constrained(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int failures = 0;
 	int result;
 

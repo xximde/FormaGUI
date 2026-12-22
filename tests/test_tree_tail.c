@@ -70,14 +70,14 @@ static int check_all(void) {
  * обнуляются, в том числе widget, поэтому живость различима по NULL. */
 
 static FormaWindow *test_window(void) {
-	return forma_window_create(forma_window_config(.title = "tree tail", .width = 400, .height = 300));
+	return forma_window_create(forma_window_config(.title = forma_string("tree tail"), .width = 400, .height = 300));
 }
 
 /* Контейнер верхнего уровня: создаётся unattached и прикрепляется к корневому
  * лесу напрямую. */
 static FormaWidget *make_forest_box(void) {
 	FormaWidget *box = forma_box_create(g_win, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box) return NULL;
 	if (forma_tree_attach(tree(), box, FORMA_NODE_INVALID) == FORMA_NODE_INVALID) return NULL;
@@ -86,7 +86,7 @@ static FormaWidget *make_forest_box(void) {
 
 static FormaWidget *make_box(FormaWidget *parent) {
 	FormaWidget *box = forma_box_create(g_win, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box) return NULL;
 	if (parent && !forma_widget_add(parent, box)) return NULL;
@@ -95,7 +95,7 @@ static FormaWidget *make_box(FormaWidget *parent) {
 
 static FormaWidget *make_leaf(FormaWidget *parent) {
 	FormaWidget *label = forma_label_create(g_win, forma_label_config(
-		.text = "leaf", .height = forma_size_fixed(20.0f)));
+		.text = forma_string("leaf"), .size.height = forma_size_fixed(20.0f)));
 	if (!label) return NULL;
 	if (!forma_widget_add(parent, label)) return NULL;
 	return label;
@@ -269,7 +269,8 @@ static int test_tail_random(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_tree_tail(int argc, char **argv) {
+    (void)argc; (void)argv;
 	struct { const char *name; int (*fn)(void); } tests[] = {
 		{"tail edge cases", test_tail_edges},
 		{"tail random mix", test_tail_random},

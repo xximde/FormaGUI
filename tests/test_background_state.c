@@ -26,8 +26,13 @@ static bool test_color_eq(FormaColor a, FormaColor b) {
 
 typedef bool (*FormaTestSetFn)(FormaWidget *widget);
 
-static const FormaColor TEST_MARKED = {10, 20, 30, 255, true};
-static const FormaColor TEST_EXPLICIT = {1, 2, 3, 255, true};
+static FormaColor TEST_MARKED;
+static FormaColor TEST_EXPLICIT;
+
+static void test_colors_init(void) {
+	TEST_MARKED = forma_color_rgb(10, 20, 30);
+	TEST_EXPLICIT = forma_color_rgb(1, 2, 3);
+}
 
 static int background_scenario(const char *tag, FormaWidget *widget,
 	FormaTestSetFn partial_set, FormaTestSetFn background_set, FormaTestSetFn invalid_set) {
@@ -73,64 +78,66 @@ static int background_scenario(const char *tag, FormaWidget *widget,
 /* ---------- Адаптеры set для каждого widget ---------- */
 
 static bool checkbox_partial(FormaWidget *w) {
-	return forma_checkbox_set(w, forma_checkbox_config(.radius = forma_metric(6.0f)));
+	return forma_checkbox_set(w, forma_checkbox_config(.rounding = forma_rounding(6.0f)));
 }
 static bool checkbox_background(FormaWidget *w) {
 	return forma_checkbox_set(w, forma_checkbox_config(.background = TEST_EXPLICIT));
 }
 static bool checkbox_invalid(FormaWidget *w) {
 	return forma_checkbox_set(w, forma_checkbox_config(
-		.min_width = forma_metric(100.0f), .max_width = forma_metric(50.0f)));
+		.constraints.min_width = forma_metric(100.0f), .constraints.max_width = forma_metric(50.0f)));
 }
 
 static bool switch_partial(FormaWidget *w) {
-	return forma_switch_set(w, forma_switch_config(.radius = forma_metric(6.0f)));
+	return forma_switch_set(w, forma_switch_config(.rounding = forma_rounding(6.0f)));
 }
 static bool switch_background(FormaWidget *w) {
 	return forma_switch_set(w, forma_switch_config(.background = TEST_EXPLICIT));
 }
 static bool switch_invalid(FormaWidget *w) {
 	return forma_switch_set(w, forma_switch_config(
-		.min_width = forma_metric(100.0f), .max_width = forma_metric(50.0f)));
+		.constraints.min_width = forma_metric(100.0f), .constraints.max_width = forma_metric(50.0f)));
 }
 
 static bool slider_partial(FormaWidget *w) {
-	return forma_slider_set(w, forma_slider_config(.radius = forma_metric(6.0f)));
+	return forma_slider_set(w, forma_slider_config(.rounding = forma_rounding(6.0f)));
 }
 static bool slider_background(FormaWidget *w) {
 	return forma_slider_set(w, forma_slider_config(.background = TEST_EXPLICIT));
 }
 static bool slider_invalid(FormaWidget *w) {
 	return forma_slider_set(w, forma_slider_config(
-		.min_width = forma_metric(100.0f), .max_width = forma_metric(50.0f)));
+		.constraints.min_width = forma_metric(100.0f), .constraints.max_width = forma_metric(50.0f)));
 }
 
 static bool progress_partial(FormaWidget *w) {
-	return forma_progress_set(w, forma_progress_config(.radius = forma_metric(6.0f)));
+	return forma_progress_set(w, forma_progress_config(.rounding = forma_rounding(6.0f)));
 }
 static bool progress_background(FormaWidget *w) {
 	return forma_progress_set(w, forma_progress_config(.background = TEST_EXPLICIT));
 }
 static bool progress_invalid(FormaWidget *w) {
 	return forma_progress_set(w, forma_progress_config(
-		.min_width = forma_metric(100.0f), .max_width = forma_metric(50.0f)));
+		.constraints.min_width = forma_metric(100.0f), .constraints.max_width = forma_metric(50.0f)));
 }
 
 static bool spinner_partial(FormaWidget *w) {
-	return forma_spinner_set(w, forma_spinner_config(.radius = forma_metric(6.0f)));
+	return forma_spinner_set(w, forma_spinner_config(.rounding = forma_rounding(6.0f)));
 }
 static bool spinner_background(FormaWidget *w) {
 	return forma_spinner_set(w, forma_spinner_config(.background = TEST_EXPLICIT));
 }
 static bool spinner_invalid(FormaWidget *w) {
 	return forma_spinner_set(w, forma_spinner_config(
-		.min_width = forma_metric(100.0f), .max_width = forma_metric(50.0f)));
+		.constraints.min_width = forma_metric(100.0f), .constraints.max_width = forma_metric(50.0f)));
 }
 
-int main(void) {
+int forma_test_entry_test_background_state(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
+	test_colors_init();
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI backgrounds", .width = 400, .height = 300
+		.title = forma_string("FormaGUI backgrounds"), .width = 400, .height = 300
 	));
 	if (!window) return 90;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -168,7 +175,7 @@ int main(void) {
 
 	/* Кадр отрисовки: все пять widget с unset-фоном в дереве. */
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *checkbox = forma_checkbox_create(window, NULL);

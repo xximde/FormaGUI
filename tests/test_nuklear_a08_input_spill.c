@@ -11,7 +11,6 @@
  * usage: test_nuklear_a08_input_spill
  * exit: 0 = pass, >0 = номер упавшей проверки
  */
-#define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
 

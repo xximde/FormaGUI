@@ -53,8 +53,8 @@ static void push_mouse_button(float x, float y, bool down) {
 
 static int test_idle_frames(FormaWindow *window, FormaWidget *root) {
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f),
-		.text = "seed text", .on_change = count_changes));
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
+		.text = forma_string("seed text"), .on_change = count_changes));
 	if (!input || !forma_widget_add(root, input)) return 1;
 	FormaInput *in = (FormaInput *)input;
 	if (in->rune_count != (int)strlen("seed text")) return 2;
@@ -72,7 +72,7 @@ static int test_idle_frames(FormaWindow *window, FormaWidget *root) {
 
 	/* Setter: многобайтовый текст обновляет snapshot и rune-кэш, on_change
 	 * программной заменой не вызывается. */
-	if (!forma_input_set(input, &(FormaInputConfig){.text = "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82"})) return 6;
+	if (!forma_input_set(input, &(FormaInputConfig){.text = forma_string("\xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82")})) return 6;
 	if (in->rune_count != 6) { fprintf(stderr, "rune_count=%d len=%d\n", in->rune_count, in->length); return 7; }
 	if (memcmp(in->snapshot, in->text, (size_t)in->length + 1) != 0) return 8;
 	forma_window_render(window);
@@ -84,32 +84,32 @@ static int test_idle_frames(FormaWindow *window, FormaWidget *root) {
 
 static int test_setter_reuse(FormaWindow *window, FormaWidget *root) {
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f),
-		.text = "first", .max_length = 64));
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
+		.text = forma_string("first"), .max_length = forma_count(64)));
 	if (!input || !forma_widget_add(root, input)) return 1;
 	FormaInput *in = (FormaInput *)input;
 
 	char *original_text = in->text;
 
 	/* Тот же текст: буферы не трогаются. */
-	if (!forma_input_set(input, &(FormaInputConfig){.text = "first"})) return 2;
+	if (!forma_input_set(input, &(FormaInputConfig){.text = forma_string("first")})) return 2;
 	if (in->text != original_text) return 3;
 
 	/* Другой текст при той же capacity: переиспользование без аллокации. */
-	if (!forma_input_set(input, &(FormaInputConfig){.text = "second"})) return 4;
+	if (!forma_input_set(input, &(FormaInputConfig){.text = forma_string("second")})) return 4;
 	if (in->text != original_text) return 5;
 	if (in->capacity != 65) return 6;
 
 	/* Уменьшение max_length (текст короче нового потолка): ёмкость
 	 * сохраняется, буферы те же. */
-	if (!forma_input_set(input, &(FormaInputConfig){.max_length = 8})) return 7;
+	if (!forma_input_set(input, &(FormaInputConfig){.max_length = forma_count(8)})) return 7;
 	if (in->text != original_text) return 8;
 	if (in->capacity != 65) return 9;
 	if (in->max_length != 8) return 10;
 	if (in->rune_count != (int)strlen("second")) return 11;
 
 	/* Рост max_length: транзакционная перевыделка. */
-	if (!forma_input_set(input, &(FormaInputConfig){.max_length = 4096})) return 12;
+	if (!forma_input_set(input, &(FormaInputConfig){.max_length = forma_count(4096)})) return 12;
 	if (in->text == original_text) return 13;
 	if (in->capacity != 4097) return 14;
 	if (in->rune_count != (int)strlen("second")) return 15;
@@ -125,8 +125,8 @@ static int test_setter_reuse(FormaWindow *window, FormaWidget *root) {
 
 static int test_active_frames(FormaWindow *window, FormaWidget *root) {
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f),
-		.text = "seed", .max_length = 16,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
+		.text = forma_string("seed"), .max_length = forma_count(16),
 		.on_change = count_changes));
 	if (!input || !forma_widget_add(root, input)) return 1;
 	FormaInput *in = (FormaInput *)input;
@@ -170,9 +170,10 @@ static int test_active_frames(FormaWindow *window, FormaWidget *root) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_input_idle_work(int argc, char **argv) {
+    (void)argc; (void)argv;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "P08 input idle work", .width = 800, .height = 600
+		.title = forma_string("P08 input idle work"), .width = 800, .height = 600
 	));
 	if (!window) return 1;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -181,7 +182,7 @@ int main(void) {
 	int rc = 0;
 	for (int round = 0; round < 3 && !rc; round++) {
 		FormaWidget *root = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f)));
 		if (!root || !forma_window_set_root(window, root)) { rc = 90; break; }
 		if (round == 0) rc = test_idle_frames(window, root);

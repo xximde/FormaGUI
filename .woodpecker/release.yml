@@ -32,6 +32,12 @@ _test_env: &test_env |
   mkdir -p /tmp/xdg-runtime && chmod 700 /tmp/xdg-runtime
   mkdir -p ~/.config && printf 'XDG_DOCUMENTS_DIR="$HOME/Documents"\n' > ~/.config/user-dirs.dirs
 
+# Правки vendored SDL (рычаг B) вносит configure FormaGUI
+# (cmake/forma_vendor_patches.cmake) — тот же механизм, что в build.yml и в
+# локальной сборке, поэтому релизный TGZ и проверенные сборки получают
+# идентичную SDL3 отдельным shell-шагом. -DFORMA_REQUIRE_VENDOR_PATCHES=ON
+# ниже валит конфигурацию, если вендор не той ревизии.
+
 when:
   - event: tag
 
@@ -41,7 +47,12 @@ steps:
     commands:
       - *install_deps
       - git submodule update --init --recursive
-      - cmake --preset linux-release
+      # Гейт размеров (FORMA_SIZE_GUARD) на теге НЕ включён: манифест
+      # tests/size/formagui.size.manifest.txt ещё не засееван ни для одной
+      # оси (см. комментарий опции в CMakeLists.txt), включение — отдельной
+      # задачей после пересъёмки осей. Здесь включён только гейт вендор-
+      # патчей: конфигурация падает, если SDL не той ревизии.
+      - cmake --preset linux-release -DFORMA_REQUIRE_VENDOR_PATCHES=ON
       - cmake --build --preset linux-release
       - *test_env
       - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-release --output-on-failure"

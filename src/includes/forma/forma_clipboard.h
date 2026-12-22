@@ -62,10 +62,10 @@ FORMA_API bool forma_clipboard_has_text(void);
  * Возвращает true при успешной публикации; false - отказ (NULL callback,
  * пустой список mime_types, платформа не поддерживает).
  */
-typedef const void *(*FormaClipboardDataCallback)(void *userdata, const char *mime_type, size_t *size);
-typedef void (*FormaClipboardCleanupCallback)(void *userdata);
-FORMA_API bool forma_clipboard_set_data(FormaClipboardDataCallback callback,
-	FormaClipboardCleanupCallback cleanup, void *userdata,
+typedef const void *(*FormaClipboardDataFn)(void *userdata, const char *mime_type, size_t *size);
+typedef void (*FormaClipboardCleanupFn)(void *userdata);
+FORMA_API bool forma_clipboard_set_data(FormaClipboardDataFn callback,
+	FormaClipboardCleanupFn cleanup, void *userdata,
 	const char *const *mime_types, size_t mime_type_count);
 
 /* Снимает публикацию данных собственного приложения с буфера обмена.

@@ -155,10 +155,10 @@ bool forma_dialog_show(FormaWindow *window, const FormaFileDialogConfig *config)
 	ctx->userdata = config->userdata;
 
 	bool ok = true;
-	if (config->title) { ctx->title = forma_dialog_string_copy(config->title); ok = ctx->title != NULL; }
-	if (ok && config->accept) { ctx->accept = forma_dialog_string_copy(config->accept); ok = ctx->accept != NULL; }
-	if (ok && config->cancel) { ctx->cancel = forma_dialog_string_copy(config->cancel); ok = ctx->cancel != NULL; }
-	if (ok && config->location) { ctx->location = forma_dialog_string_copy(config->location); ok = ctx->location != NULL; }
+	if (config->title.set && config->title.value) { ctx->title = forma_dialog_string_copy(config->title.value); ok = ctx->title != NULL; }
+	if (ok && config->accept.set && config->accept.value) { ctx->accept = forma_dialog_string_copy(config->accept.value); ok = ctx->accept != NULL; }
+	if (ok && config->cancel.set && config->cancel.value) { ctx->cancel = forma_dialog_string_copy(config->cancel.value); ok = ctx->cancel != NULL; }
+	if (ok && config->location.set && config->location.value) { ctx->location = forma_dialog_string_copy(config->location.value); ok = ctx->location != NULL; }
 	if (ok && config->filter_count) {
 		size_t filters_bytes = config->filter_count * sizeof(*ctx->filters);
 		ctx->filter_count = config->filter_count;
@@ -178,7 +178,7 @@ bool forma_dialog_show(FormaWindow *window, const FormaFileDialogConfig *config)
 
 	if (!forma_platform_show_file_dialog(config->kind, window->platform,
 			ctx->title, ctx->accept, ctx->cancel, ctx->location,
-			ctx->filters, ctx->filter_count, config->many,
+			ctx->filters, ctx->filter_count, forma_bool_is_set(config->many) && config->many.value,
 			forma_dialog_sdl_callback, ctx)) {
 		forma_dialog_context_free(ctx);
 		return false;

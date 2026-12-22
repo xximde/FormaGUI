@@ -41,6 +41,32 @@ _test_env: &test_env |
   mkdir -p /tmp/xdg-runtime && chmod 700 /tmp/xdg-runtime
   mkdir -p ~/.config && printf 'XDG_DOCUMENTS_DIR="$HOME/Documents"\n' > ~/.config/user-dirs.dirs
 
+# Правки к vendored SDL3 (рычаг B, отказ от dynapi jump-table) вносит САМ
+# configure FormaGUI — cmake/forma_vendor_patches.cmake, одним механизмом для
+# локального клона, SDK-сборки, CI и release (директива 2 волны 2,
+# binary-size-2026-12-17). Отдельный shell-шаг больше не нужен и был бы вторым
+# источником правды. Gates: -DFORMA_REQUIRE_VENDOR_PATCHES=ON валит конфигурацию,
+# если вендор не той ревизии; -DFORMA_SDL_NO_DYNAPI=OFF отключает и правку, и
+# макрос, и тогда сабмодуль остаётся чистым.
+
+# Сборка и тесты не должны менять отслеживаемые файлы. Кроме vendored SDL:
+# configure вносит в него правку рычага B, а сабмодуль отслеживается только
+# gitlink'ом (целность vendor/SDL проверяет repo-hygiene).
+_verify_clean: &verify_clean |
+  set -eu
+  changed=$(git status --porcelain --untracked-files=no | grep -v '^ M vendor/SDL$' || true)
+  if [ -n "$changed" ]; then
+    echo "ERROR: build/test modified tracked files:"
+    echo "$changed"
+    exit 1
+  fi
+
+# Печать строк эталона размера выполняется в каждом релизном джобе явно:
+# UPDATE пишет во временный манифест, лог джобы = готовый материал для
+# tests/size/formagui.size.manifest.txt. После засева оси флаг
+# -DFORMA_SIZE_GUARD=OFF снимается — гейт включается как ctest-форма
+# forma_size_guard и попадает в уже идущий прогон.
+
 when:
   - event: push
     branch: main
@@ -97,17 +123,20 @@ steps:
     commands:
       - *install_deps
       - git submodule update --init --recursive
-      - cmake --preset linux-debug
+      # FORMA_REQUIRE_VENDOR_PATCHES=ON: отсутствие патча вендора валит
+      # конфигурацию вместо тихой потери рычага B. FORMA_SIZE_GUARD=OFF до
+      # засева оси linux/gnu/debug/plain (шаг UPDATE ниже печатает строки).
+      - cmake --preset linux-debug -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
       - cmake --build --preset linux-debug
       - *test_env
       - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-debug --output-on-failure"
-      # Сборка и тесты не должны менять отслеживаемые файлы.
       - |
-        if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-          echo "ERROR: build/test modified tracked files:"
-          git status --porcelain --untracked-files=no
-          exit 1
-        fi
+        set -eu
+        cmake -DBUILD_DIR=$PWD/build/linux-debug -DMANIFEST=/tmp/size-seed-debug.txt \
+          -DSTRIP_TOOL="$(command -v strip)" -DCOMPILER=gnu -DCONFIG=debug -DINSTR=plain \
+          -DUPDATE=ON -P cmake/forma_size_guard.cmake
+        cat /tmp/size-seed-debug.txt
+      - *verify_clean
 
   gcc-release:
     image: debian:trixie
@@ -118,17 +147,40 @@ steps:
       # предупреждений (-Werror с узкими fork-ремиссиями) и обязательность
       # проверки runtime-зависимостей SDK (objdump/readelf обязан
       # присутствовать, иначе конфигурация падает, а не молча теряет тест).
-      - cmake --preset linux-release -DFORMA_WERROR=ON -DFORMA_REQUIRE_SDK_DEPS_CHECK=ON
+      - cmake --preset linux-release -DFORMA_WERROR=ON -DFORMA_REQUIRE_SDK_DEPS_CHECK=ON -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
       - cmake --build --preset linux-release
       - *test_env
       - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-release --output-on-failure"
-      # Сборка и тесты не должны менять отслеживаемые файлы.
+      # Строки эталона размера для оси linux/gnu/release/plain: UPDATE пишет во
+      # временный манифест, лог = материал для tests/size/...; после засева
+      # -DFORMA_SIZE_GUARD=OFF снимается и гейт идёт вместе с ctest.
       - |
-        if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-          echo "ERROR: build/test modified tracked files:"
-          git status --porcelain --untracked-files=no
-          exit 1
-        fi
+        set -eu
+        cmake -DBUILD_DIR=$PWD/build/linux-release -DMANIFEST=/tmp/size-seed.txt \
+          -DSTRIP_TOOL="$(command -v strip)" -DCOMPILER=gnu -DCONFIG=release -DINSTR=plain \
+          -DUPDATE=ON -P cmake/forma_size_guard.cmake
+        cat /tmp/size-seed.txt
+      - *verify_clean
+
+  clang-release:
+    image: debian:trixie
+    commands:
+      - *install_deps
+      - git submodule update --init --recursive
+      # Директива 8: ELF-подтверждение на Clang в конфигурации Release — там
+      # же, где работают линкерный рычаг D и opt-in E. Флаг секции мусора
+      # выбирается проверкой линкера, а не именем компилятора.
+      - cmake --preset linux-clang-release -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
+      - cmake --build --preset linux-clang-release
+      - *test_env
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-release --output-on-failure"
+      - |
+        set -eu
+        cmake -DBUILD_DIR=$PWD/build/linux-clang-release -DMANIFEST=/tmp/size-seed-clang.txt \
+          -DSTRIP_TOOL="$(command -v strip)" -DCOMPILER=clang -DCONFIG=release -DINSTR=plain \
+          -DUPDATE=ON -P cmake/forma_size_guard.cmake
+        cat /tmp/size-seed-clang.txt
+      - *verify_clean
 
   clang-asan-ubsan:
     image: debian:trixie
@@ -138,7 +190,7 @@ steps:
     commands:
       - *install_deps
       - git submodule update --init --recursive
-      - cmake --preset linux-clang-sanitize
+      - cmake --preset linux-clang-sanitize -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
       - cmake --build --preset linux-clang-sanitize
       - *test_env
       # LSAN_OPTIONS=suppressions — только узкая внешняя Mesa-утечка
@@ -147,10 +199,12 @@ steps:
       # процессе, а test_lsan_control доказывает, что утечки приложения
       # продолжают обнаруживаться при активном файле.
       - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime LSAN_OPTIONS="suppressions=$PWD/tests/sanitizers/lsan_mesa.supp" xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure"
-      # Сборка и тесты не должны менять отслеживаемые файлы.
+      # Отдельная ось для инструментированной сборки (INSTR=san): sanitize-
+      # артефакты несопоставимы с plain, поэтому контролируются сами по себе.
+      # Строки печатаются в лог этой же джобы; пока их нет в манифесте, гейт
+      # выключен на configure.
       - |
-        if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-          echo "ERROR: build/test modified tracked files:"
-          git status --porcelain --untracked-files=no
-          exit 1
-        fi
+        set -eu
+        cmake -DBUILD_DIR=$PWD/build/linux-clang-sanitize -DMANIFEST=/tmp/size-seed-san.txt -DSTRIP_TOOL="$(command -v strip)" -DCOMPILER=clang -DCONFIG=debug -DINSTR=san -DUPDATE=ON -P cmake/forma_size_guard.cmake
+        cat /tmp/size-seed-san.txt
+      - *verify_clean

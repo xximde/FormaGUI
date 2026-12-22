@@ -89,7 +89,7 @@ static void forma_test_reentry_cleanup(void *userdata) {
 
 static FormaWindow *test_window(void) {
 	return forma_window_create(forma_window_config(
-		.title = "clipboard reentry", .width = 320, .height = 240
+		.title = forma_string("clipboard reentry"), .width = 320, .height = 240
 	));
 }
 
@@ -100,7 +100,8 @@ static int all_rejects_recorded(void) {
 		g_reject_has_text == 1 && g_reject_get_mime_types == 1;
 }
 
-int main(void) {
+int forma_test_entry_test_clipboard_reentry(int argc, char **argv) {
+    (void)argc; (void)argv;
 	FormaWindow *window = test_window();
 	if (!window) { fprintf(stderr, "main: window create FAIL\n"); return 1; }
 

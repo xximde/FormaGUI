@@ -43,17 +43,17 @@ static FormaUIChildren bench_deep_children[64];
 
 static void bench_descriptors_init(void) {
 	bench_root_cfg = *forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 	bench_root_desc = (FormaUIBoxNode){
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)};
 	bench_label_cfg = *forma_label_config(
-		.text = "row", .height = forma_size_fixed(20.0f));
+		.text = forma_string("row"), .size.height = forma_size_fixed(20.0f));
 	bench_label_desc = (FormaUILabelNode){
-		.text = "row", .height = forma_size_fixed(20.0f)};
+		.text = forma_string("row"), .size.height = forma_size_fixed(20.0f)};
 	for (size_t i = 0; i < BENCH_MAX; i++) {
 		bench_nodes[i].kind = FORMA_UI_LABEL;
 		bench_nodes[i].label = &bench_label_desc;
@@ -61,13 +61,13 @@ static void bench_descriptors_init(void) {
 	}
 
 	bench_deep_cfg = *forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 	for (size_t i = 0; i < 64; i++) {
 		bench_deep_descs[i] = (FormaUIBoxNode){
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.direction = FORMA_DIRECTION_VERTICAL,
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)};
 		bench_deep_nodes[i].kind = FORMA_UI_BOX;
 		bench_deep_nodes[i].box = &bench_deep_descs[i];
@@ -157,11 +157,12 @@ static void bench_report(const char *label, double decl_us, double impl_us) {
 		label, decl_us, impl_us, overhead);
 }
 
-int main(void) {
+int forma_test_entry_test_ui_bench(int argc, char **argv) {
+    (void)argc; (void)argv;
 	bench_descriptors_init();
 
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "ui bench", .width = 800, .height = 600));
+		.title = forma_string("ui bench"), .width = 800, .height = 600));
 	if (!window) {
 		fprintf(stderr, "bench: create window\n");
 		return 10;

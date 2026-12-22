@@ -182,7 +182,7 @@ typedef enum {
 	FORMA_DIAG_REASON_RECYCLER_JUSTIFY_UNSUPPORTED = 81, /* ERROR: justify != START
 	                                    отклонён recycler-конфигом (prefix-модель
 	                                    геометрии несовместима с justify_gap);
-	                                    value = FormaBoxJustify */
+	                                    value = FormaJustify */
 	FORMA_DIAG_REASON_IMAGE_DIMENSION_LIMIT = 82,   /* ERROR: измерение изображения
 	                                    > USHRT_MAX недоступно backend-пайплайну
 	                                    (nk_image region 16-бит); draw пропускается;
@@ -260,6 +260,11 @@ typedef enum {
 	                                    параметры конвертации (внутренняя несогласованность
 	                                    бэкенда): кадр не представлен; swap пропущен;
 	                                    value = биты nk_convert_result */
+	/* R03 (RD-08 §5.6): устройство живёт в линейном фоллбеке — backbuffer
+	 * без sRGB-способности (запрос SDL не выполнен либо щуп
+	 * GL_FRAMEBUFFER_SRGB не прошёл). Кадр рисуется через RGBA16F FBO с
+	 * encode-blit'ом; INFO-запись одна на окно. */
+	FORMA_DIAG_REASON_PIPELINE_LINEAR_FALLBACK = 97,
 
 	/* Маркеры тестов; в production-кодах не используются. */
 	FORMA_DIAG_REASON_TEST_A = 100,

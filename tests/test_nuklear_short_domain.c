@@ -19,7 +19,6 @@
  * usage: test_nuklear_short_domain
  * exit: 0 = pass, >=10 = harness/assertion failure code
  */
-#define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
 

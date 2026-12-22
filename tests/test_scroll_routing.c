@@ -138,7 +138,7 @@ static void forma_test_push_button_up(int x, int y) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = (int)WINDOW_W, .height = (int)WINDOW_H
+		.title = forma_string(title), .width = (int)WINDOW_W, .height = (int)WINDOW_H
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -191,12 +191,12 @@ static bool vertical_scene_init(VerticalScene *scene, int rows, const char *titl
 	scene->window = forma_test_window(title);
 	if (!scene->window) return false;
 	scene->root = forma_box_create(scene->window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	scene->scroller = forma_box_create(scene->window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(SCROLLER_H),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
@@ -205,7 +205,7 @@ static bool vertical_scene_init(VerticalScene *scene, int rows, const char *titl
 		!forma_widget_add(scene->root, scene->scroller)) return false;
 	for (int i = 0; i < rows; i++) {
 		scene->rows[i] = forma_button_create(scene->window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!scene->rows[i] || !forma_widget_add(scene->scroller, scene->rows[i])) return false;
 	}
@@ -280,10 +280,10 @@ static int test_wheel_horizontal_axes(void) {
 	if (!vertical_scene_init(&scene, 0, "FormaGUI wheel horizontal")) return 20;
 	/* Horizontal scroller: 4 строки по 300 => content 1200, viewport 800,
 	 * max 400, step.x = 0.05*1200 = 60. step.y = 0.1*100 = 10, max.y = 0. */
-	forma_box_set(scene.scroller, forma_box_config(.direction = forma_box_direction(FORMA_BOX_HORIZONTAL)));
+	forma_box_set(scene.scroller, forma_box_config(.direction = FORMA_DIRECTION_HORIZONTAL));
 	for (int i = 0; i < 4; i++) {
 		scene.rows[i] = forma_button_create(scene.window, forma_button_config(
-			.text = "H", .width = forma_size_fixed(300.0f), .height = forma_size_fill()
+			.text = forma_string("H"), .size.width = forma_size_fixed(300.0f), .size.height = forma_size_fill()
 		));
 		if (!scene.rows[i] || !forma_widget_add(scene.scroller, scene.rows[i])) {
 			vertical_scene_destroy(&scene);
@@ -387,13 +387,13 @@ static int test_nested_two_level(void) {
 	 * viewport 400, max 110. inner: 4 строки по 60 => content 240,
 	 * viewport 150, max 90, step 15. */
 	FormaWidget *outer = scene.scroller;
-	if (!forma_box_set(outer, forma_box_config(.height = forma_size_fixed(400.0f)))) {
+	if (!forma_box_set(outer, forma_box_config(.size.height = forma_size_fixed(400.0f)))) {
 		vertical_scene_destroy(&scene);
 		return 61;
 	}
 	FormaWidget *inner = forma_box_create(scene.window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(150.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(150.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
@@ -403,7 +403,7 @@ static int test_nested_two_level(void) {
 	}
 	for (int i = 0; i < 4; i++) {
 		scene.rows[i] = forma_button_create(scene.window, forma_button_config(
-			.text = "I", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("I"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!scene.rows[i] || !forma_widget_add(inner, scene.rows[i])) {
 			vertical_scene_destroy(&scene);
@@ -412,7 +412,7 @@ static int test_nested_two_level(void) {
 	}
 	for (int i = 0; i < 6; i++) {
 		scene.rows[4 + i] = forma_button_create(scene.window, forma_button_config(
-			.text = "O", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("O"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!scene.rows[4 + i] || !forma_widget_add(outer, scene.rows[4 + i])) {
 			vertical_scene_destroy(&scene);
@@ -469,14 +469,14 @@ static int test_nested_three_level(void) {
 	 * B: C + 2 строки по 30 (content 110), A: B + 4 строки по 30 (content 220). */
 	FormaWidget *a = scene.scroller;
 	FormaWidget *b = forma_box_create(scene.window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(100.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(100.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *c = forma_box_create(scene.window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(50.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(50.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
@@ -486,7 +486,7 @@ static int test_nested_three_level(void) {
 	}
 	for (int i = 0; i < 3; i++) {
 		scene.rows[i] = forma_button_create(scene.window, forma_button_config(
-			.text = "C", .width = forma_size_fill(), .height = forma_size_fixed(30.0f)
+			.text = forma_string("C"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f)
 		));
 		if (!scene.rows[i] || !forma_widget_add(c, scene.rows[i])) {
 			vertical_scene_destroy(&scene);
@@ -495,7 +495,7 @@ static int test_nested_three_level(void) {
 	}
 	for (int i = 0; i < 2; i++) {
 		scene.rows[3 + i] = forma_button_create(scene.window, forma_button_config(
-			.text = "B", .width = forma_size_fill(), .height = forma_size_fixed(30.0f)
+			.text = forma_string("B"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f)
 		));
 		if (!scene.rows[3 + i] || !forma_widget_add(b, scene.rows[3 + i])) {
 			vertical_scene_destroy(&scene);
@@ -504,7 +504,7 @@ static int test_nested_three_level(void) {
 	}
 	for (int i = 0; i < 4; i++) {
 		scene.rows[5 + i] = forma_button_create(scene.window, forma_button_config(
-			.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(30.0f)
+			.text = forma_string("A"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f)
 		));
 		if (!scene.rows[5 + i] || !forma_widget_add(a, scene.rows[5 + i])) {
 			vertical_scene_destroy(&scene);
@@ -577,8 +577,8 @@ static int test_no_overflow_passes_to_parent(void) {
 	 * content 280, max 80. child: 1 строка по 100 => max 0, step 10. */
 	FormaWidget *parent = scene.scroller;
 	FormaWidget *child = forma_box_create(scene.window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(100.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(100.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
@@ -587,7 +587,7 @@ static int test_no_overflow_passes_to_parent(void) {
 		return 121;
 	}
 	scene.rows[0] = forma_button_create(scene.window, forma_button_config(
-		.text = "E", .width = forma_size_fill(), .height = forma_size_fixed(100.0f)
+		.text = forma_string("E"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(100.0f)
 	));
 	if (!scene.rows[0] || !forma_widget_add(child, scene.rows[0])) {
 		vertical_scene_destroy(&scene);
@@ -595,7 +595,7 @@ static int test_no_overflow_passes_to_parent(void) {
 	}
 	for (int i = 1; i < 4; i++) {
 		scene.rows[i] = forma_button_create(scene.window, forma_button_config(
-			.text = "P", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("P"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!scene.rows[i] || !forma_widget_add(parent, scene.rows[i])) {
 			vertical_scene_destroy(&scene);
@@ -640,7 +640,7 @@ static int test_overlapping_siblings(void) {
 	/* Root Float, два Float 200x200: A в (0,0), B в (100,100) - поздний
 	 * sibling рисуется поверх и получает приоритет в пересечении. */
 	FormaWidget *root = forma_float_create(window, forma_float_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) {
@@ -650,7 +650,7 @@ static int test_overlapping_siblings(void) {
 	FormaWidget *floats[2] = {0};
 	for (int i = 0; i < 2; i++) {
 		floats[i] = forma_float_create(window, forma_float_config(
-			.width = forma_size_fixed(200.0f), .height = forma_size_fixed(200.0f),
+			.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(200.0f),
 			.padding = forma_padding(0.0f), .scrollable = forma_bool(true)
 		));
 		if (!floats[i] || !forma_widget_add(root, floats[i]) ||
@@ -660,7 +660,7 @@ static int test_overlapping_siblings(void) {
 		}
 		for (int r = 0; r < 6; r++) {
 			FormaWidget *row = forma_button_create(window, forma_button_config(
-				.text = "F", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)
+				.text = forma_string("F"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f)
 			));
 			if (!row || !forma_widget_set_position(row, forma_pos_px(0.0f), forma_pos_px(40.0f * (float)r)) ||
 				!forma_widget_add(floats[i], row)) {
@@ -718,7 +718,7 @@ static int test_wheel_under_spinner_overlay(void) {
 	 * viewport 300, max 60. */
 	FormaWidget *spinner = forma_spinner_create(scene.window, forma_spinner_config(
 		.values = forma_spinner_values(NULL, 0),
-		.width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 	));
 	if (!spinner) {
 		vertical_scene_destroy(&scene);
@@ -737,7 +737,7 @@ static int test_wheel_under_spinner_overlay(void) {
 	}
 	for (int i = 0; i < 5; i++) {
 		scene.rows[i] = forma_button_create(scene.window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!scene.rows[i] || !forma_widget_add(scene.scroller, scene.rows[i])) {
 			vertical_scene_destroy(&scene);
@@ -877,13 +877,13 @@ static int test_keyboard_nested_chain(void) {
 	/* Та же сцена, что и в wheel-nested: inner (max 90, viewport 150),
 	 * outer (max 110, viewport 400). */
 	FormaWidget *outer = scene.scroller;
-	if (!forma_box_set(outer, forma_box_config(.height = forma_size_fixed(400.0f)))) {
+	if (!forma_box_set(outer, forma_box_config(.size.height = forma_size_fixed(400.0f)))) {
 		vertical_scene_destroy(&scene);
 		return 261;
 	}
 	FormaWidget *inner = forma_box_create(scene.window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(150.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(150.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
@@ -893,7 +893,7 @@ static int test_keyboard_nested_chain(void) {
 	}
 	for (int i = 0; i < 4; i++) {
 		scene.rows[i] = forma_button_create(scene.window, forma_button_config(
-			.text = "I", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("I"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!scene.rows[i] || !forma_widget_add(inner, scene.rows[i])) {
 			vertical_scene_destroy(&scene);
@@ -902,7 +902,7 @@ static int test_keyboard_nested_chain(void) {
 	}
 	for (int i = 0; i < 6; i++) {
 		scene.rows[4 + i] = forma_button_create(scene.window, forma_button_config(
-			.text = "O", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("O"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!scene.rows[4 + i] || !forma_widget_add(outer, scene.rows[4 + i])) {
 			vertical_scene_destroy(&scene);
@@ -963,7 +963,7 @@ static int test_active_input_keyboard_gate(void) {
 
 	/* Input (40) + 6 строк по 60 => content 400, viewport 200, max 200. */
 	FormaWidget *input = forma_input_create(scene.window, forma_input_config(
-		.text = "abc", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("abc"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!input || !forma_widget_add(scene.scroller, input)) {
 		vertical_scene_destroy(&scene);
@@ -971,7 +971,7 @@ static int test_active_input_keyboard_gate(void) {
 	}
 	for (int i = 0; i < 6; i++) {
 		scene.rows[i] = forma_button_create(scene.window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!scene.rows[i] || !forma_widget_add(scene.scroller, scene.rows[i])) {
 			vertical_scene_destroy(&scene);
@@ -1095,17 +1095,17 @@ static int test_screen_switch_preserves_offset(void) {
 	FormaWindow *window = forma_test_window("FormaGUI screen switch 2");
 	if (!window) return 351;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *screen_a = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *screen_b = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !screen_a || !screen_b || !forma_window_set_root(window, root) ||
@@ -1115,7 +1115,7 @@ static int test_screen_switch_preserves_offset(void) {
 	}
 	for (int i = 0; i < 12; i++) {
 		FormaWidget *row = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!row || !forma_widget_add(screen_a, row)) {
 			forma_window_destroy(window);
@@ -1177,8 +1177,8 @@ static int test_deleted_target_no_dangling(void) {
 
 	FormaWidget *first = scene.scroller;
 	FormaWidget *second = forma_box_create(scene.window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(SCROLLER_H),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
@@ -1188,7 +1188,7 @@ static int test_deleted_target_no_dangling(void) {
 	}
 	for (int i = 0; i < 4; i++) {
 		scene.rows[i] = forma_button_create(scene.window, forma_button_config(
-			.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("A"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!scene.rows[i] || !forma_widget_add(first, scene.rows[i])) {
 			vertical_scene_destroy(&scene);
@@ -1198,7 +1198,7 @@ static int test_deleted_target_no_dangling(void) {
 	FormaWidget *second_rows[4] = {0};
 	for (int i = 0; i < 4; i++) {
 		second_rows[i] = forma_button_create(scene.window, forma_button_config(
-			.text = "B", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("B"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!second_rows[i] || !forma_widget_add(second, second_rows[i])) {
 			vertical_scene_destroy(&scene);
@@ -1247,18 +1247,18 @@ static int test_culled_group_balance(void) {
 	FormaWindow *window = forma_test_window("FormaGUI culled group 2");
 	if (!window) return 421;
 	FormaWidget *root = forma_float_create(window, forma_float_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f)
 	));
 	/* Полностью за пределами окна: begin вернёт 0 (culling). */
 	FormaWidget *offscreen = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(200.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(200.0f),
 		.padding = forma_padding(0.0f), .scrollable = forma_bool(true)
 	));
 	/* Видимый scroller. */
 	FormaWidget *visible = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(SCROLLER_H),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(SCROLLER_H),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
@@ -1272,7 +1272,7 @@ static int test_culled_group_balance(void) {
 	}
 	for (int i = 0; i < 4; i++) {
 		FormaWidget *row = forma_button_create(window, forma_button_config(
-			.text = "O", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("O"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!row || !forma_widget_set_position(row, forma_pos_px(0.0f), forma_pos_px(ROW_H * (float)i)) ||
 			!forma_widget_add(offscreen, row)) {
@@ -1282,7 +1282,7 @@ static int test_culled_group_balance(void) {
 	}
 	for (int i = 0; i < 4; i++) {
 		FormaWidget *row = forma_button_create(window, forma_button_config(
-			.text = "V", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("V"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!row || !forma_widget_add(visible, row)) {
 			forma_window_destroy(window);
@@ -1338,11 +1338,11 @@ static int test_float_negative_coords(void) {
 	FormaWindow *window = forma_test_window("FormaGUI float negative 2");
 	if (!window) return 451;
 	FormaWidget *root = forma_float_create(window, forma_float_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f)
 	));
 	FormaWidget *floating = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(300.0f),
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(300.0f),
 		.padding = forma_padding(0.0f), .scrollable = forma_bool(true)
 	));
 	if (!root || !floating || !forma_window_set_root(window, root) ||
@@ -1361,7 +1361,7 @@ static int test_float_negative_coords(void) {
 	};
 	for (int i = 0; i < 5; i++) {
 		FormaWidget *child = forma_button_create(window, forma_button_config(
-			.text = "N", .width = forma_size_fixed(children[i].w), .height = forma_size_fixed(children[i].h)
+			.text = forma_string("N"), .size.width = forma_size_fixed(children[i].w), .size.height = forma_size_fixed(children[i].h)
 		));
 		if (!child || !forma_widget_set_position(child, forma_pos_px(children[i].x), forma_pos_px(children[i].y)) ||
 			!forma_widget_add(floating, child)) {
@@ -1417,15 +1417,15 @@ static int test_min_max_auto_in_scrollable(void) {
 	 * fill получает остаток (дефицит -> min), extent собирается из
 	 * resolved-размеров. */
 	FormaWidget *auto_row = forma_button_create(scene.window, forma_button_config(
-		.text = "AUTO", .width = forma_size_fill(), .height = forma_size_auto()
+		.text = forma_string("AUTO"), .size.width = forma_size_fill(), .size.height = forma_size_auto()
 	));
 	FormaWidget *min_fixed = forma_button_create(scene.window, forma_button_config(
-		.text = "MIN", .width = forma_size_fill(), .height = forma_size_fixed(60.0f),
-		.min_height = forma_metric(150.0f)
+		.text = forma_string("MIN"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
+		.constraints.min_height = forma_metric(150.0f)
 	));
 	FormaWidget *min_fill = forma_button_create(scene.window, forma_button_config(
-		.text = "FILL", .width = forma_size_fill(), .height = forma_size_fill(),
-		.min_height = forma_metric(90.0f)
+		.text = forma_string("FILL"), .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.constraints.min_height = forma_metric(90.0f)
 	));
 	if (!auto_row || !min_fixed || !min_fill ||
 		!forma_widget_add(scene.scroller, auto_row) ||
@@ -1504,21 +1504,21 @@ static bool popup_scene_init(PopupScene *scene, const char *title) {
 	scene->window = forma_test_window(title);
 	if (!scene->window) return false;
 	scene->root = forma_box_create(scene->window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!scene->root || !forma_window_set_root(scene->window, scene->root)) return false;
 
 	/* Main scroller: 5 строк по 60 => content 300, viewport 200, max 100. */
 	scene->scroller = forma_box_create(scene->window, forma_box_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(200.0f),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(200.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)));
 	if (!scene->scroller || !forma_widget_add(scene->root, scene->scroller)) return false;
 	for (int i = 0; i < 5; i++) {
 		FormaWidget *row = forma_button_create(scene->window, forma_button_config(
-			.text = "M", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)));
+			.text = forma_string("M"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)));
 		if (!row || !forma_widget_add(scene->scroller, row)) return false;
 	}
 	scene->main_state = forma_box_scroll(scene->scroller);
@@ -1526,13 +1526,13 @@ static bool popup_scene_init(PopupScene *scene, const char *title) {
 
 	/* Popup: хост FILLxFILL, 8 строк по 60 => content 480, viewport 300,
 	 * max 180, step 30. */
-	scene->popup = forma_popup_create(scene->window, forma_popup_config(.close_on_outside_click = false));
+	scene->popup = forma_popup_create(scene->window, forma_popup_config(.close_on_outside_click = forma_bool(false)));
 	if (!scene->popup) return false;
 	scene->popup_content = forma_popup_get_content(scene->popup);
 	if (!scene->popup_content) return false;
 	for (int i = 0; i < 8; i++) {
 		FormaWidget *row = forma_button_create(scene->window, forma_button_config(
-			.text = "P", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)));
+			.text = forma_string("P"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)));
 		if (!row || !forma_widget_add(scene->popup_content, row)) return false;
 	}
 	if (!forma_popup_set_bounds(scene->popup, 500.0f, 50.0f, 250.0f, 300.0f)) return false;
@@ -1994,7 +1994,8 @@ static int test_noninteractive_overlay_no_block(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_scroll_routing(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_wheel_vertical_basic())) { fprintf(stderr, "test_wheel_vertical_basic: FAIL %d\n", code); return code; }
 	printf("OK wheel vertical basic\n");

@@ -43,7 +43,7 @@ static int g_dialog_calls;
 
 static FormaWindow *forma_test_window(const char *title) {
 	return forma_window_create(forma_window_config(
-		.title = title, .width = 320, .height = 240
+		.title = forma_string(title), .width = 320, .height = 240
 	));
 }
 
@@ -308,7 +308,7 @@ static int test_dialog_sync_error_delivery(void) {
 	g_dialog_flag = false;
 	if (!forma_window_show_file_dialog(window, forma_file_dialog_config(
 			.kind = FORMA_FILE_DIALOG_OPEN,
-			.title = "FormaGUI test",
+			.title = forma_string("FormaGUI test"),
 			.callback = forma_test_dialog_cb, .userdata = (void *)7))) { forma_window_destroy(window); return 2; }
 
 	/* SDL callback (sync-error) постит доставку; flush - в render. */
@@ -386,15 +386,15 @@ static int test_tray_rejections(void) {
 	if (forma_window_tray_create(NULL, forma_tray_config())) { forma_window_destroy(window); return 3; }
 	if (forma_window_tray_create(window, forma_tray_config(.entry_count = 1))) { forma_window_destroy(window); return 4; }
 	static const FormaTrayEntryConfig bad_type[] = {
-		{ .type = (FormaTrayEntryType)99, .label = "A" }
+		{ .type = (FormaTrayEntryType)99, .label = { .value = "A", .set = true } }
 	};
 	if (forma_window_tray_create(window, forma_tray_config(.entries = bad_type, .entry_count = 1))) { forma_window_destroy(window); return 5; }
 	static const FormaTrayEntryConfig null_label[] = {
-		{ .type = FORMA_TRAY_BUTTON, .label = NULL }
+		{ .type = FORMA_TRAY_BUTTON, .label = { .value = NULL, .set = true } }
 	};
 	if (forma_window_tray_create(window, forma_tray_config(.entries = null_label, .entry_count = 1))) { forma_window_destroy(window); return 6; }
 	static const FormaTrayEntryConfig empty_label[] = {
-		{ .type = FORMA_TRAY_CHECKBOX, .label = "" }
+		{ .type = FORMA_TRAY_CHECKBOX, .label = { .value = "", .set = true } }
 	};
 	if (forma_window_tray_create(window, forma_tray_config(.entries = empty_label, .entry_count = 1))) { forma_window_destroy(window); return 7; }
 
@@ -407,12 +407,12 @@ static int test_tray_delivery(void) {
 	if (!window) return 1;
 
 	static const FormaTrayEntryConfig entries[] = {
-		{ .type = FORMA_TRAY_BUTTON, .label = "Open", .callback = forma_test_tray_cb, .userdata = (void *)1 },
-		{ .type = FORMA_TRAY_CHECKBOX, .label = "Autostart", .checked = true, .callback = forma_test_tray_cb, .userdata = (void *)2 },
+		{ .type = FORMA_TRAY_BUTTON, .label = { .value = "Open", .set = true }, .callback = forma_test_tray_cb, .userdata = (void *)1 },
+		{ .type = FORMA_TRAY_CHECKBOX, .label = { .value = "Autostart", .set = true }, .checked = { .value = true, .set = true }, .callback = forma_test_tray_cb, .userdata = (void *)2 },
 		{ .type = FORMA_TRAY_SEPARATOR }
 	};
 	FormaTray *tray = forma_window_tray_create(window, forma_tray_config(
-		.tooltip = "FormaGUI tests", .entries = entries, .entry_count = 3));
+		.tooltip = forma_string("FormaGUI tests"), .entries = entries, .entry_count = 3));
 	if (!tray) { forma_window_destroy(window); return 2; }
 
 	g_tray_call_count = 0;
@@ -450,7 +450,7 @@ static int test_tray_destroy_pending_delivery(void) {
 	if (!window) return 1;
 
 	static const FormaTrayEntryConfig entries[] = {
-		{ .type = FORMA_TRAY_BUTTON, .label = "Pending", .callback = forma_test_tray_cb, .userdata = (void *)5 }
+		{ .type = FORMA_TRAY_BUTTON, .label = { .value = "Pending", .set = true }, .callback = forma_test_tray_cb, .userdata = (void *)5 }
 	};
 	FormaTray *tray = forma_window_tray_create(window, forma_tray_config(.entries = entries, .entry_count = 1));
 	if (!tray) { forma_window_destroy(window); return 2; }
@@ -471,7 +471,7 @@ static int test_tray_reentrant_destroy(void) {
 	if (!window) return 1;
 
 	static const FormaTrayEntryConfig entries[] = {
-		{ .type = FORMA_TRAY_BUTTON, .label = "Quit", .callback = forma_test_tray_cb }
+		{ .type = FORMA_TRAY_BUTTON, .label = { .value = "Quit", .set = true }, .callback = forma_test_tray_cb }
 	};
 	FormaTray *tray = forma_window_tray_create(window, forma_tray_config(.entries = entries, .entry_count = 1));
 	if (!tray) { forma_window_destroy(window); return 2; }
@@ -493,7 +493,7 @@ static int test_tray_window_cleanup(void) {
 	if (!window) return 1;
 
 	static const FormaTrayEntryConfig entries[] = {
-		{ .type = FORMA_TRAY_BUTTON, .label = "Late", .callback = forma_test_tray_cb }
+		{ .type = FORMA_TRAY_BUTTON, .label = { .value = "Late", .set = true }, .callback = forma_test_tray_cb }
 	};
 	FormaTray *tray = forma_window_tray_create(window, forma_tray_config(.entries = entries, .entry_count = 1));
 	if (!tray) { forma_window_destroy(window); return 2; }
@@ -507,7 +507,7 @@ static int test_tray_window_cleanup(void) {
 
 	/* OOM узла доставки: refs откатываются, tray остаётся работоспособен. */
 	window = forma_window_create(forma_window_config(
-		.title = "FormaGUI tray oom", .width = 320, .height = 240));
+		.title = forma_string("FormaGUI tray oom"), .width = 320, .height = 240));
 	if (!window) return 4;
 	tray = forma_window_tray_create(window, forma_tray_config(.entries = entries, .entry_count = 1));
 	if (!tray) { forma_window_destroy(window); return 5; }
@@ -543,10 +543,10 @@ static int test_tray_icon_image(void) {
 	SDL_DestroySurface(src);
 
 	static const FormaTrayEntryConfig entries[] = {
-		{ .type = FORMA_TRAY_BUTTON, .label = "Icon" }
+		{ .type = FORMA_TRAY_BUTTON, .label = { .value = "Icon", .set = true } }
 	};
 	FormaTray *tray = forma_window_tray_create(window, forma_tray_config(
-		.icon_path = "test_tray_icon_tmp.bmp", .tooltip = "FormaGUI",
+		.icon_path = forma_string("test_tray_icon_tmp.bmp"), .tooltip = forma_string("FormaGUI"),
 		.entries = entries, .entry_count = 1));
 	remove("test_tray_icon_tmp.bmp");
 	if (!tray) { forma_window_destroy(window); return 4; }
@@ -584,7 +584,7 @@ static int test_dialog_show_oom(void) {
 	};
 	const FormaFileDialogConfig base = {
 		.kind = FORMA_FILE_DIALOG_OPEN,
-		.title = "FormaGUI dialog oom",
+		.title = forma_string("FormaGUI dialog oom"),
 		.filters = filters,
 		.filter_count = 2,
 		.callback = forma_test_dialog_cb,
@@ -709,7 +709,7 @@ static int test_window_state_api_guards(void) {
 
 static int test_window_state_requests(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI desktop state req", .width = 320, .height = 240, .resizable = true
+		.title = forma_string("FormaGUI desktop state req"), .width = 320, .height = 240, .resizable = forma_bool(true)
 	));
 	if (!window) return 1;
 
@@ -746,7 +746,7 @@ static void forma_test_state_ops_cb(FormaEvent *event, void *userdata) {
 
 static int test_window_state_callback_safety(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI desktop state cb", .width = 320, .height = 240, .resizable = true
+		.title = forma_string("FormaGUI desktop state cb"), .width = 320, .height = 240, .resizable = forma_bool(true)
 	));
 	if (!window) return 1;
 
@@ -779,7 +779,8 @@ static int test_window_state_callback_safety(void) {
 
 /* ---------- main ---------- */
 
-int main(void) {
+int forma_test_entry_test_window_desktop(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 
 	/* Sync-error seam для dialog-тестов: непустой hint заставляет SDL

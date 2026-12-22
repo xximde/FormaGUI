@@ -18,7 +18,6 @@
  * usage: test_style_stack_stress <old-static|new-static|old-scroll|new-scroll> [levels] [frames]
  * exit: 0 = no stack push failures, 1 = stack overflow observed, >=2 harness error
  */
-#define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
 

@@ -53,19 +53,19 @@ typedef struct {
 	bool forma_reserved;
 
 	/* Модальный режим (Dialog): fullscreen-щит блокирует указатель и
-	 * клавиатурный обход вне панели. */
-	bool modal;
+	 * клавиатурный обход вне панели. Unset — false. */
+	FormaBool modal;
 
 	/* Закрытие по клику вне открытой панели (MOUSE_DOWN; built-in press
-	 * под кликом отменяется). По умолчанию false. */
-	bool close_on_outside_click;
+	 * под кликом отменяется). Unset — false. */
+	FormaBool close_on_outside_click;
 
-	/* Закрытие по KEY_DOWN Escape (SDLK_ESCAPE). По умолчанию false. */
-	bool close_on_escape;
+	/* Закрытие по KEY_DOWN Escape (SDLK_ESCAPE). Unset — false. */
+	FormaBool close_on_escape;
 
-	/* Фон панели и радиус углов (unset/0 — стиль окна по умолчанию). */
+	/* Фон панели и скругление углов (unset/0 — стиль окна по умолчанию). */
 	FormaColor background;
-	FormaMetric radius;
+	FormaRounding rounding;
 } FormaPopupConfig;
 
 #ifdef __cplusplus

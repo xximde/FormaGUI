@@ -15,19 +15,22 @@
 #    кода существует ТОЛЬКО внутри tests/ и никогда не попадает ни в
 #    библиотеку, ни в демо, ни в install.
 
+# Оси F/G (FORMA_SIZE_FN_SECTIONS / _NOUNWIND): COMPILE_OPTIONS на TU Nuklear
+# задаётся в корневом CMakeLists, но source-свойства действуют только в своей
+# директории. Тестовые копии библиотечных источников (forma_test_shared,
+# forma_test_instrumented, …) компилируют тот же файл отсюда, поэтому обязаны
+# получить те же флаги — иначе батарея верифицирует codegen, которого нет в
+# релизном архиве. Пустая переменная = оси выключены, поведение не меняется.
+if(FORMA_SIZE_FN_COMPILE_OPTIONS)
+    set_source_files_properties("${PROJECT_SOURCE_DIR}/src/platform/nuklear.c"
+        PROPERTIES COMPILE_OPTIONS "${FORMA_SIZE_FN_COMPILE_OPTIONS}")
+endif()
+
 # --- Black-box: тестирование DLL как реального потребителя ----------------
 # Классификация эмпирическая: чёрно-ящичный тест не включает ни внутренних
 # заголовков src/, ни SDL3/SDL.h — только <forma/forma.h> и libc.
 # Требуют SHARED-вариант; без него эти тесты пропускаются.
 
-#    Тесты с окнами; test_version не создаёт окон и остаётся на
-#    FormaGUI::Shared — прямое покрытие production-DLL.
-set(FORMA_TESTS_BLACKBOX_WINDOWED
-    test_diag_dll_consumer
-    test_font_atlas_cost
-    test_forma_deep_nesting
-    test_ui_bench
-)
 
 if(FORMA_BUILD_SHARED)
 #    Тестовая SHARED-копия библиотеки (те же источники) собирается с
@@ -54,39 +57,6 @@ if(WIN32)
     set_target_properties(forma_test_shared PROPERTIES PREFIX "")
 endif()
 set_target_properties(forma_test_shared PROPERTIES C_VISIBILITY_PRESET hidden)
-
-foreach(t IN LISTS FORMA_TESTS_BLACKBOX_WINDOWED)
-    add_executable(${t} ${t}.c)
-    target_link_libraries(${t} PRIVATE forma_test_shared)
-    forma_target_flags(${t})
-    forma_link_sanitizers(${t})
-    forma_copy_runtime_dlls(${t})
-    add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-    set_tests_properties(${t} PROPERTIES TIMEOUT 300)
-endforeach()
-
-add_executable(test_version test_version.c)
-target_link_libraries(test_version PRIVATE FormaGUI::Shared)
-forma_target_flags(test_version)
-forma_link_sanitizers(test_version)
-forma_copy_runtime_dlls(test_version)
-add_test(NAME test_version COMMAND test_version
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(test_version PROPERTIES TIMEOUT 300)
-
-# Статический двойник потребителя diag: линкуется с инструментированной
-# статической сборкой (скрытые окна; FORMA_BUILD приходит через INTERFACE).
-if(FORMA_BUILD_STATIC)
-    add_executable(test_diag_dll_consumer_static test_diag_dll_consumer.c)
-    target_link_libraries(test_diag_dll_consumer_static PRIVATE forma_test_instrumented)
-    forma_target_flags(test_diag_dll_consumer_static)
-    forma_link_sanitizers(test_diag_dll_consumer_static)
-    forma_copy_runtime_dlls(test_diag_dll_consumer_static)
-    add_test(NAME test_diag_dll_consumer_static
-        COMMAND test_diag_dll_consumer_static
-        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-    set_tests_properties(test_diag_dll_consumer_static PROPERTIES TIMEOUT 300)
-endif()
 endif()
 
 # --- White-box: инструментированная статическая сборка (исключение) -------
@@ -139,139 +109,17 @@ forma_link_sanitizers(forma_test_instrumented_oom)
 #    внутренние заголовки src/ (типы/хуки аллокатора) и/или <SDL3/SDL.h>
 #    для инжекции событий, поэтому чёрно-ящичными быть не могут.
 
+#    После фазы B (tools/migrate_test_suites.py) plain-whitebox
+#    сценарии консолидированы в тематические suite-exe
+#    (suites/suites.cmake). Вне консолидации остались носители с
+#    собственным глобальным состоянием: bench_gaussian (bench-контур,
+#    STATE_CHECK-гейты) и test_font_kerning (TU определяет
+#    NK_IMPLEMENTATION поверх линковки с forma_test_instrumented —
+#    теневой archive-pull механизм не переносим в общий exe).
 set(FORMA_TESTS_WHITEBOX
-    test_api_thread_guards
-    test_api_style_coverage
-    test_background_state
     bench_gaussian
-    test_box_cross_positions
-    test_box_fill_solver
-    test_box_scroll_padding
-    test_core_floatwin_seam
-    test_core_floatwin_group
-    test_core_floatwin_input
-    test_floatwin_visual
-    test_floatwin_restore
-    test_floatwin_geometry
-    test_floatwin_dpi
-    test_diag_integration
-    test_diag_journal
-    test_diag_phase2
-    test_diag_thread_state
-    test_diag_tls_fail
-    test_detached_composition
-    test_staged_render_composition
-    test_image_region_diag
-    test_slider_thumb_round
-    test_spinner_border_inset
-    test_switch_geometry
-    test_widget_disabled_dim
-    test_drag
-    test_drop_events
-    test_dynamic_tree
-    test_effect_markers
-    test_effect_render
-    test_effect_bridge_empty_lookup
-    test_event_core
-    test_event_lifetime
-    test_event_semantics
-    test_focus
-    test_font_batch
     test_font_kerning
-    test_font_ranges
-    test_font_resize
-    test_font_tooltip_lifetime
-    test_gaussian_radius
-    test_hit_region_oom
-    test_hit_testing
-    test_idmap
-    test_image
-    test_image_group_gate
-    test_input_consistency
-    test_input_caret
-    test_input_identity
-    test_input_idle_work
-    test_input_overlay
-    test_input_set_oom
-    test_key_track
-    test_keyboard_widgets
-    test_label_wrap
-    test_layout_geometry
-    test_layout_completion
-    test_clipboard_reentry
-    test_multiline_scrollbar
-    test_namemap
-    test_numeric_bounds
-    test_overlay_bookkeeping
-    test_padding_spacing
-    test_platform_event_router
-    test_platform_floatwin
-    test_platform_system
-    test_popup
-    test_popup_focus
-    test_popup_registry_fail
-    test_post_structural
-    test_raw_events
-    test_r2_silent_refusals
-    test_r3_events
-    test_r4_layout
-    test_recycler
-    test_recycler_box_props
-    test_recycler_destruction_protocol
-    test_recycler_height_cache
-    test_recycler_item_height
-    test_recycler_refresh_hit
-    test_recycler_scrollbar
-    test_recycler_self_destroy
-    test_recycler_sync_scale
-    test_recycler_template
-    test_recycler_uniform
-    test_runtime_ownership
-    test_screen_manager
-    test_scroll_core
-    test_scroll_geometry
-    test_scroll_routing
-    test_scrollbar
-    test_size_constraints
-    test_sonus_b1_constrained
-    test_sonus_b2_scrollbar_latch
-    test_sonus_b3_weights
-    test_sonus_b4_press_capture
-    test_sonus_b5_popup_tooltip
-    test_sonus_box_hfw
-    test_sonus_fui
-    test_spinner_virtual
-    test_subscriptions
-    test_tree_arrays
-    test_tree_tail
-    test_text_buffer_churn
-    test_text_ellipsize
-    test_tooltip_geometry
-    test_ui
-    test_ui_floatwin
-    test_ui_meta
-    test_widget_bounds
-    test_widget_dispatch_release
-    test_widget_names
-    test_widget_names_oom
-    test_widgets_text
-    test_window_desktop
-    test_window_group_reentrancy
-    test_platform_group_unregister
-    test_platform_gfx01_fence_wait
-    test_platform_gfx03_degraded
-    test_platform_gfx04_frame_base
-    test_platform_gfx10_rebuild_latch
-    test_platform_gfx14_atlas_growth
-    test_platform_gfx26_detach
-    test_platform_evt_mouse_routing
-    test_window_events
-    test_window_phase2
-    test_window_post
-    test_window_post_dtor
-    test_window_wait    test_zero_size
 )
-
 foreach(t IN LISTS FORMA_TESTS_WHITEBOX)
     add_executable(${t} ${t}.c)
     target_link_libraries(${t} PRIVATE forma_test_instrumented)
@@ -288,39 +136,15 @@ endforeach()
 # не в git): отсутствие файла даёт exit 77 = SKIP, реальные отказы — FAIL.
 set_tests_properties(test_font_kerning PROPERTIES SKIP_RETURN_CODE 77)
 
-# MC6: дифференциальный тест геометрии (кэш против эталона без кэша,
-# бит-в-бит). Production-кэш един (persistent, MC5) — тест собирается один
-# раз против forma_test_instrumented.
-add_executable(test_measure_differential test_measure_differential.c)
-target_link_libraries(test_measure_differential PRIVATE forma_test_instrumented)
-forma_target_flags(test_measure_differential)
-forma_link_sanitizers(test_measure_differential)
-forma_copy_runtime_dlls(test_measure_differential)
-add_test(NAME test_measure_differential COMMAND test_measure_differential WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(test_measure_differential PROPERTIES TIMEOUT 300)
+# --- Фаза B: консолидация plain-whitebox сценариев в suite-exe -------
+# Сгенерировано tools/migrate_test_suites.py. Контракт: один ctest-
+# вход на сценарий через 'suite_<x> --single <имя>' (каждый сценарий
+# в собственном процессе), тела сценариев байт-в-байт прежние.
+include(${CMAKE_CURRENT_SOURCE_DIR}/suites/suites.cmake)
 
-# Tooltip ownership: жизненный цикл панели/observers/content-поддерева при
-# destroy владельца и окна — протокол shim-хуков аллокатора, тот же, что у
-# test_popup_cleanup (живой счётчик аллокаций библиотеки). Линкуется с
-# forma_test_instrumented_oom: механика совместима с ASan-интерцептором,
-# поэтому баланс проверяется и в sanitizer-сборках.
-add_executable(test_tooltip test_tooltip.c)
-target_link_libraries(test_tooltip PRIVATE forma_test_instrumented_oom)
-forma_target_flags(test_tooltip)
-forma_link_sanitizers(test_tooltip)
-forma_copy_runtime_dlls(test_tooltip)
-add_test(NAME test_tooltip COMMAND test_tooltip WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(test_tooltip PROPERTIES TIMEOUT 300)
 
-# OPT-02 + B1: инвалидация и жизненный цикл measure-кэша. OOM-шим нужен
-# для точечного отказа calloc роста таблицы: связка та же, что у test_tooltip.
-add_executable(test_measure_cache_invalidation test_measure_cache_invalidation.c)
-target_link_libraries(test_measure_cache_invalidation PRIVATE forma_test_instrumented_oom)
-forma_target_flags(test_measure_cache_invalidation)
-forma_link_sanitizers(test_measure_cache_invalidation)
-forma_copy_runtime_dlls(test_measure_cache_invalidation)
-add_test(NAME test_measure_cache_invalidation COMMAND test_measure_cache_invalidation WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(test_measure_cache_invalidation PROPERTIES TIMEOUT 300)
+
+
 
 #    Аудит ABI шима (закрытие задачи проверки force-include): probe-TU,
 #    собранный с FORMA_TEST_ALLOC_SHIM и force-include forma_alloc_shim.h
@@ -355,6 +179,9 @@ forma_target_flags(test_alloc_shim_abi)
 forma_link_sanitizers(test_alloc_shim_abi)
 add_test(NAME test_alloc_shim_abi COMMAND test_alloc_shim_abi WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(test_alloc_shim_abi PROPERTIES TIMEOUT 300)
+
+# Tooltip ownership (suite_oom) и measure-кэш (suite_oom): oom-носители
+# консолидированы в фазе C через forma_test_fixture — см. suites.cmake.
 
 # --- P1 §6: внешний доказательный воспроизводитель SDL3+GL ------------------
 # Бинарник линкует ТОЛЬКО SDL3 — ни одного TU FormaGUI. Жизненный цикл
@@ -397,28 +224,10 @@ if(NOT WIN32 AND FORMA_SANITIZE_ADDRESS)
     set_tests_properties(test_lsan_control PROPERTIES TIMEOUT 120)
 endif()
 
-# --- B02: переносимый свип отказов аллокатора ------------------------------
-# Библиотека линкуется копией forma_test_instrumented_oom с shim-механикой
-# fault injection (см. forma_alloc_shim.h) — переносима на любой фронтенд
-# и совместима с ASan-интерцептором; в sanitizer-сборках свип выполняется
-# на реальном ASan-аллокаторе.
-
-add_executable(test_alloc_sweep test_alloc_sweep.c)
-target_link_libraries(test_alloc_sweep PRIVATE forma_test_instrumented_oom)
-forma_target_flags(test_alloc_sweep)
-forma_link_sanitizers(test_alloc_sweep)
-# Фиксированный образ: атрибуция [LEAK]-сайтов через addr2line
-# требует статичных адресов (как в раннерах oom_hardening).
-# Флаги PE-образа — только Windows; на Linux ELF ld их не знает.
-if(WIN32)
-    target_link_options(test_alloc_sweep PRIVATE
-        "-Wl,--disable-dynamicbase" "-Wl,--image-base,0x140000000")
-endif()
-forma_copy_runtime_dlls(test_alloc_sweep)
-add_test(NAME test_alloc_sweep
-    COMMAND test_alloc_sweep
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(test_alloc_sweep PROPERTIES TIMEOUT 900)
+# --- B02: переносимый свип отказов аллокатора — сценарий в suite_oom -------
+# (фаза C: exe консолидирован через forma_test_fixture, см. suites.cmake;
+# WIN32-флаги статичного образа для addr2line-атрибуции переехали на
+# suite_oom.)
 
 # MC6: свип отказов measure cache идёт через основной test_alloc_sweep:
 # forma_test_instrumented_oom компилирует production-кэш (persistent, MC5),
@@ -426,36 +235,7 @@ set_tests_properties(test_alloc_sweep PROPERTIES TIMEOUT 900)
 # Отдельных вариантных свипов больше нет — экспериментальные варианты
 # кэша удалены из дерева после выбора победителя.
 
-# --- Popup ownership: баланс аллокаций цикла окна ---------------------------
-# Живой счётчик аллокаций библиотеки через shim-хуки (та же механика, что у
-# test_alloc_sweep). Сценарии popup-жизненного цикла обязаны возвращать
-# счётчик к значению до цикла create/destroy - без sanitizer-сборки это
-# контроль утечек popup-реестра, content-поддеревьев и overlay-записей.
-
-add_executable(test_popup_cleanup test_popup_cleanup.c)
-target_link_libraries(test_popup_cleanup PRIVATE forma_test_instrumented_oom)
-forma_target_flags(test_popup_cleanup)
-forma_link_sanitizers(test_popup_cleanup)
-forma_copy_runtime_dlls(test_popup_cleanup)
-add_test(NAME test_popup_cleanup
-    COMMAND test_popup_cleanup
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(test_popup_cleanup PROPERTIES TIMEOUT 300)
-
-# --- D07: tray-доставка как владеющая задача очереди Window ------------------
-# Тот же протокол shim-хуков аллокатора, что у test_popup_cleanup: отмена
-# доставки (drop очереди при destroy, остаток flush с destroy_pending)
-# обязана освобождать FormaTrayDelivery и task-ref tray через dtor задачи.
-
-add_executable(test_tray_delivery test_tray_delivery.c)
-target_link_libraries(test_tray_delivery PRIVATE forma_test_instrumented_oom)
-forma_target_flags(test_tray_delivery)
-forma_link_sanitizers(test_tray_delivery)
-forma_copy_runtime_dlls(test_tray_delivery)
-add_test(NAME test_tray_delivery
-    COMMAND test_tray_delivery
-    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-set_tests_properties(test_tray_delivery PROPERTIES TIMEOUT 300)
+# Popup ownership и tray-доставка — сценарии в suite_oom (фаза C).
 
 # --- D13 (SONUS): строгий C17 для пустых config-макросов ---------------------
 # Отдельная цель с C_EXTENSIONS OFF (-std=c17, без GNU-расширений) и
@@ -477,12 +257,11 @@ add_test(NAME test_config_macros_strict
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(test_config_macros_strict PROPERTIES TIMEOUT 60)
 
-# --- B02: бенчмарк-харнес W01-W14 (вручную, не CTest) ------------------------
-# Запускается в отдельном Release-каталоге сборки; в Debug-числах смысла нет.
-# -Wl,--wrap даёт счётчики аллокаций на секцию измерения (для P-фаз). В CTest
-# не регистрируется: времена зависят от машины.
-
-add_executable(bench_forma bench_forma.c)
+# --- B02: бенчмарк-харнес W01-W14 (вручную, вне стандартной сборки) ---------
+# D5 (2026-12-17): исследовательские бенчмарки выведены из default ALL —
+# цель собирается явно: cmake --build --target bench_forma. Времена зависят
+# от машины; в CTest не регистрируется.
+add_executable(bench_forma EXCLUDE_FROM_ALL bench_forma.c)
 target_link_libraries(bench_forma PRIVATE forma_test_instrumented_oom)
 forma_target_flags(bench_forma)
 forma_link_sanitizers(bench_forma)
@@ -497,7 +276,8 @@ forma_copy_runtime_dlls(bench_forma)
 
 # B3: idle CPU (GetProcessTimes), аллокации steady-state кадра (shim-хуки),
 # стоимость lifecycle шрифтов/атласа. Ручной запуск из корня в Release.
-add_executable(bench_b3 bench_b3.c)
+# D5: вне default ALL (см. bench_forma).
+add_executable(bench_b3 EXCLUDE_FROM_ALL bench_b3.c)
 target_link_libraries(bench_b3 PRIVATE forma_test_instrumented_oom)
 forma_target_flags(bench_b3)
 forma_link_sanitizers(bench_b3)
@@ -506,7 +286,7 @@ forma_copy_runtime_dlls(bench_b3)
 # --- Этап 2 (FloatWin): стоимость спутников. Ручной запуск из корня в
 # Release; в CTest не регистрируется (времена зависят от машины). RSS -
 # GetProcessMemoryInfo (psapi на Windows) / getrusage.
-add_executable(bench_floatwin bench_floatwin.c)
+add_executable(bench_floatwin EXCLUDE_FROM_ALL bench_floatwin.c)
 target_link_libraries(bench_floatwin PRIVATE forma_test_instrumented
     $<$<PLATFORM_ID:Windows>:psapi>)
 forma_target_flags(bench_floatwin)
@@ -515,7 +295,7 @@ forma_copy_runtime_dlls(bench_floatwin)
 
 # --- FONT-04: замер стоимости покрытия Unicode-диапазонов. Ручной запуск
 # из корня репозитория, в CTest не регистрируется: времена зависят от машины.
-add_executable(bench_font_ranges bench_font_ranges.c)
+add_executable(bench_font_ranges EXCLUDE_FROM_ALL bench_font_ranges.c)
 target_link_libraries(bench_font_ranges PRIVATE forma_test_instrumented)
 forma_target_flags(bench_font_ranges)
 forma_link_sanitizers(bench_font_ranges)
@@ -523,7 +303,7 @@ forma_copy_runtime_dlls(bench_font_ranges)
 
 # --- Phase 2: стоимость диагностики в горячих путях. Ручной запуск из корня
 # репозитория в Release-сборке, в CTest не регистрируется.
-add_executable(bench_diag_phase2 bench_diag_phase2.c)
+add_executable(bench_diag_phase2 EXCLUDE_FROM_ALL bench_diag_phase2.c)
 target_link_libraries(bench_diag_phase2 PRIVATE forma_test_instrumented)
 forma_target_flags(bench_diag_phase2)
 forma_link_sanitizers(bench_diag_phase2)
@@ -538,7 +318,9 @@ forma_copy_runtime_dlls(bench_diag_phase2)
 function(forma_add_measure_cache_bench name)
     set(lib forma_measure_cache_lib_${name})
     set(exe bench_measure_cache_${name})
-    add_library(${lib} STATIC ${FORMA_LIBRARY_SOURCES_ABS})
+    # D5: бенчмарк measure-кэша = полная 43-TU копия библиотеки; из default
+    # ALL (цель собирается явно). Единственная копия вне миграции (§9).
+    add_library(${lib} EXCLUDE_FROM_ALL STATIC ${FORMA_LIBRARY_SOURCES_ABS})
     target_include_directories(${lib} PUBLIC
         "${PROJECT_SOURCE_DIR}/src/includes"
         "${PROJECT_SOURCE_DIR}/src")
@@ -550,13 +332,13 @@ function(forma_add_measure_cache_bench name)
         $<$<NOT:$<PLATFORM_ID:Windows>>:GL>)
     forma_target_flags(${lib})
     forma_link_sanitizers(${lib})
-    add_executable(${exe} bench_measure_cache.c)
+    add_executable(${exe} EXCLUDE_FROM_ALL bench_measure_cache.c)
     target_compile_definitions(${exe} PRIVATE FORMA_BENCH_CONFIG_NAME="${name}")
     target_link_libraries(${exe} PRIVATE ${lib})
     forma_target_flags(${exe})
     forma_link_sanitizers(${exe})
     forma_copy_runtime_dlls(${exe})
-    add_executable(${exe}_matrix bench_measure_matrix.c)
+    add_executable(${exe}_matrix EXCLUDE_FROM_ALL bench_measure_matrix.c)
     target_compile_definitions(${exe}_matrix PRIVATE FORMA_BENCH_CONFIG_NAME="${name}")
     target_link_libraries(${exe}_matrix PRIVATE ${lib})
     forma_target_flags(${exe}_matrix)
@@ -567,38 +349,51 @@ endfunction()
 forma_add_measure_cache_bench(measure)
 
 # --- B2: end-to-end бенчмарк Gaussian backdrop-эффектов (K=1..32 панелей).
-# Ручной запуск из Release-каталога, в CTest не регистрируется.
-add_executable(bench_gaussian_effects bench_gaussian_effects.c)
+# Ручной запуск из Release-каталога. D5: вне default ALL.
+add_executable(bench_gaussian_effects EXCLUDE_FROM_ALL bench_gaussian_effects.c)
 target_link_libraries(bench_gaussian_effects PRIVATE forma_test_instrumented)
 forma_target_flags(bench_gaussian_effects)
 forma_link_sanitizers(bench_gaussian_effects)
 forma_copy_runtime_dlls(bench_gaussian_effects)
 
 # --- Автономные Nuklear-тесты: только заголовок форка, без API FormaGUI ---
-
-foreach(t test_font_atlas_overflow test_style_stack_stress test_nuklear_short_domain test_buffer_used_bytes test_nuklear_text_pixel_round
-    test_rect_pixel_snap
-    test_nuklear_kern_paths
-    test_nuklear_float_geometry
+# D7 (перепроектирование fork-класса, 2026-12-17): конфигурации всех 26
+# тестов идентичны (общий nuklear_config.h, без по-тестовых NK_*-переопределений),
+# но 11 тестов вызывают NK_INTERN-функции форка (static-видимость) и обязаны
+# держать имплементацию в своём TU. Остальные 15 берут её из общего TU.
+set(TEST_FORK_SHARED_IMPL
+    test_font_atlas_overflow test_style_stack_stress test_nuklear_short_domain
+    test_buffer_used_bytes test_nuklear_text_pixel_round
     test_nuklear_a01_userdata_relocation test_nuklear_a02_build_before_begin
     test_nuklear_a03_utf_boundary test_nuklear_a08_input_spill
-    test_nuklear_lay15_gate
     test_nuklear_a09_keyed_edit_gc test_nuklear_a10_rect_radius
-    test_nuklear_a12_no_input_movable
-    test_nuklear_a13_text_clamp test_nuklear_b01_clamp_linear test_nuklear_b03_vertex_fast
-    test_nuklear_b05_add_clip
-    test_nuklear_b04_add_text_batch
-    test_nuklear_opt01_add_text_cull
-    test_nuklear_b08_atlas_alpha8
-    test_nuklear_b09_locate_coord
-    test_nuklear_convert_alloc_failures
-    test_nuklear_p1_color_alpha)
+    test_nuklear_a12_no_input_movable test_nuklear_a13_text_clamp
+    test_nuklear_convert_alloc_failures)
+set(TEST_FORK_OWN_IMPL
+    test_rect_pixel_snap test_nuklear_kern_paths test_nuklear_lay15_gate
+    test_nuklear_float_geometry
+    test_nuklear_b01_clamp_linear test_nuklear_b03_vertex_fast
+    test_nuklear_b05_add_clip test_nuklear_b04_add_text_batch
+    test_nuklear_opt01_add_text_cull test_nuklear_b08_atlas_alpha8
+    test_nuklear_b09_locate_coord test_nuklear_p1_color_alpha)
+
+add_library(nuklear_fork_impl OBJECT nuklear_fork_impl.c)
+target_include_directories(nuklear_fork_impl PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/includes"
+    "${PROJECT_SOURCE_DIR}/src/includes/nuklear")
+forma_target_flags(nuklear_fork_impl)
+forma_link_sanitizers(nuklear_fork_impl)
+
+foreach(t ${TEST_FORK_SHARED_IMPL} ${TEST_FORK_OWN_IMPL})
     add_executable(${t} ${t}.c)
     target_include_directories(${t} PRIVATE
         "${PROJECT_SOURCE_DIR}/src/includes"
         "${PROJECT_SOURCE_DIR}/src/includes/nuklear")
     forma_target_flags(${t})
     forma_link_sanitizers(${t})
+    if(t IN_LIST TEST_FORK_SHARED_IMPL)
+        target_link_libraries(${t} PRIVATE nuklear_fork_impl)
+    endif()
     if(NOT WIN32)
         target_link_libraries(${t} PRIVATE m)
     endif()
@@ -724,12 +519,71 @@ add_test(NAME test_nuklear_sdl3_key_owners
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 set_tests_properties(test_nuklear_sdl3_key_owners PROPERTIES TIMEOUT 300)
 
+# --- Предсборка харнессов python-аудитов (этап 1, G) ------------------------
+# run_oom_tests.py и run_nuklear_tests.py раньше компилировали харнессы в
+# прогоне (gcc из PATH): 8 + 12 сборок TU с 33.8k-LOC заголовком форка на
+# каждую батарею. Теперь компиляция — обычные CMake-цели с теми же флагами
+# (-std=gnu17, -O0 -g, NDEBUG для release-режима, фиксированный PE image-base
+# для addr2line-атрибуции), раннер только исполняет готовые exe из каталога
+# FORMA_PREBUILT_AUDIT_DIR. Контракт 1:1: те же исходники, те же два режима
+# компиляции; поведение и rc-семантика раннеров не изменены. Флаги заданы
+# явно: бинарники одинаковы во всех конфигурациях дерева — в SAN-сборке
+# харнессы, как и раньше, собираются без санитайзеров.
+function(forma_add_audit_harness key src out_name)
+    foreach(mode IN ITEMS assert release)
+        set(t audit_${key}_${mode})
+        add_executable(${t} ${src})
+        set_target_properties(${t} PROPERTIES
+            C_STANDARD 17 C_EXTENSIONS ON
+            OUTPUT_NAME "${out_name}.${mode}")
+        target_include_directories(${t} PRIVATE
+            "${PROJECT_SOURCE_DIR}/src/includes"
+            "${PROJECT_SOURCE_DIR}/src/includes/nuklear")
+        if(mode STREQUAL "release")
+            target_compile_definitions(${t} PRIVATE NDEBUG)
+        endif()
+        if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+            target_compile_options(${t} PRIVATE -O0 -g -Wall -Wextra
+                -Wno-unused-function -Wno-unused-parameter)
+        endif()
+        if(NOT WIN32)
+            target_link_libraries(${t} PRIVATE m)
+        else()
+            # PE: стабильный image-base держит адреса отказов пригодными
+            # для addr2line (тот же контракт, что у прежней сборки раннера).
+            target_link_options(${t} PRIVATE
+                "-Wl,--disable-dynamicbase" "-Wl,--disable-reloc-section"
+                "-Wl,--image-base,0x140000000")
+        endif()
+    endforeach()
+endfunction()
+
+forma_add_audit_harness(polygon_negative_count test_polygon_negative_count.c
+    test_polygon_negative_count)
+forma_add_audit_harness(combo_invalid_selected test_combo_invalid_selected.c
+    test_combo_invalid_selected)
+forma_add_audit_harness(font_atlas_wrong_allocator test_font_atlas_wrong_allocator.c
+    test_font_atlas_wrong_allocator)
+forma_add_audit_harness(font_atlas_clear_leak test_font_atlas_clear_leak.c
+    test_font_atlas_clear_leak)
+forma_add_audit_harness(utf8_truncated_read test_utf8_truncated_read.c
+    test_utf8_truncated_read)
+forma_add_audit_harness(font_pool_allocation_failure test_font_pool_allocation_failure.c
+    test_font_pool_allocation_failure)
+forma_add_audit_harness(oom_ctx test_oom_context.c ctx)
+forma_add_audit_harness(oom_atlas test_oom_font_atlas.c atlas)
+forma_add_audit_harness(oom_draw test_oom_drawlist.c draw)
+forma_add_audit_harness(oom_state test_oom_font_state.c state)
+
 # --- Специализированные питон-раннеры (не нужны для сборки библиотеки) ----
 # run_oom_tests.py: 4 OOM-харнесса x 2 режима, ~380 argv-кейсов с
-#   управляемыми отказами аллокатора (guard pages + VEH + owner registry).
+#   управляемыми отказами аллокатора (canary + quarantine + owner registry,
+#   Q7 — переносимо, guard pages/VEH удалены).
 # run_nuklear_tests.py: 6 Nuklear-аудит-тестов x 2 режима с классификацией
-#   диагностики. Оба раннера сами компилируют свои харнессы компилятором
-#   из PATH, поэтому запускаются как обычные CTest-тесты.
+#   диагностики. Оба раннера используют предсобранные харнессы
+#   (FORMA_PREBUILT_AUDIT_DIR, цели audit_*), при отсутствии — компилируют
+#   свои харнессы компилятором из PATH, поэтому запускаются как обычные
+#   CTest-тесты.
 # Опции санитайзеров CMake на них не влияют: это независимые инструментированные
 # харнесс-сборки, а не потребители FormaGUI::FormaGUI.
 
@@ -742,30 +596,42 @@ if(Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_thread_guards.py" "${PROJECT_SOURCE_DIR}"
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     set_tests_properties(thread_guard_sync PROPERTIES TIMEOUT 120)
-    # Харнесс oom_hardening использует guard pages + VEH + MinGW-специфичные
-    # флагы линкера — это Windows-only механика (этап E4), на других
-    # платформах раннер завершается с ненулевым кодом сам: тест не
-    # регистрируется, чтобы непройденный неподдерживаемый харнесс не
-    # объявлялся пройденным или пропущенным.
-    # nuklear_audit (TEST-07, аудит 2026-12-03): раннер поддерживает POSIX
-    # детекцию faults через signals (run_nuklear_tests.py, posix-ветка),
-    # поэтому регистрируется и на Linux — в CI он должен исполняться, а не
-    # молча исчезать из набора.
+    # D6 (факт 2026-12-13, Debug): nuklear_audit 40.4 c — из них компиляция
+    # 12 харнессов; после предсборки (G) остаётся исполнение 19 запусков
+    # (~2–5 c Debug). Таймаут 1800→600: запас >20× от нового факта, покрывает
+    # SAN-замедление и медленные CI-машины. Раннер получает каталог с
+    # готовыми exe через FORMA_PREBUILT_AUDIT_DIR.
+    set(FORMA_AUDIT_PREBUILT_ENV
+        "FORMA_PREBUILT_AUDIT_DIR=$<TARGET_FILE_DIR:audit_polygon_negative_count_assert>")
+    # Q7: the OOM harness is portable (canary + quarantine + owner registry
+    # instead of guard pages + VEH); the runner works on any host with a
+    # C compiler.
+    # D6 (факт 2026-12-13, Debug): oom_hardening 23.7 c — из них компиляция
+    # 8 харнессов; после G остаётся ~380 argv-запусков (~10–20 c Debug,
+    # SAN-оценка ×4 ≈ 60–90 c). Таймаут 3600→900: запас ~10×.
     if(WIN32)
         add_test(NAME nuklear_audit
             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_nuklear_tests.py"
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-        set_tests_properties(nuklear_audit PROPERTIES TIMEOUT 1800)
+        set_tests_properties(nuklear_audit PROPERTIES TIMEOUT 600
+            ENVIRONMENT "${FORMA_AUDIT_PREBUILT_ENV}")
         add_test(NAME oom_hardening
             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_oom_tests.py"
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-        set_tests_properties(oom_hardening PROPERTIES TIMEOUT 3600)
+        set_tests_properties(oom_hardening PROPERTIES TIMEOUT 900
+            ENVIRONMENT "${FORMA_AUDIT_PREBUILT_ENV}")
     elseif(UNIX)
         add_test(NAME nuklear_audit
             COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_nuklear_tests.py"
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-        set_tests_properties(nuklear_audit PROPERTIES TIMEOUT 1800)
-        message(STATUS "Non-Windows platform: oom_hardening is not registered (VEH/guard-page harnesses are Windows-only)")
+        set_tests_properties(nuklear_audit PROPERTIES TIMEOUT 600
+            ENVIRONMENT "${FORMA_AUDIT_PREBUILT_ENV}")
+        # Q7: oom_hardening is no longer Windows-only; register on POSIX too.
+        add_test(NAME oom_hardening
+            COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/run_oom_tests.py"
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+        set_tests_properties(oom_hardening PROPERTIES TIMEOUT 900
+            ENVIRONMENT "${FORMA_AUDIT_PREBUILT_ENV}")
     endif()
 else()
     message(STATUS "Python3 not found: nuklear_audit and oom_hardening CTest entries are skipped")
@@ -812,6 +678,38 @@ if(TARGET FormaGUI AND CMAKE_OBJDUMP)
             -DBASELINE=${FORMA_EXPORTS_BASELINE}
             $<$<TARGET_EXISTS:FormaGUIStatic>:-DSTATIC=$<TARGET_FILE:FormaGUIStatic>>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_exports.cmake)
+endif()
+
+# --- Контракт размеров поставки (research binary-size-2026-12-17) -----------
+# Регрессия размера в этом проекте приходит извне: подсистемы SDL возвращаются
+# при правке пресетов, dynapi — при откате сабмодуля на чистый апстрим,
+# случайные TU — при расширении списка компилируемых целей. Поэтому
+# контролируются размеры КОНЕЧНЫХ эталонных приложений и библиотек, а не только
+# архивов SDK, и отдельно по четырём осям: платформа, компилятор, конфигурация,
+# инструментирование (plain/san) плюс два состояния файла (disk/stripped).
+# Эталон — одна строка на артефакт; порог сравнивает только РОСТ с допуском
+# MAX_GROWTH_PCT, поэтому улучшение размеров эталон не валит. Пересъёмка оси:
+#   cmake -DBUILD_DIR=build/windows-release -DMANIFEST=tests/size/... \
+#         -DSTRIP_TOOL=<strip> -DCOMPILER=gnu -DCONFIG=release -DINSTR=plain \
+#         -DUPDATE=ON -P cmake/forma_size_guard.cmake
+if(FORMA_SIZE_GUARD)
+    string(TOLOWER "${CMAKE_C_COMPILER_ID}" FORMA_SIZE_GUARD_COMPILER)
+    if(FORMA_SANITIZE_FLAGS)
+        set(FORMA_SIZE_GUARD_INSTR "san")
+    else()
+        set(FORMA_SIZE_GUARD_INSTR "plain")
+    endif()
+    add_test(NAME forma_size_guard
+        COMMAND ${CMAKE_COMMAND}
+            -DBUILD_DIR=${CMAKE_BINARY_DIR}
+            -DMANIFEST=${CMAKE_CURRENT_SOURCE_DIR}/size/formagui.size.manifest.txt
+            -DSTRIP_TOOL=${CMAKE_STRIP}
+            -DCOMPILER=${FORMA_SIZE_GUARD_COMPILER}
+            -DCONFIG=${CMAKE_BUILD_TYPE}
+            -DINSTR=${FORMA_SIZE_GUARD_INSTR}
+            -DMAX_GROWTH_PCT=${FORMA_SIZE_GUARD_MAX_GROWTH_PCT}
+            -P ${PROJECT_SOURCE_DIR}/cmake/forma_size_guard.cmake)
+    set_tests_properties(forma_size_guard PROPERTIES TIMEOUT 300)
 endif()
 
 # --- Интеграционный smoke-тест STATIC-варианта -----------------------------
@@ -1008,6 +906,11 @@ endif()
 # CMakeLists.txt). Каждый тест — отдельное чистое дерево сборки и
 # install-префикс, эквивалент чистой машины; комбинации описаны в
 # cmake/forma_sdk_matrix.cmake.
+# Топология reuse (этап 2, 2026-12-17): full clean-machine SDL3 доказательство
+# живёт в seeds (forma_sdk_sdl_seed_*) и dynamic_sdl (полный вендор-цикл
+# SDL-shared с контрактной поставкой пакета рядом с SDK); static_only,
+# shared_only и source-входы импортируют seed через FORMA_SDL_PACKAGE_DIR
+# (opt-in корневого CMakeLists), повторный cold-configure SDL3 не выполняется.
 
 set(FORMA_SDK_MATRIX_COMMON
     -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
@@ -1019,6 +922,46 @@ set(FORMA_SDK_MATRIX_COMMON
     ${FORMA_CONSUMER_TOOLCHAIN}
     -P ${CMAKE_SOURCE_DIR}/cmake/forma_sdk_matrix.cmake)
 
+# --- Seed SDL3: одна clean-machine сборка SDL3 на конфигурацию ----------------
+# Стандартный цикл сохраняет полное clean-machine доказательство SDL3 (каждый
+# seed — чистая configure→build→install vendor/SDL), а импортирующие входы
+# матрицы/source переиспользуют seed-префикс через FORMA_SDL_PACKAGE_DIR —
+# opt-in путь корневого CMakeLists, эквивалентный потребителю с собственным
+# SDL3. Инструментирование наследуется (SAN-дерево получает SAN-seed).
+set(FORMA_SDK_SEED_COMMON
+    -DSOURCE_DIR=${CMAKE_SOURCE_DIR}/vendor/SDL
+    -DGENERATOR=${CMAKE_GENERATOR}
+    -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+    -DC_COMPILER=${CMAKE_C_COMPILER}
+    ${FORMA_CONSUMER_CXX}
+    ${FORMA_CONSUMER_TOOLCHAIN}
+    -P ${CMAKE_SOURCE_DIR}/cmake/forma_sdk_sdl_seed.cmake)
+
+add_test(NAME forma_sdk_sdl_seed_shared
+    COMMAND ${CMAKE_COMMAND}
+        -DBINARY_DIR=${CMAKE_BINARY_DIR}/sdk-sdl-seed-shared
+        -DPREFIX=${CMAKE_BINARY_DIR}/sdk-sdl-seed-shared-prefix
+        -DOPT_SHARED=ON -DOPT_STATIC=OFF
+        ${FORMA_SDK_SEED_COMMON})
+set_tests_properties(forma_sdk_sdl_seed_shared PROPERTIES TIMEOUT 1200)
+
+add_test(NAME forma_sdk_sdl_seed_static
+    COMMAND ${CMAKE_COMMAND}
+        -DBINARY_DIR=${CMAKE_BINARY_DIR}/sdk-sdl-seed-static
+        -DPREFIX=${CMAKE_BINARY_DIR}/sdk-sdl-seed-static-prefix
+        -DOPT_SHARED=OFF -DOPT_STATIC=ON
+        ${FORMA_SDK_SEED_COMMON})
+set_tests_properties(forma_sdk_sdl_seed_static PROPERTIES TIMEOUT 1200)
+
+# D6 (факты 2026-12-13, Debug): matrix_dynamic 211.1 c, static_only 194.8,
+# shared_only 192.3, guard 157.4, source_subdir 197.9, fetchcontent 201.5,
+# refresh 26.2, install 11.0, find_package 8.9. SAN-оценка ×1.5–2
+# (~300–420 c для полных циклов) — таймауты 1200/600/900 дают запас ~3×,
+# прежние 1800 не защищали от зависаний (аудит §3.3: R-S8).
+# Этап 2 (2026-12-17): guard 157.4→~2 c (валидация до любого SDL-configure);
+# топология reuse: dynamic_sdl = полный вендор-цикл SDL-shared (контракт
+# поставки пакета), static_only/shared_only/source_* = импорт seed
+# (configure SDL3 не повторяется). Факты после замеров — см. D6-правки ниже.
 add_test(NAME forma_sdk_matrix_guard
     COMMAND ${CMAKE_COMMAND}
         -DBINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-guard
@@ -1037,7 +980,7 @@ add_test(NAME forma_sdk_matrix_dynamic_sdl
         -DEXPECT_CONSUMERS=4
         -DOPT_SHARED=ON -DOPT_STATIC=ON -DOPT_SDL_STATIC=OFF
         ${FORMA_SDK_MATRIX_COMMON})
-set_tests_properties(forma_sdk_matrix_dynamic_sdl PROPERTIES TIMEOUT 1800)
+set_tests_properties(forma_sdk_matrix_dynamic_sdl PROPERTIES TIMEOUT 1200)
 
 add_test(NAME forma_sdk_matrix_shared_only
     COMMAND ${CMAKE_COMMAND}
@@ -1046,8 +989,12 @@ add_test(NAME forma_sdk_matrix_shared_only
         -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-shared-only-consumer
         -DEXPECT_CONSUMERS=2
         -DOPT_SHARED=ON -DOPT_STATIC=OFF -DOPT_SDL_STATIC=ON
+        -DSDL_PACKAGE_DIR=${CMAKE_BINARY_DIR}/sdk-sdl-seed-static-prefix
+        -DSDL_SEED_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-sdl-seed-static
         ${FORMA_SDK_MATRIX_COMMON})
-set_tests_properties(forma_sdk_matrix_shared_only PROPERTIES TIMEOUT 1800)
+set_tests_properties(forma_sdk_matrix_shared_only PROPERTIES
+    TIMEOUT 600
+    DEPENDS forma_sdk_sdl_seed_static)
 
 add_test(NAME forma_sdk_matrix_static_only
     COMMAND ${CMAKE_COMMAND}
@@ -1056,8 +1003,12 @@ add_test(NAME forma_sdk_matrix_static_only
         -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-matrix-static-only-consumer
         -DEXPECT_CONSUMERS=2
         -DOPT_SHARED=OFF -DOPT_STATIC=ON -DOPT_SDL_STATIC=OFF
+        -DSDL_PACKAGE_DIR=${CMAKE_BINARY_DIR}/sdk-sdl-seed-shared-prefix
+        -DSDL_SEED_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-sdl-seed-shared
         ${FORMA_SDK_MATRIX_COMMON})
-set_tests_properties(forma_sdk_matrix_static_only PROPERTIES TIMEOUT 1800)
+set_tests_properties(forma_sdk_matrix_static_only PROPERTIES
+    TIMEOUT 600
+    DEPENDS forma_sdk_sdl_seed_shared)
 
 # --- Обновление SDK в отдельном префиксе -------------------------------------
 # Рецепт «Обновление» из документации: потребитель переключается со старого
@@ -1097,6 +1048,7 @@ set(FORMA_SOURCE_CONSUMER_COMMON
     -DGENERATOR=${CMAKE_GENERATOR}
     -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
     -DC_COMPILER=${CMAKE_C_COMPILER}
+    -DSDL_PACKAGE_DIR=${CMAKE_BINARY_DIR}/sdk-sdl-seed-static-prefix
     ${FORMA_CONSUMER_CXX}
     ${FORMA_CONSUMER_TOOLCHAIN}
     -P ${CMAKE_SOURCE_DIR}/cmake/forma_source_consumer_check.cmake)
@@ -1107,7 +1059,9 @@ add_test(NAME forma_source_subdir
         -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-source-subdir
         -DEXPECT_CONSUMERS=2
         ${FORMA_SOURCE_CONSUMER_COMMON})
-set_tests_properties(forma_source_subdir PROPERTIES TIMEOUT 1800)
+set_tests_properties(forma_source_subdir PROPERTIES
+    TIMEOUT 600
+    DEPENDS forma_sdk_sdl_seed_static)
 
 add_test(NAME forma_source_fetchcontent
     COMMAND ${CMAKE_COMMAND}
@@ -1115,7 +1069,9 @@ add_test(NAME forma_source_fetchcontent
         -DCONSUMER_BINARY_DIR=${CMAKE_BINARY_DIR}/sdk-source-fetchcontent
         -DEXPECT_CONSUMERS=2
         ${FORMA_SOURCE_CONSUMER_COMMON})
-set_tests_properties(forma_source_fetchcontent PROPERTIES TIMEOUT 1800)
+set_tests_properties(forma_source_fetchcontent PROPERTIES
+    TIMEOUT 600
+    DEPENDS forma_sdk_sdl_seed_static)
 
 # ASan: OOM fault-injection тесты (test_diag_journal и OOM-варианты) намеренно
 # запрашивают огромные аллокации, ожидая NULL; дефолтный аллокатор ASan на
@@ -1156,11 +1112,21 @@ if(TARGET forma_vqlab AND Python3_FOUND)
     # raw_fractional_grid, raw_nested_clip, widgets_hover раньше не входили ни
     # в один кейс. props — аналитический (текстовый) оракул, переносимый между
     # GPU; регистрируется обязательным кейсом.
+    # Регрессии идут в производственной конфигурации (shape_analytic=1 —
+    # путь «как поставляется», решено владельцем 2026-12-17): golden-сет
+    # 13:19 снят на аналитическом пути, бит-идентичность проверена.
+    # Тесс-развёртка (RD-12/13) остаётся доступной лабораторной A/B-ручкой
+    # FORMA_TEST_SHAPE_ANALYTIC=0 для diff-протоколов, стандартные проверки
+    # её не используют (в продакшне форсируется analytic).
+    # metrics/geometry — текстовые оракулы, режим форм не зависит.
+    # D6 (факт 2026-12-13, Debug): static 12.9 c, temporal 21.7 c; SAN-оценка
+    # x2 — таймауты 600/900 дают запас >20x, прежние 1200/2400 не защищали
+    # от зависаний (аудит §3.3).
     add_test(NAME vqlab_static_regression
         COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run static
             --exe ${FORMA_VQLAB_EXE})
     set_tests_properties(vqlab_static_regression PROPERTIES
-        TIMEOUT 1200 SKIP_RETURN_CODE 2)
+        TIMEOUT 600 SKIP_RETURN_CODE 2)
 
     add_test(NAME vqlab_props_regression
         COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run props
@@ -1188,7 +1154,7 @@ if(TARGET forma_vqlab AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE} ${FORMA_VQLAB_PY} run temporal
             --exe ${FORMA_VQLAB_EXE})
     set_tests_properties(vqlab_temporal_regression PROPERTIES
-        TIMEOUT 2400 SKIP_RETURN_CODE 2)
+        TIMEOUT 900 SKIP_RETURN_CODE 2)
 endif()
 
 # --- Standalone Nuklear tests (P0 §4) ---------------------------------------

@@ -12,43 +12,6 @@ FORMA_EXTERN_C_BEGIN
 typedef struct FormaWindow FormaWindow;
 typedef struct FormaWidget FormaWidget;
 
-typedef enum {
-	FORMA_BOX_VERTICAL,
-	FORMA_BOX_HORIZONTAL
-} FormaBoxDirection;
-
-typedef struct {
-	FormaBoxDirection value;
-	bool set;
-} FormaBoxDirectionValue;
-
-static inline bool forma_box_direction_is_set(FormaBoxDirectionValue direction) { return direction.set; }
-static inline FormaBoxDirectionValue forma_box_direction(FormaBoxDirection value) { FormaBoxDirectionValue result = {.value = value, .set = true}; return result; }
-
-/*
- * Распределение свободного места Box по главной оси (0.9.2).
- *
- * Свободное место — доступная главная ось минус суммарный размер children
- * и spacing. Действует, только когда остаток положителен: FILL-children
- * с уровнем распределения потребляют остаток целиком, и justify в этом случае
- * no-op. START воспроизводит прежнее поведение.
- */
-typedef enum {
-	FORMA_BOX_JUSTIFY_START,
-	FORMA_BOX_JUSTIFY_CENTER,
-	FORMA_BOX_JUSTIFY_END,
-	FORMA_BOX_JUSTIFY_SPACE_BETWEEN,
-	FORMA_BOX_JUSTIFY_SPACE_EVENLY
-} FormaBoxJustify;
-
-typedef struct {
-	FormaBoxJustify value;
-	bool set;
-} FormaBoxJustifyValue;
-
-static inline bool forma_box_justify_is_set(FormaBoxJustifyValue justify) { return justify.set; }
-static inline FormaBoxJustifyValue forma_box_justify(FormaBoxJustify value) { FormaBoxJustifyValue result = {.value = value, .set = true}; return result; }
-
 typedef struct {
 	/* D13 (SONUS): служебный член макроса forma_box_config. Макрос
 	 * всегда инициализирует его первым, поэтому вызов без аргументов
@@ -57,16 +20,20 @@ typedef struct {
 	 * членов. Не предназначен для прямого использования. */
 	bool forma_reserved;
 
-	FormaBoxDirectionValue direction;
+	/*
+	 * Направление главной оси (FormaDirection). Unset — VERTICAL.
+	 */
+	FormaDirection direction;
 
-	FormaSize width;
-	FormaSize height;
+	/*
+	 * Размеры по осям (FormaSize, агрегатная designated-инициализация:
+	 * .size = { .width = forma_size_fill(), .height = ... } либо
+	 * .size.width = ...). Unset-ось — AUTO / не менять (set).
+	 */
+	FormaDimensions size;
 
 	/* Ограничения итогового размера (unset — не задано). */
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaConstraints constraints;
 
 	/*
 	 * Отступы контейнера по сторонам (px). Фабрики: forma_padding — все
@@ -77,14 +44,14 @@ typedef struct {
 	FormaPadding padding;
 
 	/*
-	 * Расстояние между соседними детьми по главной оси (px, не margin):
-	 * horizontal Box использует x, vertical — y. Cross-axis spacing не
-	 * применяется. Unset — не менять (set) / нулевые (create).
+	 * Расстояние между соседними детьми по главной оси (px, не margin).
+	 * Одно значение обслуживает оба направления и сохраняется при смене
+	 * направления. Unset — не менять (set) / нулевые (create).
 	 */
 	FormaSpacing spacing;
 
 	FormaColor background;
-	FormaMetric radius;
+	FormaRounding rounding;
 
 	FormaBool scrollable;
 	FormaEffects effects;
@@ -93,14 +60,14 @@ typedef struct {
 	 * Пользовательское имя: непустая строка из ASCII строчных букв,
 	 * цифр и '_' (^[a-z0-9_]+$), уникальная в пределах Window.
 	 *
-	 * NULL — не менять имя (set) / не назначать имя (create).
+	 * Unset — не менять имя (set) / не назначать имя (create).
 	 * Имя также доступно через forma_widget_set_name()/get_name(),
 	 * поиск по нему — forma_window_find_widget().
 	 */
-	const char *name;
+	FormaString name;
 
 	/* Распределение положительного остатка главной оси (unset — START). */
-	FormaBoxJustifyValue justify;
+	FormaJustify justify;
 } FormaBoxConfig;
 
 #ifdef __cplusplus

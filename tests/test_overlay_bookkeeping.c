@@ -34,7 +34,7 @@ static void test_noop_overlay(FormaWindow *window, struct nk_context *nk, void *
 
 static FormaWindow *test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -47,7 +47,7 @@ static FormaWindow *test_window(const char *title) {
 
 static FormaWidget *test_root(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
@@ -56,7 +56,7 @@ static FormaWidget *test_root(FormaWindow *window) {
 
 static FormaWidget *test_child(FormaWindow *window, FormaWidget *root, float w, float h) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(w), .height = forma_size_fixed(h),
+		.size.width = forma_size_fixed(w), .size.height = forma_size_fixed(h),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!box || !forma_widget_add(root, box)) return NULL;
@@ -485,7 +485,8 @@ static int test_scale_cleanup(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_overlay_bookkeeping(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int rc = test_capture_isolation();
 	if (rc) { fprintf(stderr, "overlay bookkeeping FAIL %d (capture_isolation)\n", rc); return rc; }
 	rc = test_open_list_gating();

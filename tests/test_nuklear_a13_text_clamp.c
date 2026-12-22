@@ -13,7 +13,6 @@
  * usage: test_nuklear_a13_text_clamp
  * exit: 0 = pass, >0 = номер упавшей проверки
  */
-#define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
 

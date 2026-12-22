@@ -93,18 +93,18 @@ void forma_test_free(void *ptr) {
 
 static FormaWindow *bench_window(const char *title, size_t labels) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = WINDOW_W, .height = WINDOW_H));
+		.title = forma_string(title), .width = WINDOW_W, .height = WINDOW_H));
 	if (!window) return NULL;
 	SDL_GL_SetSwapInterval(0);
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (font) forma_window_set_font(window, font);
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return NULL; }
 	for (size_t i = 0; i < labels; i++) {
 		FormaWidget *child = forma_label_create(window, forma_label_config(
-			.text = "row", .height = forma_size_fixed(20.0f)));
+			.text = forma_string("row"), .size.height = forma_size_fixed(20.0f)));
 		if (!child || !forma_widget_add(root, child)) { forma_window_destroy(window); return NULL; }
 	}
 	return window;

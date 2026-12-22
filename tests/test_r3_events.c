@@ -152,14 +152,14 @@ static int g_labels_next;
 
 static FormaWidget *make_scroller(FormaWindow *window, FormaWidget **rows_out, const char *prefix) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(250),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(250),
 		.scrollable = forma_bool(true)));
 	int pool = g_labels_next++ % 2;
 	for (int i = 0; i < ROWS; i++) {
 		snprintf(g_labels[pool][i], sizeof g_labels[pool][i], "%s%d", prefix, i);
 		FormaWidget *row = forma_button_create(window, forma_button_config(
-			.text = g_labels[pool][i], .width = forma_size_fill(), .height = forma_size_fixed(60)));
+			.text = forma_string(g_labels[pool][i]), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60)));
 		if (rows_out) rows_out[i] = row;
 		if (row) forma_widget_add(box, row);
 	}
@@ -270,7 +270,7 @@ static void attach_replacement_task(FormaWindow *window, void *userdata) {
 	(void)userdata;
 	FormaWidget *root = forma_window_get_root(window);
 	FormaWidget *replacement = forma_button_create(window, forma_button_config(
-		.text = "repl", .width = forma_size_fill(), .height = forma_size_fixed(40)));
+		.text = forma_string("repl"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40)));
 	if (!replacement) { failures++; return; }
 	if (!forma_widget_add(root, replacement)) { failures++; return; }
 	forma_widget_on(replacement, FORMA_EVENT_MOUSE_DOWN, on_replacement_down, NULL);
@@ -293,7 +293,8 @@ static bool dead_wakeup(FormaPlatformWindow *window) { (void)window; return true
 
 /* --- main ---------------------------------------------------------------- */
 
-int main(void) {
+int forma_test_entry_test_r3_events(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 	uint32_t value = 0;
 	uint64_t base = 0;
@@ -303,21 +304,21 @@ int main(void) {
 	forma_diag_error_clear();
 
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI R3 events", .width = 800, .height = 640,
+		.title = forma_string("FormaGUI R3 events"), .width = 800, .height = 640,
 		.min_width = 200, .min_height = 150));
 	CHECK(window != NULL, "window create");
 	if (!window) return 1;
 	g_window = window;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(600)));
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(600)));
 	CHECK(root && forma_window_set_root(window, root), "set root");
 	FormaWidget *sc_a = make_scroller(window, a_rows, "a");
 	FormaWidget *sc_b = make_scroller(window, NULL, "b");
 	FormaWidget *btn1 = forma_button_create(window, forma_button_config(
-		.text = "btn1", .width = forma_size_fill(), .height = forma_size_fixed(40)));
+		.text = forma_string("btn1"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40)));
 	FormaWidget *btn3 = forma_button_create(window, forma_button_config(
-		.text = "btn3", .width = forma_size_fill(), .height = forma_size_fixed(40)));
+		.text = forma_string("btn3"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40)));
 	if (sc_a) forma_widget_add(root, sc_a);
 	if (sc_b) forma_widget_add(root, sc_b);
 	if (btn1) forma_widget_add(root, btn1);
@@ -499,7 +500,7 @@ int main(void) {
 		CHECK(sat != NULL, "satellite create");
 		if (sat) {
 			FormaWidget *sat_box = forma_box_create(sat, forma_box_config(
-				.width = forma_size_fill(), .height = forma_size_fill()));
+				.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 			CHECK(sat_box && forma_window_set_root(sat, sat_box), "sat root");
 			forma_window_show(sat);
 			pump(window, 2);
@@ -508,14 +509,14 @@ int main(void) {
 			/* WIN-28: root-only API */
 			base = journal_last_seq();
 			CHECK(!forma_window_show_file_dialog(sat, forma_file_dialog_config(
-				.kind = FORMA_FILE_DIALOG_OPEN, .title = "t", .callback = on_dialog_noop)),
+				.kind = FORMA_FILE_DIALOG_OPEN, .title = forma_string("t"), .callback = on_dialog_noop)),
 				"WIN-28 file dialog refused on satellite");
 			hits = journal_count_after(base, FORMA_DIAG_REASON_WINDOW_ROLE_UNSUPPORTED, FORMA_DIAG_KIND_ERROR, NULL);
 			CHECK(hits == 1, "WIN-28 file dialog journal record");
 			FormaTrayEntryConfig entry;
 			memset(&entry, 0, sizeof entry);
 			entry.type = FORMA_TRAY_BUTTON;
-			entry.label = "x";
+			entry.label = forma_string("x");
 			CHECK(forma_window_tray_create(sat, forma_tray_config(
 				.entries = &entry, .entry_count = 1)) == NULL, "WIN-28 tray refused on satellite");
 			hits = journal_count_after(base, FORMA_DIAG_REASON_WINDOW_ROLE_UNSUPPORTED, FORMA_DIAG_KIND_ERROR, NULL);

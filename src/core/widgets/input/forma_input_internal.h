@@ -17,7 +17,7 @@ typedef struct {
 	int length;
 	int rune_count;      /* P08: кэш руна-длины для hint редактора (валиден вне активного кадра) */
 	size_t capacity;
-	size_t max_length;
+	size_t max_length;   /* 0 = unlimited (FORMA_INPUT_UNLIMITED_MAX_LENGTH) */
 	FormaColor hover_background;
 	FormaColor focus_background;
 	FormaColor text_color;
@@ -27,8 +27,7 @@ typedef struct {
 	FormaColor selection_color;
 	FormaColor selected_text_color;
 	float border_width;
-	float padding_x;
-	float padding_y;
+	FormaPadding padding;
 	float cursor_width;
 	FormaInputCaret caret;
 	bool read_only;

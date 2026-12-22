@@ -1,32 +1,33 @@
 /* Shared diagnostics harness for the Nuklear audit regression tests.
  *
- * This toolchain (MinGW-w64 gcc 16.2) ships no libasan / libubsan, so Address-,
- * Undefined- and Leak-Sanitizer are unavailable. Violations are instead made
- * observable with three mechanisms that only *detect* faults, never create
- * them:
- *   1. every block handed out by a test allocator is placed flush against a
- *      PAGE_NOACCESS guard page (and preceded by one), so any read or write
- *      past the usable size raises a genuine access violation;
- *   2. a fault handler attributes the fault to the owning block and exits with
- *      NKTC_EXIT_GUARD_FAULT (Windows: VEH; POSIX: SIGSEGV/SIGBUS handler);
- *   3. a per-owner block registry tracks ownership, live blocks and live bytes,
- *      which detects wrong-allocator frees (HIGH-3) and leaks (HIGH-4).
+ * Q7 (2026-12-17): the guard-page machinery (VirtualAlloc/VirtualProtect,
+ * mmap/mprotect, VEH, SIGSEGV handlers) is gone - it was platform-dependent,
+ * which violates the cross-platform mandate for tests. Violations are now
+ * made observable with portable mechanisms that only *detect* faults, never
+ * create them:
+ *   1. every block handed out by a test allocator is surrounded by fixed
+ *      canary patterns (lead + trail); they are verified on free, so any
+ *      WRITE past the usable size (or before its start) is caught;
+ *   2. a bounded quarantine: freed blocks are poisoned and retained, so a
+ *      use-after-free WRITE into quarantined memory is caught by the audit
+ *      that runs on every allocation/free (full scan for blocks <= 4 KiB,
+ *      canary-only scan for larger ones);
+ *   3. a per-owner block registry tracks ownership, live blocks and live
+ *      bytes, which detects wrong-allocator frees (HIGH-3) and leaks (HIGH-4).
+ * A canary/poison violation prints an attribution and exits with
+ * NKTC_EXIT_GUARD_FAULT (86), the same exit code the old guard-page fault
+ * handler used - test expectations on exit codes are unchanged.
+ *
+ * Coverage difference vs the guard-page harness (documented per Q7): OOB and
+ * use-after-free READS do not touch canary bytes and are therefore silent in
+ * plain builds; they are caught by AddressSanitizer in the SAN build
+ * (toolchain-sanitize-opt.cmake). Reads that used to fault the process now
+ * only downgrade evidence from "fault" to "[none] ... without fault" lines in
+ * the affected audit tests.
  */
 #ifndef NK_TEST_COMMON_H
 #define NK_TEST_COMMON_H
 
-#if defined(_WIN32)
-#define NKTC_PLATFORM_WINDOWS 1
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#elif defined(__unix__) || defined(__APPLE__)
-#define NKTC_PLATFORM_POSIX 1
-#include <sys/mman.h>
-#include <unistd.h>
-#include <signal.h>
-#else
-#error "nk_test_common: no fault-detection harness for this platform"
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,10 +37,19 @@
 #include "nuklear.h"
 
 #define NKTC_EXIT_OK           0
-#define NKTC_EXIT_GUARD_FAULT  86   /* access violation caught by the fault handler */
+#define NKTC_EXIT_GUARD_FAULT  86   /* canary/quarantine violation (former guard-page fault) */
 
 #define NKTC_MAX_BLOCKS  16384
 #define NKTC_MAX_OWNERS  8
+
+#define NKTC_CANARY_BYTES 16
+#define NKTC_CANARY_LEAD  ((unsigned char)0x5C)
+#define NKTC_CANARY_TRAIL ((unsigned char)0xC5)
+#define NKTC_POISON_BYTE  ((unsigned char)0xBF)
+/* freed blocks above this size are released immediately (no quarantine):
+ * their audit scan would be too expensive for a per-alloc check */
+#define NKTC_QUARANTINE_MAX 128
+#define NKTC_QUARANTINE_SCAN_LIMIT 4096
 
 struct nktc_block {
     void *region;
@@ -76,7 +86,12 @@ static int nktc_block_overflow;
 static struct nktc_owner nktc_owner_tbl[NKTC_MAX_OWNERS];
 static long nktc_wrong_owner_frees;
 static long nktc_foreign_frees;
-static size_t nktc_page_size;
+static long nktc_canary_violations;
+
+/* bounded FIFO quarantine of freed (poisoned) blocks */
+static struct { char *region; size_t region_bytes; size_t size; } nktc_quarantine[NKTC_QUARANTINE_MAX];
+static int nktc_quarantine_count;
+static int nktc_quarantine_head;
 
 static int
 nktc_index_of(void *ptr)
@@ -140,94 +155,61 @@ nktc_describe_addr(void *addr, char *out, size_t outsz)
         snprintf(out, outsz, "not related to any guarded block");
 }
 
-#if NKTC_PLATFORM_WINDOWS
-static LONG CALLBACK
-nktc_fault_handler(PEXCEPTION_POINTERS ep)
-{
-    PEXCEPTION_RECORD r;
-    ULONG_PTR rw;
-    char desc[256];
-
-    if (!ep || !ep->ExceptionRecord) return EXCEPTION_CONTINUE_SEARCH;
-    r = ep->ExceptionRecord;
-    if (r->ExceptionCode != (DWORD)EXCEPTION_ACCESS_VIOLATION)
-        return EXCEPTION_CONTINUE_SEARCH;
-
-    rw = r->ExceptionInformation[0];
-    nktc_describe_addr((void *)r->ExceptionInformation[1], desc, sizeof(desc));
-    fprintf(stderr, "\n[NKTC][GUARD-FAULT] %s violation at address %p",
-        (rw == 0) ? "READ" : ((rw == 1) ? "WRITE" : "EXEC/DEPEND"),
-        (void *)r->ExceptionInformation[1]);
-    fprintf(stderr, "  (faulting instruction %p)", (void *)r->ExceptionAddress);
-    {
-        HMODULE mod = GetModuleHandleA(NULL);
-        ULONG_PTR pref = 0;
-        if (mod) {
-            PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)mod;
-            if (dos->e_magic == IMAGE_DOS_SIGNATURE) {
-                PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)((char *)mod + dos->e_lfanew);
-                if (nt->Signature == IMAGE_NT_SIGNATURE)
-                    pref = (ULONG_PTR)nt->OptionalHeader.ImageBase;
-            }
-        }
-        fprintf(stderr, "\n[NKTC][GUARD-FAULT] faulting IP %p (module base %p); resolve with:\n",
-            (void *)r->ExceptionAddress, (void *)mod);
-        fprintf(stderr, "[NKTC][GUARD-FAULT]     addr2line -f -C -i -e <this .exe> 0x%llx\n",
-            (unsigned long long)(pref + (ULONG_PTR)((char *)r->ExceptionAddress - (char *)mod)));
-        {
-            /* return addresses of the faulting thread, same translation */
-            void *stack[12];
-            WORD n = (WORD)CaptureStackBackTrace(1, 12, stack, NULL);
-            WORD i;
-            fprintf(stderr, "[NKTC][GUARD-FAULT] stack (addr2line-ready): ");
-            for (i = 0; i < n; ++i)
-                fprintf(stderr, "0x%llx ",
-                    (unsigned long long)(pref + (ULONG_PTR)((char *)stack[i] - (char *)mod)));
-            fprintf(stderr, "\n");
-        }
-    }
-    fprintf(stderr, "\n[NKTC][GUARD-FAULT] attribution: %s\n", desc);
-    fprintf(stderr, "[NKTC][RESULT] out-of-bounds memory access CONFIRMED by guard page\n");
-    fflush(stdout);
-    fflush(stderr);
-    ExitProcess(NKTC_EXIT_GUARD_FAULT);
-    return EXCEPTION_CONTINUE_SEARCH;
-}
-#else /* POSIX */
 static void
-nktc_fault_handler(int sig, siginfo_t *info, void *ucontext)
+nktc_die(const char *what, void *addr)
 {
     char desc[256];
-    (void)ucontext;
-    /* Faulting IP extraction from ucontext_t is not portable across libc
-     * implementations; si_addr + the block registry are enough to attribute
-     * the violation. The process exits, so async-signal safety of the
-     * fprintf-based reporting matches the Windows VEH behaviour. */
-    if (!info) return;
-    nktc_describe_addr(info->si_addr, desc, sizeof(desc));
-    fprintf(stderr, "\n[NKTC][GUARD-FAULT] %s violation at address %p",
-        (sig == SIGBUS) ? "BUS" : "SEGFAULT", info->si_addr);
-    fprintf(stderr, "\n[NKTC][GUARD-FAULT] attribution: %s\n", desc);
-    fprintf(stderr, "[NKTC][RESULT] out-of-bounds memory access CONFIRMED by guard page\n");
+    nktc_describe_addr(addr, desc, sizeof(desc));
+    fprintf(stderr, "\n[NKTC][GUARD-FAULT] %s (violation #%ld), attribution: %s\n",
+        what, nktc_canary_violations, desc);
+    fprintf(stderr, "[NKTC][RESULT] memory violation CONFIRMED by canary/quarantine audit\n");
     fflush(stdout);
     fflush(stderr);
     _exit(NKTC_EXIT_GUARD_FAULT);
 }
-#endif
+
+/* Audit the quarantine: poison/canary corruption proves a use-after-free
+ * WRITE through a stale pointer. Called on every alloc and free. */
+static void
+nktc_quarantine_audit(void)
+{
+    int i;
+    for (i = 0; i < nktc_quarantine_count; ++i) {
+        int slot = (nktc_quarantine_head + i) % NKTC_QUARANTINE_MAX;
+        char *region = nktc_quarantine[slot].region;
+        size_t size = nktc_quarantine[slot].size;
+        size_t total = nktc_quarantine[slot].region_bytes;
+        size_t j, scan = (size <= NKTC_QUARANTINE_SCAN_LIMIT) ? size : 0;
+        char *data = region + NKTC_CANARY_BYTES;
+        if (((unsigned char)region[0] != NKTC_CANARY_LEAD) ||
+            ((unsigned char)region[NKTC_CANARY_BYTES - 1] != NKTC_CANARY_LEAD) ||
+            ((unsigned char)region[total - NKTC_CANARY_BYTES] != NKTC_CANARY_TRAIL) ||
+            ((unsigned char)region[total - 1] != NKTC_CANARY_TRAIL)) {
+            nktc_canary_violations++;
+            nktc_die("quarantined block canary corrupted (use-after-free write)", region);
+        }
+        for (j = 0; j < scan; ++j) {
+            if ((unsigned char)data[j] != NKTC_POISON_BYTE)
+                nktc_die("quarantined block poisoned bytes overwritten (use-after-free write)", data + j);
+        }
+    }
+}
+
+/* Release the whole quarantine back to the heap (process teardown / atexit). */
+static void
+nktc_quarantine_flush(void)
+{
+    while (nktc_quarantine_count > 0) {
+        int slot = (nktc_quarantine_head + nktc_quarantine_count - 1) % NKTC_QUARANTINE_MAX;
+        free(nktc_quarantine[slot].region);
+        nktc_quarantine_count--;
+    }
+}
 
 static void
 nktc_init(const char *title)
 {
     int i;
-#if NKTC_PLATFORM_WINDOWS
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    nktc_page_size = (SIZE_T)si.dwAllocationGranularity;
-    if (nktc_page_size < 4096) nktc_page_size = 4096;
-#else
-    long ps = sysconf(_SC_PAGESIZE);
-    nktc_page_size = (ps > 0) ? (size_t)ps : 4096;
-#endif
     for (i = 0; i < NKTC_MAX_OWNERS; ++i) {
         memset(&nktc_owner_tbl[i], 0, sizeof(nktc_owner_tbl[i]));
         nktc_owner_tbl[i].id = i;
@@ -238,29 +220,19 @@ nktc_init(const char *title)
     nktc_block_overflow = 0;
     nktc_wrong_owner_frees = 0;
     nktc_foreign_frees = 0;
-    /* keep output readable even when the process dies on a guard page */
+    nktc_canary_violations = 0;
+    nktc_quarantine_count = 0;
+    nktc_quarantine_head = 0;
+    /* keep output readable even when the process dies on a violation */
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
-#if NKTC_PLATFORM_WINDOWS
-    AddVectoredExceptionHandler(1, nktc_fault_handler);
-#else
-    {
-        struct sigaction sa;
-        memset(&sa, 0, sizeof(sa));
-        sa.sa_sigaction = nktc_fault_handler;
-        sa.sa_flags = SA_SIGINFO;
-        sigemptyset(&sa.sa_mask);
-        sigaction(SIGSEGV, &sa, NULL);
-        sigaction(SIGBUS, &sa, NULL);
-    }
-#endif
+    /* quarantined blocks are our heap memory: flush them so leak checkers
+     * (LSan in the SAN build) never attribute them to the test */
+    atexit(nktc_quarantine_flush);
     printf("================================================================\n");
     printf("== %s\n", title);
-#if NKTC_PLATFORM_WINDOWS
-    printf("== harness: page-guarded allocator + owner registry + VEH (no asan/ubsan in toolchain)\n");
-#else
-    printf("== harness: page-guarded allocator + owner registry + SIGSEGV (no asan/ubsan in toolchain)\n");
-#endif
+    printf("== harness: canary+quarantine allocator + owner registry (Q7)\n");
+    printf("==          OOB/UAF READS are silent here; SAN build (ASan) covers them\n");
     printf("================================================================\n");
     fflush(stdout);
 }
@@ -314,10 +286,11 @@ static void *
 nktc_guard_alloc(nk_handle user, void *old, nk_size size)
 {
     struct nktc_owner *o = (struct nktc_owner *)user.ptr;
-    size_t page = nktc_page_size ? nktc_page_size : 4096;
-    size_t data_pages, total;
-    char *region, *use_end, *ptr;
+    size_t total;
+    char *region, *ptr;
 
+    (void)old;
+    nktc_quarantine_audit();
     if (size == 0) size = 1;
     o->alloc_total++;
     if (!old) {
@@ -339,32 +312,12 @@ nktc_guard_alloc(nk_handle user, void *old, nk_size size)
             return NULL;
         }
     }
-    data_pages = (size + page - 1) / page;
-    total = (data_pages + 2) * page;
-#if NKTC_PLATFORM_WINDOWS
-    {
-        DWORD protect;
-        region = (char *)VirtualAlloc(NULL, total, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-        if (!region) return NULL;
-        VirtualProtect(region, page, PAGE_NOACCESS, &protect);
-        use_end = region + total - page;
-        VirtualProtect(use_end, page, PAGE_NOACCESS, &protect);
-    }
-#else
-    region = (char *)mmap(NULL, total, PROT_READ | PROT_WRITE,
-        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (region == MAP_FAILED) return NULL;
-    if (mprotect(region, page, PROT_NONE) != 0) {
-        munmap(region, total);
-        return NULL;
-    }
-    use_end = region + total - page;
-    if (mprotect(use_end, page, PROT_NONE) != 0) {
-        munmap(region, total);
-        return NULL;
-    }
-#endif
-    ptr = use_end - size;           /* usable block ends flush against the guard page */
+    total = (size_t)size + 2 * NKTC_CANARY_BYTES;
+    region = (char *)malloc(total);
+    if (!region) return NULL;
+    memset(region, NKTC_CANARY_LEAD, NKTC_CANARY_BYTES);
+    memset(region + NKTC_CANARY_BYTES + size, NKTC_CANARY_TRAIL, NKTC_CANARY_BYTES);
+    ptr = region + NKTC_CANARY_BYTES;
     memset(ptr, 0, size);
 
     if (nktc_block_used < NKTC_MAX_BLOCKS) {
@@ -390,6 +343,7 @@ nktc_guard_free(nk_handle user, void *ptr)
     struct nktc_block *b;
 
     if (!ptr) return;
+    nktc_quarantine_audit();
     o->free_calls++;
     i = nktc_index_of(ptr);
     if (i < 0) {
@@ -416,11 +370,48 @@ nktc_guard_free(nk_handle user, void *ptr)
     nktc_owner_tbl[b->owner].live--;
     nktc_owner_tbl[b->owner].live_bytes -= (long)b->size;
     b->alive = 0;
-#if NKTC_PLATFORM_WINDOWS
-    VirtualFree(b->region, 0, MEM_RELEASE);
-#else
-    munmap(b->region, b->region_bytes);
-#endif
+    /* canary check BEFORE the block is poisoned: writes past the usable size
+     * (or before its start) prove an out-of-bounds WRITE */
+    {
+        char *region = (char *)b->region;
+        size_t total = b->region_bytes;
+        if ((unsigned char)region[0] != NKTC_CANARY_LEAD ||
+            (unsigned char)region[NKTC_CANARY_BYTES - 1] != NKTC_CANARY_LEAD ||
+            (unsigned char)region[total - NKTC_CANARY_BYTES] != NKTC_CANARY_TRAIL ||
+            (unsigned char)region[total - 1] != NKTC_CANARY_TRAIL) {
+            char desc[256];
+            nktc_canary_violations++;
+            snprintf(desc, sizeof(desc), "%s", "canary overwritten around a live block");
+            nktc_describe_addr(ptr, desc, sizeof(desc));
+            fprintf(stderr, "\n[NKTC][GUARD-FAULT] canary violation around block %p (size=%lu, "
+                "alloc #%d): %s\n", ptr, (unsigned long)b->size, b->ordinal, desc);
+            fprintf(stderr, "[NKTC][RESULT] out-of-bounds WRITE CONFIRMED by canary\n");
+            fflush(stdout);
+            fflush(stderr);
+            _exit(NKTC_EXIT_GUARD_FAULT);
+        }
+    }
+    /* poison the user data, then quarantine (bounded FIFO; oversized blocks
+     * are freed at once). Canaries stay intact: the audit distinguishes an
+     * overwritten canary (OOB write through a live stale pointer) from
+     * overwritten poison (UAF write into the freed data area). */
+    memset(b->ptr, NKTC_POISON_BYTE, b->size);
+    if (b->size <= NKTC_QUARANTINE_SCAN_LIMIT) {
+        int slot;
+        if (nktc_quarantine_count == NKTC_QUARANTINE_MAX) {
+            free(nktc_quarantine[nktc_quarantine_head].region);
+            nktc_quarantine[nktc_quarantine_head].region = NULL;
+            nktc_quarantine_head = (nktc_quarantine_head + 1) % NKTC_QUARANTINE_MAX;
+            nktc_quarantine_count--;
+        }
+        slot = (nktc_quarantine_head + nktc_quarantine_count) % NKTC_QUARANTINE_MAX;
+        nktc_quarantine[slot].region = (char *)b->region;
+        nktc_quarantine[slot].region_bytes = b->region_bytes;
+        nktc_quarantine[slot].size = b->size;
+        nktc_quarantine_count++;
+    } else {
+        free(b->region);
+    }
 }
 
 static struct nk_allocator
@@ -459,8 +450,8 @@ nktc_dump_live(const char *when)
             nktc_owner_tbl[i].live, nktc_owner_tbl[i].live_bytes,
             nktc_owner_tbl[i].injected_failures);
     }
-    printf("          wrong-allocator frees=%ld, foreign frees=%ld\n",
-        nktc_wrong_owner_frees, nktc_foreign_frees);
+    printf("          wrong-allocator frees=%ld, foreign frees=%ld, canary violations=%ld\n",
+        nktc_wrong_owner_frees, nktc_foreign_frees, nktc_canary_violations);
     fflush(stdout);
 }
 
@@ -471,7 +462,7 @@ nktc_live_of_owner(int owner_id)
 }
 
 /* Direct access to one guarded block (used where a test needs an input buffer
- * whose exact end coincides with a guard page). */
+ * whose exact end coincides with a canary zone). */
 static void *
 nktc_alloc_block(int owner_id, size_t size)
 {

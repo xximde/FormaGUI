@@ -43,7 +43,7 @@ static void forma_test_push_button(bool down, float x, float y) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -57,16 +57,16 @@ static FormaWindow *forma_test_window(const char *title) {
 /* Прокручиваемый Box 200×200 с контентом 200×400: вертикальная полоса. */
 static FormaWidget *forma_test_scroll(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroll = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(200.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(200.0f),
 		.scrollable = forma_bool(true),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *content = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(400.0f)
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(400.0f)
 	));
 	if (!root || !scroll || !content || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, scroll) || !forma_widget_add(scroll, content))
@@ -74,7 +74,8 @@ static FormaWidget *forma_test_scroll(FormaWindow *window) {
 	return scroll;
 }
 
-int main(void) {
+int forma_test_entry_test_sonus_b4_press_capture(int argc, char **argv) {
+    (void)argc; (void)argv;
 	FormaWindow *window = forma_test_window("B4 press capture");
 	if (!window) return 1;
 	FormaWidget *scroll = forma_test_scroll(window);

@@ -616,7 +616,8 @@ static int test_resize_during_writes(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_diag_journal(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int failures = 0;
 	int code;
 

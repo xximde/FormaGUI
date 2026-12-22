@@ -27,7 +27,7 @@
  */
 
 static FormaWindow *forma_test_window(const char *title) {
-	FormaWindow *window = forma_window_create(forma_window_config(.title = title, .width = 800, .height = 600));
+	FormaWindow *window = forma_window_create(forma_window_config(.title = forma_string(title), .width = 800, .height = 600));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (!font || !forma_window_set_font(window, font)) {
@@ -39,7 +39,7 @@ static FormaWindow *forma_test_window(const char *title) {
 
 static FormaWidget *forma_test_root(FormaWindow *window) {
 	return forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
@@ -89,8 +89,8 @@ static int test_create_named_and_unnamed(void) {
 		return 21;
 	}
 
-	FormaWidget *named = forma_button_create(window, forma_button_config(.text = "OK", .name = "btn_ok"));
-	FormaWidget *unnamed = forma_button_create(window, forma_button_config(.text = "N"));
+	FormaWidget *named = forma_button_create(window, forma_button_config(.text = forma_string("OK"), .name = forma_string("btn_ok")));
+	FormaWidget *unnamed = forma_button_create(window, forma_button_config(.text = forma_string("N")));
 	if (!named || !unnamed) {
 		forma_window_destroy(window);
 		return 22;
@@ -119,18 +119,18 @@ static int test_create_duplicate_and_invalid(void) {
 		return 31;
 	}
 
-	FormaWidget *first = forma_label_create(window, forma_label_config(.text = "A", .name = "dup"));
+	FormaWidget *first = forma_label_create(window, forma_label_config(.text = forma_string("A"), .name = forma_string("dup")));
 	if (!first) {
 		forma_window_destroy(window);
 		return 32;
 	}
-	FormaWidget *second = forma_label_create(window, forma_label_config(.text = "B", .name = "dup"));
+	FormaWidget *second = forma_label_create(window, forma_label_config(.text = forma_string("B"), .name = forma_string("dup")));
 	if (second) {
 		fprintf(stderr, "create: дубликат имени должен возвращать NULL\n");
 		forma_window_destroy(window);
 		return 33;
 	}
-	FormaWidget *bad = forma_label_create(window, forma_label_config(.text = "C", .name = "BAD"));
+	FormaWidget *bad = forma_label_create(window, forma_label_config(.text = forma_string("C"), .name = forma_string("BAD")));
 	if (bad) {
 		fprintf(stderr, "create: невалидное имя должно возвращать NULL\n");
 		forma_window_destroy(window);
@@ -150,7 +150,7 @@ static int test_set_name_flow(void) {
 	FormaWindow *window = forma_test_window("names set flow");
 	if (!window) return 40;
 	FormaWidget *root = forma_test_root(window);
-	FormaWidget *w = forma_label_create(window, forma_label_config(.text = "L"));
+	FormaWidget *w = forma_label_create(window, forma_label_config(.text = forma_string("L")));
 	if (!root || !w || !forma_window_set_root(window, root) || !forma_widget_add(root, w)) {
 		forma_window_destroy(window);
 		return 41;
@@ -198,8 +198,8 @@ static int test_set_name_duplicate(void) {
 	FormaWindow *window = forma_test_window("names set duplicate");
 	if (!window) return 50;
 	FormaWidget *root = forma_test_root(window);
-	FormaWidget *a = forma_label_create(window, forma_label_config(.text = "A", .name = "one"));
-	FormaWidget *b = forma_label_create(window, forma_label_config(.text = "B"));
+	FormaWidget *a = forma_label_create(window, forma_label_config(.text = forma_string("A"), .name = forma_string("one")));
+	FormaWidget *b = forma_label_create(window, forma_label_config(.text = forma_string("B")));
 	if (!root || !a || !b || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, a) || !forma_widget_add(root, b)) {
 		forma_window_destroy(window);
@@ -235,8 +235,8 @@ static int test_get_round_trip(void) {
 	if (!window) return 60;
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *b = forma_button_create(window, forma_button_config(
-		.text = "T", .width = forma_size_fixed(40.0f), .height = forma_size_fixed(20.0f), .name = "btn"));
-	FormaWidget *u = forma_button_create(window, forma_button_config(.text = "U"));
+		.text = forma_string("T"), .size.width = forma_size_fixed(40.0f), .size.height = forma_size_fixed(20.0f), .name = forma_string("btn")));
+	FormaWidget *u = forma_button_create(window, forma_button_config(.text = forma_string("U")));
 	if (!root || !b || !u || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, b) || !forma_widget_add(root, u)) {
 		forma_window_destroy(window);
@@ -244,12 +244,12 @@ static int test_get_round_trip(void) {
 	}
 
 	FormaButtonConfig cfg;
-	if (!forma_button_get(b, &cfg) || !cfg.name || strcmp(cfg.name, "btn") != 0) {
+	if (!forma_button_get(b, &cfg) || !cfg.name.value || strcmp(cfg.name.value, "btn") != 0) {
 		fprintf(stderr, "button_get: .name не вернулся\n");
 		forma_window_destroy(window);
 		return 62;
 	}
-	const char *buffer = cfg.name;
+	const char *buffer = cfg.name.value;
 	if (!forma_button_set(b, &cfg)) {
 		fprintf(stderr, "button_set: конфигурация от get не применилась\n");
 		forma_window_destroy(window);
@@ -261,7 +261,7 @@ static int test_get_round_trip(void) {
 		return 64;
 	}
 	FormaButtonConfig unnamed_cfg;
-	if (!forma_button_get(u, &unnamed_cfg) || unnamed_cfg.name != NULL) {
+	if (!forma_button_get(u, &unnamed_cfg) || unnamed_cfg.name.value != NULL) {
 		fprintf(stderr, "button_get: безымянный виджет должен возвращать NULL\n");
 		forma_window_destroy(window);
 		return 65;
@@ -289,7 +289,7 @@ static int test_find_widget_basics(void) {
 		return 72;
 	}
 
-	FormaWidget *hit = forma_label_create(window, forma_label_config(.text = "H", .name = "hit"));
+	FormaWidget *hit = forma_label_create(window, forma_label_config(.text = forma_string("H"), .name = forma_string("hit")));
 	if (!hit || !forma_widget_add(root, hit)) {
 		forma_window_destroy(window);
 		return 73;
@@ -307,7 +307,7 @@ static int test_name_survives_detach_attach(void) {
 	FormaWindow *window = forma_test_window("names detach");
 	if (!window) return 80;
 	FormaWidget *root = forma_test_root(window);
-	FormaWidget *child = forma_label_create(window, forma_label_config(.text = "D", .name = "det"));
+	FormaWidget *child = forma_label_create(window, forma_label_config(.text = forma_string("D"), .name = forma_string("det")));
 	if (!root || !child || !forma_window_set_root(window, root) || !forma_widget_add(root, child)) {
 		forma_window_destroy(window);
 		return 81;
@@ -379,10 +379,10 @@ static int test_deferred_delete_clears_index(void) {
 	FormaWindow *window = forma_test_window("names deferred delete");
 	if (!window) return 90;
 	FormaWidget *root = forma_test_root(window);
-	FormaWidget *survivor = forma_label_create(window, forma_label_config(.text = "S", .name = "survivor"));
+	FormaWidget *survivor = forma_label_create(window, forma_label_config(.text = forma_string("S"), .name = forma_string("survivor")));
 	FormaWidget *victim = forma_button_create(window, forma_button_config(
-		.text = "V", .width = forma_size_fill(), .height = forma_size_fixed(60.0f),
-		.name = "victim", .on_click = on_victim_click));
+		.text = forma_string("V"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
+		.name = forma_string("victim"), .on_click = on_victim_click));
 	if (!root || !survivor || !victim || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, survivor) || !forma_widget_add(root, victim)) {
 		forma_window_destroy(window);
@@ -441,7 +441,7 @@ static int test_two_windows(void) {
 	FormaWindow *w1 = forma_test_window("names windows 1");
 	if (!w1) return 100;
 	FormaWidget *root1 = forma_test_root(w1);
-	FormaWidget *l1 = forma_label_create(w1, forma_label_config(.text = "1", .name = "shared"));
+	FormaWidget *l1 = forma_label_create(w1, forma_label_config(.text = forma_string("1"), .name = forma_string("shared")));
 	if (!root1 || !l1 || !forma_window_set_root(w1, root1) ||
 		forma_window_find_widget(w1, "shared") != l1) {
 		forma_window_destroy(w1);
@@ -452,7 +452,7 @@ static int test_two_windows(void) {
 	FormaWindow *w2 = forma_test_window("names windows 2");
 	if (!w2) return 102;
 	FormaWidget *root2 = forma_test_root(w2);
-	FormaWidget *l2 = forma_label_create(w2, forma_label_config(.text = "2", .name = "shared"));
+	FormaWidget *l2 = forma_label_create(w2, forma_label_config(.text = forma_string("2"), .name = forma_string("shared")));
 	if (!root2 || !l2 || !forma_window_set_root(w2, root2)) {
 		forma_window_destroy(w2);
 		return 103;
@@ -470,43 +470,43 @@ static int test_set_no_partial_application(void) {
 	FormaWindow *window = forma_test_window("names set atomic");
 	if (!window) return 110;
 	FormaWidget *root = forma_test_root(window);
-	FormaWidget *inp = forma_input_create(window, forma_input_config(.text = "before", .name = "inp"));
-	FormaWidget *other = forma_label_create(window, forma_label_config(.text = "O", .name = "other"));
+	FormaWidget *inp = forma_input_create(window, forma_input_config(.text = forma_string("before"), .name = forma_string("inp")));
+	FormaWidget *other = forma_label_create(window, forma_label_config(.text = forma_string("O"), .name = forma_string("other")));
 	if (!root || !inp || !other || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, inp) || !forma_widget_add(root, other)) {
 		forma_window_destroy(window);
 		return 111;
 	}
 
-	if (forma_input_set(inp, forma_input_config(.text = "after", .name = "BAD!"))) {
+	if (forma_input_set(inp, forma_input_config(.text = forma_string("after"), .name = forma_string("BAD!")))) {
 		fprintf(stderr, "set: невалидное имя должно отклонять весь set\n");
 		forma_window_destroy(window);
 		return 112;
 	}
 	FormaInputConfig snap;
-	if (!forma_input_get(inp, &snap) || strcmp(snap.text, "before") != 0) {
+	if (!forma_input_get(inp, &snap) || strcmp(snap.text.value, "before") != 0) {
 		fprintf(stderr, "set: отказ по имени применил текст (частичное применение)\n");
 		forma_window_destroy(window);
 		return 113;
 	}
-	if (forma_input_set(inp, forma_input_config(.text = "after", .name = "other"))) {
+	if (forma_input_set(inp, forma_input_config(.text = forma_string("after"), .name = forma_string("other")))) {
 		fprintf(stderr, "set: дубликат имени должен отклонять весь set\n");
 		forma_window_destroy(window);
 		return 114;
 	}
-	if (!forma_input_get(inp, &snap) || strcmp(snap.text, "before") != 0 ||
-		!snap.name || strcmp(snap.name, "inp") != 0) {
+	if (!forma_input_get(inp, &snap) || strcmp(snap.text.value, "before") != 0 ||
+		!snap.name.value || strcmp(snap.name.value, "inp") != 0) {
 		fprintf(stderr, "set: отказ по дубликату исказил состояние\n");
 		forma_window_destroy(window);
 		return 115;
 	}
-	if (!forma_input_set(inp, forma_input_config(.text = "after", .name = "renamed"))) {
+	if (!forma_input_set(inp, forma_input_config(.text = forma_string("after"), .name = forma_string("renamed")))) {
 		fprintf(stderr, "set: валидная пара text+name не применилась\n");
 		forma_window_destroy(window);
 		return 116;
 	}
-	if (!forma_input_get(inp, &snap) || strcmp(snap.text, "after") != 0 ||
-		!snap.name || strcmp(snap.name, "renamed") != 0) {
+	if (!forma_input_get(inp, &snap) || strcmp(snap.text.value, "after") != 0 ||
+		!snap.name.value || strcmp(snap.name.value, "renamed") != 0) {
 		fprintf(stderr, "set: валидный set применился не полностью\n");
 		forma_window_destroy(window);
 		return 117;
@@ -524,18 +524,18 @@ static int test_unset_name_no_change(void) {
 	FormaWindow *window = forma_test_window("names unset no change");
 	if (!window) return 120;
 	FormaWidget *root = forma_test_root(window);
-	FormaWidget *l = forma_label_create(window, forma_label_config(.text = "a", .name = "keep"));
+	FormaWidget *l = forma_label_create(window, forma_label_config(.text = forma_string("a"), .name = forma_string("keep")));
 	if (!root || !l || !forma_window_set_root(window, root) || !forma_widget_add(root, l)) {
 		forma_window_destroy(window);
 		return 121;
 	}
 
-	if (!forma_label_set(l, forma_label_config(.text = "b")) || strcmp(forma_widget_get_name(l), "keep") != 0) {
+	if (!forma_label_set(l, forma_label_config(.text = forma_string("b"))) || strcmp(forma_widget_get_name(l), "keep") != 0) {
 		fprintf(stderr, "set: unset name сбросил имя\n");
 		forma_window_destroy(window);
 		return 122;
 	}
-	if (!forma_label_set(l, forma_label_config(.text = "c", .name = NULL)) || strcmp(forma_widget_get_name(l), "keep") != 0) {
+	if (!forma_label_set(l, forma_label_config(.text = forma_string("c"), .name = forma_string(NULL))) || strcmp(forma_widget_get_name(l), "keep") != 0) {
 		fprintf(stderr, "set: явный NULL в name сбросил имя\n");
 		forma_window_destroy(window);
 		return 123;
@@ -548,8 +548,8 @@ static int test_destroy_clears_index(void) {
 	FormaWindow *window = forma_test_window("names destroy");
 	if (!window) return 130;
 	FormaWidget *root = forma_test_root(window);
-	FormaWidget *out = forma_label_create(window, forma_label_config(.text = "1", .name = "gone1"));
-	FormaWidget *in = forma_label_create(window, forma_label_config(.text = "2", .name = "gone2"));
+	FormaWidget *out = forma_label_create(window, forma_label_config(.text = forma_string("1"), .name = forma_string("gone1")));
+	FormaWidget *in = forma_label_create(window, forma_label_config(.text = forma_string("2"), .name = forma_string("gone2")));
 	if (!root || !out || !in || !forma_window_set_root(window, root) || !forma_widget_add(root, in)) {
 		forma_window_destroy(window);
 		return 131;
@@ -588,9 +588,9 @@ static int test_spinner_separator_image(void) {
 	FormaWidget *root = forma_test_root(window);
 	static const char *const items[] = {"A", "B"};
 	FormaWidget *sp = forma_spinner_create(window, forma_spinner_config(
-		.values = forma_spinner_values(items, 2), .selected = forma_spinner_selection(0), .name = "sp"));
-	FormaWidget *sep = forma_separator_create(window, forma_separator_config(.name = "sep1"));
-	FormaWidget *img = forma_image_create(window, forma_image_config(.name = "img1"));
+		.values = forma_spinner_values(items, 2), .selected = forma_spinner_selection(0), .name = forma_string("sp")));
+	FormaWidget *sep = forma_separator_create(window, forma_separator_config(.name = forma_string("sep1")));
+	FormaWidget *img = forma_image_create(window, forma_image_config(.name = forma_string("img1")));
 	if (!root || !sp || !sep || !img || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, sp) || !forma_widget_add(root, sep) || !forma_widget_add(root, img)) {
 		forma_window_destroy(window);
@@ -605,42 +605,42 @@ static int test_spinner_separator_image(void) {
 	}
 
 	FormaSpinnerConfig sc;
-	if (!forma_spinner_get(sp, &sc) || !sc.name || strcmp(sc.name, "sp") != 0) {
+	if (!forma_spinner_get(sp, &sc) || !sc.name.value || strcmp(sc.name.value, "sp") != 0) {
 		fprintf(stderr, "spinner_get: .name не вернулся\n");
 		forma_window_destroy(window);
 		return 143;
 	}
 	FormaSeparatorConfig sec;
-	if (!forma_separator_get(sep, &sec) || !sec.name || strcmp(sec.name, "sep1") != 0) {
+	if (!forma_separator_get(sep, &sec) || !sec.name.value || strcmp(sec.name.value, "sep1") != 0) {
 		fprintf(stderr, "separator_get: .name не вернулся\n");
 		forma_window_destroy(window);
 		return 144;
 	}
 	FormaImageConfig ic;
-	if (!forma_image_get(img, &ic) || !ic.name || strcmp(ic.name, "img1") != 0) {
+	if (!forma_image_get(img, &ic) || !ic.name.value || strcmp(ic.name.value, "img1") != 0) {
 		fprintf(stderr, "image_get: .name не вернулся\n");
 		forma_window_destroy(window);
 		return 145;
 	}
 
-	if (!forma_spinner_set(sp, forma_spinner_config(.name = "sp2")) ||
+	if (!forma_spinner_set(sp, forma_spinner_config(.name = forma_string("sp2"))) ||
 		forma_window_find_widget(window, "sp") != NULL ||
 		forma_window_find_widget(window, "sp2") != sp) {
 		fprintf(stderr, "spinner_set: rename не обновил индекс\n");
 		forma_window_destroy(window);
 		return 146;
 	}
-	if (forma_image_set(img, forma_image_config(.name = "NO")) ) {
+	if (forma_image_set(img, forma_image_config(.name = forma_string("NO"))) ) {
 		fprintf(stderr, "image_set: невалидное имя принято\n");
 		forma_window_destroy(window);
 		return 147;
 	}
-	if (!forma_image_get(img, &ic) || !ic.name || strcmp(ic.name, "img1") != 0) {
+	if (!forma_image_get(img, &ic) || !ic.name.value || strcmp(ic.name.value, "img1") != 0) {
 		fprintf(stderr, "image_set: отказ изменил имя\n");
 		forma_window_destroy(window);
 		return 148;
 	}
-	if (forma_separator_set(sep, forma_separator_config(.name = "sp2"))) {
+	if (forma_separator_set(sep, forma_separator_config(.name = forma_string("sp2")))) {
 		fprintf(stderr, "separator_set: дубликат имени принят\n");
 		forma_window_destroy(window);
 		return 149;
@@ -658,20 +658,20 @@ static int test_all_types_named(void) {
 		return 151;
 	}
 
-	FormaWidget *box = forma_box_create(window, forma_box_config(.name = "w_box"));
-	FormaWidget *floatw = forma_float_create(window, forma_float_config(.name = "w_float"));
-	FormaWidget *label = forma_label_create(window, forma_label_config(.text = "L", .name = "w_label"));
-	FormaWidget *button = forma_button_create(window, forma_button_config(.text = "B", .name = "w_button"));
-	FormaWidget *input = forma_input_create(window, forma_input_config(.name = "w_input"));
-	FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(.name = "w_checkbox"));
-	FormaWidget *sw = forma_switch_create(window, forma_switch_config(.name = "w_switch"));
-	FormaWidget *slider = forma_slider_create(window, forma_slider_config(.name = "w_slider"));
-	FormaWidget *progress = forma_progress_create(window, forma_progress_config(.name = "w_progress"));
-	FormaWidget *separator = forma_separator_create(window, forma_separator_config(.name = "w_separator"));
-	FormaWidget *image = forma_image_create(window, forma_image_config(.name = "w_image"));
+	FormaWidget *box = forma_box_create(window, forma_box_config(.name = forma_string("w_box")));
+	FormaWidget *floatw = forma_float_create(window, forma_float_config(.name = forma_string("w_float")));
+	FormaWidget *label = forma_label_create(window, forma_label_config(.text = forma_string("L"), .name = forma_string("w_label")));
+	FormaWidget *button = forma_button_create(window, forma_button_config(.text = forma_string("B"), .name = forma_string("w_button")));
+	FormaWidget *input = forma_input_create(window, forma_input_config(.name = forma_string("w_input")));
+	FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(.name = forma_string("w_checkbox")));
+	FormaWidget *sw = forma_switch_create(window, forma_switch_config(.name = forma_string("w_switch")));
+	FormaWidget *slider = forma_slider_create(window, forma_slider_config(.name = forma_string("w_slider")));
+	FormaWidget *progress = forma_progress_create(window, forma_progress_config(.name = forma_string("w_progress")));
+	FormaWidget *separator = forma_separator_create(window, forma_separator_config(.name = forma_string("w_separator")));
+	FormaWidget *image = forma_image_create(window, forma_image_config(.name = forma_string("w_image")));
 	static const char *const items[] = {"X"};
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
-		.values = forma_spinner_values(items, 1), .name = "w_spinner"));
+		.values = forma_spinner_values(items, 1), .name = forma_string("w_spinner")));
 	FormaWidget *all[] = {box, floatw, label, button, input, checkbox, sw, slider, progress, separator, image, spinner};
 	const char *names[] = {"w_box", "w_float", "w_label", "w_button", "w_input", "w_checkbox",
 		"w_switch", "w_slider", "w_progress", "w_separator", "w_image", "w_spinner"};
@@ -695,7 +695,7 @@ static int test_all_types_named(void) {
 	}
 
 	/* Уникальность не зависит от типа виджета. */
-	FormaWidget *dup = forma_button_create(window, forma_button_config(.name = "w_box"));
+	FormaWidget *dup = forma_button_create(window, forma_button_config(.name = forma_string("w_box")));
 	if (dup) {
 		fprintf(stderr, "all types: дубликат имени между типами принят\n");
 		forma_window_destroy(window);
@@ -715,7 +715,7 @@ static int test_rename_index_update(void) {
 	FormaWindow *window = forma_test_window("names rename");
 	if (!window) return 160;
 	FormaWidget *root = forma_test_root(window);
-	FormaWidget *l = forma_label_create(window, forma_label_config(.text = "R", .name = "old_name"));
+	FormaWidget *l = forma_label_create(window, forma_label_config(.text = forma_string("R"), .name = forma_string("old_name")));
 	if (!root || !l || !forma_window_set_root(window, root) || !forma_widget_add(root, l)) {
 		forma_window_destroy(window);
 		return 161;
@@ -748,7 +748,8 @@ static int test_rename_index_update(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_widget_names(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int codes[] = {
 		test_name_valid_format(),
 		test_create_named_and_unnamed(),

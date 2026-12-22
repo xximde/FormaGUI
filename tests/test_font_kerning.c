@@ -71,7 +71,7 @@ static float font_width(const struct nk_user_font *u, const char *s) {
 
 static FormaWindow *window_with_font(const char *path, float size, FormaFont **out) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "font_kerning", .width = 400, .height = 300
+		.title = forma_string("font_kerning"), .width = 400, .height = 300
 	));
 	FormaFont *font;
 	if (!window) return NULL;

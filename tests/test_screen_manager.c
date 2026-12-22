@@ -22,7 +22,7 @@
 
 static FormaWindow *test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -37,7 +37,7 @@ static FormaWindow *test_window(const char *title) {
  * screen-корни как siblings; сам НЕ является window root. */
 static FormaWidget *test_container(FormaWindow *window) {
 	FormaWidget *container = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!container || !forma_widget_add(forma_window_get_root(window), container)) return NULL;
@@ -46,10 +46,10 @@ static FormaWidget *test_container(FormaWindow *window) {
 
 static FormaWidget *test_screen(FormaWindow *window, FormaWidget *container, const char *text) {
 	FormaWidget *screen = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
-	FormaWidget *label = forma_label_create(window, forma_label_config(.text = text));
+	FormaWidget *label = forma_label_create(window, forma_label_config(.text = forma_string(text)));
 	if (!screen || !label || !forma_widget_add(container, screen) ||
 		!forma_widget_add(screen, label)) return NULL;
 	return screen;
@@ -61,7 +61,7 @@ static int test_lifecycle(void) {
 	FormaWindow *window = test_window("screen lifecycle");
 	CHECK(window != NULL, 11, "window");
 	CHECK(forma_window_set_root(window, forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()))), 12, "root");
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()))), 12, "root");
 
 	/* NULL-аргумент отклоняется уже после thread-guard: guard фиксирует
 	 * owner-thread на первом forma_*-вызове, поэтому любые вызовы API —
@@ -91,7 +91,7 @@ static int test_register_contract(void) {
 	FormaWindow *window = test_window("screen register");
 	CHECK(window != NULL, 20, "window");
 	CHECK(forma_window_set_root(window, forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()))), 21, "root");
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()))), 21, "root");
 	FormaWidget *container = test_container(window);
 	CHECK(container != NULL, 22, "container");
 	FormaScreenManager *manager = forma_screen_manager_create(window);
@@ -107,7 +107,7 @@ static int test_register_contract(void) {
 
 	/* Label не имеет LAYOUT_ROOT (живёт внутри screen_a, чтобы не ломать
 	 * contiguous-контракт siblings контейнера). */
-	FormaWidget *label = forma_label_create(window, forma_label_config(.text = "no cap"));
+	FormaWidget *label = forma_label_create(window, forma_label_config(.text = forma_string("no cap")));
 	CHECK(label && forma_widget_add(screen_a, label), 29, "label in tree");
 	CHECK(forma_screen_manager_register(manager, "a", label) == false, 30, "не layout-root отклонён");
 
@@ -158,7 +158,7 @@ static int test_visibility_switch(void) {
 	FormaWindow *window = test_window("screen visibility");
 	CHECK(window != NULL, 50, "window");
 	CHECK(forma_window_set_root(window, forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()))), 51, "root");
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()))), 51, "root");
 	FormaWidget *container = test_container(window);
 	CHECK(container != NULL, 52, "container");
 	FormaScreenManager *manager = forma_screen_manager_create(window);
@@ -208,7 +208,7 @@ static int test_deferred_switch_in_frame(void) {
 	FormaWindow *window = test_window("screen deferred");
 	CHECK(window != NULL, 70, "window");
 	CHECK(forma_window_set_root(window, forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()))), 71, "root");
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()))), 71, "root");
 	FormaWidget *container = test_container(window);
 	CHECK(container != NULL, 72, "container");
 	g_manager = forma_screen_manager_create(window);
@@ -216,7 +216,7 @@ static int test_deferred_switch_in_frame(void) {
 
 	FormaWidget *screen_a = test_screen(window, container, "a");
 	FormaWidget *screen_b = test_screen(window, container, "b");
-	FormaWidget *button = forma_button_create(window, forma_button_config(.text = "go"));
+	FormaWidget *button = forma_button_create(window, forma_button_config(.text = forma_string("go")));
 	CHECK(screen_a && screen_b && button, 74, "widgets");
 	CHECK(forma_widget_add(screen_a, button), 75, "button in a");
 	CHECK(forma_button_set_on_click(button, forma_test_switch_cb, NULL), 76, "set_on_click");
@@ -274,7 +274,7 @@ static int test_unregister(void) {
 	FormaWindow *window = test_window("screen unregister");
 	CHECK(window != NULL, 90, "window");
 	CHECK(forma_window_set_root(window, forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()))), 91, "root");
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()))), 91, "root");
 	FormaWidget *container = test_container(window);
 	CHECK(container != NULL, 92, "container");
 	FormaScreenManager *manager = forma_screen_manager_create(window);
@@ -329,7 +329,7 @@ static int test_destroy_restores(void) {
 	FormaWindow *window = test_window("screen destroy restores");
 	CHECK(window != NULL, 120, "window");
 	CHECK(forma_window_set_root(window, forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()))), 121, "root");
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()))), 121, "root");
 	FormaWidget *container = test_container(window);
 	CHECK(container != NULL, 122, "container");
 	FormaScreenManager *manager = forma_screen_manager_create(window);
@@ -359,7 +359,8 @@ static int test_destroy_restores(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_screen_manager(int argc, char **argv) {
+    (void)argc; (void)argv;
 	static const struct {
 		const char *name;
 		int (*fn)(void);

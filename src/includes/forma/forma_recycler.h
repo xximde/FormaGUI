@@ -18,7 +18,7 @@ typedef struct FormaWidget FormaWidget;
  *
  * RecyclerView — специализированный Box: FormaRecycler встраивает FormaBox и
  * наследует его traversal-протокол, свойства layout (direction, padding,
- * spacing, justify, background, radius, effects, ограничения размера) и
+ * spacing, justify, background, rounding, effects, ограничения размера) и
  * механику прокрутки. Widget размещается в Box или FloatLayout как обычный
  * widget. Отличие от Box — управление элементами: Box размещает обычных
  * дочерних виджетов, RecyclerView виртуализирует логические записи и
@@ -147,7 +147,15 @@ typedef struct {
 	 * членов. Не предназначен для прямого использования. */
 	bool forma_reserved;
 
-	const char *name;   /* имя widget'а RecyclerView; NULL — без имени */
+	/*
+	 * Имя widget'а RecyclerView: непустая строка из ASCII строчных букв,
+	 * цифр и '_' (^[a-z0-9_]+$), уникальная в пределах Window.
+	 *
+	 * Unset — не менять имя (set) / не назначать имя (create).
+	 * Имя также доступно через forma_widget_set_name()/get_name(),
+	 * поиск по нему — forma_window_find_widget().
+	 */
+	FormaString name;
 
 	/*
 	 * Направление списка — то же поле, что у Box: VERTICAL — записи сверху
@@ -156,15 +164,18 @@ typedef struct {
 	 * направления поддерживается на лету через forma_recycler_set.
 	 * Unset — VERTICAL.
 	 */
-	FormaBoxDirectionValue direction;
+	FormaDirection direction;
 
-	FormaSize width;    /* unset — AUTO; RecyclerView без intrinsic-размера */
-	FormaSize height;   /* unset — AUTO; обычно FILL либо FIXED */
+	/*
+	 * Размеры по осям (агрегатная designated-инициализация:
+	 * .size = { .width = forma_size_fill(), .height = ... } либо
+	 * .size.width = ...). Unset-ось — AUTO; RecyclerView без
+	 * intrinsic-размера, обычно FILL либо FIXED.
+	 */
+	FormaDimensions size;
 
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	/* Ограничения итогового размера (unset — не задано). */
+	FormaConstraints constraints;
 
 	/*
 	 * Отступы контейнера по сторонам (px) — семантика Box: записи
@@ -176,14 +187,14 @@ typedef struct {
 
 	/*
 	 * Зазор между соседними записями по главной оси (px) — семантика Box:
-	 * VERTICAL RecyclerView использует y, HORIZONTAL — x. Учитывается в
-	 * префиксной геометрии записей, extent виртуализации и range.
-	 * Unset — нулевые (create) / не менять (set).
+	 * одно значение для обоих направлений и сохраняется при смене
+	 * direction. Учитывается в префиксной геометрии записей, extent
+	 * виртуализации и range. Unset — нулевой (create) / не менять (set).
 	 */
 	FormaSpacing spacing;
 
 	FormaColor background; /* фон списка; unset — прозрачный */
-	FormaMetric radius;    /* скругление списка */
+	FormaRounding rounding; /* скругление списка */
 
 	/*
 	 * Прокрутка RecyclerView — семантика Box. Unset — true: список
@@ -201,7 +212,7 @@ typedef struct {
 	 * поэтому значение != START отклоняется create/set целиком с journal
 	 * RECYCLER_JUSTIFY_UNSUPPORTED (LAY-24). Unset — START.
 	 */
-	FormaBoxJustifyValue justify;
+	FormaJustify justify;
 
 	/*
 	 * Размер записи по главной оси при отсутствии height_fn; также fallback
@@ -218,13 +229,13 @@ typedef struct {
 
 	/*
 	 * Целевой предел числа экземпляров в pool (не привязанных к видимой
-	 * области). 0 — 200. Предел мягкий по necessity: если видимая область
-	 * требует физических экземпляров больше предела, они создаются — записи
-	 * не теряются и порядок не нарушается. После видимой области pool
-	 * усекается до предела; суммарное число физических экземпляров не
-	 * превышает видимых плюс предел.
+	 * области). Unset — не менять (set) / 200 (create). Предел мягкий по
+	 * necessity: если видимая область требует физических экземпляров больше
+	 * предела, они создаются — записи не теряются и порядок не нарушается.
+	 * После видимой области pool усекается до предела; суммарное число
+	 * физических экземпляров не превышает видимых плюс предел.
 	 */
-	uint32_t max_instances;
+	FormaCount max_instances;
 
 	/*
 	 * Запас виртуализации за пределами видимой области по главной оси, px.

@@ -20,14 +20,15 @@ typedef struct {
 	 * членов. Не предназначен для прямого использования. */
 	bool forma_reserved;
 
-	FormaSize width;
-	FormaSize height;
+	/*
+	 * Размеры по осям (агрегатная designated-инициализация:
+	 * .size = { .width = forma_size_fill(), .height = ... } либо
+	 * .size.width = ...). Unset-ось — AUTO / не менять (set).
+	 */
+	FormaDimensions size;
 
 	/* Ограничения итогового размера (unset — не задано). */
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaConstraints constraints;
 
 	/*
 	 * Отступы контейнера по сторонам (px). Фабрики: forma_padding — все
@@ -39,7 +40,7 @@ typedef struct {
 	FormaPadding padding;
 
 	FormaColor background;
-	FormaMetric radius;
+	FormaRounding rounding;
 
 	FormaBool scrollable;
 	FormaEffects effects;
@@ -48,11 +49,11 @@ typedef struct {
 	 * Пользовательское имя: непустая строка из ASCII строчных букв,
 	 * цифр и '_' (^[a-z0-9_]+$), уникальная в пределах Window.
 	 *
-	 * NULL — не менять имя (set) / не назначать имя (create).
+	 * Unset — не менять имя (set) / не назначать имя (create).
 	 * Имя также доступно через forma_widget_set_name()/get_name(),
 	 * поиск по нему — forma_window_find_widget().
 	 */
-	const char *name;
+	FormaString name;
 } FormaFloatConfig;
 
 #ifdef __cplusplus

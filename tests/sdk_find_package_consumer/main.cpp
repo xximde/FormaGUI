@@ -5,13 +5,13 @@
 /*
  * C++20-потребитель SDK: проверяет компилируемость и линковку полной
  * C++-поверхности публичного API — config-фабрики (&static_cast<const T&>),
- * forma_effects/FormaTempArray, FUI-узлы и FUI_CHILDREN — против
+ * forma_effects/FormaTempArray, Fui-узлы и FuiChildren — против
  * Shared/Static вариантов установленного пакета.
  *
  * Окно не создаётся: тест проверяет сборку и запуск потребителя, а не
  * runtime-графику; детерминированность важнее покрытия.
  *
- * Временные объекты config-фабрик/FUI-макросов живут до конца полного
+ * Временные объекты config-фабрик/Fui-макросов живут до конца полного
  * выражения (contract заголовков). Поэтому каждое обращение к указателю
  * фабрики (.width/.text/.kind/.items/.children) выполняется в том же
  * полном выражении, где временный ещё жив; проверки сгруппированы в
@@ -26,20 +26,28 @@ bool check_config_macros() {
 	 * (инициализаторе), значения читаем уже из копии. */
 	if (![] {
 		const FormaWindowConfig wc = *forma_window_config(
-			.title = "cpp", .width = 1280, .height = 720, .resizable = true);
-		return wc.width == 1280 && wc.title != NULL;
+			.title = forma_string("cpp"), .width = 1280, .height = 720, .resizable = true);
+		return wc.width == 1280 && wc.title.set && wc.title.value != NULL;
 	}()) return false;
 
-	if (!forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(64.0f),
-		.spacing = forma_spacing(8.0f))) return false;
+	if (![] {
+		/* C++20 не допускает вложенных дизайнаторов (.size.width): оси
+		 * собираются в FormaDimensions обычным инициализатором. */
+		const FormaDimensions dims = {
+			.width = forma_size_fill(), .height = forma_size_fixed(64.0f)};
+		return forma_box_config(
+			.direction = FORMA_DIRECTION_VERTICAL,
+			.size = dims,
+			.spacing = forma_spacing(8.0f)) != NULL;
+	}()) return false;
 
 	if (![] {
+		const FormaDimensions dims = {
+			.width = forma_size_fill(), .height = forma_size_fixed(40.0f)};
 		const FormaInputConfig ic = *forma_input_config(
-			.text = "hello", .placeholder = "ph",
-			.width = forma_size_fill(), .height = forma_size_fixed(40.0f));
-		return ic.text != NULL;
+			.text = forma_string("hello"), .placeholder = forma_string("ph"),
+			.size = dims);
+		return ic.text.set && ic.text.value != NULL;
 	}()) return false;
 
 	if (!forma_constraints(
@@ -67,7 +75,7 @@ bool check_effects_macro() {
 
 bool check_fui_macros() {
 	/* C++ не имеет compound literals: компонент задаётся именованным
-	 * const-объектом (обычный паттерн FUI_COMPONENT — static const). */
+	 * const-объектом (обычный паттерн FuiComponent — static const). */
 	static const FormaUIComponent k_component = {NULL, NULL};
 	if (![] {
 		/* Временные FormaUINode и FormaUIChildren умирают в конце полного
@@ -78,37 +86,64 @@ bool check_fui_macros() {
 			/* .children живёт в дескрипторе вида (FormaUIBoxNode), не на
 			 * обёртке FormaUINode. */
 			return Snapshot{*n, *n->box, *n->box->children};
-		}(FUI_BOX(
-				.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-				.width = forma_size_fill(), .height = forma_size_fill(),
-			.children = FUI_CHILDREN(
-				FUI_LABEL(.text = "Hello"),
-				FUI_INPUT(
-					.text = "", .width = forma_size_fill(),
-					.height = forma_size_fixed(40.0f)),
-				FUI_COMPONENT(&k_component))));
+		}(FuiBox(
+				.direction = FORMA_DIRECTION_VERTICAL,
+				.size = FormaDimensions{
+					.width = forma_size_fill(), .height = forma_size_fill()},
+			FuiChildren(
+				FuiLabel(.text = forma_string("Hello")),
+				FuiInput(
+					.text = forma_string(""),
+					.size = FormaDimensions{
+						.width = forma_size_fill(),
+						.height = forma_size_fixed(40.0f)}),
+				FuiComponent(&k_component))));
 		return snap.node.kind == FORMA_UI_BOX &&
-			snap.box.direction.value == FORMA_BOX_VERTICAL && snap.box.direction.set &&
+			snap.box.direction == FORMA_DIRECTION_VERTICAL &&
 			snap.children.count == 3;
 	}()) return false;
 
 	if (![] {
-		const FormaUINode single = *FUI_LABEL(
-			.text = "Solo",
+		const FormaUINode single = *FuiLabel(
+			.text = forma_string("Solo"),
 			.pos_x = forma_pos_center(0.5f), .weight = 1.0f);
 		return single.kind == FORMA_UI_LABEL;
 	}()) return false;
 	return true;
 }
 
+void probe_events_cb(FormaEvent *event, void *userdata) {
+	(void)event; (void)userdata;
+}
+
+bool check_fui_events_injector() {
+	/* FuiEvents — дизайнатор-инжектор .events: ведущий D13-поле
+	 * forma_reserved делает пустой вызов легальным, в C++20 дизайнаторы
+	 * аргументов идут в порядке объявления членов FormaUIEvents
+	 * (колбэки до userdata). Временный дескриптор живёт до конца полного
+	 * выражения (контракт FUI-12), поэтому чтение — та же немедленно
+	 * вызываемая лямбда, что и в check_fui_macros. */
+	if (![](const FormaUINode *n) {
+		const FormaUIEvents *ev = n->box->events;
+		return ev != NULL && ev->forma_reserved &&
+			ev->on_down == probe_events_cb && ev->userdata == nullptr;
+	}(FuiBox(FuiEvents(.on_down = probe_events_cb, .userdata = nullptr)))) return false;
+	if (![](const FormaUINode *n) {
+		const FormaUIEvents *ev = n->box->events;
+		return ev != NULL && ev->forma_reserved && ev->on_down == NULL &&
+			ev->userdata == nullptr;
+	}(FuiBox(FuiEvents()))) return false;
+	return true;
+}
+
 bool check_fui_children_single_evaluation() {
-	/* A5: C++20-ветка FUI_CHILDREN передаёт __VA_ARGS__ в FormaTempArray
+	/* A5: C++20-ветка FuiChildren передаёт __VA_ARGS__ в FormaTempArray
 	 * ровно один раз (sizeof-повтора в этой ветке нет вовсе). Проба со
 	 * счётчиком фиксирует контракт: двойное вычисление дало бы 2 на аргумент.
 	 * FormaUIChildren и её items живут до конца полного выражения (см.
 	 * forma_ui.h), поэтому содержимое читается тем же выражением, которое
 	 * строит узел: временные-аргументы вызова живут до конца вызова. */
-	static const FormaUILabelNode k_probe_label = {.text = "probe"};
+	static const FormaUILabelNode k_probe_label = {.text = {.value = "probe", .set = true}};
 	static const FormaUINode k_probe_node = {.kind = FORMA_UI_LABEL, .label = &k_probe_label};
 	int calls = 0;
 	const auto probe = [&calls] { ++calls; return &k_probe_node; };
@@ -117,7 +152,7 @@ bool check_fui_children_single_evaluation() {
 		return ch->count == 2 && ch->items[0] == expect && ch->items[1] == expect;
 	};
 	const bool items_ok = read_children(
-		FUI_BOX(.children = FUI_CHILDREN(probe(), probe())), &k_probe_node);
+		FuiBox(FuiChildren(probe(), probe())), &k_probe_node);
 	return calls == 2 && items_ok;
 }
 
@@ -130,5 +165,6 @@ int main() {
 	if (!check_effects_macro()) return 4;
 	if (!check_fui_macros()) return 5;
 	if (!check_fui_children_single_evaluation()) return 6;
+	if (!check_fui_events_injector()) return 7;
 	return 0;
 }

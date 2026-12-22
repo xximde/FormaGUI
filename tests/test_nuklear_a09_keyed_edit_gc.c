@@ -13,7 +13,6 @@
  * usage: test_nuklear_a09_keyed_edit_gc
  * exit: 0 = pass, >0 = номер упавшей проверки
  */
-#define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
 

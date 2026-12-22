@@ -106,7 +106,7 @@ static size_t snap_count_parent(uint16_t reason, uint64_t parent_id) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 400, .height = 300
+		.title = forma_string(title), .width = 400, .height = 300
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -115,7 +115,7 @@ static FormaWindow *forma_test_window(const char *title) {
 		return NULL;
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -219,7 +219,7 @@ static int SDLCALL worker_violation(void *userdata) {
 
 	CHECKW(forma_widget_delete(g_root) == false, 130, "delete accepted on worker");
 	CHECKW(forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)
+		.size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f)
 	)) == NULL, 131, "box_create accepted on worker");
 
 	FormaDiagError err;
@@ -266,7 +266,7 @@ static int test_thread_violation(void) {
 
 	/* Успешный вызов UI-потока не пишет. */
 	FormaWidget *box = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)
+		.size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f)
 	));
 	CHECK(box != NULL, 149, "box_create UI");
 	CHECK(forma_widget_add(g_root, box), 150, "widget_add UI");
@@ -284,7 +284,7 @@ static int test_structural_ops(void) {
 
 	/* Успешное создание+добавление не пишет. */
 	FormaWidget *child = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)
+		.size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f)
 	));
 	CHECK(child != NULL, 161, "box_create");
 	CHECK(forma_widget_add(g_root, child), 162, "widget_add");
@@ -306,7 +306,7 @@ static int test_structural_ops(void) {
 
 	/* Цикл: parent в собственное поддерево. */
 	FormaWidget *grand = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fixed(5.0f), .height = forma_size_fixed(5.0f)
+		.size.width = forma_size_fixed(5.0f), .size.height = forma_size_fixed(5.0f)
 	));
 	CHECK(grand != NULL && forma_widget_add(child, grand), 173, "grand setup");
 	forma_diag_error_clear();
@@ -685,20 +685,23 @@ static int test_shutdown_restart(void) {
 	return 0;
 }
 
-/* ---------- 7. Независимый OOM per-thread состояния ---------- */
+/* ---------- 7. Независимая деградация per-thread состояния ---------- */
 
 static atomic_int g_state_hook_fail;
 static atomic_int g_worker_stage;
+static uint64_t g_main_thread_id;
 
-static void *state_alloc_hook(size_t size) {
-	if (atomic_load(&g_state_hook_fail) > 0) return NULL;
-	return calloc(1, size);
+/* Отказ claim'а состояния: только для потоков, открывающих НОВЫЙ слот
+ * после установки шва (main уже владеет слотом — не затронут). */
+static bool claim_fail_hook(uint64_t thread_id) {
+	if (atomic_load(&g_state_hook_fail) > 0 && thread_id != g_main_thread_id)
+		return true;
+	return false;
 }
 
 static int SDLCALL worker_state_oom(void *userdata) {
 	(void)userdata;
 	FormaDiagError err;
-#if defined(_WIN32)
 	/* Первая попытка аллокации состояния отклонена хуком: деградация
 	 * только этого потока. */
 	CHECKW(!forma_diag_error_last(&err), 360, "degraded worker reported error");
@@ -715,13 +718,6 @@ static int SDLCALL worker_state_oom(void *userdata) {
 	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_TEST,
 		FORMA_DIAG_REASON_TEST_C, 0, 2);
 	CHECKW(forma_diag_error_last(&err) && err.record.reason == FORMA_DIAG_REASON_TEST_C, 363, "cursor dead after recovery");
-#else
-	/* POSIX: шов state-аллокации инертен (_Thread_local); проверяем,
-	 * что запись и курсор работают из worker'а. */
-	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_TEST,
-		FORMA_DIAG_REASON_TEST_C, 0, 2);
-	CHECKW(forma_diag_error_last(&err) && err.record.reason == FORMA_DIAG_REASON_TEST_C, 364, "POSIX worker cursor");
-#endif
 	atomic_store(&g_worker_stage, 2);
 	return 0;
 }
@@ -731,36 +727,31 @@ static int test_state_oom_isolation(void) {
 	CHECK(g_window != NULL, 370, "window create");
 	g_root = forma_window_get_root(g_window);
 
-	/* Состояние main-потока создаётся ДО установки хука - хук затрагивает
-	 * только worker'а. */
+	/* Состояние main-потока создаётся ДО установки шва - хук затрагивает
+	 * только потоки, открывающие новый слот (worker'а). */
 	FormaDiagError main_err;
 	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_TEST,
 		FORMA_DIAG_REASON_TEST_A, 0, 5);
 	CHECK(forma_diag_error_last(&main_err), 371, "main cursor");
 
+	g_main_thread_id = SDL_GetCurrentThreadID();
 	atomic_store(&g_state_hook_fail, 0);
 	atomic_store(&g_worker_stage, 0);
-#if defined(_WIN32)
 	atomic_store(&g_state_hook_fail, 1);
-	forma_diag_state_alloc_hook = state_alloc_hook;
-#endif
+	forma_diag_tls_claim_fail_hook = claim_fail_hook;
 
 	SDL_Thread *worker = SDL_CreateThread(worker_state_oom, "diag-oomer", NULL);
 	CHECK(worker != NULL, 372, "thread create");
 
-#if defined(_WIN32)
 	/* Main продолжает работать, пока worker деградирован. */
 	SDL_Delay(50);
 	CHECK(atomic_load(&g_worker_stage) == 1, 373, "worker did not reach degraded stage");
 	CHECK(forma_diag_error_last(&main_err) && main_err.record.reason == FORMA_DIAG_REASON_TEST_A, 374, "main cursor hit by worker OOM");
 	atomic_store(&g_state_hook_fail, 0);
-#endif
 
 	int status = -1;
 	SDL_WaitThread(worker, &status);
-#if defined(_WIN32)
-	forma_diag_state_alloc_hook = NULL;
-#endif
+	forma_diag_tls_claim_fail_hook = NULL;
 	CHECK(status == 0, 375, "worker failed");
 	CHECK(atomic_load(&g_worker_stage) == 2, 376, "worker did not finish");
 
@@ -775,7 +766,8 @@ static int test_state_oom_isolation(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_diag_phase2(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_pre_runtime_cursor())) { fprintf(stderr, "test_diag_phase2: pre_runtime FAIL %d\n", code); return code; }
 	if ((code = test_off_no_side_effects())) { fprintf(stderr, "test_diag_phase2: off FAIL %d\n", code); return code; }

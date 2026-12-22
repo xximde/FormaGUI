@@ -4,11 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#endif
-
 #include <glad/gl.h>
 #include <SDL3/SDL.h>
 
@@ -150,12 +145,8 @@ void vqlab_park_cursor(void) {
     /* Hidden regime: the lab receives no real mouse input, parking only
      * disturbs the user's cursor for nothing. */
     if (!g_vqlab_visible) return;
-#ifdef _WIN32
-    SetCursorPos(0, 0);
-#else
     int count = 0;
     SDL_Window **wins = SDL_GetWindows(&count);
     if (count > 0 && wins && wins[0]) SDL_WarpMouseInWindow(wins[0], 0.0f, 0.0f);
     SDL_free(wins);   /* SDL allocates the array on every call */
-#endif
 }

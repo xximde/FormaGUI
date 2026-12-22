@@ -17,8 +17,6 @@
  *    single-root runtime недоступен).
  *  - WIN-21 WINDOW_ROLE_UNSUPPORTED (ERROR): root-only API на спутнике —
  *    deterministic false + запись для всех четырёх входов.
- *  - LAY-10 SPACING_CROSS_IGNORED (INFO/CAT_UI): одна запись на значение
- *    перекрёстной компоненты до обнуления.
  *  - LAY-24 RECYCLER_JUSTIFY_UNSUPPORTED (ERROR/CAT_UI, value = justify) для
  *    create/set; диапазон видимых записей учитывает spacing (префикс без
  *    spacing терял записи при scroll_to на lists с gap).
@@ -148,7 +146,7 @@ static size_t bound_count;
 static FormaWidget *item_create(unsigned template_id, void *userdata) {
 	(void)template_id; (void)userdata;
 	FormaWindow *window = (FormaWindow *)userdata;
-	return forma_box_create(window, forma_box_config(.height = forma_size_fill()));
+	return forma_box_create(window, forma_box_config(.size.height = forma_size_fill()));
 }
 
 static void item_bind(FormaWidget *item, uint64_t index, void *userdata) {
@@ -165,7 +163,8 @@ static bool bounds_include(uint64_t v) {
 
 /* --- main --------------------------------------------------------------- */
 
-int main(void) {
+int forma_test_entry_test_r2_silent_refusals(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 	uint32_t value = 0;
 	uint64_t base = 0;
@@ -175,14 +174,14 @@ int main(void) {
 	forma_diag_error_clear();
 
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI R2 refusals", .width = 320, .height = 240,
+		.title = forma_string("FormaGUI R2 refusals"), .width = 320, .height = 240,
 		.min_width = 100, .min_height = 80));
 	CHECK(window != NULL, "window create");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(root && forma_window_set_root(window, root), "set root");
-	FormaWidget *label = forma_label_create(window, forma_label_config(.text = "R2"));
+	FormaWidget *label = forma_label_create(window, forma_label_config(.text = forma_string("R2")));
 	if (label) forma_widget_add(root, label);
 	forma_window_show(window);
 	pump(window, 2);
@@ -271,7 +270,7 @@ int main(void) {
 	 * из спутника FloatWin. */
 	FormaWindow *sat = forma_floatwin_create(window, forma_floatwin_config(.window = {.width = 120, .height = 60}));
 	CHECK(sat != NULL, "floatwin create");
-	FormaWidget *sat_box = sat ? forma_box_create(sat, forma_box_config(.width = forma_size_fill(), .height = forma_size_fill())) : NULL;
+	FormaWidget *sat_box = sat ? forma_box_create(sat, forma_box_config(.size.width = forma_size_fill(), .size.height = forma_size_fill())) : NULL;
 	CHECK(sat_box && forma_window_set_root(sat, sat_box), "sat root");
 	CHECK(!forma_window_set_root(window, sat_box), "AUD-05 foreign root refused");
 	expect_cursor(FORMA_DIAG_REASON_WINDOW_SET_ROOT_REFUSED, FORMA_DIAG_CAUSE_PARENT_INVALID, "AUD-05 foreign root cause");
@@ -290,44 +289,22 @@ int main(void) {
 	}
 	forma_diag_error_clear();
 
-	/* ---- LAY-10: перекрёстная компонента spacing ---- */
-	FormaWidget *hbox = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(40),
-		.spacing = forma_spacing_xy(4.0f, 6.0f)));
-	CHECK(hbox != NULL, "LAY-10 create");
-	hits = journal_count_after(0, FORMA_DIAG_REASON_SPACING_CROSS_IGNORED, FORMA_DIAG_KIND_INFO, NULL);
-	CHECK(hits >= 1, "LAY-10 first record");
-	base = journal_last_seq();
-	CHECK(forma_box_set(hbox, forma_box_config(.spacing = forma_spacing_xy(4.0f, 6.0f))), "LAY-10 same set");
-	hits = journal_count_after(base, FORMA_DIAG_REASON_SPACING_CROSS_IGNORED, FORMA_DIAG_KIND_INFO, NULL);
-	CHECK(hits == 0, "LAY-10 same value not re-recorded");
-	CHECK(forma_box_set(hbox, forma_box_config(.spacing = forma_spacing_xy(4.0f, 7.0f))), "LAY-10 new value set");
-	hits = journal_count_after(base, FORMA_DIAG_REASON_SPACING_CROSS_IGNORED, FORMA_DIAG_KIND_INFO, NULL);
-	CHECK(hits == 1, "LAY-10 new value re-recorded");
-	CHECK(forma_box_set(hbox, forma_box_config(.spacing = forma_spacing_xy(4.0f, 0.0f))), "LAY-10 zero set");
-	base = journal_last_seq();
-	CHECK(forma_box_set(hbox, forma_box_config(.spacing = forma_spacing_xy(4.0f, 7.0f))), "LAY-10 relatch set");
-	hits = journal_count_after(base, FORMA_DIAG_REASON_SPACING_CROSS_IGNORED, FORMA_DIAG_KIND_INFO, NULL);
-	CHECK(hits == 1, "LAY-10 relatch after zero");
-	forma_widget_destroy(hbox);
-
 	/* ---- LAY-24: justify отклоняется; range учитывает spacing ---- */
 	base = journal_last_seq();
 	FormaWidget *bad = forma_recycler_create(window, forma_recycler_config(
-		.height = forma_size_fixed(150),
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER)));
+		.size.height = forma_size_fixed(150),
+		.justify = FORMA_JUSTIFY_CENTER));
 	CHECK(bad == NULL, "LAY-24 create rejects justify");
 	hits = journal_count_after(base, FORMA_DIAG_REASON_RECYCLER_JUSTIFY_UNSUPPORTED, FORMA_DIAG_KIND_ERROR, &value);
 	CHECK(hits == 1, "LAY-24 create record");
-	CHECK(value == FORMA_BOX_JUSTIFY_CENTER, "LAY-24 create value");
+	CHECK(value == FORMA_JUSTIFY_CENTER, "LAY-24 create value");
 
 	FormaWidget *list = forma_recycler_create(window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(150),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(150),
 		.spacing = forma_spacing(10.0f),
 		.default_item_height = forma_metric(30.0f),
 		.height_fn = item_height,
-		.max_instances = 16));
+		.max_instances = forma_count(16)));
 	CHECK(list != NULL, "LAY-24 list create");
 	if (list) {
 		FormaRecyclerTemplate tpl = {0};
@@ -347,9 +324,9 @@ int main(void) {
 		CHECK(bound_count > 0 && bounds_include(40), "LAY-24 spacing in visible range");
 		CHECK(!bounds_include(53), "LAY-24 stale prefix range gone");
 		base = journal_last_seq();
-		CHECK(!forma_recycler_set(list, forma_recycler_config(.justify = forma_box_justify(FORMA_BOX_JUSTIFY_END))), "LAY-24 set rejects justify");
+		CHECK(!forma_recycler_set(list, forma_recycler_config(.justify = FORMA_JUSTIFY_END)), "LAY-24 set rejects justify");
 		hits = journal_count_after(base, FORMA_DIAG_REASON_RECYCLER_JUSTIFY_UNSUPPORTED, FORMA_DIAG_KIND_ERROR, &value);
-		CHECK(hits == 1 && value == FORMA_BOX_JUSTIFY_END, "LAY-24 set record");
+		CHECK(hits == 1 && value == FORMA_JUSTIFY_END, "LAY-24 set record");
 	}
 
 	/* ---- GFX-11: limits до перепечки, отказ атомарен ---- */

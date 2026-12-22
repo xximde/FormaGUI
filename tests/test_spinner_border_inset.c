@@ -77,11 +77,11 @@ static BorderRect collect_border(struct nk_context *nk, float border_width) {
 
 static FormaWindow *test_window(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI spinner border VQ-06", .width = 300, .height = 300
+		.title = forma_string("FormaGUI spinner border VQ-06"), .width = 300, .height = 300
 	));
 	if (!window) return NULL;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) {
@@ -100,8 +100,8 @@ static int scenario(const char *tag, float w, float h, float border_width,
 	}
 	FormaWidget *root = forma_window_get_root(window);
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
-		.width = forma_size_fixed(w), .height = forma_size_fixed(h),
-		.border_width = forma_metric(border_width), .radius = forma_metric(radius)
+		.size.width = forma_size_fixed(w), .size.height = forma_size_fixed(h),
+		.border.width = forma_metric(border_width), .rounding = forma_rounding(radius)
 	));
 	if (!spinner || !forma_widget_add(root, spinner)) {
 		printf("spinner-border: FAIL %s spinner create/add\n", tag);
@@ -144,7 +144,8 @@ static int scenario(const char *tag, float w, float h, float border_width,
 	return fails;
 }
 
-int main(void) {
+int forma_test_entry_test_spinner_border_inset(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int fails = 0;
 	/* Дефолтный border_width 1: контур внутри bounds. */
 	fails += scenario("border 1", 100.0f, 24.0f, 1.0f, 7.0f, -1);

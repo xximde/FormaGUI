@@ -125,26 +125,26 @@ static int verify_layout(FormaWindow *window, FormaWidget *probe, FormaWidget *l
 
 static int run_scenario(const geo_scenario *s, int base_code) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "tooltip geometry", .width = 800, .height = 500
+		.title = forma_string("tooltip geometry"), .width = 800, .height = 500
 	));
 	if (!window) return base_code;
 	FormaFont *font = forma_font_load(window, "fonts/cascadia.ttf", 14.0f);
 	if (!font) { forma_window_destroy(window); return base_code + 20; }
 
 	FormaTooltipStyle style = {0};
-	style.background = forma_rgb(138, 38, 42);
-	style.text_color = forma_rgb(225, 225, 230);
-	style.font = font;
+	style.background = forma_color_rgb(138, 38, 42);
+	style.text_color = forma_color_rgb(225, 225, 230);
+	style.font = forma_font_ref(font);
 	style.font_size = forma_metric(s->font_size);
-	style.padding = forma_metric(s->padding);
-	style.radius = forma_metric(6.0f);
+	style.padding = forma_padding(s->padding);
+	style.rounding = forma_rounding(6.0f);
 	style.max_width = forma_metric(s->max_width);
-	style.delay_ms = forma_metric(0.0f);
+	style.delay = forma_duration_ms(0.0f);
 	if (!forma_window_set_tooltip_style(window, &style)) { forma_window_destroy(window); return base_code + 21; }
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(4.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return base_code + 22; }
@@ -153,14 +153,14 @@ static int run_scenario(const geo_scenario *s, int base_code) {
 	 * однострочная (высота строки). Их bounds дают независимое измерение
 	 * тем же классом measure, что использует tooltip. */
 	FormaWidget *probe = forma_label_create(window, forma_label_config(
-		.text = s->text,
-		.width = forma_size_auto(), .height = forma_size_auto(),
+		.text = forma_string(s->text),
+		.size.width = forma_size_auto(), .size.height = forma_size_auto(),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP,
-		.max_width = s->probe_max_width > 0.0f ? forma_metric(s->probe_max_width) : (FormaMetric){0}
+		.constraints.max_width = s->probe_max_width > 0.0f ? forma_metric(s->probe_max_width) : (FormaMetric){0}
 	));
 	FormaWidget *line_probe = forma_label_create(window, forma_label_config(
-		.text = "x",
-		.width = forma_size_auto(), .height = forma_size_auto()
+		.text = forma_string("x"),
+		.size.width = forma_size_auto(), .size.height = forma_size_auto()
 	));
 	if (!probe || !line_probe ||
 		!forma_widget_set_font(probe, font) || !forma_widget_set_font_size(probe, s->font_size) ||
@@ -170,9 +170,9 @@ static int run_scenario(const geo_scenario *s, int base_code) {
 	}
 
 	FormaWidget *inner = forma_box_create(window, forma_box_config(
-		.background = forma_rgb(40, 40, 40),
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.radius = forma_metric(8.0f)
+		.background = forma_color_rgb(40, 40, 40),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.rounding = forma_rounding(8.0f)
 	));
 	if (!inner || !forma_widget_add(root, inner) || !forma_widget_set_tooltip(inner, s->text)) {
 		forma_window_destroy(window); return base_code + 24;
@@ -256,31 +256,31 @@ static int scenario_wrap(void) {
 /* ---------- 6. Края окна (flip/clamp) ---------- */
 static int run_edge(int tooltip_row_index, float hover_dx, float hover_dy, int base_code) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "tooltip geometry edges", .width = 800, .height = 500
+		.title = forma_string("tooltip geometry edges"), .width = 800, .height = 500
 	));
 	if (!window) return base_code;
 	FormaFont *font = forma_font_load(window, "fonts/cascadia.ttf", 14.0f);
 	if (!font) { forma_window_destroy(window); return base_code + 1; }
 	FormaTooltipStyle style = {0};
-	style.font = font;
+	style.font = forma_font_ref(font);
 	style.font_size = forma_metric(13.0f);
-	style.padding = forma_metric(20.0f);
+	style.padding = forma_padding(20.0f);
 	style.max_width = forma_metric(280.0f);
-	style.delay_ms = forma_metric(0.0f);
+	style.delay = forma_duration_ms(0.0f);
 	if (!forma_window_set_tooltip_style(window, &style)) { forma_window_destroy(window); return base_code + 2; }
 
 	FormaWidget *rows[2] = {0};
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return base_code + 3; }
 	rows[0] = forma_button_create(window, forma_button_config(
-		.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(240.0f)
+		.text = forma_string("A"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(240.0f)
 	));
 	rows[1] = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fill(), .height = forma_size_fill()
+		.text = forma_string("B"), .size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!rows[0] || !rows[1] || !forma_widget_add(root, rows[0]) || !forma_widget_add(root, rows[1]) ||
 		!forma_widget_set_tooltip(rows[tooltip_row_index], "Название окна")) {
@@ -324,7 +324,8 @@ static int scenario_edges(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_tooltip_geometry(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code = scenario_padding_matrix();
 	if (code) return code;
 	code = scenario_font_sizes();

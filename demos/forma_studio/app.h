@@ -207,8 +207,8 @@ extern FsApp g_app;
 
 /* ============================ kit (kit.c) ============================ */
 
-FormaWidget *fs_box(FormaWidget *parent, FormaBoxDirection dir, float spacing);
-FormaWidget *fs_box_ex(FormaWidget *parent, FormaBoxDirection dir, float spacing, float padding);
+FormaWidget *fs_box(FormaWidget *parent, FormaDirection dir, float spacing);
+FormaWidget *fs_box_ex(FormaWidget *parent, FormaDirection dir, float spacing, float padding);
 FormaWidget *fs_card(FormaWidget *parent, float padding, float radius);
 FormaWidget *fs_spacer(FormaWidget *parent);
 FormaWidget *fs_fixed_spacer(FormaWidget *parent, bool horizontal, float size);

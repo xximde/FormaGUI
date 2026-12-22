@@ -55,11 +55,12 @@ static Uint32 SDLCALL wake_timer_cb(void *userdata, SDL_TimerID timer, Uint32 in
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_platform_floatwin(int argc, char **argv) {
+    (void)argc; (void)argv;
 	CHECK(forma_platform_runtime_start());
 
 	FormaPlatformWindow *root = forma_platform_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "fw-root"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("fw-root")));
 	CHECK(root != NULL);
 
 	/* --- 1: 32 спутника, все в одной share group -------------------------- */
@@ -69,7 +70,7 @@ int main(void) {
 	for (int i = 0; i < SATS; i++) {
 		snprintf(title, sizeof(title), "fw-s%02d", i);
 		sats[i] = forma_platform_window_create_satellite(root,
-			forma_window_config(.width = 160, .height = 120, .title = title), true);
+			forma_window_config(.width = 160, .height = 120, .title = forma_string(title)), true);
 		CHECK(sats[i] != NULL);
 		CHECK(forma_platform_same_share_group(root, sats[i]));
 	}
@@ -160,7 +161,7 @@ int main(void) {
 	/* --- 8: новый потребитель после нескольких публикаций ------------------ */
 	{
 		FormaPlatformWindow *late = forma_platform_window_create_satellite(root,
-			forma_window_config(.width = 160, .height = 120, .title = "fw-late"), true);
+			forma_window_config(.width = 160, .height = 120, .title = forma_string("fw-late")), true);
 		CHECK(late != NULL);
 		int lw = 0, lh = 0, rw = 0, rh = 0;
 		CHECK(forma_platform_font_atlas_size(late, &lw, &lh));
@@ -187,10 +188,10 @@ int main(void) {
 	/* --- 10: повторные create/destroy циклы --------------------------------- */
 	for (int round = 0; round < 3; round++) {
 		FormaPlatformWindow *r = forma_platform_window_create(
-			forma_window_config(.width = 320, .height = 240, .title = "fw-r"));
+			forma_window_config(.width = 320, .height = 240, .title = forma_string("fw-r")));
 		CHECK(r != NULL);
 		FormaPlatformWindow *a = forma_platform_window_create_satellite(r,
-			forma_window_config(.width = 160, .height = 120, .title = "fw-ra"), true);
+			forma_window_config(.width = 160, .height = 120, .title = forma_string("fw-ra")), true);
 		CHECK(a != NULL);
 		CHECK(forma_platform_same_share_group(r, a));
 		CHECK(render_frame(r, "root") > 0);
@@ -203,15 +204,15 @@ int main(void) {
 	/* --- 11: fault injection глубочайшей точки частичной инициализации ----- */
 	{
 		FormaPlatformWindow *r = forma_platform_window_create(
-			forma_window_config(.width = 320, .height = 240, .title = "fw-f"));
+			forma_window_config(.width = 320, .height = 240, .title = forma_string("fw-f")));
 		CHECK(r != NULL);
 		forma_platform_satellite_init_fail_hook = satellite_fail_hook;
 		CHECK(forma_platform_window_create_satellite(r,
-			forma_window_config(.width = 160, .height = 120, .title = "fw-fx"), true) == NULL);
+			forma_window_config(.width = 160, .height = 120, .title = forma_string("fw-fx")), true) == NULL);
 		forma_platform_satellite_init_fail_hook = NULL;
 		CHECK(render_frame(r, "root") > 0);
 		FormaPlatformWindow *a = forma_platform_window_create_satellite(r,
-			forma_window_config(.width = 160, .height = 120, .title = "fw-fy"), true);
+			forma_window_config(.width = 160, .height = 120, .title = forma_string("fw-fy")), true);
 		CHECK(a != NULL);
 		CHECK(render_frame(r, "root") > 0);
 		CHECK(render_frame(a, "sat") > 0);
@@ -222,10 +223,10 @@ int main(void) {
 	/* --- 12: routed wake: событие спутника будит блокирующее дежурство root - */
 	{
 		FormaPlatformWindow *wr = forma_platform_window_create(
-			forma_window_config(.width = 320, .height = 240, .title = "fw-wr"));
+			forma_window_config(.width = 320, .height = 240, .title = forma_string("fw-wr")));
 		CHECK(wr != NULL);
 		FormaPlatformWindow *ws = forma_platform_window_create_satellite(wr,
-			forma_window_config(.width = 160, .height = 120, .title = "fw-ws"), true);
+			forma_window_config(.width = 160, .height = 120, .title = forma_string("fw-ws")), true);
 		CHECK(ws != NULL);
 		struct nk_context *cr = forma_platform_frame_begin(wr);
 		struct nk_context *cs = forma_platform_frame_begin(ws);

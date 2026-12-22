@@ -11,11 +11,14 @@
 /*
  * G05: измерение проходов Gaussian и проверка эквивалентности.
  *
- * Новый путь (production): веса нормированы на CPU в R32F-текстуре,
- * шейдер берёт их texelFetch-ом. Старый путь (pre-G05): exp() в шейдере
- * на каждом тапе + деление на сумму. Оба пути прогоняются на ОДНОМ и том
- * же захвате бэкбуфера, результаты сравниваются попиксельно (допуск
- * 2/255 на округление и порядок суммирования), проходы таймятся
+ * Новый путь (production, RD-09): контент кадрового буфера linear premul,
+ * копия -> copy_texture (по source_srgb; здесь false - линейный домен харнесса),
+ * пара проходов в RGBA16F без квантования. Референс (pre-R03): тот же
+ * premul-контент через старый RGBA8-путь (premultiplied_input=1 в обоих
+ * проходах: premul выполняется на контенте), промежуточные u8 - квантование
+ * на каждом проходе. Оба пути прогоняются на ОДНОМ и том же захвате
+ * кадрового буфера, результаты сравниваются в 1/255-единицах (допуск 2:
+ * округление u8-референса и порядок суммирования), проходы таймятся
  * GL_TIME_ELAPSED.
  *
  * Радиусы задаются логическими при scale 1 - харнесс вызывает renderer
@@ -64,8 +67,10 @@ static const GLchar *old_blur_src =
 
 /* Эталонный узор. Вызывается и на старте, и перед каждым e2e-вызовом
  * девайса: композитный проход production пишет результат размытия в
- * текущий draw-фреймбуфер (бэкбуфер), и без восстановления девайс на
- * следующем радиусе захватил бы контаминированную картинку. */
+ * текущий draw-фреймбуфер, и без восстановления девайс на следующем
+ * радиусе захватил бы контаминированную картинку.
+ * RD-09: контент кадрового буфера linear premul - rgb умножаются на
+ * alpha на CPU (производственный шейдер premul уже не делает). */
 static void draw_checkerboard_alpha(float alpha_lo) {
 	glEnable(GL_SCISSOR_TEST);
 	for (int cy = 0; cy < 8; cy++) {
@@ -73,7 +78,8 @@ static void draw_checkerboard_alpha(float alpha_lo) {
 			glScissor(cx * 64, cy * 64, 64, 64);
 			float shade = ((cx + cy) % 4) / 3.0f;
 			float alpha = ((cx + cy) % 2) ? 1.0f : alpha_lo;
-			glClearColor(0.15f + 0.6f * shade, 0.8f - 0.5f * shade, 0.3f + 0.4f * shade, alpha);
+			glClearColor((0.15f + 0.6f * shade) * alpha, (0.8f - 0.5f * shade) * alpha,
+				(0.3f + 0.4f * shade) * alpha, alpha);
 			glClear(GL_COLOR_BUFFER_BIT);
 		}
 	}
@@ -93,7 +99,8 @@ static void draw_checkerboard_alt(void) {
 			glScissor(cx * 64, cy * 64, 64, 64);
 			float shade = ((cx + cy + 2) % 4) / 3.0f;
 			float alpha = ((cx + cy) % 2) ? 0.5f : 1.0f;
-			glClearColor(0.9f - 0.5f * shade, 0.2f + 0.4f * shade, 0.7f - 0.3f * shade, alpha);
+			glClearColor((0.9f - 0.5f * shade) * alpha, (0.2f + 0.4f * shade) * alpha,
+				(0.7f - 0.3f * shade) * alpha, alpha);
 			glClear(GL_COLOR_BUFFER_BIT);
 		}
 	}
@@ -130,6 +137,19 @@ static GLuint make_texture_2d(int width, int height) {
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	return tex;
+}
+
+/* RD-09: 16F-промежуточные нового пути (без квантования). */
+static GLuint make_texture_2d_f(int width, int height) {
+	GLuint tex = 0;
+	glGenTextures(1, &tex);
+	glBindTexture(GL_TEXTURE_2D, tex);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
 	return tex;
 }
 
@@ -227,6 +247,8 @@ static void capture_backbuffer(GLuint dst, int x0, int y0, int w, int h) {
 
 /* Пара проходов старого пути: горизонталь t0->t1, вертикаль t1->t0.
  * После возврата t0 содержит вертикальный результат (аналог blur_textures[0]).
+ * RD-09: контент уже premul - premultiplied_input=1 в обоих проходах
+ * (старый шейдер не домножает rgb на alpha).
  * Blend/scissor отключаются явно: composite предыдущего шага серии оставляет
  * blend включённым, а мишени t0/t1 содержат неинициализированные пиксели -
  * блендинг с ними испортил бы эталон. */
@@ -240,13 +262,12 @@ static void old_path_pair(GLuint prog, GLuint fbo, GLuint t0, GLuint t1, int rad
 	glUniform2f(glGetUniformLocation(prog, "extent"), (float)w, (float)h);
 	glUniform1i(glGetUniformLocation(prog, "radius"), radius);
 	glUniform1f(glGetUniformLocation(prog, "sigma"), fmaxf(0.5f, (float)radius / 3.0f));
-	glUniform1i(glGetUniformLocation(prog, "premultiplied_input"), 0);
+	glUniform1i(glGetUniformLocation(prog, "premultiplied_input"), 1);
 	glUniform2f(glGetUniformLocation(prog, "direction"), 1.0f, 0.0f);
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t1, 0);
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_2D, t0);
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-	glUniform1i(glGetUniformLocation(prog, "premultiplied_input"), 1);
 	glUniform2f(glGetUniformLocation(prog, "direction"), 0.0f, 1.0f);
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t0, 0);
 	glBindTexture(GL_TEXTURE_2D, t1);
@@ -254,20 +275,22 @@ static void old_path_pair(GLuint prog, GLuint fbo, GLuint t0, GLuint t1, int rad
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
-static int tex_maxdiff(GLuint fbo_work, GLuint a, GLuint b, int w, int h) {
-	size_t bytes = (size_t)w * h * 4;
-	unsigned char *pa = malloc(bytes), *pb = malloc(bytes);
-	if (!pa || !pb) { free(pa); free(pb); return 255; }
+/* RD-09: попиксельная сверка в 1/255-единицах с чтением обеих текстур как
+ * GL_FLOAT: референс u8 читается точно (байт/255), production 16F - без
+ * clamp/округления, которое внес бы GL_UNSIGNED_BYTE-чтение. */
+static float tex_maxdiff(GLuint fbo_work, GLuint a, GLuint b, int w, int h) {
+	size_t n = (size_t)w * h * 4;
+	float *pa = malloc(n * sizeof(float)), *pb = malloc(n * sizeof(float));
+	if (!pa || !pb) { free(pa); free(pb); return 255.0f; }
 	glBindFramebuffer(GL_FRAMEBUFFER, fbo_work);
 	for (int k = 0; k < 2; k++) {
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, k ? b : a, 0);
-		glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, k ? pb : pa);
+		glReadPixels(0, 0, w, h, GL_RGBA, GL_FLOAT, k ? pb : pa);
 	}
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
-	int maxdiff = 0;
-	for (size_t i = 0; i < bytes; i++) {
-		int d = pa[i] - pb[i];
-		if (d < 0) d = -d;
+	float maxdiff = 0.0f;
+	for (size_t i = 0; i < n; i++) {
+		float d = fabsf(pa[i] - pb[i]) * 255.0f;
 		if (d > maxdiff) maxdiff = d;
 	}
 	free(pa);
@@ -295,9 +318,11 @@ static int matrix_scenario(FormaGaussianGL *dev, GLuint old_prog, GLuint quad_pr
 			glViewport(0, 0, FB, FB);
 			glUseProgram(quad_prog);
 			glUniform4f(glGetUniformLocation(quad_prog, "ndc"), -0.8f, -0.8f, 1.0f, 1.0f);
-			glUniform4f(glGetUniformLocation(quad_prog, "tint"), 0.9f, 0.15f, 0.45f, 0.9f);
+			/* RD-08: premul over - tint premul на CPU, факторы GL_ONE. */
+			glUniform4f(glGetUniformLocation(quad_prog, "tint"),
+				0.9f * 0.9f, 0.15f * 0.9f, 0.45f * 0.9f, 0.9f);
 			glEnable(GL_BLEND);
-			glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+			glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 		}
 		/* Регион ввода как в render_in_run: marker ± физический радиус,
@@ -318,11 +343,11 @@ static int matrix_scenario(FormaGaussianGL *dev, GLuint old_prog, GLuint quad_pr
 		FormaGaussianRect clip = s->clip[0] < 0.0f
 			? (FormaGaussianRect){ 0.0f, 0.0f, (float)FB, (float)FB }
 			: (FormaGaussianRect){ s->clip[0], s->clip[1], s->clip[2], s->clip[3] };
-		forma_gaussian_gl_render_in_run(dev, &marker, clip, scale, FB, FB);
-		int maxdiff = tex_maxdiff(fbo_work, t0, dev->blur_textures[0], w, h);
-		printf("  matrix %s step %zu: region=%dx%d r=%.0f maxdiff=%d %s\n",
-			name, i, w, h, s->radius, maxdiff, maxdiff <= 2 ? "ok" : "MISMATCH");
-		if (maxdiff > 2) code |= 1;
+		forma_gaussian_gl_render_in_run(dev, &marker, clip, scale, FB, FB, false);
+		float maxdiff = tex_maxdiff(fbo_work, t0, dev->blur_textures[0], w, h);
+		printf("  matrix %s step %zu: region=%dx%d r=%.0f maxdiff=%.1f %s\n",
+			name, i, w, h, s->radius, maxdiff, maxdiff <= 2.0f ? "ok" : "MISMATCH");
+		if (maxdiff > 2.0f) code |= 1;
 		glDeleteTextures(1, &t0);
 		glDeleteTextures(1, &t1);
 	}
@@ -504,7 +529,7 @@ int main(void) {
 			glGenQueries(1, &q_end);
 			draw_checkerboard();
 			glQueryCounter(q_begin, GL_TIMESTAMP);
-			forma_gaussian_gl_render(&dev, &marker, clip, scale, FB, FB);
+			forma_gaussian_gl_render(&dev, &marker, clip, scale, FB, FB, false);
 			glQueryCounter(q_end, GL_TIMESTAMP);
 			GLuint64 stamp_end = 0, stamp_begin = 0;
 			glGetQueryObjectui64v(q_end, GL_QUERY_RESULT, &stamp_end);
@@ -527,14 +552,15 @@ int main(void) {
 		int x1 = 384 + radius > FB ? FB : 384 + radius, y1 = x1;
 		int w = x1 - x0, h = y1 - y0;
 
-		/* Чтение production-результата (текстура 0, вертикаль записала A). */
-		unsigned char *got = malloc((size_t)w * h * 4);
+		/* Чтение production-результата (текстура 0, вертикаль записала A).
+		 * RD-09: 16F - чтение как GL_FLOAT (u8-чтение вносило бы clamp). */
+		float *got = malloc((size_t)w * h * 4 * sizeof(float));
 		glBindFramebuffer(GL_FRAMEBUFFER, fbo_work);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dev.blur_textures[0], 0);
-		glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, got);
+		glReadPixels(0, 0, w, h, GL_RGBA, GL_FLOAT, got);
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-		int maxdiff = -1;
+		float maxdiff = -1.0f;
 		GLuint64 old_min = 0, old_med = 0;
 		if (comparable) {
 			/* Старый путь: захват того же региона из эталона + 2 прохода.
@@ -561,20 +587,19 @@ int main(void) {
 			 * ITERS*2 раз - после него t0 уже не результат одной пары. */
 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t1, 0);
 			glUniform2f(glGetUniformLocation(old_prog, "direction"), 1.0f, 0.0f);
-			glUniform1i(glGetUniformLocation(old_prog, "premultiplied_input"), 0);
+			glUniform1i(glGetUniformLocation(old_prog, "premultiplied_input"), 1);
 			glActiveTexture(GL_TEXTURE0);
 			glBindTexture(GL_TEXTURE_2D, t0);
 			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t0, 0);
 			glUniform2f(glGetUniformLocation(old_prog, "direction"), 0.0f, 1.0f);
-			glUniform1i(glGetUniformLocation(old_prog, "premultiplied_input"), 1);
 			glBindTexture(GL_TEXTURE_2D, t1);
 			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 			/* t0 содержит результат вертикального прохода, как production. */
-			unsigned char *want = malloc((size_t)w * h * 4);
+			float *want = malloc((size_t)w * h * 4 * sizeof(float));
 			glBindFramebuffer(GL_FRAMEBUFFER, fbo_work);
 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t0, 0);
-			glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, want);
+			glReadPixels(0, 0, w, h, GL_RGBA, GL_FLOAT, want);
 			glBindFramebuffer(GL_FRAMEBUFFER, fbo_pass);
 			GLuint64 *samples = malloc((size_t)ITERS * 2 * sizeof(GLuint64));
 			GLuint query = 0;
@@ -585,7 +610,7 @@ int main(void) {
 				for (int pass = 0; pass < 2; pass++) {
 					glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, targets[pass], 0);
 					glUniform2f(glGetUniformLocation(old_prog, "direction"), pass == 0 ? 1.0f : 0.0f, pass == 1 ? 1.0f : 0.0f);
-					glUniform1i(glGetUniformLocation(old_prog, "premultiplied_input"), pass == 0 ? 0 : 1);
+					glUniform1i(glGetUniformLocation(old_prog, "premultiplied_input"), 1);
 					glActiveTexture(GL_TEXTURE0);
 					glBindTexture(GL_TEXTURE_2D, sources[pass]);
 					glBeginQuery(GL_TIME_ELAPSED, query);
@@ -603,24 +628,25 @@ int main(void) {
 			old_min = samples[0];
 			old_med = samples[(ITERS * 2) / 2];
 			free(samples);
-			maxdiff = 0;
+			maxdiff = 0.0f;
 			for (size_t i = 0; i < (size_t)w * h * 4; i++) {
-				int d = got[i] - want[i];
-				if (d < 0) d = -d;
+				float d = fabsf(got[i] - want[i]) * 255.0f;
 				if (d > maxdiff) maxdiff = d;
 			}
 			free(want);
 			glDeleteTextures(1, &t0);
 			glDeleteTextures(1, &t1);
-			if (maxdiff > 2) {
-				fprintf(stderr, "radius %d: visual mismatch maxdiff=%d\n", radius, maxdiff);
+			if (maxdiff > 2.0f) {
+				fprintf(stderr, "radius %d: visual mismatch maxdiff=%.1f\n", radius, maxdiff);
 				code |= 8;
 			}
 		}
 
 		/* Новый путь, проходы: dev.blur_prog + весовая текстура production
-		 * (e2e уже залил веса для этого радиуса). tn0 <- захват эталона. */
-		GLuint tn0 = make_texture_2d(w, h), tn1 = make_texture_2d(w, h);
+		 * (e2e уже залил веса для этого радиуса). tn0 <- захват эталона
+		 * (u8->16F копия конвертирует без потерь). RD-09: мишени 16F, как в
+		 * production-парах; контент premul. */
+		GLuint tn0 = make_texture_2d_f(w, h), tn1 = make_texture_2d_f(w, h);
 		GLuint weight_texture = 0;
 		for (int s = 0; s < FORMA_GAUSS_WEIGHT_SLOTS; s++)
 			if (dev.weight_slots[s].texture && dev.weight_slots[s].radius == radius)
@@ -648,7 +674,6 @@ int main(void) {
 			for (int pass = 0; pass < 2; pass++) {
 				glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, targets[pass], 0);
 				glUniform2f(dev.blur_direction, pass == 0 ? 1.0f : 0.0f, pass == 1 ? 1.0f : 0.0f);
-				glUniform1i(dev.blur_premultiplied_input, pass == 0 ? 0 : 1);
 				glActiveTexture(GL_TEXTURE1);
 				glBindTexture(GL_TEXTURE_1D, weight_texture);
 				glActiveTexture(GL_TEXTURE0);
@@ -672,7 +697,7 @@ int main(void) {
 
 		double pixels = (double)w * h * (2.0 * radius + 1.0) * 2.0;
 		if (comparable)
-			printf("radius=%4d region=%dx%d e2e min=%6.3f med=%6.3f max=%6.3f ms | old pair min=%7.3f med=%7.3f ms | new pair min=%7.3f med=%7.3f ms | speedup=%4.2fx | maxdiff=%d | %.1fM px-samples/pair\n",
+			printf("radius=%4d region=%dx%d e2e min=%6.3f med=%6.3f max=%6.3f ms | old pair min=%7.3f med=%7.3f ms | new pair min=%7.3f med=%7.3f ms | speedup=%4.2fx | maxdiff=%.1f | %.1fM px-samples/pair\n",
 				radius, w, h,
 				(double)e2e_min / 1e6, (double)e2e_med / 1e6, (double)e2e_max / 1e6,
 				(double)old_min / 1e6, (double)old_med / 1e6,
@@ -689,7 +714,7 @@ int main(void) {
 	}
 
 	if (!code) {
-		printf("OK new weight-texture path visually equivalent to pre-G05 path (tolerance 2/255)\n");
+		printf("OK new RD-09 path (16F linear premul) equivalent to RGBA8 reference (tolerance 2/255)\n");
 		printf("bench_gaussian: OK\n");
 	}
 	forma_gaussian_gl_destroy(&dev);

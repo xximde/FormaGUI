@@ -82,7 +82,7 @@ static void init_values(size_t count) {
 
 static FormaWindow *test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -95,7 +95,7 @@ static FormaWindow *test_window(const char *title) {
 
 static FormaWidget *test_root(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
@@ -106,10 +106,10 @@ static FormaWidget *test_spinner(FormaWindow *window, FormaWidget *root, size_t 
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
 		.values = forma_spinner_values(g_values, count),
 		.selected = with_selection ? forma_spinner_selection(selected) : forma_spinner_no_selection(),
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f),
-		.max_visible_items = max_visible,
-		.popup_padding = forma_metric(4.0f),
-		.popup_border_width = forma_metric(1.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(40.0f),
+		.max_visible_items = forma_count(max_visible),
+		.popup_padding = forma_padding(4.0f),
+		.popup_border.width = forma_metric(1.0f),
 		.item_height = forma_metric(28.0f),
 		.item_spacing = forma_metric(1.0f),
 		.on_select = select_cb
@@ -297,8 +297,8 @@ static int test_extreme_metrics(void) {
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
 		.values = forma_spinner_values(g_values, 3),
 		.selected = forma_spinner_selection(0),
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f),
-		.popup_padding = forma_metric(4.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(40.0f),
+		.popup_padding = forma_padding(4.0f),
 		.item_height = forma_metric(1.0e-38f),
 		.item_spacing = forma_metric(0.0f),
 		.on_select = select_cb
@@ -326,8 +326,8 @@ static int test_extreme_metrics(void) {
 	spinner = forma_spinner_create(window, forma_spinner_config(
 		.values = forma_spinner_values(g_values, 3),
 		.selected = forma_spinner_selection(0),
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f),
-		.popup_padding = forma_metric(4.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(40.0f),
+		.popup_padding = forma_padding(4.0f),
 		.item_height = forma_metric(1.0e30f),
 		.item_spacing = forma_metric(0.0f),
 		.on_select = select_cb
@@ -353,7 +353,8 @@ static int test_extreme_metrics(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_spinner_virtual(int argc, char **argv) {
+    (void)argc; (void)argv;
 	forma_spinner_item_render_hook = hook_count;
 	init_values(LARGE_COUNT);
 

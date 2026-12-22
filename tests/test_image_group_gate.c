@@ -63,25 +63,26 @@ static void push_button(Uint32 window_id, int button, bool down, float x, float 
 	return __LINE__; \
 } } while (0)
 
-int main(void) {
+int forma_test_entry_test_image_group_gate(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 400, .height = 400, .title = "image-group-gate"));
+		forma_window_config(.width = 400, .height = 400, .title = forma_string("image-group-gate")));
 	CHECK(root != NULL);
 	CHECK(forma_font_load(root, "fonts/sharetech.otf", 16.0f) != NULL);
 
 	FormaWidget *root_box = forma_box_create(root, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(root_box != NULL);
 	CHECK(forma_window_set_root(root, root_box));
 
 	/* Спутник группы: владелец image. */
 	FormaWindow *sat = forma_floatwin_create(root, forma_floatwin_config(
-		.window = {.width = 200, .height = 150, .title = "image-owner"}));
+		.window = {.width = 200, .height = 150, .title = forma_string("image-owner")}));
 	CHECK(sat != NULL);
 	FormaWidget *sat_root = forma_box_create(sat, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(sat_root != NULL);
 	CHECK(forma_window_set_root(sat, sat_root));
 
@@ -90,7 +91,7 @@ int main(void) {
 	FormaImage *img = forma_image_load(sat, "demos/assets/studio_image.png");
 	CHECK(img != NULL);
 	FormaWidget *imgw = forma_image_create(root, forma_image_config(
-		.source = img, .width = forma_size_fill(), .height = forma_size_fixed(100.0f)));
+		.source = img, .size.width = forma_size_fill(), .size.height = forma_size_fixed(100.0f)));
 	CHECK(imgw != NULL);
 	CHECK(forma_widget_add(root_box, imgw));
 

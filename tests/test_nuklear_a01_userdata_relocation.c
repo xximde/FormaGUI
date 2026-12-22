@@ -16,72 +16,13 @@
  * usage: test_nuklear_a01_userdata_relocation
  * exit: 0 = pass, >0 = номер упавшей проверки
  */
-#define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
+#include "nk_fork_test_common.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#define PA_TRACK 64
-
-struct poison_alloc {
-	int reallocs;
-	void *ptrs[PA_TRACK];
-	nk_size sizes[PA_TRACK];
-	int count;
-};
-
-static int pa_find(struct poison_alloc *a, void *ptr) {
-	int i;
-	for (i = 0; i < a->count; i++)
-		if (a->ptrs[i] == ptr) return i;
-	return -1;
-}
-
-static void *pa_alloc(nk_handle handle, void *old, nk_size size) {
-	struct poison_alloc *a = (struct poison_alloc *)handle.ptr;
-	void *p = malloc(size);
-	if (!p) return NULL;
-	/* Аллокатор не обязан копировать содержимое: nk_buffer_realloc сам
-	 * копирует блок и затем зовёт free. Отравление старого блока должно
-	 * происходить в free - иначе копия nk_buffer_realloc затрёт паттерн
-	 * валидными байтами ещё до отравления. */
-	if (old) a->reallocs++;
-	if (a->count < PA_TRACK) {
-		a->ptrs[a->count] = p;
-		a->sizes[a->count] = size;
-		a->count++;
-	}
-	return p;
-}
-
-static void pa_free(nk_handle handle, void *ptr) {
-	struct poison_alloc *a = (struct poison_alloc *)handle.ptr;
-	int idx = pa_find(a, ptr);
-	if (idx >= 0) {
-		/* Отравляем и оставляем блок живым до конца теста: чтение по
-		 * устаревшему указателю даёт NaN и ловится проверкой конечности.
-		 * Запись не удаляется из трекера - pa_free_all освободит её после
-		 * всех проверок, чтобы тест не оставлял утечек. */
-		memset(ptr, 0xFF, a->sizes[idx]);
-		return;
-	}
-	free(ptr);
-}
-
-static void pa_free_all(struct poison_alloc *a) {
-	for (int i = 0; i < a->count; i++)
-		free(a->ptrs[i]);
-	a->count = 0;
-}
-
-struct test_vertex {
-	float position[2];
-	float uv[2];
-	nk_byte col[4];
-};
 
 int main(void) {
 	struct poison_alloc pa = { 0 };

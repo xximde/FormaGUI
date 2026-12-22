@@ -19,7 +19,9 @@ typedef struct FormaFont FormaFont;
  *
  * min_width/min_height и max_width/max_height задают ограничения размера
  * client area в window coordinates. 0 означает отсутствие ограничения
- * по соответствующей оси.
+ * по соответствующей оси. Размеры окна — int-граница оконного менеджера
+ * и семантически отличаются от layout-домена виджетов (FormaSize, logical
+ * px): режимы AUTO/FILL/PERCENT на окна не переносятся.
  *
  * root_color задаёт цвет фона корневого GUI window.
  *
@@ -27,12 +29,13 @@ typedef struct FormaFont FormaFont;
  * background Window.
  *
  * transparent запрашивает прозрачное окно (per-pixel alpha): пиксели с
- * нулевой альфой не отображаются композитором платформы. Если платформа
- * не поддерживает прозрачность, окно создаётся прямоугольным; отказ
- * записывается в Diagnostic Journal (INFO, один раз на окно, при создании).
+ * нулевой альфой не отображаются композитором платформы. unset — false.
+ * Если платформа не поддерживает прозрачность, окно создаётся
+ * прямоугольным; отказ записывается в Diagnostic Journal (INFO, один раз
+ * на окно, при создании).
  *
  * rounding задаёт радиус скругления всех четырёх углов окна в логических
- * пикселях; 0 — без скругления. Скругление применимо только безрамочным
+ * пикселях; unset/0 — без скругления. Скругление применимо только безрамочным
  * окнам: спутникам FloatingWindow (popup-класс безрамочный всегда, при
  * поддержке платформой) и основному окну с активным кастомным титлбаром
  * (forma_window_set_custom_titlebar). У основного окна с системным титлбаром
@@ -59,14 +62,18 @@ typedef struct {
 	 * членов. Не предназначен для прямого использования. */
 	bool forma_reserved;
 
-	const char *title;
+	/* Заголовок окна; unset — пустой заголовок; forma_string(NULL) —
+	 * явно пустой заголовок. */
+	FormaString title;
 	int width, height;
 	int min_width, min_height;
 	int max_width, max_height;
-	bool resizable;
+	/* unset — false (окно без пользовательского изменения размера). */
+	FormaBool resizable;
 	FormaColor root_color;
-	bool transparent;
-	float rounding;
+	/* unset — false (непрозрачное окно). */
+	FormaBool transparent;
+	FormaRounding rounding;
 } FormaWindowConfig;
 
 #ifdef __cplusplus

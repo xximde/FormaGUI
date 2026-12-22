@@ -34,10 +34,10 @@ int main(void)
 	g_app.current = FS_SCREEN_OVERVIEW;
 
 	g_app.win = forma_window_create(forma_window_config(
-		.title = "FORMA STUDIO - FormaGUI 1.0.0",
+		.title = forma_string("FORMA STUDIO - FormaGUI 1.0.0"),
 		.width = 1280, .height = 800,
 		.min_width = 1000, .min_height = 640,
-		.resizable = true,
+		.resizable = forma_bool(true),
 		.root_color = fs_theme()->window));
 	if (!g_app.win) {
 		fprintf(stderr, "[forma-studio] window creation failed\n");

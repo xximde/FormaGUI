@@ -52,7 +52,7 @@ typedef struct {
 	float track_height;
 	float thumb_width;
 	float thumb_height;
-	float thumb_radius;
+	float thumb_rounding;
 	float thumb_border_width;
 	bool disabled;
 	bool dragging;
@@ -78,10 +78,10 @@ typedef struct {
 	FormaColor thumb_active_color;
 	FormaColor thumb_border_color;
 	float track_height;
-	float radius;
+	float rounding;
 	float thumb_width;
 	float thumb_height;
-	float thumb_radius;
+	float thumb_rounding;
 	float thumb_border_width;
 	bool disabled;
 	FormaConstraints constraints;
@@ -89,10 +89,10 @@ typedef struct {
 
 static const FormaWidgetClass forma_slider_class;
 
-static FormaColor forma_slider_default_thumb(void) { return forma_rgb(160, 160, 160); }
-static FormaColor forma_slider_default_thumb_hover(void) { return forma_rgb(92, 112, 232); }
-static FormaColor forma_slider_default_thumb_active(void) { return forma_rgb(68, 88, 208); }
-static FormaColor forma_slider_default_thumb_border(void) { return forma_rgba(0, 0, 0, 0); }
+static FormaColor forma_slider_default_thumb(void) { return forma_color_rgb(160, 160, 160); }
+static FormaColor forma_slider_default_thumb_hover(void) { return forma_color_rgb(92, 112, 232); }
+static FormaColor forma_slider_default_thumb_active(void) { return forma_color_rgb(68, 88, 208); }
+static FormaColor forma_slider_default_thumb_border(void) { return forma_color_rgba(0, 0, 0, 0); }
 
 static FormaSlider *forma_slider_from_widget(FormaWidget *widget) { return widget && widget->klass == &forma_slider_class ? (FormaSlider *)widget : NULL; }
 static const FormaSlider *forma_slider_from_widget_const(const FormaWidget *widget) { return widget && widget->klass == &forma_slider_class ? (const FormaSlider *)widget : NULL; }
@@ -155,23 +155,22 @@ static FormaSliderState forma_slider_default_state(void) {
 		.thumb_active_color = forma_slider_default_thumb_active(),
 		.thumb_border_color = forma_slider_default_thumb_border(),
 		.track_height = FORMA_TRACK_DEFAULT_HEIGHT,
-		.radius = FORMA_TRACK_DEFAULT_RADIUS,
+		.rounding = FORMA_TRACK_DEFAULT_RADIUS,
 		.thumb_width = FORMA_SLIDER_DEFAULT_THUMB_WIDTH,
 		.thumb_height = FORMA_SLIDER_DEFAULT_THUMB_HEIGHT,
-		.thumb_radius = FORMA_SLIDER_DEFAULT_THUMB_RADIUS,
+		.thumb_rounding = FORMA_SLIDER_DEFAULT_THUMB_RADIUS,
 		.thumb_border_width = FORMA_SLIDER_DEFAULT_THUMB_BORDER_WIDTH,
 		.disabled = false
 	};
 }
-
 static FormaSliderState forma_slider_current_state(const FormaSlider *slider) {
 	return (FormaSliderState){
 		.min = slider->min,
 		.max = slider->max,
 		.value = slider->value,
 		.step = slider->step,
-		.width = slider->widget.layout.width,
-		.height = slider->widget.layout.height,
+		.width = slider->widget.dimensions.width,
+		.height = slider->widget.dimensions.height,
 		.background = slider->widget.background,
 		.hover_background = slider->hover_background,
 		.active_background = slider->active_background,
@@ -183,10 +182,10 @@ static FormaSliderState forma_slider_current_state(const FormaSlider *slider) {
 		.thumb_active_color = slider->thumb_active_color,
 		.thumb_border_color = slider->thumb_border_color,
 		.track_height = slider->track_height,
-		.radius = slider->widget.radius,
+		.rounding = slider->widget.rounding,
 		.thumb_width = slider->thumb_width,
 		.thumb_height = slider->thumb_height,
-		.thumb_radius = slider->thumb_radius,
+		.thumb_rounding = slider->thumb_rounding,
 		.thumb_border_width = slider->thumb_border_width,
 		.disabled = slider->disabled,
 		.constraints = forma_widget_stored_constraints(&slider->widget)
@@ -195,15 +194,15 @@ static FormaSliderState forma_slider_current_state(const FormaSlider *slider) {
 
 static bool forma_slider_apply_config(FormaSliderState *state, const FormaSliderConfig *config) {
 	if (!state || !config) return false;
-	if (!forma_optional_size_valid(config->width) || !forma_optional_size_valid(config->height)) return false;
-	if (!forma_metric_nonnegative_valid(config->track_height) || !forma_metric_nonnegative_valid(config->radius) || !forma_metric_positive_valid(config->thumb_width) || !forma_metric_positive_valid(config->thumb_height) || !forma_metric_nonnegative_valid(config->thumb_radius) || !forma_metric_nonnegative_valid(config->thumb_border_width)) return false;
+	if (!forma_optional_size_valid(config->size.width) || !forma_optional_size_valid(config->size.height)) return false;
+	if (!forma_metric_nonnegative_valid(config->track_height) || !forma_rounding_nonnegative_valid(config->rounding) || !forma_metric_positive_valid(config->thumb_width) || !forma_metric_positive_valid(config->thumb_height) || !forma_rounding_nonnegative_valid(config->thumb_rounding) || !forma_metric_nonnegative_valid(config->thumb_border.width)) return false;
 
 	if (forma_float_is_set(config->min)) state->min = config->min.value;
 	if (forma_float_is_set(config->max)) state->max = config->max.value;
 	if (forma_float_is_set(config->value)) state->value = config->value.value;
 	if (forma_float_is_set(config->step)) state->step = config->step.value;
-	if (forma_size_is_set(config->width)) state->width = config->width;
-	if (forma_size_is_set(config->height)) state->height = config->height;
+	if (forma_size_is_set(config->size.width)) state->width = config->size.width;
+	if (forma_size_is_set(config->size.height)) state->height = config->size.height;
 	if (forma_color_is_set(config->background)) state->background = config->background;
 	if (forma_color_is_set(config->hover_background)) state->hover_background = config->hover_background;
 	if (forma_color_is_set(config->active_background)) state->active_background = config->active_background;
@@ -213,18 +212,18 @@ static bool forma_slider_apply_config(FormaSliderState *state, const FormaSlider
 	if (forma_color_is_set(config->thumb_color)) state->thumb_color = config->thumb_color;
 	if (forma_color_is_set(config->thumb_hover_color)) state->thumb_hover_color = config->thumb_hover_color;
 	if (forma_color_is_set(config->thumb_active_color)) state->thumb_active_color = config->thumb_active_color;
-	if (forma_color_is_set(config->thumb_border_color)) state->thumb_border_color = config->thumb_border_color;
+	if (forma_color_is_set(config->thumb_border.color)) state->thumb_border_color = config->thumb_border.color;
 	if (forma_metric_is_set(config->track_height)) state->track_height = config->track_height.value;
-	if (forma_metric_is_set(config->radius)) state->radius = config->radius.value;
+	if (forma_rounding_is_set(config->rounding)) state->rounding = config->rounding.value;
 	if (forma_metric_is_set(config->thumb_width)) state->thumb_width = config->thumb_width.value;
 	if (forma_metric_is_set(config->thumb_height)) state->thumb_height = config->thumb_height.value;
-	if (forma_metric_is_set(config->thumb_radius)) state->thumb_radius = config->thumb_radius.value;
-	if (forma_metric_is_set(config->thumb_border_width)) state->thumb_border_width = config->thumb_border_width.value;
+	if (forma_rounding_is_set(config->thumb_rounding)) state->thumb_rounding = config->thumb_rounding.value;
+	if (forma_metric_is_set(config->thumb_border.width)) state->thumb_border_width = config->thumb_border.width.value;
 	if (forma_bool_is_set(config->disabled)) state->disabled = config->disabled.value;
-	if (forma_metric_is_set(config->min_width)) state->constraints.min_width = config->min_width;
-	if (forma_metric_is_set(config->max_width)) state->constraints.max_width = config->max_width;
-	if (forma_metric_is_set(config->min_height)) state->constraints.min_height = config->min_height;
-	if (forma_metric_is_set(config->max_height)) state->constraints.max_height = config->max_height;
+	if (config->constraints.min_width.set) state->constraints.min_width = config->constraints.min_width;
+	if (config->constraints.max_width.set) state->constraints.max_width = config->constraints.max_width;
+	if (config->constraints.min_height.set) state->constraints.min_height = config->constraints.min_height;
+	if (config->constraints.max_height.set) state->constraints.max_height = config->constraints.max_height;
 
 	if (!forma_slider_domain_valid(state->min, state->max, state->value, state->step)) return false;
 	if (!forma_widget_constraints_state_valid(state->constraints)) return false;
@@ -235,21 +234,21 @@ static bool forma_slider_apply_config(FormaSliderState *state, const FormaSlider
 static bool forma_slider_commit(FormaSlider *slider, const FormaSliderState *state) {
 	if (!slider || !state) return false;
 
-	FormaLayout old_layout = slider->widget.layout;
+	FormaDimensions old_layout = slider->widget.dimensions;
 	FormaColor old_background = slider->widget.background;
 
-	if (!forma_widget_set_layout(&slider->widget, (FormaLayout){.width = state->width, .height = state->height})) return false;
+	if (!forma_widget_set_dimensions(&slider->widget, (FormaDimensions){.width = state->width, .height = state->height})) return false;
 	/* Unset background (создание без фона, clear_background) — допустимое
 	 * состояние: шаг пропускается, текущее значение widget не трогается,
 	 * иначе частичный set после clear падал бы на unset-цвете. */
 	if (forma_color_is_set(state->background) &&
 		!forma_widget_set_background(&slider->widget, state->background)) {
-		(void)forma_widget_set_layout(&slider->widget, old_layout);
+		(void)forma_widget_set_dimensions(&slider->widget, old_layout);
 		return false;
 	}
-	if (!forma_widget_set_radius(&slider->widget, state->radius)) {
+	if (!forma_widget_set_rounding(&slider->widget, state->rounding)) {
 		(void)forma_widget_set_background(&slider->widget, old_background);
-		(void)forma_widget_set_layout(&slider->widget, old_layout);
+		(void)forma_widget_set_dimensions(&slider->widget, old_layout);
 		return false;
 	}
 
@@ -269,7 +268,7 @@ static bool forma_slider_commit(FormaSlider *slider, const FormaSliderState *sta
 	slider->track_height = state->track_height;
 	slider->thumb_width = state->thumb_width;
 	slider->thumb_height = state->thumb_height;
-	slider->thumb_radius = state->thumb_radius;
+	slider->thumb_rounding = state->thumb_rounding;
 	slider->thumb_border_width = state->thumb_border_width;
 	slider->disabled = state->disabled;
 	forma_widget_constraints_apply(&slider->widget, &state->constraints);
@@ -402,10 +401,10 @@ static void forma_slider_draw(const FormaSlider *slider, struct nk_context *nk, 
 	FormaColor fill = state == FORMA_SLIDER_STATE_ACTIVE ? slider->fill_active_color : state == FORMA_SLIDER_STATE_HOVER ? slider->fill_hover_color : slider->fill_color;
 	FormaColor thumb = state == FORMA_SLIDER_STATE_ACTIVE ? slider->thumb_active_color : state == FORMA_SLIDER_STATE_HOVER ? slider->thumb_hover_color : slider->thumb_color;
 
-	struct nk_color track_color = nk_rgba(track.r, track.g, track.b, track.a);
-	struct nk_color fill_color = nk_rgba(fill.r, fill.g, fill.b, fill.a);
-	struct nk_color thumb_color = nk_rgba(thumb.r, thumb.g, thumb.b, thumb.a);
-	struct nk_color border_color = nk_rgba(slider->thumb_border_color.r, slider->thumb_border_color.g, slider->thumb_border_color.b, slider->thumb_border_color.a);
+	struct nk_color track_color = forma_nuklear_color(track);
+	struct nk_color fill_color = forma_nuklear_color(fill);
+	struct nk_color thumb_color = forma_nuklear_color(thumb);
+	struct nk_color border_color = forma_nuklear_color(slider->thumb_border_color);
 
 	if (slider->disabled) {
 		track_color = forma_nuklear_disabled(track_color, true);
@@ -414,14 +413,14 @@ static void forma_slider_draw(const FormaSlider *slider, struct nk_context *nk, 
 		border_color = forma_nuklear_disabled(border_color, true);
 	}
 
-	FormaTrackGeometry geometry = forma_track_geometry(start, track_width, bounds.y, bounds.h, slider->track_height, slider->widget.radius, ratio);
+	FormaTrackGeometry geometry = forma_track_geometry(start, track_width, bounds.y, bounds.h, slider->track_height, slider->widget.rounding, ratio);
 	forma_track_draw(canvas, &geometry, track_color, fill_color);
 	if (thumb_width <= 0.0f || thumb_height <= 0.0f) return;
 
 	/* VQ-05: floorf смещал thumb по Y до 1 px вниз от центра при
 	 * дробном (bounds.h - thumb_height); roundf даёт ближайший пиксель. */
 	struct nk_rect thumb_rect = nk_rect(thumb_x - thumb_width * 0.5f, roundf(bounds.y + (bounds.h - thumb_height) * 0.5f), thumb_width, thumb_height);
-	float radius = slider->thumb_radius;
+	float radius = slider->thumb_rounding;
 	float max_radius = (thumb_width < thumb_height ? thumb_width : thumb_height) * 0.5f;
 	if (radius > max_radius) radius = max_radius;
 
@@ -452,7 +451,7 @@ static FormaVisitResult forma_slider_enter(FormaWidget *widget, void *context) {
 	/* F2: focused слайдер без hover использует hover-визуал. */
 	FormaSliderVisualState state = slider->dragging ? FORMA_SLIDER_STATE_ACTIVE : hovered || focused ? FORMA_SLIDER_STATE_HOVER : FORMA_SLIDER_STATE_NORMAL;
 	forma_slider_draw(slider, nk, bounds, state);
-	if (focused) forma_widget_draw_focus_ring(nk, bounds, slider->widget.radius, slider->fill_hover_color);
+	if (focused) forma_widget_draw_focus_ring(nk, bounds, slider->widget.rounding, slider->fill_hover_color);
 
 	if (!changed || slider->value == old_value || !slider->on_change) return FORMA_VISIT_CHILDREN;
 
@@ -480,7 +479,7 @@ static const FormaWidgetClass forma_slider_class = {
 FormaWidget *forma_slider_create(FormaWindow *window, const FormaSliderConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
-	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	if (config && config->name.set && config->name.value && !forma_widget_name_valid(config->name.value)) return NULL;
 
 	FormaSliderState state = forma_slider_default_state();
 	/* The defaults already pass apply_config, so a missing config needs no merge pass. */
@@ -503,7 +502,7 @@ FormaWidget *forma_slider_create(FormaWindow *window, const FormaSliderConfig *c
 		slider->userdata = config->userdata;
 	}
 
-	if (config && !forma_widget_name_register(&slider->widget, config->name)) {
+	if (config && config->name.set && config->name.value && !forma_widget_name_register(&slider->widget, config->name.value)) {
 		forma_widget_destroy_unchecked(&slider->widget);
 		return NULL;
 	}
@@ -516,7 +515,7 @@ bool forma_slider_set(FormaWidget *widget, const FormaSliderConfig *config) {
 	if (!slider || !config) return false;
 
 	char *staged_name = NULL;
-	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+	if (config->name.set && config->name.value && !forma_widget_name_stage(widget, config->name.value, &staged_name)) return false;
 
 	FormaSliderState state = forma_slider_current_state(slider);
 	if (!forma_slider_apply_config(&state, config)) {
@@ -542,12 +541,8 @@ bool forma_slider_get(const FormaWidget *widget, FormaSliderConfig *config) {
 		.max = forma_float(slider->max),
 		.value = forma_float(slider->value),
 		.step = forma_float(slider->step),
-		.width = slider->widget.layout.width,
-		.height = slider->widget.layout.height,
-		.min_width = slider->widget.min_width,
-		.max_width = slider->widget.max_width,
-		.min_height = slider->widget.min_height,
-		.max_height = slider->widget.max_height,
+		.size = slider->widget.dimensions,
+		.constraints = forma_widget_stored_constraints(&slider->widget),
 		.background = slider->widget.background,
 		.hover_background = slider->hover_background,
 		.active_background = slider->active_background,
@@ -557,15 +552,14 @@ bool forma_slider_get(const FormaWidget *widget, FormaSliderConfig *config) {
 		.thumb_color = slider->thumb_color,
 		.thumb_hover_color = slider->thumb_hover_color,
 		.thumb_active_color = slider->thumb_active_color,
-		.thumb_border_color = slider->thumb_border_color,
+		.thumb_border = forma_border(slider->thumb_border_color, forma_metric(slider->thumb_border_width)),
 		.track_height = forma_metric(slider->track_height),
-		.radius = forma_metric(slider->widget.radius),
+		.rounding = forma_rounding(slider->widget.rounding),
 		.thumb_width = forma_metric(slider->thumb_width),
 		.thumb_height = forma_metric(slider->thumb_height),
-		.thumb_radius = forma_metric(slider->thumb_radius),
-		.thumb_border_width = forma_metric(slider->thumb_border_width),
+		.thumb_rounding = forma_rounding(slider->thumb_rounding),
 		.disabled = forma_bool(slider->disabled),
-		.name = slider->widget.name,
+		.name = forma_string(slider->widget.name),
 		.on_change = NULL,
 		.userdata = NULL
 	};

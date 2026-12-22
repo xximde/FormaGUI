@@ -54,7 +54,7 @@ static void test_task_destroy(FormaWindow *window, void *userdata) {
 
 static FormaWindow *test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 400, .height = 300
+		.title = forma_string(title), .width = 400, .height = 300
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -63,7 +63,7 @@ static FormaWindow *test_window(const char *title) {
 		return NULL;
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -281,7 +281,8 @@ static int test_dtor_runs_on_ui_thread(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_window_post_dtor(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_dtor_after_execution())) { fprintf(stderr, "test_dtor_after_execution: FAIL %d\n", code); return code; }
 	if ((code = test_dtor_on_queue_teardown())) { fprintf(stderr, "test_dtor_on_queue_teardown: FAIL %d\n", code); return code; }

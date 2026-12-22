@@ -113,7 +113,7 @@ static void print_result(const char *scenario, size_t n, Samples s, double hits,
 
 static FormaWindow *bench_window(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "measure cache matrix", .width = 800, .height = 600));
+		.title = forma_string("measure cache matrix"), .width = 800, .height = 600));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 16.0f);
 	if (!font || !forma_window_set_font(window, font)) {
@@ -121,8 +121,8 @@ static FormaWindow *bench_window(void) {
 		return NULL;
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
 		.spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -136,13 +136,13 @@ static FormaWidget *bench_row(FormaWindow *window, FormaWidget *parent, size_t i
 	FormaWidget **label_out) {
 	char text[64];
 	FormaWidget *row = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_auto(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL,
 		.spacing = forma_spacing(0.0f)));
 	snprintf(text, sizeof(text), "row %zu alpha", i);
-	FormaWidget *l0 = forma_label_create(window, forma_label_config(.text = text));
+	FormaWidget *l0 = forma_label_create(window, forma_label_config(.text = forma_string(text)));
 	snprintf(text, sizeof(text), "row %zu beta with more text", i);
-	FormaWidget *l1 = forma_label_create(window, forma_label_config(.text = text));
+	FormaWidget *l1 = forma_label_create(window, forma_label_config(.text = forma_string(text)));
 	if (!row || !l0 || !l1 || !forma_widget_add(parent, row) ||
 		!forma_widget_add(row, l0) || !forma_widget_add(row, l1)) return NULL;
 	if (label_out) *label_out = l0;
@@ -203,11 +203,11 @@ static SplitTree bench_split_tree(FormaWindow *window, size_t n) {
 	}
 	st.base.root = forma_window_get_root(window);
 	st.box_a = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_auto(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL));
 	st.box_b = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_auto(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL));
 	if (!st.box_a || !st.box_b ||
 		!forma_widget_add(st.base.root, st.box_a) ||
 		!forma_widget_add(st.base.root, st.box_b)) return st;
@@ -248,7 +248,7 @@ static FlatTree bench_flat_tree(FormaWindow *window, size_t n) {
 	for (size_t i = 0; i < n; i++) {
 		char text[64];
 		snprintf(text, sizeof(text), "wide label %zu with padding text", i);
-		t.items[i] = forma_label_create(window, forma_label_config(.text = text));
+		t.items[i] = forma_label_create(window, forma_label_config(.text = forma_string(text)));
 		if (!t.items[i] || !forma_widget_add(root, t.items[i])) { t.count = i; return t; }
 	}
 	t.count = n;
@@ -280,13 +280,13 @@ static MixedTree bench_mixed_tree(FormaWindow *window, size_t n) {
 	for (size_t i = 0; i < n; i++) {
 		char text[64];
 		FormaWidget *row = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_auto(),
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL)));
+			.size.width = forma_size_fill(), .size.height = forma_size_auto(),
+			.direction = FORMA_DIRECTION_HORIZONTAL));
 		FormaWidget *w = NULL;
 		snprintf(text, sizeof(text), "mixed %zu", i);
 		switch (i % 5) {
-			case 0: w = forma_label_create(window, forma_label_config(.text = text)); break;
-			case 1: w = forma_button_create(window, forma_button_config(.text = text)); break;
+			case 0: w = forma_label_create(window, forma_label_config(.text = forma_string(text))); break;
+			case 1: w = forma_button_create(window, forma_button_config(.text = forma_string(text))); break;
 			case 2: w = forma_checkbox_create(window, forma_checkbox_config(.checked = forma_bool(true))); break;
 			case 3: w = forma_progress_create(window, forma_progress_config(.value = forma_float((float)(i % 100) / 100.0f))); break;
 			default: w = forma_slider_create(window, forma_slider_config(.value = forma_float((float)(i % 100) / 100.0f))); break;
@@ -430,7 +430,7 @@ static void scenario_text_mutate(Tree *t, struct nk_context *nk) {
 			size_t slot = (f * mutate + k) % t->row_count;
 			snprintf(text, sizeof(text), "row %zu mutated %zu", slot, f);
 			if (t->labels[slot])
-				forma_label_set(t->labels[slot], forma_label_config(.text = text));
+				forma_label_set(t->labels[slot], forma_label_config(.text = forma_string(text)));
 		}
 		forma_tree_mutation_scope_end(&t->window->tree);
 		forma_measure_cache_stats.hits = 0;
@@ -458,7 +458,7 @@ static void scenario_layout_mutate(Tree *t, struct nk_context *nk) {
 		forma_tree_mutation_scope_begin(&t->window->tree);
 		for (size_t k = 0; k < mutate; k++) {
 			size_t slot = (f * mutate + k) % t->row_count;
-			forma_widget_set_layout(t->rows[slot], (FormaLayout){
+			forma_widget_set_dimensions(t->rows[slot], (FormaDimensions){
 				.width = forma_size_fill(),
 				.height = (f & 1) ? forma_size_auto() : forma_size_fixed(20.0f)});
 		}
@@ -684,18 +684,18 @@ static void scenario_deep_steady(FormaWindow *window, struct nk_context *nk, siz
 	size_t depth = n < 400 ? n : 400;
 	FormaWidget *root = forma_window_get_root(window);
 	FormaWidget *top = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_auto(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL));
 	if (!top || !forma_widget_add(root, top)) return;
 	FormaWidget *chain = top;
 	for (size_t i = 1; i < depth; i++) {
 		FormaWidget *next = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_auto(),
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+			.size.width = forma_size_fill(), .size.height = forma_size_auto(),
+			.direction = FORMA_DIRECTION_VERTICAL));
 		if (!next || !forma_widget_add(chain, next)) { depth = i; break; }
 		chain = next;
 	}
-	FormaWidget *leaf = forma_label_create(window, forma_label_config(.text = "deep leaf"));
+	FormaWidget *leaf = forma_label_create(window, forma_label_config(.text = forma_string("deep leaf")));
 	if (leaf) forma_widget_add(chain, leaf);
 
 	Samples s = {0};

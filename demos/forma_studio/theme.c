@@ -22,7 +22,7 @@ void fs_set_corner(float radius) { g_corner = radius; }
 void fs_set_effects_enabled(bool on) { g_effects = on; }
 void fs_set_animations_enabled(bool on) { g_animations = on; }
 
-FormaColor fs_alpha(FormaColor c, uint8_t a) { return forma_rgba(c.r, c.g, c.b, a); }
+FormaColor fs_alpha(FormaColor c, uint8_t a) { return forma_color_rgba(c.r, c.g, c.b, a); }
 
 /* C запрещает вызовы функций в static-инициализаторах, поэтому палитры
  * заполняются один раз при первом обращении. */
@@ -30,14 +30,14 @@ static FsTheme FS_THEMES[FS_THEME_COUNT];
 static bool g_themes_ready;
 
 #define FILL_THEME(t, W, TB, SB, C, CA, P, IN, B, BS, T, TD, TF, TBR, A, AD, ADP, OA, OK, WR, ER, INF, SEL, IB) do { \
-	(t)->window = forma_rgb W; (t)->titlebar = forma_rgb TB; (t)->sidebar = forma_rgb SB; \
-	(t)->card = forma_rgb C; (t)->card_alt = forma_rgb CA; (t)->panel = forma_rgb P; \
-	(t)->inset = forma_rgb IN; (t)->border = forma_rgb B; (t)->border_soft = forma_rgb BS; \
-	(t)->text = forma_rgb T; (t)->text_dim = forma_rgb TD; (t)->text_faint = forma_rgb TF; \
-	(t)->text_bright = forma_rgb TBR; (t)->accent = forma_rgb A; (t)->accent_dim = forma_rgb AD; \
-	(t)->accent_deep = forma_rgb ADP; (t)->on_accent = forma_rgb OA; (t)->ok = forma_rgb OK; \
-	(t)->warn = forma_rgb WR; (t)->err = forma_rgb ER; (t)->info = forma_rgb INF; \
-	(t)->selection = forma_rgb SEL; (t)->input_bg = forma_rgb IB; \
+	(t)->window = forma_color_rgb W; (t)->titlebar = forma_color_rgb TB; (t)->sidebar = forma_color_rgb SB; \
+	(t)->card = forma_color_rgb C; (t)->card_alt = forma_color_rgb CA; (t)->panel = forma_color_rgb P; \
+	(t)->inset = forma_color_rgb IN; (t)->border = forma_color_rgb B; (t)->border_soft = forma_color_rgb BS; \
+	(t)->text = forma_color_rgb T; (t)->text_dim = forma_color_rgb TD; (t)->text_faint = forma_color_rgb TF; \
+	(t)->text_bright = forma_color_rgb TBR; (t)->accent = forma_color_rgb A; (t)->accent_dim = forma_color_rgb AD; \
+	(t)->accent_deep = forma_color_rgb ADP; (t)->on_accent = forma_color_rgb OA; (t)->ok = forma_color_rgb OK; \
+	(t)->warn = forma_color_rgb WR; (t)->err = forma_color_rgb ER; (t)->info = forma_color_rgb INF; \
+	(t)->selection = forma_color_rgb SEL; (t)->input_bg = forma_color_rgb IB; \
 } while (0)
 
 static void init_themes(void)

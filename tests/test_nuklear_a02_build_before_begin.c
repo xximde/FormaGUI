@@ -13,66 +13,13 @@
  * usage: test_nuklear_a02_build_before_begin
  * exit: 0 = pass, >0 = номер упавшей проверки
  */
-#define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
+#include "nk_fork_test_common.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#define PA_TRACK 64
-
-struct poison_alloc {
-	int reallocs;
-	void *ptrs[PA_TRACK];
-	nk_size sizes[PA_TRACK];
-	int count;
-};
-
-static int pa_find(struct poison_alloc *a, void *ptr) {
-	int i;
-	for (i = 0; i < a->count; i++)
-		if (a->ptrs[i] == ptr) return i;
-	return -1;
-}
-
-static void *pa_alloc(nk_handle handle, void *old, nk_size size) {
-	struct poison_alloc *a = (struct poison_alloc *)handle.ptr;
-	void *p = malloc(size);
-	if (!p) return NULL;
-	/* Аллокатор не обязан копировать содержимое: nk_buffer_realloc сам
-	 * копирует блок и затем зовёт free. Отравление старого блока должно
-	 * происходить в free - иначе копия nk_buffer_realloc затрёт паттерн
-	 * валидными байтами ещё до отравления. */
-	if (old) a->reallocs++;
-	if (a->count < PA_TRACK) {
-		a->ptrs[a->count] = p;
-		a->sizes[a->count] = size;
-		a->count++;
-	}
-	return p;
-}
-
-static void pa_free(nk_handle handle, void *ptr) {
-	struct poison_alloc *a = (struct poison_alloc *)handle.ptr;
-	int idx = pa_find(a, ptr);
-	if (idx >= 0) {
-		/* Отравляем и оставляем блок живым до конца теста: чтение по
-		 * устаревшему указателю даёт NaN и ловится проверкой конечности.
-		 * Запись не удаляется из трекера - pa_free_all освободит её после
-		 * всех проверок, чтобы тест не оставлял утечек. */
-		memset(ptr, 0xFF, a->sizes[idx]);
-		return;
-	}
-	free(ptr);
-}
-
-static void pa_free_all(struct poison_alloc *a) {
-	for (int i = 0; i < a->count; i++)
-		free(a->ptrs[i]);
-	a->count = 0;
-}
 
 static float stub_width(nk_handle handle, float height, const char *text, int len) {
 	(void)handle; (void)text;
@@ -115,29 +62,47 @@ int main(void) {
 	nk_input_motion(&ctx, 5, 5);
 	nk_input_end(&ctx);
 
-	/* кадр набивается до состояния "меньше одной команды изображения".
-	 * nk_end сам может вытолкнуть grow - тогда свободного места при
-	 * nk__begin снова много и сцена не сработала бы; поэтому кадр
-	 * повторяется (nk_clear сбрасывает FRONT, ёмкость сохраняется),
-	 * пока после nk_end свободного места меньше одной команды курсора */
+	/* Сцена обязана детерминированно прийти к состоянию "после nk_end
+	 * свободного места меньше одной команды изображения". Прямой fill до
+	 * free<sizeof(image) этому мешает: pushes конца панели (scissor-reset)
+	 * не влезают в остаток и вытолкивают grow - после nk_end свободного
+	 * места снова много, и повтор кадров вслепую не сходится. Поэтому
+	 * fill-цель наращивается шагом 64: остаток заполнения перебирается,
+	 * и на некотором шаге push конца панели умещается без grow, оставляя
+	 * после nk_end меньше команды изображения - ровно то состояние, при
+	 * котором ленивый nk_build обязан переехать арену. y заворачивается по
+	 * строкам clip канваса: команда полностью вне clip culled и не
+	 * аллоцирует, что зацикливало заполнение (причина прежнего зависания). */
 	{
 		int frame;
-		for (frame = 0; frame < 16; frame++) {
+		int exercised = 0;
+		nk_size target;
+		for (frame = 0, target = 0;
+			 target < 8192 && !exercised && frame < 16;
+			 target += 64, frame++) {
+			int iters = 0;
+			struct nk_command_buffer *cv;
 			if (!nk_begin(&ctx, "w", nk_rect(0, 0, 600, 400), 0)) return 11;
+			cv = nk_window_get_canvas(&ctx);
 			while ((ctx.memory.size - ctx.memory.allocated) >=
-					sizeof(struct nk_command_image)) {
-				nk_fill_rect(nk_window_get_canvas(&ctx), nk_rect(x, y, 10.0f, 10.0f),
+					sizeof(struct nk_command_image) + target) {
+				nk_fill_rect(cv, nk_rect(x, y, 10.0f, 10.0f),
 					0.0f, nk_rgba(255, 255, 255, 255));
 				x += 15.0f;
 				if (x > 580.0f) { x = 0.0f; y += 15.0f; }
+				if (y > 375.0f) y = 0.0f;
+				if (++iters > 20000) return 12;
 			}
 			nk_end(&ctx);
 			if ((ctx.memory.size - ctx.memory.allocated) <
 					sizeof(struct nk_command_image))
-				break;
-			nk_clear(&ctx);
+				exercised = 1;
+			else if (ctx.memory.size > (nk_size)1 << 22)
+				return 12;
+			else
+				nk_clear(&ctx);
 		}
-		if (frame == 16) return 12;
+		if (!exercised) return 12;
 	}
 
 	reallocs_before = pa.reallocs;

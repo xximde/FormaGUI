@@ -26,10 +26,10 @@
 
 static FormaWidget *panel(FormaWindow *window, const char *text) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	if (!box || !forma_window_set_root(window, box)) return NULL;
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = text, .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string(text), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	if (!label || !forma_widget_add(box, label)) return NULL;
 	return box;
 }
@@ -51,11 +51,12 @@ static bool settle_state(FormaWindow *root, FormaWindowState want, int max_iters
 	return forma_window_get_state(root) == want;
 }
 
-int main(void) {
+int forma_test_entry_test_floatwin_restore(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "restore-root"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("restore-root")));
 	CHECK(root != NULL);
 	/* Instrumented build создаёт SDL-поверхность скрытой при видимом ledger —
 	 * канонический переход hide→show приводит нативный флаг в соответствие

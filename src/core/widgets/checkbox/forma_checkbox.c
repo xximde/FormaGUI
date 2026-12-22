@@ -46,7 +46,7 @@ typedef struct {
 	FormaColor mark_color;
 	float indicator_size;
 	float mark_inset;
-	float radius;
+	float rounding;
 	FormaConstraints constraints;
 } FormaCheckboxState;
 
@@ -75,8 +75,8 @@ static FormaCheckboxState forma_checkbox_state(const FormaCheckbox *checkbox) {
 	return (FormaCheckboxState){
 		.checked = checkbox->checked,
 		.disabled = checkbox->disabled,
-		.width = checkbox->widget.layout.width,
-		.height = checkbox->widget.layout.height,
+		.width = checkbox->widget.dimensions.width,
+		.height = checkbox->widget.dimensions.height,
 		.background = checkbox->widget.background,
 		.hover_background = checkbox->hover_background,
 		.active_background = checkbox->active_background,
@@ -84,7 +84,7 @@ static FormaCheckboxState forma_checkbox_state(const FormaCheckbox *checkbox) {
 		.mark_color = checkbox->mark_color,
 		.indicator_size = checkbox->indicator_size,
 		.mark_inset = checkbox->mark_inset,
-		.radius = checkbox->widget.radius,
+		.rounding = checkbox->widget.rounding,
 		.constraints = forma_widget_stored_constraints(&checkbox->widget)
 	};
 }
@@ -93,15 +93,15 @@ static bool forma_checkbox_state_valid(const FormaCheckboxState *state) {
 	if (!state) return false;
 	return forma_float_nonnegative_valid(state->indicator_size) &&
 		forma_float_nonnegative_valid(state->mark_inset) &&
-		forma_float_nonnegative_valid(state->radius) &&
+		forma_float_nonnegative_valid(state->rounding) &&
 		forma_widget_constraints_state_valid(state->constraints);
 }
 
 static void forma_checkbox_merge(FormaCheckboxState *state, const FormaCheckboxConfig *config) {
 	if (forma_bool_is_set(config->checked)) state->checked = config->checked.value;
 	if (forma_bool_is_set(config->disabled)) state->disabled = config->disabled.value;
-	if (forma_size_is_set(config->width)) state->width = config->width;
-	if (forma_size_is_set(config->height)) state->height = config->height;
+	if (forma_size_is_set(config->size.width)) state->width = config->size.width;
+	if (forma_size_is_set(config->size.height)) state->height = config->size.height;
 	if (forma_color_is_set(config->background)) state->background = config->background;
 	if (forma_color_is_set(config->hover_background)) state->hover_background = config->hover_background;
 	if (forma_color_is_set(config->active_background)) state->active_background = config->active_background;
@@ -109,18 +109,18 @@ static void forma_checkbox_merge(FormaCheckboxState *state, const FormaCheckboxC
 	if (forma_color_is_set(config->mark_color)) state->mark_color = config->mark_color;
 	if (forma_metric_is_set(config->indicator_size)) state->indicator_size = config->indicator_size.value;
 	if (forma_metric_is_set(config->mark_inset)) state->mark_inset = config->mark_inset.value;
-	if (forma_metric_is_set(config->radius)) state->radius = config->radius.value;
-	if (forma_metric_is_set(config->min_width)) state->constraints.min_width = config->min_width;
-	if (forma_metric_is_set(config->max_width)) state->constraints.max_width = config->max_width;
-	if (forma_metric_is_set(config->min_height)) state->constraints.min_height = config->min_height;
-	if (forma_metric_is_set(config->max_height)) state->constraints.max_height = config->max_height;
+	if (forma_rounding_is_set(config->rounding)) state->rounding = config->rounding.value;
+	if (config->constraints.min_width.set) state->constraints.min_width = config->constraints.min_width;
+	if (config->constraints.max_width.set) state->constraints.max_width = config->constraints.max_width;
+	if (config->constraints.min_height.set) state->constraints.min_height = config->constraints.min_height;
+	if (config->constraints.max_height.set) state->constraints.max_height = config->constraints.max_height;
 }
 
 static bool forma_checkbox_commit(FormaCheckbox *checkbox, const FormaCheckboxState *state) {
-	FormaLayout old_layout = checkbox->widget.layout;
+	FormaDimensions old_layout = checkbox->widget.dimensions;
 	FormaColor old_background = checkbox->widget.background;
 
-	if (!forma_widget_set_layout(&checkbox->widget, (FormaLayout){.width = state->width, .height = state->height}))
+	if (!forma_widget_set_dimensions(&checkbox->widget, (FormaDimensions){.width = state->width, .height = state->height}))
 		return false;
 
 	/* Unset background (создание без фона, clear_background) — допустимое
@@ -128,13 +128,13 @@ static bool forma_checkbox_commit(FormaCheckbox *checkbox, const FormaCheckboxSt
 	 * иначе частичный set после clear падал бы на unset-цвете. */
 	if (forma_color_is_set(state->background) &&
 		!forma_widget_set_background(&checkbox->widget, state->background)) {
-		(void)forma_widget_set_layout(&checkbox->widget, old_layout);
+		(void)forma_widget_set_dimensions(&checkbox->widget, old_layout);
 		return false;
 	}
 
-	if (!forma_widget_set_radius(&checkbox->widget, state->radius)) {
+	if (!forma_widget_set_rounding(&checkbox->widget, state->rounding)) {
 		(void)forma_widget_set_background(&checkbox->widget, old_background);
-		(void)forma_widget_set_layout(&checkbox->widget, old_layout);
+		(void)forma_widget_set_dimensions(&checkbox->widget, old_layout);
 		return false;
 	}
 
@@ -182,7 +182,7 @@ static void forma_checkbox_draw(
 		control_size
 	);
 
-	float radius = checkbox->widget.radius;
+	float radius = checkbox->widget.rounding;
 	float max_radius = control_size * 0.5f;
 	if (radius > max_radius) radius = max_radius;
 
@@ -234,7 +234,7 @@ static FormaVisitResult forma_checkbox_enter(FormaWidget *widget, void *context)
 	/* F2: focused checkbox без hover использует hover-визуал. */
 	bool focused = forma_focus_is_focused(widget->window, forma_object_id(&widget->object));
 	forma_checkbox_draw(checkbox, nk, bounds, interaction.hovered || focused, interaction.active);
-	if (focused) forma_widget_draw_focus_ring(nk, bounds, checkbox->widget.radius, checkbox->mark_color);
+	if (focused) forma_widget_draw_focus_ring(nk, bounds, checkbox->widget.rounding, checkbox->mark_color);
 
 	if (interaction.activated && checkbox->on_change) {
 		FormaCheckboxChangeFn callback = checkbox->on_change;
@@ -278,7 +278,7 @@ static const FormaWidgetClass forma_checkbox_class = {
 FormaWidget *forma_checkbox_create(FormaWindow *window, const FormaCheckboxConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
-	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	if (config && config->name.set && config->name.value && !forma_widget_name_valid(config->name.value)) return NULL;
 
 	FormaCheckbox *checkbox = calloc(1, sizeof(*checkbox));
 	if (!checkbox) return NULL;
@@ -293,14 +293,14 @@ FormaWidget *forma_checkbox_create(FormaWindow *window, const FormaCheckboxConfi
 		.disabled = false,
 		.width = forma_size_auto(),
 		.height = forma_size_auto(),
-		.background = forma_rgb(40, 40, 40),
-		.hover_background = forma_rgb(50, 50, 50),
-		.active_background = forma_rgb(60, 60, 60),
-		.checked_background = forma_rgb(70, 100, 150),
-		.mark_color = forma_rgb(245, 247, 252),
+		.background = forma_color_rgb(40, 40, 40),
+		.hover_background = forma_color_rgb(50, 50, 50),
+		.active_background = forma_color_rgb(60, 60, 60),
+		.checked_background = forma_color_rgb(70, 100, 150),
+		.mark_color = forma_color_rgb(245, 247, 252),
 		.indicator_size = FORMA_CHECKBOX_DEFAULT_SIZE,
 		.mark_inset = FORMA_CHECKBOX_DEFAULT_MARK_INSET,
-		.radius = 0.0f
+		.rounding = 0.0f
 	};
 
 	if (config) forma_checkbox_merge(&state, config);
@@ -319,7 +319,7 @@ FormaWidget *forma_checkbox_create(FormaWindow *window, const FormaCheckboxConfi
 		checkbox->userdata = config->userdata;
 	}
 
-	if (config && !forma_widget_name_register(&checkbox->widget, config->name)) {
+	if (config && config->name.set && config->name.value && !forma_widget_name_register(&checkbox->widget, config->name.value)) {
 		forma_widget_destroy_unchecked(&checkbox->widget);
 		return NULL;
 	}
@@ -333,7 +333,7 @@ bool forma_checkbox_set(FormaWidget *widget, const FormaCheckboxConfig *config) 
 	if (!checkbox || !config) return false;
 
 	char *staged_name = NULL;
-	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+	if (config->name.set && config->name.value && !forma_widget_name_stage(widget, config->name.value, &staged_name)) return false;
 
 	FormaCheckboxState state = forma_checkbox_state(checkbox);
 	forma_checkbox_merge(&state, config);
@@ -359,12 +359,8 @@ bool forma_checkbox_get(const FormaWidget *widget, FormaCheckboxConfig *config) 
 
 	*config = (FormaCheckboxConfig){
 		.checked = forma_bool(checkbox->checked),
-		.width = checkbox->widget.layout.width,
-		.height = checkbox->widget.layout.height,
-		.min_width = checkbox->widget.min_width,
-		.max_width = checkbox->widget.max_width,
-		.min_height = checkbox->widget.min_height,
-		.max_height = checkbox->widget.max_height,
+		.size = checkbox->widget.dimensions,
+		.constraints = forma_widget_stored_constraints(&checkbox->widget),
 		.background = checkbox->widget.background,
 		.hover_background = checkbox->hover_background,
 		.active_background = checkbox->active_background,
@@ -372,9 +368,9 @@ bool forma_checkbox_get(const FormaWidget *widget, FormaCheckboxConfig *config) 
 		.mark_color = checkbox->mark_color,
 		.indicator_size = forma_metric(checkbox->indicator_size),
 		.mark_inset = forma_metric(checkbox->mark_inset),
-		.radius = forma_metric(checkbox->widget.radius),
+		.rounding = forma_rounding(checkbox->widget.rounding),
 		.disabled = forma_bool(checkbox->disabled),
-		.name = checkbox->widget.name
+		.name = forma_string(checkbox->widget.name)
 	};
 
 	return true;

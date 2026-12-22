@@ -10,8 +10,8 @@ Each case is a separate process. Every case is built twice:
 
 Sanitizer availability is *probed*, not assumed; if the toolchain cannot link
 libasan/libubsan/liblsan the report says so and the runs are NOT claimed to be
-sanitizer-verified. The harnesses then rely on PAGE_NOACCESS guard pages, a
-vectored exception handler and an owner-registry allocator.
+sanitizer-verified. The harnesses then rely on canary buffers, a bounded
+quarantine of freed blocks and an owner-registry allocator (Q7, portable).
 """
 
 import os
@@ -41,18 +41,21 @@ FONT_FILE = os.path.join(PROJECT, "fonts", "sharetech.otf")
 def make_workdir():
     """B02: disposable copy of the runner inputs.
 
-    The runner compiles its harnesses and writes every artifact (probe exes,
-    results) only inside this copy; the source tree is only ever read. Returns
-    the work root laid out as <work>/{tests,src/includes,fonts}.
+    The runner writes every artifact (probe exes, results) only inside this
+    copy; the source tree is only ever read. Returns the work root laid out
+    as <work>/{tests,src/includes,fonts}. With prebuilt harnesses (этап 1, G)
+    the compile inputs are not needed: only fonts are copied, everything else
+    is produced at run time.
     """
     work = tempfile.mkdtemp(prefix="forma-oom-")
     tests_dst = os.path.join(work, "tests")
     os.makedirs(tests_dst)
-    for name in os.listdir(ROOT):
-        if name.endswith((".c", ".h")):
-            shutil.copy2(os.path.join(ROOT, name), os.path.join(tests_dst, name))
-    shutil.copytree(os.path.join(PROJECT, "src", "includes"),
-                    os.path.join(work, "src", "includes"))
+    if not os.environ.get("FORMA_PREBUILT_AUDIT_DIR"):
+        for name in os.listdir(ROOT):
+            if name.endswith((".c", ".h")):
+                shutil.copy2(os.path.join(ROOT, name), os.path.join(tests_dst, name))
+        shutil.copytree(os.path.join(PROJECT, "src", "includes"),
+                        os.path.join(work, "src", "includes"))
     fonts_dst = os.path.join(work, "fonts")
     os.makedirs(fonts_dst)
     shutil.copy2(os.path.join(PROJECT, "fonts", "sharetech.otf"),
@@ -164,6 +167,19 @@ def probe_sanitizers(compiler):
 
 def build(compiler, key, mode):
     exe = os.path.join(BUILD, "%s.%s.exe" % (key, mode))
+    # G (этап 1): харнессы собираются CMake-целями audit_<key>_<mode> с теми
+    # же флагами; раннер только копирует готовый exe в рабочую копию.
+    # Отсутствие готового exe — ошибка сборки (rc=4), не тихая компиляция:
+    # батарея обязана работать от актуального дерева сборки.
+    pre = os.environ.get("FORMA_PREBUILT_AUDIT_DIR")
+    if pre:
+        src = os.path.join(pre, "%s.%s.exe" % (key, mode))
+        if os.path.isfile(src):
+            shutil.copy2(src, exe)
+            return exe, subprocess.CompletedProcess([], 0, "", ""), "prebuilt: %s" % src
+        return exe, subprocess.CompletedProcess(
+            [], 1, "", "prebuilt harness missing: %s (build the audit_<key>_%s targets)"
+            % (src, mode)), "prebuilt: %s" % src
     cmd = [compiler, "-std=gnu17", "-O0", "-g", "-Wall", "-Wextra",
            "-Wno-unused-function", "-Wno-unused-parameter",
            "-I", os.path.join(PROJECT, "src", "includes"),
@@ -171,8 +187,11 @@ def build(compiler, key, mode):
            os.path.join(ROOT, TESTS[key])]
     if mode == "release":
         cmd.append("-DNDEBUG")
-    cmd += ["-o", exe, "-Wl,--disable-dynamicbase", "-Wl,--disable-reloc-section",
-            "-Wl,--image-base,0x140000000", "-lm"]
+    cmd += ["-o", exe, "-lm"]
+    if sys.platform.startswith("win"):
+        # PE-only: stable image base keeps addr2line translations valid across runs
+        cmd += ["-Wl,--disable-dynamicbase", "-Wl,--disable-reloc-section",
+                "-Wl,--image-base,0x140000000"]
     return exe, subprocess.run(cmd, capture_output=True, text=True), " ".join(cmd)
 
 
@@ -210,11 +229,6 @@ def fmt(code):
 
 
 def main():
-    if not sys.platform.startswith("win"):
-        print("oom_hardening: unsupported platform %r - the guard-page + VEH "
-              "harness (AddVectoredExceptionHandler, VirtualAlloc, MinGW "
-              "linker flags) is Windows-only; NOT counted as passed" % sys.platform)
-        return 2
     global ROOT, PROJECT, BUILD, FONT_FILE
     work = make_workdir()
     ROOT = os.path.join(work, "tests")
@@ -232,7 +246,7 @@ def main():
     print("compiler   : %s" % version)
     print("sanitizers : %s" % (", ".join(san) if san else
           "NONE LINKABLE in this toolchain -> runs are NOT sanitizer-verified"))
-    print("mechanism  : fail_at=N guarded allocator + PAGE_NOACCESS guard pages + VEH + owner registry")
+    print("mechanism  : fail_at=N canary+quarantine allocator + owner registry (Q7)")
     print("library    : %s" % os.path.join(PROJECT, "src", "includes", "nuklear", "nuklear.h"))
     print("workdir    : %s" % work)
     print("=" * 100)
@@ -282,7 +296,8 @@ def main():
             mk = MARK_RE.findall(text)
             # exit 0 with verdict PASS is the only accepted outcome: oom_finish()
             # returns 1 for a failed invariant and 2 for double/foreign/leak,
-            # and the VEH returns 86 for any guard-page/NULL access.
+            # and 86 is reserved for sanitizer aborts on OOB/UAF READS (SAN
+            # build) or a quarantine-audit die (canary UAF write).
             status = "PASS" if (code == 0 and verdict == "PASS") else "FAIL"
             rows.append((mode, label, fmt(code), verdict, status, injected, live, len(cf)))
             detail.append("### %s | %s | exit=%s verdict=%s\n%s" % (

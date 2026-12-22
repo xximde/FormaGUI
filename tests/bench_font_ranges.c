@@ -53,7 +53,7 @@ int main(int argc, char **argv) {
 	forma_platform_fonts_build_hook = hook_count;
 
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "font ranges bench", .width = 400, .height = 300
+		.title = forma_string("font ranges bench"), .width = 400, .height = 300
 	));
 	if (!window) { fprintf(stderr, "window create failed (no graphics context?)\n"); return 3; }
 	forma_window_render(window);

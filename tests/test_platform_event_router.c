@@ -12,14 +12,15 @@
 
 #define CHECK(cond) do { if (!(cond)) return __LINE__; } while (0)
 
-int main(void) {
+int forma_test_entry_test_platform_event_router(int argc, char **argv) {
+    (void)argc; (void)argv;
 	CHECK(forma_platform_runtime_start());
 
 	FormaPlatformWindow *wa = forma_platform_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "router-a"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("router-a")));
 	CHECK(wa != NULL);
 	FormaPlatformWindow *wb = forma_platform_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "router-b"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("router-b")));
 	CHECK(wb != NULL);
 
 	/* --- 1: атрибуция id→окно, своё windowID доставляется владельцу ----- */
@@ -135,12 +136,12 @@ int main(void) {
 
 	/* --- 6: повторный цикл create/destroy -------------------------------- */
 	FormaPlatformWindow *wc = forma_platform_window_create(
-		forma_window_config(.width = 160, .height = 120, .title = "router-c"));
+		forma_window_config(.width = 160, .height = 120, .title = forma_string("router-c")));
 	CHECK(wc != NULL);
 	CHECK(forma_platform_frame_begin(wc) != NULL);
 	forma_platform_window_destroy(wc);
 	FormaPlatformWindow *wd = forma_platform_window_create(
-		forma_window_config(.width = 160, .height = 120, .title = "router-d"));
+		forma_window_config(.width = 160, .height = 120, .title = forma_string("router-d")));
 	CHECK(wd != NULL);
 	CHECK(forma_platform_frame_begin(wd) != NULL);
 	forma_platform_window_destroy(wd);

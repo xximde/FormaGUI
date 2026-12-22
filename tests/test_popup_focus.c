@@ -63,7 +63,7 @@ static void forma_test_push_escape(void) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -81,12 +81,12 @@ static uint32_t forma_test_open_overlays(const FormaWindow *window) {
 /* Основное дерево: кнопка full-width высотой 60 (y 0..60). */
 static FormaWidget *forma_test_main_tree(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "main", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+		.text = forma_string("main"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 	));
 	if (!button || !forma_widget_add(root, button)) return NULL;
 	return button;
@@ -97,7 +97,7 @@ static FormaWidget *forma_test_popup_button(FormaWindow *window, FormaPopup *pop
 	FormaWidget *host = forma_popup_get_content(popup);
 	if (!host || !window) return NULL;
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "item", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string("item"), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!button || !forma_widget_add(host, button)) return NULL;
 	return button;
@@ -111,7 +111,7 @@ static int test_closed_popup_focus_gated(void) {
 	FormaWidget *main = forma_test_main_tree(window);
 	if (!main) return 2;
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = true));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = forma_bool(true)));
 	if (!popup) return 3;
 	FormaWidget *item = forma_test_popup_button(window, popup);
 	if (!item) return 4;
@@ -152,7 +152,7 @@ static int test_focus_restore_on_close(void) {
 	FormaWidget *main = forma_test_main_tree(window);
 	if (!main) return 21;
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = true));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = forma_bool(true)));
 	if (!popup) return 22;
 	FormaWidget *item = forma_test_popup_button(window, popup);
 	if (!item) return 23;
@@ -209,7 +209,7 @@ static int test_focus_restore_invalid_target(void) {
 	FormaWidget *main = forma_test_main_tree(window);
 	if (!main) return 41;
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = true));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = forma_bool(true)));
 	if (!popup) return 42;
 	FormaWidget *item = forma_test_popup_button(window, popup);
 	if (!item) return 43;
@@ -248,11 +248,11 @@ static int test_modal_focus_scope(void) {
 	if (!main) return 61;
 	FormaWidget *root = forma_window_get_root(window);
 	FormaWidget *other = forma_button_create(window, forma_button_config(
-		.text = "other", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+		.text = forma_string("other"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 	));
 	if (!root || !other || !forma_widget_add(root, other)) { forma_window_destroy(window); return 62; }
 
-	FormaPopup *dialog = forma_popup_create(window, forma_popup_config(.modal = true, .close_on_escape = true));
+	FormaPopup *dialog = forma_popup_create(window, forma_popup_config(.modal = forma_bool(true), .close_on_escape = forma_bool(true)));
 	if (!dialog) return 63;
 	FormaWidget *item = forma_test_popup_button(window, dialog);
 	if (!item) return 64;
@@ -303,8 +303,8 @@ static int test_escape_topmost_order(void) {
 	if (!forma_test_main_tree(window)) return 81;
 	forma_window_render(window);
 
-	FormaPopup *bottom = forma_popup_create(window, forma_popup_config(.close_on_escape = true));
-	FormaPopup *top = forma_popup_create(window, forma_popup_config(.close_on_escape = true));
+	FormaPopup *bottom = forma_popup_create(window, forma_popup_config(.close_on_escape = forma_bool(true)));
+	FormaPopup *top = forma_popup_create(window, forma_popup_config(.close_on_escape = forma_bool(true)));
 	if (!bottom || !top) return 82;
 	if (!forma_test_popup_button(window, bottom) || !forma_test_popup_button(window, top)) return 83;
 	if (!forma_popup_set_bounds(bottom, 0.0f, 0.0f, 200.0f, 120.0f)) return 84;
@@ -348,14 +348,14 @@ static int test_escape_spinner_blocks_popup(void) {
 	if (!forma_test_main_tree(window)) return 101;
 	forma_window_render(window);
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = true));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = forma_bool(true)));
 	if (!popup) return 102;
 	if (!forma_test_popup_button(window, popup)) return 103;
 	if (!forma_popup_set_bounds(popup, 0.0f, 0.0f, 200.0f, 120.0f)) return 104;
 	if (!forma_popup_open(popup)) return 105;
 
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(40.0f),
 		.values = forma_spinner_values(g_spinner_values, 3)
 	));
 	FormaWidget *root = forma_window_get_root(window);
@@ -395,7 +395,7 @@ static int test_spinner_keyboard(void) {
 	if (!forma_test_main_tree(window)) return 121;
 
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(40.0f),
 		.values = forma_spinner_values(g_spinner_values, 3)
 	));
 	FormaWidget *root = forma_window_get_root(window);
@@ -456,7 +456,8 @@ static int test_spinner_keyboard(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_popup_focus(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_closed_popup_focus_gated())) { fprintf(stderr, "test_closed_popup_focus_gated: FAIL %d\n", code); return code; }
 	if ((code = test_focus_restore_on_close())) { fprintf(stderr, "test_focus_restore_on_close: FAIL %d\n", code); return code; }

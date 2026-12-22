@@ -58,17 +58,17 @@ static void compose_in_frame(FormaWidget *widget, void *userdata);
 
 static FormaWidget *test_scene_with(FormaButtonClickFn on_click) {
 	g_window = forma_window_create(forma_window_config(
-		.title = "staged render composition", .width = 400, .height = 300
+		.title = forma_string("staged render composition"), .width = 400, .height = 300
 	));
 	if (!g_window) return NULL;
 	FormaFont *font = forma_font_load(g_window, "fonts/sharetech.otf", 18.0f);
 	if (!font || !forma_window_set_font(g_window, font)) return NULL;
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(g_window, root)) return NULL;
 	FormaWidget *button = forma_button_create(g_window, forma_button_config(
-		.text = "go", .width = forma_size_fill(), .height = forma_size_fixed(40.0f),
+		.text = forma_string("go"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
 		.on_click = on_click
 	));
 	if (!button || !forma_widget_add(root, button)) return NULL;
@@ -127,20 +127,20 @@ static void compose_in_frame(FormaWidget *widget, void *userdata) {
 
 	/* Императивный путь: label под staged-верх в render-фазе. */
 	FormaWidget *label = forma_label_create(g_window, forma_label_config(
-		.text = "imperative", .width = forma_size_fill(), .height = forma_size_fixed(20.0f)
+		.text = forma_string("imperative"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f)
 	));
 	g_add_ran = true;
 	g_add_result = label && forma_widget_add(g_staged_box, label);
 
 	/* Декларативный путь: ui_add на staged-верх в render-фазе. */
 	g_ui_add_ran = true;
-	g_ui_add_result = forma_ui_add(g_staged_box, FUI_LABEL(
-		.text = "declarative", .name = "staged_child"));
+	g_ui_add_result = forma_ui_add(g_staged_box, FuiLabel(
+		.text = forma_string("declarative"), .name = forma_string("staged_child")));
 
 	/* Регрессия: add под АКТИВНЫЙ parent в кадре по-прежнему отклоняется. */
 	FormaWidget *active_root = forma_window_get_root(g_window);
 	FormaWidget *rejected = forma_label_create(g_window, forma_label_config(
-		.text = "rejected", .width = forma_size_fill(), .height = forma_size_fixed(20.0f)
+		.text = forma_string("rejected"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f)
 	));
 	g_active_add_ran = true;
 	g_active_add_result = rejected && forma_widget_add(active_root, rejected);
@@ -161,7 +161,7 @@ static int test_compose_staged_in_render(void) {
 	CHECK(root, 1, "scene");
 
 	g_staged_box = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f)
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(100.0f)
 	));
 	CHECK(g_staged_box, 3, "staged box create");
 	CHECK(!node_linked(g_staged_box), 4, "box must be staged before frame");
@@ -201,10 +201,10 @@ static int test_compose_cycle_rejected(void) {
 	CHECK(root, 1, "scene");
 
 	FormaWidget *outer = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fixed(50.0f), .height = forma_size_fixed(50.0f)
+		.size.width = forma_size_fixed(50.0f), .size.height = forma_size_fixed(50.0f)
 	));
 	FormaWidget *inner = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fixed(50.0f), .height = forma_size_fixed(50.0f)
+		.size.width = forma_size_fixed(50.0f), .size.height = forma_size_fixed(50.0f)
 	));
 	CHECK(outer && inner, 2, "staged boxes");
 	CHECK(forma_widget_add(outer, inner), 3, "compose staged subtree");
@@ -264,7 +264,7 @@ static void compose_deep_in_frame(FormaWidget *widget, void *userdata) {
 
 	for (int i = 0; i < F2_CHAIN_LEVELS; i++) {
 		g_f2_chain[i] = forma_box_create(g_window, forma_box_config(
-			.width = forma_size_fixed(20.0f), .height = forma_size_fixed(20.0f)));
+			.size.width = forma_size_fixed(20.0f), .size.height = forma_size_fixed(20.0f)));
 		if (!g_f2_chain[i]) return;
 	}
 	for (int i = 0; i + 1 < F2_CHAIN_LEVELS; i++)
@@ -276,19 +276,19 @@ static void compose_deep_in_frame(FormaWidget *widget, void *userdata) {
 
 	/* Декларативный паритет: вложенная композиция под staged-верх в кадре. */
 	g_f2_decl_top = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fixed(20.0f), .height = forma_size_fixed(20.0f)));
-	g_f2_ui_compose_ok = forma_ui_ok(forma_ui_add(g_f2_decl_top, FUI_BOX(
-		.width = forma_size_fixed(16.0f), .height = forma_size_fixed(16.0f),
-		.children = FUI_CHILDREN(
-			FUI_BOX(.width = forma_size_fixed(12.0f), .height = forma_size_fixed(12.0f),
-				.children = FUI_CHILDREN(
-					FUI_LABEL(.text = "deep")))))));
+		.size.width = forma_size_fixed(20.0f), .size.height = forma_size_fixed(20.0f)));
+	g_f2_ui_compose_ok = forma_ui_ok(forma_ui_add(g_f2_decl_top, FuiBox(
+		.size.width = forma_size_fixed(16.0f), .size.height = forma_size_fixed(16.0f),
+		FuiChildren(
+			FuiBox(.size.width = forma_size_fixed(12.0f), .size.height = forma_size_fixed(12.0f),
+				FuiChildren(
+					FuiLabel(.text = forma_string("deep"))))))));
 
 	/* Регрессия: декларативный add под АКТИВНЫЙ parent в кадре отклоняется
 	 * (паритет с императивным гейтом). */
 	FormaWidget *active_root = forma_window_get_root(g_window);
-	g_f2_ui_active_rejected = !forma_ui_ok(forma_ui_add(active_root, FUI_LABEL(
-		.text = "rejected")));
+	g_f2_ui_active_rejected = !forma_ui_ok(forma_ui_add(active_root, FuiLabel(
+		.text = forma_string("rejected"))));
 
 	/* Предел глубины: продолжение цепочки до FORMA_TREE_MAX_DEPTH; следующий
 	 * add отклоняется, лишний staged-верх уходит через discard (S05). */
@@ -296,7 +296,7 @@ static void compose_deep_in_frame(FormaWidget *widget, void *userdata) {
 	uint32_t depth = F2_CHAIN_LEVELS;
 	for (;;) {
 		FormaWidget *next = forma_box_create(g_window, forma_box_config(
-			.width = forma_size_fixed(4.0f), .height = forma_size_fixed(4.0f)));
+			.size.width = forma_size_fixed(4.0f), .size.height = forma_size_fixed(4.0f)));
 		if (!next) break;
 		if (!forma_widget_add(tail, next)) {
 			g_f2_depth_rejected = true;
@@ -396,16 +396,16 @@ static FormaWidget *f2_composite_create(unsigned template_id, void *userdata) {
 	(void)template_id;
 	(void)userdata;
 	FormaWidget *root = forma_box_create(g_f2_recycler_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(2.0f)));
 	if (!root) return NULL;
 	g_f2_created_root = root;
 	FormaWidget *child = forma_box_create(g_f2_recycler_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(10.0f)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(10.0f)));
 	if (!child || !forma_widget_add(root, child)) return root;
 	g_f2_created_child = child;
 	FormaWidget *grand = forma_label_create(g_f2_recycler_window, forma_label_config(
-		.text = "grand", .width = forma_size_fill()));
+		.text = forma_string("grand"), .size.width = forma_size_fill()));
 	g_f2_create_level2_ok = grand && forma_widget_add(child, grand);
 	if (g_f2_create_level2_ok) g_f2_created_grand = grand;
 	return root;
@@ -416,8 +416,8 @@ static FormaWidget *f2_composite_create(unsigned template_id, void *userdata) {
 static void f2_composite_fill(FormaWidget *root, unsigned template_id, void *userdata) {
 	(void)template_id;
 	(void)userdata;
-	g_f2_fill_ui_ok = forma_ui_ok(forma_ui_add(root, FUI_LABEL(
-		.text = "declarative fill", .width = forma_size_fill())));
+	g_f2_fill_ui_ok = forma_ui_ok(forma_ui_add(root, FuiLabel(
+		.text = forma_string("declarative fill"), .size.width = forma_size_fill())));
 }
 
 static int test_recycler_composite_staged(void) {
@@ -428,17 +428,17 @@ static int test_recycler_composite_staged(void) {
 	g_f2_created_grand = NULL;
 
 	g_f2_recycler_window = forma_window_create(forma_window_config(
-		.title = "staged recycler composite", .width = 400, .height = 300));
+		.title = forma_string("staged recycler composite"), .width = 400, .height = 300));
 	CHECK(g_f2_recycler_window, 1, "window");
 	FormaFont *font = forma_font_load(g_f2_recycler_window, "fonts/sharetech.otf", 18.0f);
 	CHECK(font && forma_window_set_font(g_f2_recycler_window, font), 2, "font");
 
 	FormaWidget *root = forma_box_create(g_f2_recycler_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(root && forma_window_set_root(g_f2_recycler_window, root), 3, "root");
 
 	FormaWidget *recycler = forma_recycler_create(g_f2_recycler_window, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.template_fn = f2_template_for
 	});
 	CHECK(recycler && forma_widget_add(root, recycler), 4, "recycler");
@@ -470,7 +470,7 @@ static int test_recycler_composite_staged(void) {
 		FormaWidget *item_widget = forma_tree_widget(tree, item);
 		if (!item_widget) continue;
 		if (forma_tree_is_detached(tree, item)) continue;
-		if (item_widget->layout.width.mode == FORMA_SIZE_FIXED && item_widget->layout.width.value == 0.0f) continue;
+		if (item_widget->dimensions.width.mode == FORMA_SIZE_FIXED && item_widget->dimensions.width.value == 0.0f) continue;
 		instance_roots++;
 		CHECK(item_widget == g_f2_created_root, 10, "attached instance is create root");
 		FormaNodeIndex sub = forma_tree_first_child(tree, item);
@@ -490,7 +490,8 @@ static int test_recycler_composite_staged(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_staged_render_composition(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_compose_staged_in_render())) return code;
 	if ((code = test_compose_cycle_rejected())) return code;

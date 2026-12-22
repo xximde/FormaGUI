@@ -18,8 +18,8 @@ typedef struct {
 	float fill_radius;
 } FormaTrackGeometry;
 
-static inline FormaColor forma_track_default_background(void) { return forma_rgb(48, 48, 48); }
-static inline FormaColor forma_track_default_fill(void) { return forma_rgb(80, 100, 220); }
+static inline FormaColor forma_track_default_background(void) { return forma_color_rgb(48, 48, 48); }
+static inline FormaColor forma_track_default_fill(void) { return forma_color_rgb(80, 100, 220); }
 
 static inline FormaTrackGeometry forma_track_geometry(float x, float width, float bounds_y, float bounds_height, float track_height, float radius, float ratio) {
 	if (width < 0.0f) width = 0.0f;

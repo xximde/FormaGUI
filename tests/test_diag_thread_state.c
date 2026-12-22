@@ -393,7 +393,8 @@ static int test_off_thread_state(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_diag_thread_state(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int failures = 0;
 	int code;
 

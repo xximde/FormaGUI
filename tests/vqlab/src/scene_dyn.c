@@ -188,11 +188,15 @@ static bool dyn_hover(FormaWindow *window, DynEnv *env, FormaWidget *w,
 /* Shared colors                                                      */
 
 static FormaColor band(int i) {
-    static const FormaColor k[8] = {
-        {72, 120, 200, 255, true},  {196, 130, 60, 255, true},
-        {96, 170, 110, 255, true},  {170, 90, 160, 255, true},
-        {210, 190, 80, 255, true},  {80, 90, 130, 255, true},
-        {130, 70, 70, 255, true},   {70, 130, 130, 255, true}};
+    static FormaColor k[8];
+    static bool init = false;
+    if (!init) {
+        k[0] = forma_color_rgb(72, 120, 200);   k[1] = forma_color_rgb(196, 130, 60);
+        k[2] = forma_color_rgb(96, 170, 110);   k[3] = forma_color_rgb(170, 90, 160);
+        k[4] = forma_color_rgb(210, 190, 80);   k[5] = forma_color_rgb(80, 90, 130);
+        k[6] = forma_color_rgb(130, 70, 70);    k[7] = forma_color_rgb(70, 130, 130);
+        init = true;
+    }
     return k[i & 7];
 }
 
@@ -200,23 +204,23 @@ static FormaColor band(int i) {
 /* dyn_popups: popup at all window edges, tooltip, tooltip over        */
 /* popup, modal shield, escape close.                                  */
 static bool scene_dyn_popups(FormaWindow *window, DynEnv *env) {
-    forma_window_set_tooltip_style(window, forma_tooltip_config(
-        .background = forma_rgb(24, 26, 34), .delay_ms = forma_metric(0.0f)));
+    forma_window_set_tooltip_style(window, forma_tooltip_style(
+        .background = forma_color_rgb(24, 26, 34), .delay = forma_duration_ms(0.0f)));
 
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(12.0f), .spacing = forma_spacing(8.0f)));
     for (int i = 0; i < 4; i++) {
         FormaWidget *b = forma_box_create(window, forma_box_config(
-            .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-            .width = forma_size_fill(), .height = forma_size_fill(),
+            .direction = FORMA_DIRECTION_HORIZONTAL,
+            .size.width = forma_size_fill(), .size.height = forma_size_fill(),
             .background = band(i)));
         forma_widget_add(root, b);
     }
     FormaWidget *btn = forma_button_create(window, forma_button_config(
-        .name = "tip_btn", .text = "Hover me",
-        .width = forma_size_fixed(140.0f), .height = forma_size_fixed(40.0f)));
+        .name = forma_string("tip_btn"), .text = forma_string("Hover me"),
+        .size.width = forma_size_fixed(140.0f), .size.height = forma_size_fixed(40.0f)));
     forma_widget_set_tooltip(btn, "Base tooltip text");
     forma_widget_add(root, btn);
     forma_window_set_root(window, root);
@@ -226,20 +230,20 @@ static bool scene_dyn_popups(FormaWindow *window, DynEnv *env) {
     if (!dyn_frame(window, env, "p_base", true)) return false;
 
     FormaPopup *popup = forma_popup_create(window, forma_popup_config(
-        .background = forma_rgb(40, 44, 60), .radius = forma_metric(8.0f)));
+        .background = forma_color_rgb(40, 44, 60), .rounding = forma_rounding(8.0f)));
     if (!popup) return false;
     FormaWidget *pc = forma_popup_get_content(popup);
     FormaWidget *pb = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(10.0f), .spacing = forma_spacing(6.0f)));
     forma_widget_add(pc, pb);
     forma_widget_add(pb, forma_label_create(window, forma_label_config(
-        .text = "Popup panel", .width = forma_size_fill(),
-        .height = forma_size_fixed(28.0f))));
+        .text = forma_string("Popup panel"), .size.width = forma_size_fill(),
+        .size.height = forma_size_fixed(28.0f))));
     FormaWidget *pbtn = forma_button_create(window, forma_button_config(
-        .name = "popup_btn", .text = "Popup action",
-        .width = forma_size_fill(), .height = forma_size_fixed(36.0f)));
+        .name = forma_string("popup_btn"), .text = forma_string("Popup action"),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(36.0f)));
     forma_widget_set_tooltip(pbtn, "Popup tooltip text");
     forma_widget_add(pb, pbtn);
 
@@ -325,21 +329,21 @@ static bool scene_dyn_popups(FormaWindow *window, DynEnv *env) {
 
     /* Modal shield blocks a click on the base button beneath. */
     FormaPopup *modal = forma_popup_create(window, forma_popup_config(
-        .modal = true, .close_on_escape = true,
-        .background = forma_rgb(46, 50, 66), .radius = forma_metric(10.0f)));
+        .modal = forma_bool(true), .close_on_escape = forma_bool(true),
+        .background = forma_color_rgb(46, 50, 66), .rounding = forma_rounding(10.0f)));
     if (!modal) return false;
     FormaWidget *mc = forma_popup_get_content(modal);
     FormaWidget *mb = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(12.0f), .spacing = forma_spacing(6.0f)));
     forma_widget_add(mc, mb);
     forma_widget_add(mb, forma_label_create(window, forma_label_config(
-        .text = "Modal dialog", .width = forma_size_fill(),
-        .height = forma_size_fixed(28.0f))));
+        .text = forma_string("Modal dialog"), .size.width = forma_size_fill(),
+        .size.height = forma_size_fixed(28.0f))));
     forma_widget_add(mb, forma_button_create(window, forma_button_config(
-        .text = "Modal OK", .width = forma_size_fill(),
-        .height = forma_size_fixed(36.0f))));
+        .text = forma_string("Modal OK"), .size.width = forma_size_fill(),
+        .size.height = forma_size_fixed(36.0f))));
     forma_popup_set_bounds(modal, 290.0f, 230.0f, 220.0f, 140.0f);
     forma_popup_open(modal);
     dyn_settle(window, env);
@@ -372,17 +376,19 @@ static FormaWidget *rc_create_fn(unsigned tid, void *ud) {
     g_rc_created++;
     static const char *texts[4] = {"Bucket 0-749", "Bucket 750-1499",
                                    "Bucket 1500-2249", "Bucket 2250-2999"};
-    static const FormaColor bgs[4] = {
-        {58, 62, 78, 255, true}, {70, 74, 92, 255, true},
-        {52, 78, 70, 255, true}, {78, 60, 72, 255, true}};
+    FormaColor bgs[4];
+    bgs[0] = forma_color_rgb(58, 62, 78);
+    bgs[1] = forma_color_rgb(70, 74, 92);
+    bgs[2] = forma_color_rgb(52, 78, 70);
+    bgs[3] = forma_color_rgb(78, 60, 72);
     FormaWindow *window = (FormaWindow *)ud;
     FormaWidget *row = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(36.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(36.0f),
         .padding = forma_padding(10.0f), .background = bgs[tid - 1]));
     forma_widget_add(row, forma_label_create(window, forma_label_config(
-        .text = texts[tid - 1], .width = forma_size_fixed(160.0f),
-        .height = forma_size_fill())));
+        .text = forma_string(texts[tid - 1]), .size.width = forma_size_fixed(160.0f),
+        .size.height = forma_size_fill())));
     return row;
 }
 static void rc_bind_fn(FormaWidget *item, uint64_t index, void *ud) {
@@ -397,16 +403,16 @@ static void rc_unbind_fn(FormaWidget *item, uint64_t index, void *ud) {
 
 static bool scene_dyn_recycler(FormaWindow *window, DynEnv *env) {
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(12.0f)));
     FormaWidget *rc = forma_recycler_create(window, forma_recycler_config(
-        .name = "rc", .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .name = forma_string("rc"), .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .spacing = forma_spacing(6.0f), .scrollable = forma_bool(true),
         .default_item_height = forma_metric(36.0f),
         .template_fn = rc_template_fn,
-        .max_instances = 64, .overscan = forma_metric(2.0f)));
+        .max_instances = forma_count(64), .overscan = forma_metric(2.0f)));
     if (!rc) return false;
     forma_widget_add(root, rc);
     forma_window_set_root(window, root);
@@ -475,98 +481,98 @@ static bool scene_dyn_states(FormaWindow *window, DynEnv *env,
     const char *spinner_items[] = {"Alpha", "Beta", "Gamma"};
 
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(12.0f), .spacing = forma_spacing(8.0f)));
 
     FormaWidget *row1 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(44.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(44.0f),
         .spacing = forma_spacing(8.0f)));
     forma_widget_add(root, row1);
     FormaWidget *btn = forma_button_create(window, forma_button_config(
-        .name = "st_btn", .text = "Button",
-        .width = forma_size_fixed(110.0f), .height = forma_size_fill()));
+        .name = forma_string("st_btn"), .text = forma_string("Button"),
+        .size.width = forma_size_fixed(110.0f), .size.height = forma_size_fill()));
     forma_widget_add(row1, btn);
     FormaWidget *cb = forma_checkbox_create(window, forma_checkbox_config(
-        .name = "st_cb", .width = forma_size_fixed(28.0f),
-        .height = forma_size_fill()));
+        .name = forma_string("st_cb"), .size.width = forma_size_fixed(28.0f),
+        .size.height = forma_size_fill()));
     forma_widget_add(row1, cb);
     FormaWidget *sw = forma_switch_create(window, forma_switch_config(
-        .name = "st_sw", .width = forma_size_fixed(56.0f),
-        .height = forma_size_fill()));
+        .name = forma_string("st_sw"), .size.width = forma_size_fixed(56.0f),
+        .size.height = forma_size_fill()));
     forma_widget_add(row1, sw);
     FormaWidget *inp = forma_input_create(window, forma_input_config(
-        .name = "st_input", .text = "type here",
-        .width = forma_size_fixed(200.0f), .height = forma_size_fill()));
+        .name = forma_string("st_input"), .text = forma_string("type here"),
+        .size.width = forma_size_fixed(200.0f), .size.height = forma_size_fill()));
     forma_widget_add(row1, inp);
 
     FormaWidget *row2 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(44.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(44.0f),
         .spacing = forma_spacing(8.0f)));
     forma_widget_add(root, row2);
     FormaWidget *slider = forma_slider_create(window, forma_slider_config(
-        .name = "st_slider", .min = forma_float(0.0f), .max = forma_float(100.0f),
-        .value = forma_float(50.0f), .width = forma_size_fixed(240.0f),
-        .height = forma_size_fill()));
+        .name = forma_string("st_slider"), .min = forma_float(0.0f), .max = forma_float(100.0f),
+        .value = forma_float(50.0f), .size.width = forma_size_fixed(240.0f),
+        .size.height = forma_size_fill()));
     forma_widget_add(row2, slider);
     forma_widget_add(row2, forma_progress_create(window, forma_progress_config(
         .min = forma_float(0.0f), .max = forma_float(100.0f),
-        .value = forma_float(40.0f), .width = forma_size_fixed(160.0f),
-        .height = forma_size_fill())));
+        .value = forma_float(40.0f), .size.width = forma_size_fixed(160.0f),
+        .size.height = forma_size_fill())));
     FormaWidget *sp = forma_spinner_create(window, forma_spinner_config(
-        .name = "st_spinner", .values = forma_spinner_values(spinner_items, 3),
-        .width = forma_size_fixed(150.0f), .height = forma_size_fill()));
+        .name = forma_string("st_spinner"), .values = forma_spinner_values(spinner_items, 3),
+        .size.width = forma_size_fixed(150.0f), .size.height = forma_size_fill()));
     forma_widget_add(row2, sp);
 
     /* Overflow row: fixed narrow label + input with long text. */
     FormaWidget *row3 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(44.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(44.0f),
         .spacing = forma_spacing(8.0f)));
     forma_widget_add(root, row3);
     forma_widget_add(row3, forma_label_create(window, forma_label_config(
-        .text = "Overflow label text that is way too long for its box",
-        .width = forma_size_fixed(120.0f), .height = forma_size_fill(),
-        .background = forma_rgb(38, 42, 56))));
+        .text = forma_string("Overflow label text that is way too long for its box"),
+        .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(38, 42, 56))));
     forma_widget_add(row3, forma_input_create(window, forma_input_config(
-        .name = "st_input_long",
-        .text = "a very long edited content string exceeding the box width",
-        .width = forma_size_fixed(200.0f), .height = forma_size_fill())));
+        .name = forma_string("st_input_long"),
+        .text = forma_string("a very long edited content string exceeding the box width"),
+        .size.width = forma_size_fixed(200.0f), .size.height = forma_size_fill())));
     FormaWidget *img_label = forma_label_create(window, forma_label_config(
-        .text = "disable row", .width = forma_size_fixed(110.0f),
-        .height = forma_size_fill(), .background = forma_rgb(38, 42, 56)));
+        .text = forma_string("disable row"), .size.width = forma_size_fixed(110.0f),
+        .size.height = forma_size_fill(), .background = forma_color_rgb(38, 42, 56)));
     forma_widget_add(row3, img_label);
 
     /* Disabled row. */
     FormaWidget *row4 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(44.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(44.0f),
         .spacing = forma_spacing(8.0f)));
     forma_widget_add(root, row4);
     forma_widget_add(row4, forma_button_create(window, forma_button_config(
-        .text = "Disabled", .disabled = forma_bool(true),
-        .width = forma_size_fixed(110.0f), .height = forma_size_fill())));
+        .text = forma_string("Disabled"), .disabled = forma_bool(true),
+        .size.width = forma_size_fixed(110.0f), .size.height = forma_size_fill())));
     forma_widget_add(row4, forma_checkbox_create(window, forma_checkbox_config(
         .checked = forma_bool(true), .disabled = forma_bool(true),
-        .width = forma_size_fixed(28.0f), .height = forma_size_fill())));
+        .size.width = forma_size_fixed(28.0f), .size.height = forma_size_fill())));
     forma_widget_add(row4, forma_switch_create(window, forma_switch_config(
         .checked = forma_bool(true), .disabled = forma_bool(true),
-        .width = forma_size_fixed(56.0f), .height = forma_size_fill())));
+        .size.width = forma_size_fixed(56.0f), .size.height = forma_size_fill())));
     forma_widget_add(row4, forma_slider_create(window, forma_slider_config(
         .min = forma_float(0.0f), .max = forma_float(100.0f),
         .value = forma_float(70.0f), .disabled = forma_bool(true),
-        .width = forma_size_fixed(160.0f), .height = forma_size_fill())));
+        .size.width = forma_size_fixed(160.0f), .size.height = forma_size_fill())));
 
     /* Draggable float panel over a band. */
     FormaWidget *farea = forma_float_create(window, forma_float_config(
-        .width = forma_size_fill(), .height = forma_size_fixed(140.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(140.0f),
         .background = band(5)));
     forma_widget_add(root, farea);
     FormaWidget *panel = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fixed(140.0f), .height = forma_size_fixed(60.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fixed(140.0f), .size.height = forma_size_fixed(60.0f),
         .background = band(3)));
     forma_widget_add(farea, panel);
     forma_widget_set_position(panel, forma_pos_px(480.25f), forma_pos_px(40.5f));
@@ -611,7 +617,7 @@ static bool scene_dyn_states(FormaWindow *window, DynEnv *env,
     forma_widget_set_focus(inp);
     dyn_settle(window, env);
     if (!dyn_frame(window, env, "s_input_focus", true)) return false;
-    forma_input_set(inp, forma_input_config(.text = "edited 42"));
+    forma_input_set(inp, forma_input_config(.text = forma_string("edited 42")));
     dyn_settle(window, env);
     if (!dyn_frame(window, env, "s_input_text", true)) return false;
     push_key(SDLK_BACKSPACE, true);
@@ -622,7 +628,7 @@ static bool scene_dyn_states(FormaWindow *window, DynEnv *env,
 
     /* Overflow + long text states. */
     forma_input_set(inp, forma_input_config(
-        .text = "a very long edited content string exceeding the box width"));
+        .text = forma_string("a very long edited content string exceeding the box width")));
     dyn_settle(window, env);
     if (!dyn_frame(window, env, "s_overflow", true)) return false;
 
@@ -695,23 +701,23 @@ static bool scene_dyn_font(FormaWindow *window, DynEnv *env,
     forma_window_set_font(window, fontA);
 
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(12.0f), .spacing = forma_spacing(10.0f)));
     FormaWidget *l1 = forma_label_create(window, forma_label_config(
-        .text = "Latin label Hamburgefonstiv 12345",
-        .width = forma_size_fill(), .height = forma_size_fixed(40.0f),
-        .background = forma_rgb(38, 42, 56)));
+        .text = forma_string("Latin label Hamburgefonstiv 12345"),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
+        .background = forma_color_rgb(38, 42, 56)));
     forma_widget_add(root, l1);
     FormaWidget *l2 = forma_label_create(window, forma_label_config(
-        .text = "Кириллица строка 67890",
-        .width = forma_size_fill(), .height = forma_size_fixed(40.0f),
-        .background = forma_rgb(38, 42, 56)));
+        .text = forma_string("Кириллица строка 67890"),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
+        .background = forma_color_rgb(38, 42, 56)));
     forma_widget_add(root, l2);
     forma_widget_add(root, forma_label_create(window, forma_label_config(
-        .text = "Third label for size sweep",
-        .width = forma_size_fill(), .height = forma_size_fixed(40.0f),
-        .background = forma_rgb(38, 42, 56))));
+        .text = forma_string("Third label for size sweep"),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
+        .background = forma_color_rgb(38, 42, 56))));
     forma_window_set_root(window, root);
     vqlab_park_cursor();
     dyn_settle(window, env);
@@ -750,15 +756,15 @@ static bool scene_dyn_font(FormaWindow *window, DynEnv *env,
 /* dyn_tree: incremental mutations of the widget tree.                 */
 static bool scene_dyn_tree(FormaWindow *window, DynEnv *env) {
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(12.0f), .spacing = forma_spacing(6.0f)));
     forma_window_set_root(window, root);
     FormaWidget *rows[8] = {0};
     for (int i = 0; i < 2; i++) {
         rows[i] = forma_button_create(window, forma_button_config(
-            .text = "Seed row", .width = forma_size_fixed(160.0f),
-            .height = forma_size_fixed(40.0f)));
+            .text = forma_string("Seed row"), .size.width = forma_size_fixed(160.0f),
+            .size.height = forma_size_fixed(40.0f)));
         forma_widget_add(root, rows[i]);
     }
     vqlab_park_cursor();
@@ -769,8 +775,8 @@ static bool scene_dyn_tree(FormaWindow *window, DynEnv *env) {
     for (int i = 2; i < 8; i++) {
         snprintf(buf, sizeof(buf), "Added row %d", i);
         rows[i] = forma_button_create(window, forma_button_config(
-            .text = buf, .width = forma_size_fixed(160.0f),
-            .height = forma_size_fixed(40.0f)));
+            .text = forma_string(buf), .size.width = forma_size_fixed(160.0f),
+            .size.height = forma_size_fixed(40.0f)));
         forma_widget_add(root, rows[i]);
         dyn_settle(window, env);
         if (!dyn_frame(window, env, i == 4 || i == 7 ? "t_add" : "t_addq",
@@ -782,7 +788,7 @@ static bool scene_dyn_tree(FormaWindow *window, DynEnv *env) {
 
     /* Float overlay + reparent row 5 into it. */
     FormaWidget *fa = forma_float_create(window, forma_float_config(
-        .width = forma_size_fill(), .height = forma_size_fixed(90.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(90.0f),
         .background = band(1)));
     forma_widget_add(root, fa);
     forma_widget_reparent(rows[5], fa);
@@ -804,21 +810,21 @@ static bool scene_dyn_tree(FormaWindow *window, DynEnv *env) {
 /* dyn_resize: REAL system resize path, +1px steps and oscillation.    */
 static bool scene_dyn_resize(FormaWindow *window, DynEnv *env) {
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(12.0f), .spacing = forma_spacing(8.0f)));
     for (int i = 0; i < 5; i++) {
         FormaWidget *row = forma_box_create(window, forma_box_config(
-            .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-            .width = forma_size_fill(),
-            .height = i == 4 ? forma_size_fill() : forma_size_fixed(70.0f),
+            .direction = FORMA_DIRECTION_HORIZONTAL,
+            .size.width = forma_size_fill(),
+            .size.height = i == 4 ? forma_size_fill() : forma_size_fixed(70.0f),
             .spacing = forma_spacing(8.0f), .background = band(i)));
         forma_widget_add(root, row);
         for (int j = 0; j < 3; j++) {
             FormaWidget *c = forma_box_create(window, forma_box_config(
-                .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-                .width = j == 2 ? forma_size_fill() : forma_size_fixed(180.0f),
-                .height = forma_size_fill(),
+                .direction = FORMA_DIRECTION_HORIZONTAL,
+                .size.width = j == 2 ? forma_size_fill() : forma_size_fixed(180.0f),
+                .size.height = forma_size_fill(),
                 .background = band(i + 3)));
             forma_widget_add(row, c);
         }
@@ -855,24 +861,24 @@ static bool scene_dyn_resize(FormaWindow *window, DynEnv *env) {
 /* dyn_move: fractional trajectory, frame-by-frame quantization.       */
 static bool scene_dyn_move(FormaWindow *window, DynEnv *env) {
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill()));
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
     FormaWidget *b1 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .background = band(0)));
     forma_widget_add(root, b1);
     FormaWidget *fa = forma_float_create(window, forma_float_config(
-        .width = forma_size_fill(), .height = forma_size_fill()));
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
     forma_widget_add(root, fa);
     FormaWidget *panel = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fixed(140.0f), .height = forma_size_fixed(80.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fixed(140.0f), .size.height = forma_size_fixed(80.0f),
         .background = band(4)));
     forma_widget_add(fa, panel);
     FormaWidget *blurp = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fixed(120.0f), .height = forma_size_fixed(60.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(60.0f),
         .effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(6.0f)))));
     forma_widget_add(fa, blurp);
     forma_widget_set_position(panel, forma_pos_px(100.0f), forma_pos_px(200.0f));
@@ -905,17 +911,17 @@ static bool scene_dyn_move(FormaWindow *window, DynEnv *env) {
 /* ------------------------------------------------------------------ */
 /* dyn_overlap: translucent compositions, nested clipping, effects.    */
 static bool scene_dyn_overlap(FormaWindow *window, DynEnv *env) {
-    forma_window_set_tooltip_style(window, forma_tooltip_config(
-        .background = forma_rgb(24, 26, 34), .delay_ms = forma_metric(0.0f)));
+    forma_window_set_tooltip_style(window, forma_tooltip_style(
+        .background = forma_color_rgb(24, 26, 34), .delay = forma_duration_ms(0.0f)));
     /* Root FloatLayout: every child is positioned absolutely, so the
      * composition covers the whole window instead of one Box slot. */
     FormaWidget *root = forma_float_create(window, forma_float_config(
-        .width = forma_size_fill(), .height = forma_size_fill()));
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
     for (int i = 0; i < 3; i++) {
         FormaWidget *b = forma_box_create(window, forma_box_config(
-            .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-            .width = forma_size_fixed((float)DYN_W),
-            .height = forma_size_fixed(200.0f),
+            .direction = FORMA_DIRECTION_HORIZONTAL,
+            .size.width = forma_size_fixed((float)DYN_W),
+            .size.height = forma_size_fixed(200.0f),
             .background = band(i)));
         forma_widget_add(root, b);
         forma_widget_set_position(b, forma_pos_px(0.0f),
@@ -923,22 +929,22 @@ static bool scene_dyn_overlap(FormaWindow *window, DynEnv *env) {
     }
     /* Overlapping translucent panels straddling band boundaries. */
     FormaWidget *t1 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fixed(260.0f), .height = forma_size_fixed(160.0f),
-        .background = forma_rgba(255, 255, 255, 120)));
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fixed(260.0f), .size.height = forma_size_fixed(160.0f),
+        .background = forma_color_rgba(255, 255, 255, 120)));
     forma_widget_add(root, t1);
     forma_widget_set_position(t1, forma_pos_px(80.0f), forma_pos_px(120.0f));
     FormaWidget *t2 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fixed(260.0f), .height = forma_size_fixed(160.0f),
-        .background = forma_rgba(255, 80, 40, 120)));
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fixed(260.0f), .size.height = forma_size_fixed(160.0f),
+        .background = forma_color_rgba(255, 80, 40, 120)));
     forma_widget_add(root, t2);
     forma_widget_set_position(t2, forma_pos_px(220.0f), forma_pos_px(200.0f));
     /* Blur panel across the band2/band3 boundary (y 330..450). */
     FormaWidget *blurp = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fixed(220.0f), .height = forma_size_fixed(120.0f),
-        .background = forma_rgba(30, 30, 40, 200),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fixed(220.0f), .size.height = forma_size_fixed(120.0f),
+        .background = forma_color_rgba(30, 30, 40, 200),
         .effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(8.0f)))));
     forma_widget_add(root, blurp);
     forma_widget_set_position(blurp, forma_pos_px(20.0f), forma_pos_px(330.0f));
@@ -947,29 +953,29 @@ static bool scene_dyn_overlap(FormaWindow *window, DynEnv *env) {
      * at (430,60)..(750,230). Two 500px-wide children overflow horizontally
      * (clipped at the box edge); three rows overflow vertically. */
     FormaWidget *outer = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fixed(320.0f), .height = forma_size_fixed(170.0f),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fixed(320.0f), .size.height = forma_size_fixed(170.0f),
         .scrollable = forma_bool(true), .spacing = forma_spacing(6.0f),
-        .padding = forma_padding(8.0f), .background = forma_rgb(24, 26, 34)));
+        .padding = forma_padding(8.0f), .background = forma_color_rgb(24, 26, 34)));
     forma_widget_add(root, outer);
     forma_widget_set_position(outer, forma_pos_px(430.0f), forma_pos_px(60.0f));
     for (int k = 0; k < 2; k++) {
         FormaWidget *wide = forma_box_create(window, forma_box_config(
-            .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-            .width = forma_size_fixed(500.0f), .height = forma_size_fixed(40.0f),
+            .direction = FORMA_DIRECTION_HORIZONTAL,
+            .size.width = forma_size_fixed(500.0f), .size.height = forma_size_fixed(40.0f),
             .background = band(2)));
         forma_widget_add(outer, wide);
         if (k == 0) {
             FormaWidget *inner = forma_box_create(window, forma_box_config(
-                .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-                .width = forma_size_fixed(200.0f), .height = forma_size_fixed(100.0f),
+                .direction = FORMA_DIRECTION_VERTICAL,
+                .size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(100.0f),
                 .scrollable = forma_bool(true), .spacing = forma_spacing(4.0f),
-                .background = forma_rgb(40, 44, 60)));
+                .background = forma_color_rgb(40, 44, 60)));
             forma_widget_add(outer, inner);
             for (int i = 0; i < 6; i++) {
                 forma_widget_add(inner, forma_box_create(window, forma_box_config(
-                    .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-                    .width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+                    .direction = FORMA_DIRECTION_HORIZONTAL,
+                    .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
                     .background = band(i))));
             }
         }
@@ -984,11 +990,11 @@ static bool scene_dyn_overlap(FormaWindow *window, DynEnv *env) {
      * the content host: an alpha-0 wrapper box inherits the popup bg and
      * would composite the panel twice. */
     FormaPopup *popup = forma_popup_create(window, forma_popup_config(
-        .background = forma_rgba(40, 44, 60, 190)));
+        .background = forma_color_rgba(40, 44, 60, 190)));
     forma_widget_add(forma_popup_get_content(popup), forma_label_create(window,
-        forma_label_config(.text = "Translucent popup",
-                           .width = forma_size_fill(),
-                           .height = forma_size_fixed(26.0f))));
+        forma_label_config(.text = forma_string("Translucent popup"),
+                           .size.width = forma_size_fill(),
+                           .size.height = forma_size_fixed(26.0f))));
     forma_popup_set_bounds(popup, 150.0f, 330.0f, 240.0f, 120.0f);
     forma_popup_open(popup);
     dyn_settle(window, env);
@@ -1052,41 +1058,41 @@ static bool scene_dyn_screen(FormaWindow *window, DynEnv *env) {
     /* Host container: screens must be contiguous layout-root siblings and
      * must not be the window root itself. */
     FormaWidget *host = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill()));
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
 
     /* Screen "menu": label + slider + text input (state carriers). */
     FormaWidget *menu = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .spacing = forma_spacing(12.0f), .padding = forma_padding(20.0f),
-        .background = forma_rgb(30, 34, 46)));
+        .background = forma_color_rgb(30, 34, 46)));
     forma_widget_add(host, menu);
     forma_widget_add(menu, forma_label_create(window, forma_label_config(
-        .text = "Menu screen", .width = forma_size_fill(),
-        .height = forma_size_fixed(30.0f), .background = forma_rgb(40, 46, 62))));
+        .text = forma_string("Menu screen"), .size.width = forma_size_fill(),
+        .size.height = forma_size_fixed(30.0f), .background = forma_color_rgb(40, 46, 62))));
     forma_widget_add(menu, forma_slider_create(window, forma_slider_config(
         .min = forma_float(0.0f), .max = forma_float(100.0f),
         .value = forma_float(25.0f),
-        .width = forma_size_fill(), .height = forma_size_fixed(20.0f))));
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f))));
     FormaWidget *minp = forma_input_create(window, forma_input_config(
-        .text = "screen state", .width = forma_size_fill(),
-        .height = forma_size_fixed(30.0f)));
+        .text = forma_string("screen state"), .size.width = forma_size_fill(),
+        .size.height = forma_size_fixed(30.0f)));
     forma_widget_add(menu, minp);
 
     /* Screen "settings": different layout + checkbox (state carrier). */
     FormaWidget *settings = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .spacing = forma_spacing(10.0f), .padding = forma_padding(16.0f),
-        .background = forma_rgb(46, 30, 34)));
+        .background = forma_color_rgb(46, 30, 34)));
     forma_widget_add(host, settings);
     forma_widget_add(settings, forma_label_create(window, forma_label_config(
-        .text = "Settings screen", .width = forma_size_fixed(160.0f),
-        .height = forma_size_fill(), .background = forma_rgb(58, 40, 46))));
+        .text = forma_string("Settings screen"), .size.width = forma_size_fixed(160.0f),
+        .size.height = forma_size_fill(), .background = forma_color_rgb(58, 40, 46))));
     FormaWidget *scheck = forma_checkbox_create(window, forma_checkbox_config(
-        .checked = forma_bool(false), .width = forma_size_fixed(28.0f),
-        .height = forma_size_fill()));
+        .checked = forma_bool(false), .size.width = forma_size_fixed(28.0f),
+        .size.height = forma_size_fill()));
     forma_widget_add(settings, scheck);
 
     forma_window_set_root(window, host);
@@ -1133,7 +1139,7 @@ static bool scene_dyn_screen(FormaWindow *window, DynEnv *env) {
     /* Edit the menu input, leave, return: typed state survives switching. */
     forma_widget_set_focus(minp);
     dyn_settle(window, env);
-    forma_input_set(minp, forma_input_config(.text = "persisted 77"));
+    forma_input_set(minp, forma_input_config(.text = forma_string("persisted 77")));
     dyn_settle(window, env);
     if (!dyn_frame(window, env, "sc_edited", true)) return false;
     forma_screen_manager_switch(mgr, "settings");
@@ -1182,8 +1188,8 @@ bool vqlab_scene_dyn(const char *scene, const VqlabArgs *args) {
     snprintf(mpath, sizeof(mpath), "%s/dyn_%s.txt", dir, scene);
 
     FormaWindow *window = forma_window_create(forma_window_config(
-        .title = DYN_TITLE, .width = DYN_W, .height = DYN_H,
-        .resizable = true, .root_color = forma_rgb(28, 30, 38)));
+        .title = forma_string(DYN_TITLE), .width = DYN_W, .height = DYN_H,
+        .resizable = forma_bool(true), .root_color = forma_color_rgb(28, 30, 38)));
     if (!window) {
         fprintf(stderr, "dyn: forma_window_create failed\n");
         return false;

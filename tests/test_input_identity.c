@@ -74,7 +74,7 @@ static void forma_test_push_tap(SDL_Keycode code, SDL_Keymod mod) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -88,13 +88,13 @@ static FormaWindow *forma_test_window(const char *title) {
 /* Колонка Input'ов высотой 40: input[i] y i*40..(i+1)*40. */
 static FormaWidget *forma_test_inputs(FormaWindow *window, FormaWidget **inputs, int count) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	for (int i = 0; i < count; i++) {
 		inputs[i] = forma_input_create(window, forma_input_config(
-			.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 		));
 		if (!inputs[i] || !forma_widget_add(root, inputs[i])) return NULL;
 	}
@@ -103,8 +103,8 @@ static FormaWidget *forma_test_inputs(FormaWindow *window, FormaWidget **inputs,
 
 static bool forma_test_text_of(FormaWidget *input, const char **out) {
 	FormaInputConfig cfg;
-	if (!forma_input_get(input, &cfg) || !cfg.text) return false;
-	*out = cfg.text;
+	if (!forma_input_get(input, &cfg) || !cfg.text.value) return false;
+	*out = cfg.text.value;
 	return true;
 }
 
@@ -150,20 +150,20 @@ static int test_delete_before_sibling(void) {
 	if (!window) return 10;
 	forma_test_current_window = window;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 11; }
 
 	/* [button C, input A, input B]: A y 40..80, B y 80..120. */
 	FormaWidget *c = forma_button_create(window, forma_button_config(
-		.text = "C", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("C"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *a = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *b = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!c || !a || !b || !forma_widget_add(root, c) ||
 		!forma_widget_add(root, a) || !forma_widget_add(root, b)) { forma_window_destroy(window); return 12; }
@@ -208,7 +208,7 @@ static int test_insert_before_sibling(void) {
 	 * смещается с 0 на 2, edit остаётся у A. */
 	if (!forma_widget_detach(inputs[0])) { forma_window_destroy(window); return 24; }
 	FormaWidget *c = forma_button_create(window, forma_button_config(
-		.text = "C", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("C"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!c || !forma_widget_add(root, c) || !forma_widget_attach(inputs[0])) {
 		forma_window_destroy(window);
@@ -773,7 +773,8 @@ static int test_text_oom_frame(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_input_identity(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_typing_goes_to_clicked())) { fprintf(stderr, "test_typing_goes_to_clicked: FAIL %d\n", code); return code; }
 	if ((code = test_delete_before_sibling())) { fprintf(stderr, "test_delete_before_sibling: FAIL %d\n", code); return code; }

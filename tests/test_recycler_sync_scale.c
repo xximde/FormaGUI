@@ -26,7 +26,7 @@ static FormaWidget *scale_create(unsigned template_id, void *userdata) {
 	(void)template_id;
 	FormaWindow *window = userdata;
 	return forma_label_create(window, forma_label_config(
-		.text = "x", .width = forma_size_fill(), .height = forma_size_fixed(ITEM_H)));
+		.text = forma_string("x"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ITEM_H)));
 }
 
 static void scale_bind(FormaWidget *item, uint64_t index, void *userdata) {
@@ -97,23 +97,24 @@ static int scale_check_invariants(FormaWidget *recycler, const char *stage) {
 	return rc;
 }
 
-int main(void) {
+int forma_test_entry_test_recycler_sync_scale(int argc, char **argv) {
+    (void)argc; (void)argv;
 	g_window = forma_window_create(forma_window_config(
-		.title = "P04 recycler sync scale", .width = 400, .height = 600
+		.title = forma_string("P04 recycler sync scale"), .width = 400, .height = 600
 	));
 	if (!g_window) return 1;
 	FormaFont *font = forma_font_load(g_window, "fonts/sharetech.otf", 18.0f);
 	if (!font || !forma_window_set_font(g_window, font)) { forma_window_destroy(g_window); return 2; }
 
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *recycler = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.default_item_height = forma_metric(ITEM_H),
 		.template_fn = scale_template_for,
 		.template_userdata = NULL,
-		.max_instances = MAX_INSTANCES
+		.max_instances = forma_count(MAX_INSTANCES)
 	));
 	if (!root || !recycler || !forma_window_set_root(g_window, root) || !forma_widget_add(root, recycler)) {
 		forma_window_destroy(g_window);

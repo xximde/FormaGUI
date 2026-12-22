@@ -163,7 +163,7 @@ bool forma_effect_marker_gauss(struct nk_context *nk, struct nk_rect bounds, flo
     return true;
 }
 
-bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_command *cmd, float scale_x, float scale_y, int framebuffer_w, int framebuffer_h) {
+bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_command *cmd, float scale_x, float scale_y, int framebuffer_w, int framebuffer_h, bool srgb_backbuffer) {
     if (!cmd) return false;
     const struct forma_effect_marker *marker = forma_effect_marker_lookup(cmd->userdata);
     if (!marker) return false;
@@ -182,8 +182,9 @@ bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_comma
      * GFX-05: suppression (true для backend) объявляется только при успехе
      * composite. false — команда уходит в обычный draw-проход: маркерный
      * quad остаётся запасной заливкой региона вместо «ничего вместо
-     * исходной отрисовки». */
-    return forma_gaussian_gl_render_in_run(dev, &bounds, clip, scale, framebuffer_w, framebuffer_h);
+     * исходной отрисовки». RD-09: srgb_backbuffer — домен текущего
+     * кадрового буфера, задаёт формат copy_texture. */
+    return forma_gaussian_gl_render_in_run(dev, &bounds, clip, scale, framebuffer_w, framebuffer_h, srgb_backbuffer);
 }
 
 /* R5 (GFX-05) test seam: чистый lookup членства (тот же индекс, что у

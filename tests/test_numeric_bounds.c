@@ -28,7 +28,7 @@ static void forma_test_destroy(FormaWindow *window) {
 /* Единый каркас окна: 800x600, шрифт, root = V Box fill/fill. */
 static FormaWindow *forma_test_window(const char *title, FormaWidget **out_root) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -37,7 +37,7 @@ static FormaWindow *forma_test_window(const char *title, FormaWidget **out_root)
 		return NULL;
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) {
@@ -56,11 +56,11 @@ static int test_oversize_child_consumed(void) {
 	if (!window) return code_base + 0;
 
 	FormaWidget *wide = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(70000.0f), .height = forma_size_fixed(50.0f),
+		.size.width = forma_size_fixed(70000.0f), .size.height = forma_size_fixed(50.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *normal = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(50.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(50.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!wide || !normal || !forma_widget_add(root, wide) || !forma_widget_add(root, normal)) {
@@ -103,11 +103,11 @@ static int test_ushort_boundary(void) {
 	if (!window) return code_base + 0;
 
 	FormaWidget *edge = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(65535.0f), .height = forma_size_fixed(50.0f),
+		.size.width = forma_size_fixed(65535.0f), .size.height = forma_size_fixed(50.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *over = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(65536.0f), .height = forma_size_fixed(50.0f),
+		.size.width = forma_size_fixed(65536.0f), .size.height = forma_size_fixed(50.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!edge || !over || !forma_widget_add(root, edge) || !forma_widget_add(root, over)) {
@@ -144,11 +144,11 @@ static int test_float_position_domain(void) {
 	if (!window) return code_base + 0;
 
 	FormaWidget *canvas = forma_float_create(window, forma_float_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f)
 	));
 	FormaWidget *moved = forma_button_create(window, forma_button_config(
-		.text = "M", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string("M"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!canvas || !moved || !forma_window_set_root(window, canvas) ||
 		!forma_widget_add(canvas, moved)) {
@@ -231,17 +231,17 @@ static int test_huge_radius_render(void) {
 	if (!window) return code_base + 0;
 
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "R", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f),
-		.radius = forma_metric(1.0e9f)
+		.text = forma_string("R"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f),
+		.rounding = forma_rounding(1.0e9f)
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "L", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(30.0f),
-		.background = forma_rgb(40, 40, 40), .radius = forma_metric(1.0e9f)
+		.text = forma_string("L"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(30.0f),
+		.background = forma_color_rgb(40, 40, 40), .rounding = forma_rounding(1.0e9f)
 	));
 	FormaWidget *panel = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(120.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(120.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-		.radius = forma_metric(1.0e9f),
+		.rounding = forma_rounding(1.0e9f),
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(24.0f)))
 	));
 	if (!button || !label || !panel ||
@@ -255,7 +255,7 @@ static int test_huge_radius_render(void) {
 	forma_window_render(window);
 
 	/* Граничный радиус ровно на границе сатурации Nuklear. */
-	if (!forma_button_set(button, forma_button_config(.radius = forma_metric(65535.5f)))) {
+	if (!forma_button_set(button, forma_button_config(.rounding = forma_rounding(65535.5f)))) {
 		forma_test_destroy(window);
 		return code_base + 2;
 	}
@@ -272,7 +272,8 @@ static int test_huge_radius_render(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_numeric_bounds(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int status = test_oversize_child_consumed();
 	if (status) return status;
 	status = test_ushort_boundary();

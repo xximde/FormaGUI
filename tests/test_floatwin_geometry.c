@@ -2,7 +2,7 @@
  * Этап 7 (FloatWin): геометрия спутника — forma_floatwin_set_position/
  * set_size/set_anchor. Проверяется: строго-для-спутников гард (root → false);
  * позиция PX/OUTSET (positive outset за концевым краем клиентской области
- * без клампы — Win32 GetWindowRect проба на видимых окнах); unset-ось
+ * без клампы — OS-truth проба на видимых окнах); unset-ось
  * сохраняет значение (до первого позиционирования обеими осями — нет
  * действия); пересчёт каждый кадр — спутник следует за resize root
  * (PERCENT пере-разрешается) без действий приложения; set_size в логических
@@ -14,18 +14,21 @@
  * вытеснение hints (set_position снимает anchor, set_anchor снимает
  * позиционные hints).
  *
- * OS-truth пробы (GetWindowRect, клиентский origin root) — _WIN32; на
- * прочих платформах проверяется intent-уровень (последняя применённая
- * rel-позиция платформенного слоя и логические размеры).
+ * OS-truth пробы — кроссплатформенные, через SDL-геттеры (A-этап R03):
+ * SDL 3.4 хранит window->x/y попапа относительно родителя на ВСЕХ платформах
+ * (SDL_RelativeToGlobalForWindow/SDL_GlobalToRelativeForWindow), а позиция
+ * root — клиентский origin в глобальных экранных координатах (Win32-бэкенд
+ * сам конвертирует WM_WINDOWPOSCHANGED в клиентский origin через
+ * ClientToScreen; на X11 окно и есть клиентская область). Поэтому глобальная
+ * позиция borderless-спутника = SDL_GetWindowPosition(root) +
+ * SDL_GetWindowPosition(sat). Допуск ±1: округление масштаба на WM-стеках
+ * Linux не обязано совпадать с lround() forma-книги.
  */
 #include <math.h>
 #include <stdio.h>
 #include <stdint.h>
 
 #include <SDL3/SDL.h>
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 #include <forma/forma.h>
 
@@ -36,13 +39,6 @@
 	return __LINE__; \
 } } while (0)
 
-#if defined(__linux__)
-/* PLAT-24 (аудит 2026-12-03): OS-truth на Linux через сами SDL-геттеры.
- * Спутник — SDL popup (SDL_PROP_WINDOW_CREATE_PARENT): SDL_GetWindowPosition
- * возвращает координаты относительно родителя (глобальную подстановку в
- * XMoveWindow делает сам SDL через SDL_RelativeToGlobalForWindow), поэтому
- * проверяется rel-значение, а не экранный origin. Допуск ±1: округление
- * масштаба на WM-стеках Linux не обязано совпадать с lround() forma-книги. */
 static bool test_sdl_screen_pos(FormaWindow *window, int *x, int *y) {
 	void *sdl = forma_platform_test_window_handle(window->platform);
 	return sdl && SDL_GetWindowPosition((SDL_Window *)sdl, x, y);
@@ -51,39 +47,20 @@ static bool test_abs_within(int a, int b, int tol) {
 	int d = a - b;
 	return d <= tol && d >= -tol;
 }
-#endif
-
-#ifdef _WIN32
-static HWND test_hwnd(const FormaWindow *window) {
-	void *sdl = forma_platform_test_window_handle(window->platform);
-	if (!sdl) return NULL;
-	return (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties((SDL_Window *)sdl),
-		SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
-}
-
-/* Клиентский origin root в экранных координатах (Win32) — база rel-проб. */
-static bool test_client_origin(HWND hwnd, POINT *out) {
-	RECT rect;
-	if (!hwnd || !GetClientRect(hwnd, &rect)) return false;
-	out->x = rect.left;
-	out->y = rect.top;
-	return ClientToScreen(hwnd, out) != 0;
-}
-#endif
 
 static FormaWidget *panel(FormaWindow *window, const char *text) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	if (!box || !forma_window_set_root(window, box)) return NULL;
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = text, .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string(text), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	if (!label || !forma_widget_add(box, label)) return NULL;
 	return box;
 }
 
 static FormaWindow *test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600));
+		.title = forma_string(title), .width = 800, .height = 600));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (!font || !forma_window_set_font(window, font)) {
@@ -108,7 +85,7 @@ static int test_geometry_root_guard(void) {
 	FormaWindow *root = test_window("geom guard");
 	CHECK(root != NULL);
 	CHECK(panel(root, "R") != NULL);
-	FormaWidget *widget = forma_button_create(root, forma_button_config(.text = "W"));
+	FormaWidget *widget = forma_button_create(root, forma_button_config(.text = forma_string("W")));
 	CHECK(widget != NULL);
 
 	CHECK(!forma_floatwin_set_position(root, forma_pos_px(10.0f), forma_pos_px(10.0f)));
@@ -143,27 +120,18 @@ static int test_geometry_position_outset(void) {
 	CHECK(forma_platform_window_position(sat->platform, &rel_x, &rel_y));
 	CHECK(rel_x == test_lround_int(100.0 * scale) && rel_y == test_lround_int(50.0 * scale));
 
-#ifdef _WIN32
-	HWND root_hwnd = test_hwnd(root);
-	HWND sat_hwnd = test_hwnd(sat);
-	POINT origin;
-	RECT rect;
-	CHECK(test_client_origin(root_hwnd, &origin));
-	CHECK(GetWindowRect(sat_hwnd, &rect));
-	/* Рамочное окно root: SDL popup rel отсчитывается от клиентского origin. */
-	CHECK((int)rect.left == origin.x + test_lround_int(100.0 * scale));
-	CHECK((int)rect.top == origin.y + test_lround_int(50.0 * scale));
-#elif defined(__linux__)
-	/* SDL3 popup: SDL_GetWindowPosition возвращает координаты относительно
-	 * родителя (глобальную подстановку делает сам SDL) - проверяем rel. */
-	int sx = 0, sy = 0;
+	/* OS-truth: rel-позиция спутника, как её сообщил WM (WM_WINDOWPOSCHANGED
+	 * конвертируется SDL в rel от клиентского origin root). Если нативный WM
+	 * кламповал или не применил позицию, правка проявится здесь.
+	 * OUTSET-позиция (частично вне окна) обязана пройти без нативной клампы. */
+	int root_x = 0, root_y = 0, sx = 0, sy = 0;
+	CHECK(test_sdl_screen_pos(root, &root_x, &root_y));
 	CHECK(test_sdl_screen_pos(sat, &sx, &sy));
 	CHECK(test_abs_within(sx, test_lround_int(100.0 * scale), 1));
 	CHECK(test_abs_within(sy, test_lround_int(50.0 * scale), 1));
-#endif
 
 	/* OUTSET: начало спутника на value за концевым краем клиентской области;
-	 * x = 800 + 12 (вне окна), y = 48. Win32 без клампы (CONSTRAIN_POPUP=false). */
+	 * x = 800 + 12 (вне окна), y = 48. */
 	CHECK(forma_floatwin_set_position(sat, forma_pos_outset(12.0f), forma_pos_px(48.0f)));
 	forma_window_render(root);
 	float logical_w = 0.0f, logical_h = 0.0f;
@@ -172,19 +140,10 @@ static int test_geometry_position_outset(void) {
 	CHECK(rel_x == test_lround_int(logical_w * scale + 12.0 * scale));
 	CHECK(rel_y == test_lround_int(48.0 * scale));
 
-#ifdef _WIN32
-	POINT origin2;
-	RECT rect2;
-	CHECK(test_client_origin(root_hwnd, &origin2));
-	CHECK(GetWindowRect(sat_hwnd, &rect2));
-	CHECK((int)rect2.left == origin2.x + test_lround_int((logical_w + 12.0) * scale));
-	CHECK((int)rect2.top == origin2.y + test_lround_int(48.0 * scale));
-#elif defined(__linux__)
-	int sx2 = 0, sy2 = 0;
-	CHECK(test_sdl_screen_pos(sat, &sx2, &sy2));
-	CHECK(test_abs_within(sx2, test_lround_int((logical_w + 12.0) * scale), 1));
-	CHECK(test_abs_within(sy2, test_lround_int(48.0 * scale), 1));
-#endif
+	CHECK(test_sdl_screen_pos(root, &root_x, &root_y));
+	CHECK(test_sdl_screen_pos(sat, &sx, &sy));
+	CHECK(test_abs_within(sx, test_lround_int((logical_w + 12.0) * scale), 1));
+	CHECK(test_abs_within(sy, test_lround_int(48.0 * scale), 1));
 
 	forma_window_destroy(sat);
 	forma_window_destroy(root);
@@ -275,21 +234,12 @@ static int test_geometry_follow_root_resize(void) {
 	CHECK(rel_x == test_lround_int(logical_w * 0.5 * scale));
 	CHECK(rel_y == test_lround_int(20.0 * scale));
 
-#ifdef _WIN32
-	HWND root_hwnd = test_hwnd(root);
-	HWND sat_hwnd = test_hwnd(sat);
-	POINT origin;
-	RECT rect;
-	CHECK(test_client_origin(root_hwnd, &origin));
-	CHECK(GetWindowRect(sat_hwnd, &rect));
-	CHECK((int)rect.left == origin.x + test_lround_int(logical_w * 0.5 * scale));
-	CHECK((int)rect.top == origin.y + test_lround_int(20.0 * scale));
-#elif defined(__linux__)
-	int sx = 0, sy = 0;
+	/* OS-truth: rel-позиция спутника после follow за resize root. */
+	int root_x = 0, root_y = 0, sx = 0, sy = 0;
+	CHECK(test_sdl_screen_pos(root, &root_x, &root_y));
 	CHECK(test_sdl_screen_pos(sat, &sx, &sy));
 	CHECK(test_abs_within(sx, test_lround_int(logical_w * 0.5 * scale), 1));
 	CHECK(test_abs_within(sy, test_lround_int(20.0 * scale), 1));
-#endif
 
 	forma_window_destroy(sat);
 	forma_window_destroy(root);
@@ -358,13 +308,13 @@ static int test_geometry_anchor(void) {
 	FormaWindow *root = test_window("geom anchor");
 	CHECK(root != NULL);
 	FormaWidget *root_box = forma_box_create(root, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(root_box != NULL && forma_window_set_root(root, root_box));
 	FormaWidget *frame = forma_float_create(root, forma_float_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(frame != NULL && forma_widget_add(root_box, frame));
 	FormaWidget *anchor = forma_button_create(root, forma_button_config(
-		.text = "A", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)));
+		.text = forma_string("A"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f)));
 	CHECK(anchor != NULL && forma_widget_add(frame, anchor));
 	CHECK(forma_widget_set_position(anchor, forma_pos_px(120.0f), forma_pos_px(40.0f)));
 	CHECK(forma_font_load(root, "fonts/sharetech.otf", 18.0f) != NULL);
@@ -435,9 +385,9 @@ static int test_geometry_hint_displacement(void) {
 	FormaWindow *root = test_window("geom displace");
 	CHECK(root != NULL);
 	FormaWidget *root_box = forma_box_create(root, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(root_box != NULL && forma_window_set_root(root, root_box));
-	FormaWidget *anchor = forma_button_create(root, forma_button_config(.text = "A"));
+	FormaWidget *anchor = forma_button_create(root, forma_button_config(.text = forma_string("A")));
 	CHECK(anchor != NULL && forma_widget_add(root_box, anchor));
 	CHECK(forma_font_load(root, "fonts/sharetech.otf", 18.0f) != NULL);
 
@@ -473,9 +423,9 @@ static int test_geometry_hint_displacement(void) {
 	 * нельзя; виджет дерева самого спутника принадлежит не owner-окну и
 	 * отклоняется тем же guard'ом (CAUSE_LIFECYCLE). */
 	FormaWidget *foreign_root_box = forma_box_create(sat, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(foreign_root_box != NULL && forma_window_set_root(sat, foreign_root_box));
-	FormaWidget *foreign = forma_button_create(sat, forma_button_config(.text = "F"));
+	FormaWidget *foreign = forma_button_create(sat, forma_button_config(.text = forma_string("F")));
 	CHECK(foreign != NULL);
 	CHECK(!forma_floatwin_set_anchor(sat, foreign, forma_pos_px(0.0f), forma_pos_px(0.0f)));
 	CHECK(sat->floatwin_anchor == NULL);
@@ -486,7 +436,8 @@ static int test_geometry_hint_displacement(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_floatwin_geometry(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 	/* Проверка реальной on-screen геометрии: окна показываются по-настоящему,
 	 * но без активации (фокус не крадётся у пользователя). */

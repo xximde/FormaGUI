@@ -18,7 +18,13 @@
 
 #include "core/forma_internal.h"
 
-#define FORMA_INPUT_DEFAULT_MAX_LENGTH 1024u
+#define FORMA_INPUT_UNLIMITED_MAX_LENGTH ((size_t)0)
+/* Буфер unlimited-поля: редактор форка пишет в фиксированный буфер и не
+ * умеет расширять его посреди кадра, поэтому «без ограничения» означает
+ * отсутствие forma-лимита: программные обновления растят буфер под текст,
+ * а стартовый запас даёт место для ввода. */
+#define FORMA_INPUT_UNLIMITED_MIN_CAPACITY 4096u
+#define FORMA_INPUT_UNLIMITED_HEADROOM 1024u
 #define FORMA_INPUT_DEFAULT_BORDER_WIDTH 1.0f
 #define FORMA_INPUT_DEFAULT_PADDING_X 10.0f
 #define FORMA_INPUT_DEFAULT_PADDING_Y 4.0f
@@ -43,7 +49,7 @@ static FormaInput *forma_input_from_widget(FormaWidget *widget) { return widget 
 static const FormaInput *forma_input_from_const_widget(const FormaWidget *widget) { return widget && widget->klass == &forma_input_class ? (const FormaInput *)widget : NULL; }
 static bool forma_input_filter_valid(FormaInputFilter filter) { return filter >= FORMA_INPUT_FILTER_TEXT && filter <= FORMA_INPUT_FILTER_HEXADECIMAL; }
 static bool forma_input_caret_valid(FormaInputCaret caret) { return caret >= FORMA_INPUT_CARET_LINE && caret <= FORMA_INPUT_CARET_BLOCK; }
-static bool forma_input_string_valid(const char *text) { return !text || strlen(text) <= INT_MAX - 1; }
+static bool forma_input_string_valid(FormaString text) { return !forma_string_is_set(text) || !text.value || strlen(text.value) <= INT_MAX - 1; }
 
 static nk_plugin_filter forma_input_nuklear_filter(FormaInputFilter filter) {
 	switch (filter) {
@@ -56,15 +62,15 @@ static nk_plugin_filter forma_input_nuklear_filter(FormaInputFilter filter) {
 	}
 }
 
-static FormaColor forma_input_default_background(void) { return forma_rgb(38, 38, 38); }
-static FormaColor forma_input_default_hover_background(void) { return forma_rgb(38, 38, 38); }
-static FormaColor forma_input_default_focus_background(void) { return forma_rgb(38, 38, 38); }
-static FormaColor forma_input_default_text_color(void) { return forma_rgb(175, 175, 175); }
-static FormaColor forma_input_default_placeholder_color(void) { return forma_rgb(128, 128, 128); }
-static FormaColor forma_input_default_border_color(void) { return forma_rgb(65, 65, 65); }
-static FormaColor forma_input_default_cursor_color(void) { return forma_rgb(175, 175, 175); }
-static FormaColor forma_input_default_selection_color(void) { return forma_rgb(175, 175, 175); }
-static FormaColor forma_input_default_selected_text_color(void) { return forma_rgb(38, 38, 38); }
+static FormaColor forma_input_default_background(void) { return forma_color_rgb(38, 38, 38); }
+static FormaColor forma_input_default_hover_background(void) { return forma_color_rgb(38, 38, 38); }
+static FormaColor forma_input_default_focus_background(void) { return forma_color_rgb(38, 38, 38); }
+static FormaColor forma_input_default_text_color(void) { return forma_color_rgb(175, 175, 175); }
+static FormaColor forma_input_default_placeholder_color(void) { return forma_color_rgb(128, 128, 128); }
+static FormaColor forma_input_default_border_color(void) { return forma_color_rgb(65, 65, 65); }
+static FormaColor forma_input_default_cursor_color(void) { return forma_color_rgb(175, 175, 175); }
+static FormaColor forma_input_default_selection_color(void) { return forma_color_rgb(175, 175, 175); }
+static FormaColor forma_input_default_selected_text_color(void) { return forma_color_rgb(38, 38, 38); }
 
 static FormaWidgetSize forma_input_measure(FormaWidget *widget, void *context) {
 	FormaInput *input = (FormaInput *)widget;
@@ -92,13 +98,13 @@ static FormaWidgetSize forma_input_measure(FormaWidget *widget, void *context) {
 			line = nl + 1;
 		}
 		return (FormaWidgetSize){
-			.width = width + input->padding_x * 2.0f + input->border_width * 2.0f,
-			.height = (float)lines * row_height + input->padding_y * 2.0f + input->border_width * 2.0f
+			.width = width + (input->padding.left + input->padding.right) + input->border_width * 2.0f,
+			.height = (float)lines * row_height + (input->padding.top + input->padding.bottom) + input->border_width * 2.0f
 		};
 	}
 
 	float width = font->width(font->userdata, font->height, text, (int)strlen(text));
-	return (FormaWidgetSize){.width = width + input->padding_x * 2.0f + input->border_width * 2.0f, .height = font->height + input->padding_y * 2.0f + input->border_width * 2.0f};
+	return (FormaWidgetSize){.width = width + (input->padding.left + input->padding.right) + input->border_width * 2.0f, .height = font->height + (input->padding.top + input->padding.bottom) + input->border_width * 2.0f};
 }
 
 static void forma_input_destroy(FormaWidget *widget) {
@@ -132,8 +138,9 @@ static FormaVisitResult forma_input_enter(FormaWidget *widget, void *context) {
 	if (nk_style_push_style_item(nk, &nk->style.edit.active, nk_style_item_color(focus_background))) items++;
 	if (nk_style_push_color(nk, &nk->style.edit.border_color, border_color)) colors++;
 	if (nk_style_push_float(nk, &nk->style.edit.border, input->border_width)) floats++;
-	if (nk_style_push_float(nk, &nk->style.edit.rounding, widget->radius)) floats++;
-	if (nk_style_push_vec2(nk, &nk->style.edit.padding, nk_vec2(input->padding_x, input->padding_y))) vec2s++;
+	if (nk_style_push_float(nk, &nk->style.edit.rounding, widget->rounding)) floats++;
+	if (nk_style_push_vec2(nk, &nk->style.edit.padding,
+		nk_vec2((input->padding.left + input->padding.right) * 0.5f, (input->padding.top + input->padding.bottom) * 0.5f))) vec2s++;
 	if (nk_style_push_color(nk, &nk->style.edit.cursor_normal, cursor_color)) colors++;
 	if (nk_style_push_color(nk, &nk->style.edit.cursor_hover, cursor_color)) colors++;
 	if (nk_style_push_float(nk, &nk->style.edit.cursor_size, input->cursor_width)) floats++;
@@ -240,7 +247,8 @@ static FormaVisitResult forma_input_enter(FormaWidget *widget, void *context) {
 		editor_rom_cleared = true;
 	}
 	nk_flags result = nk_edit_string_keyed_hint(nk, flags, input->text, &input->length,
-		(int)input->max_length + 1, forma_input_nuklear_filter(input->filter), edit_key,
+		input->max_length ? (int)input->max_length + 1 : (int)input->capacity,
+		forma_input_nuklear_filter(input->filter), edit_key,
 		editor_may_mutate ? -1 : input->rune_count);
 	if (editor_rom_cleared)
 		nk->current->layout->flags |= (nk_flags)NK_WINDOW_ROM;
@@ -296,10 +304,12 @@ static FormaVisitResult forma_input_enter(FormaWidget *widget, void *context) {
 	/* nk_widget int-truncates bounds; a sub-1.0 slot has no drawable area and
 	 * the placeholder glyphs would render outside it. */
 	if (empty && input->placeholder[0] && !(result & NK_EDIT_ACTIVE) && (int)bounds.w > 0 && (int)bounds.h > 0) {
-		float inset_x = input->border_width + input->padding_x;
-		float text_y = input->multiline ? bounds.y + input->border_width + input->padding_y
+		float inset_left = input->border_width + input->padding.left;
+		float inset_right = input->border_width + input->padding.right;
+		float text_y = input->multiline ? bounds.y + input->border_width + input->padding.top
 			: bounds.y + (bounds.h - nk->style.font->height) * 0.5f;
-		struct nk_rect placeholder_bounds = nk_rect(bounds.x + inset_x, text_y, bounds.w > inset_x * 2.0f ? bounds.w - inset_x * 2.0f : 0.0f, nk->style.font->height);
+		float text_width = bounds.w - inset_left - inset_right;
+		struct nk_rect placeholder_bounds = nk_rect(bounds.x + inset_left, text_y, text_width > 0.0f ? text_width : 0.0f, nk->style.font->height);
 		nk_draw_text(nk_window_get_canvas(nk), placeholder_bounds, input->placeholder, (int)strlen(input->placeholder), nk->style.font, nk_rgba(0, 0, 0, 0), placeholder_color);
 	}
 
@@ -319,30 +329,26 @@ static const FormaWidgetClass forma_input_class = {
 FormaWidget *forma_input_create(FormaWindow *window, const FormaInputConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
-	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	if (config && config->name.set && config->name.value && !forma_widget_name_valid(config->name.value)) return NULL;
 
 	FormaInputConfig initial = {0};
 	if (config) initial = *config;
 
-	if (!forma_optional_size_valid(initial.width) || !forma_optional_size_valid(initial.height)) return NULL;
-	if (!forma_metric_nonnegative_valid(initial.border_width) || !forma_metric_nonnegative_valid(initial.padding_x) || !forma_metric_nonnegative_valid(initial.padding_y) || !forma_metric_nonnegative_valid(initial.cursor_width) || !forma_metric_nonnegative_valid(initial.radius)) return NULL;
+	if (!forma_optional_size_valid(initial.size.width) || !forma_optional_size_valid(initial.size.height)) return NULL;
+	if (!forma_metric_nonnegative_valid(initial.border.width) || !forma_padding_nonnegative_valid(initial.padding) || !forma_metric_nonnegative_valid(initial.cursor_width) || !forma_rounding_nonnegative_valid(initial.rounding)) return NULL;
 	if (initial.filter != FORMA_INPUT_FILTER_UNSET && !forma_input_filter_valid(initial.filter)) return NULL;
 	if (initial.caret != FORMA_INPUT_CARET_UNSET && !forma_input_caret_valid(initial.caret)) return NULL;
 	if (!forma_input_string_valid(initial.text) || !forma_input_string_valid(initial.placeholder)) return NULL;
+	if (forma_count_is_set(initial.max_length) && initial.max_length.value > INT_MAX - 2) return NULL;
 
-	size_t max_length = initial.max_length ? initial.max_length : FORMA_INPUT_DEFAULT_MAX_LENGTH;
-	if (!max_length || max_length > INT_MAX - 1) return NULL;
+	/* Unset и forma_count(0) — без ограничения (max_length 0 внутри). */
+	size_t max_length = forma_count_is_set(initial.max_length) ? initial.max_length.value : FORMA_INPUT_UNLIMITED_MAX_LENGTH;
 
-	const char *text = initial.text ? initial.text : "";
+	const char *text = initial.text.set && initial.text.value ? initial.text.value : "";
 	size_t length = strlen(text);
-	if (length > max_length) return NULL;
+	if (length > INT_MAX - 1 || (max_length && length > max_length)) return NULL;
 
-	FormaConstraints constraints = {
-		.min_width = initial.min_width,
-		.max_width = initial.max_width,
-		.min_height = initial.min_height,
-		.max_height = initial.max_height
-	};
+	FormaConstraints constraints = initial.constraints;
 	if (!forma_widget_constraints_state_valid(constraints)) return NULL;
 
 	FormaInput *input = calloc(1, sizeof(*input));
@@ -353,8 +359,14 @@ FormaWidget *forma_input_create(FormaWindow *window, const FormaInputConfig *con
 		return NULL;
 	}
 
-	input->capacity = max_length + 1;
 	input->max_length = max_length;
+	if (max_length) {
+		input->capacity = max_length + 1;
+	} else {
+		input->capacity = length + 1 > FORMA_INPUT_UNLIMITED_MIN_CAPACITY
+			? length + 1 + FORMA_INPUT_UNLIMITED_HEADROOM
+			: FORMA_INPUT_UNLIMITED_MIN_CAPACITY;
+	}
 	input->text = calloc(input->capacity, sizeof(char));
 	input->snapshot = calloc(input->capacity, sizeof(char));
 	if (!input->text || !input->snapshot) {
@@ -367,7 +379,7 @@ FormaWidget *forma_input_create(FormaWindow *window, const FormaInputConfig *con
 	input->length = (int)length;
 	input->rune_count = nk_utf_len(input->text, input->length);
 
-	input->placeholder = forma_input_copy_text(initial.placeholder);
+	input->placeholder = forma_input_copy_text(initial.placeholder.set ? initial.placeholder.value : NULL);
 	if (!input->placeholder) {
 		forma_widget_destroy_unchecked(&input->widget);
 		return NULL;
@@ -377,13 +389,12 @@ FormaWidget *forma_input_create(FormaWindow *window, const FormaInputConfig *con
 	input->focus_background = forma_color_is_set(initial.focus_background) ? initial.focus_background : forma_input_default_focus_background();
 	input->text_color = forma_color_is_set(initial.text_color) ? initial.text_color : forma_input_default_text_color();
 	input->placeholder_color = forma_color_is_set(initial.placeholder_color) ? initial.placeholder_color : forma_input_default_placeholder_color();
-	input->border_color = forma_color_is_set(initial.border_color) ? initial.border_color : forma_input_default_border_color();
+	input->border_color = forma_color_is_set(initial.border.color) ? initial.border.color : forma_input_default_border_color();
 	input->cursor_color = forma_color_is_set(initial.cursor_color) ? initial.cursor_color : forma_input_default_cursor_color();
 	input->selection_color = forma_color_is_set(initial.selection_color) ? initial.selection_color : forma_input_default_selection_color();
 	input->selected_text_color = forma_color_is_set(initial.selected_text_color) ? initial.selected_text_color : forma_input_default_selected_text_color();
-	input->border_width = forma_metric_is_set(initial.border_width) ? initial.border_width.value : FORMA_INPUT_DEFAULT_BORDER_WIDTH;
-	input->padding_x = forma_metric_is_set(initial.padding_x) ? initial.padding_x.value : FORMA_INPUT_DEFAULT_PADDING_X;
-	input->padding_y = forma_metric_is_set(initial.padding_y) ? initial.padding_y.value : FORMA_INPUT_DEFAULT_PADDING_Y;
+	input->border_width = forma_metric_is_set(initial.border.width) ? initial.border.width.value : FORMA_INPUT_DEFAULT_BORDER_WIDTH;
+	input->padding = forma_padding_is_set(initial.padding) ? initial.padding : forma_padding_xy(FORMA_INPUT_DEFAULT_PADDING_X, FORMA_INPUT_DEFAULT_PADDING_Y);
 	input->cursor_width = forma_metric_is_set(initial.cursor_width) ? initial.cursor_width.value : FORMA_INPUT_DEFAULT_CURSOR_WIDTH;
 	input->read_only = forma_bool_is_set(initial.read_only) ? initial.read_only.value : false;
 	input->select_all_on_focus = forma_bool_is_set(initial.select_all_on_focus) ? initial.select_all_on_focus.value : false;
@@ -395,18 +406,18 @@ FormaWidget *forma_input_create(FormaWindow *window, const FormaInputConfig *con
 	input->on_submit = initial.on_submit;
 	input->on_submit_userdata = initial.userdata;
 
-	FormaLayout layout = {.width = forma_widget_resolve_size(initial.width), .height = forma_widget_resolve_size(initial.height)};
+	FormaDimensions dimensions = {.width = forma_widget_resolve_size(initial.size.width), .height = forma_widget_resolve_size(initial.size.height)};
 	FormaColor background = forma_color_is_set(initial.background) ? initial.background : forma_input_default_background();
-	float radius = forma_metric_is_set(initial.radius) ? initial.radius.value : FORMA_INPUT_DEFAULT_RADIUS;
+	float rounding = forma_rounding_is_set(initial.rounding) ? initial.rounding.value : FORMA_INPUT_DEFAULT_RADIUS;
 
-	if (!forma_widget_set_layout(&input->widget, layout) || !forma_widget_set_background(&input->widget, background) || !forma_widget_set_radius(&input->widget, radius)) {
+	if (!forma_widget_set_dimensions(&input->widget, dimensions) || !forma_widget_set_background(&input->widget, background) || !forma_widget_set_rounding(&input->widget, rounding)) {
 		forma_widget_destroy_unchecked(&input->widget);
 		return NULL;
 	}
 
 	forma_widget_constraints_apply(&input->widget, &constraints);
 
-	if (config && !forma_widget_name_register(&input->widget, config->name)) {
+	if (config && config->name.set && config->name.value && !forma_widget_name_register(&input->widget, config->name.value)) {
 		forma_widget_destroy_unchecked(&input->widget);
 		return NULL;
 	}
@@ -418,66 +429,67 @@ bool forma_input_set(FormaWidget *widget, const FormaInputConfig *config) {
 	FormaInput *input = forma_input_from_widget(widget);
 	if (!input || !config) return false;
 
-	if (!forma_optional_size_valid(config->width) || !forma_optional_size_valid(config->height)) return false;
-	if (!forma_metric_nonnegative_valid(config->border_width) || !forma_metric_nonnegative_valid(config->padding_x) || !forma_metric_nonnegative_valid(config->padding_y) || !forma_metric_nonnegative_valid(config->cursor_width) || !forma_metric_nonnegative_valid(config->radius)) return false;
+	if (!forma_optional_size_valid(config->size.width) || !forma_optional_size_valid(config->size.height)) return false;
+	if (!forma_metric_nonnegative_valid(config->border.width) || !forma_padding_nonnegative_valid(config->padding) || !forma_metric_nonnegative_valid(config->cursor_width) || !forma_rounding_nonnegative_valid(config->rounding)) return false;
 	if (config->filter != FORMA_INPUT_FILTER_UNSET && !forma_input_filter_valid(config->filter)) return false;
 	if (config->caret != FORMA_INPUT_CARET_UNSET && !forma_input_caret_valid(config->caret)) return false;
-	if (config->max_length > INT_MAX - 1 || !forma_input_string_valid(config->text) || !forma_input_string_valid(config->placeholder)) return false;
+	if (forma_count_is_set(config->max_length) && config->max_length.value > INT_MAX - 2) return false;
+	if (!forma_input_string_valid(config->text) || !forma_input_string_valid(config->placeholder)) return false;
 
-	size_t max_length = config->max_length ? config->max_length : input->max_length;
-	const char *text = config->text ? config->text : input->text;
+	/* forma_count(0) — явное снятие ограничения (max_length 0 внутри). */
+	size_t max_length = forma_count_is_set(config->max_length) ? config->max_length.value : input->max_length;
+	const char *text = config->text.set ? (config->text.value ? config->text.value : "") : input->text;
 	size_t length = strlen(text);
-	if (!max_length || length > max_length) return false;
+	if (length > INT_MAX - 1 || (max_length && length > max_length)) return false;
 
-	FormaConstraints constraints = {
-		.min_width = config->min_width,
-		.max_width = config->max_width,
-		.min_height = config->min_height,
-		.max_height = config->max_height
-	};
+	FormaConstraints constraints = config->constraints;
 	if (!forma_widget_constraints_valid(widget, &constraints)) return false;
 
-	FormaLayout layout = input->widget.layout;
-	if (forma_size_is_set(config->width)) layout.width = config->width;
-	if (forma_size_is_set(config->height)) layout.height = config->height;
+	FormaDimensions dimensions = input->widget.dimensions;
+	if (forma_size_is_set(config->size.width)) dimensions.width = config->size.width;
+	if (forma_size_is_set(config->size.height)) dimensions.height = config->size.height;
 
 	char *staged_name = NULL;
-	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+	if (config->name.set && config->name.value && !forma_widget_name_stage(widget, config->name.value, &staged_name)) return false;
 
 	char *new_text = NULL;
 	char *new_snapshot = NULL;
 	char *new_placeholder = NULL;
 	bool text_in_place = false;
+	size_t needed_capacity = input->capacity;
 
 	/* D08: транзакционность setter - отказ (OOM) до первой мутации.
 	 * In-place путь текста не отказывает, поэтому копия placeholder
 	 * (последний способный отказать шаг) выполняется до блока текста:
 	 * после неё мутации безотказны, и false не оставляет частичного
 	 * применения. */
-	if (config->placeholder) {
-		new_placeholder = forma_input_copy_text(config->placeholder);
+	if (config->placeholder.set) {
+		new_placeholder = forma_input_copy_text(config->placeholder.value);
 		if (!new_placeholder) {
 			free(staged_name);
 			return false;
 		}
 	}
 
-	if (config->text || max_length != input->max_length) {
+	if (config->text.set || max_length != input->max_length) {
 		/* P08: тот же текст при той же ёмкости не трогает буферы; изменившийся
 		 * max_length переиспользует буферы при достаточной capacity (ёмкость
 		 * сохраняется при уменьшении) и растит транзакционно при росте. */
 		bool text_same = max_length == input->max_length && strcmp(text, input->text) == 0;
 		if (!text_same) {
-			if (max_length + 1 <= input->capacity) {
+			needed_capacity = max_length ? max_length + 1
+				: (length + 1 > input->capacity ? length + 1 + FORMA_INPUT_UNLIMITED_HEADROOM : input->capacity);
+			if (needed_capacity <= input->capacity) {
 				/* memmove: text может псевдонимить input->text (из forma_input_get). */
 				memmove(input->text, text, length + 1);
 				memcpy(input->snapshot, input->text, length + 1);
 				input->length = (int)length;
 				input->max_length = max_length;
+				needed_capacity = input->capacity;
 				text_in_place = true;
 			} else {
-				new_text = forma_input_alloc_hook ? forma_input_alloc_hook(max_length + 1) : malloc(max_length + 1);
-				new_snapshot = forma_input_alloc_hook ? forma_input_alloc_hook(max_length + 1) : malloc(max_length + 1);
+				new_text = forma_input_alloc_hook ? forma_input_alloc_hook(needed_capacity) : malloc(needed_capacity);
+				new_snapshot = forma_input_alloc_hook ? forma_input_alloc_hook(needed_capacity) : malloc(needed_capacity);
 				if (!new_text || !new_snapshot) {
 					free(new_text);
 					free(new_snapshot);
@@ -488,6 +500,8 @@ bool forma_input_set(FormaWidget *widget, const FormaInputConfig *config) {
 				memcpy(new_text, text, length + 1);
 				memcpy(new_snapshot, text, length + 1);
 			}
+		} else {
+			needed_capacity = input->capacity;
 		}
 	}
 
@@ -497,7 +511,7 @@ bool forma_input_set(FormaWidget *widget, const FormaInputConfig *config) {
 		input->text = new_text;
 		input->snapshot = new_snapshot;
 		input->length = (int)length;
-		input->capacity = max_length + 1;
+		input->capacity = needed_capacity;
 		input->max_length = max_length;
 	}
 	if ((new_text || text_in_place) && input->length >= 0)
@@ -508,20 +522,19 @@ bool forma_input_set(FormaWidget *widget, const FormaInputConfig *config) {
 		input->placeholder = new_placeholder;
 	}
 
-	input->widget.layout = layout;
+	input->widget.dimensions = dimensions;
 	if (forma_color_is_set(config->background)) input->widget.background = config->background;
-	if (forma_metric_is_set(config->radius)) input->widget.radius = config->radius.value;
+	if (forma_rounding_is_set(config->rounding)) input->widget.rounding = config->rounding.value;
 	if (forma_color_is_set(config->hover_background)) input->hover_background = config->hover_background;
 	if (forma_color_is_set(config->focus_background)) input->focus_background = config->focus_background;
 	if (forma_color_is_set(config->text_color)) input->text_color = config->text_color;
 	if (forma_color_is_set(config->placeholder_color)) input->placeholder_color = config->placeholder_color;
-	if (forma_color_is_set(config->border_color)) input->border_color = config->border_color;
+	if (forma_color_is_set(config->border.color)) input->border_color = config->border.color;
 	if (forma_color_is_set(config->cursor_color)) input->cursor_color = config->cursor_color;
 	if (forma_color_is_set(config->selection_color)) input->selection_color = config->selection_color;
 	if (forma_color_is_set(config->selected_text_color)) input->selected_text_color = config->selected_text_color;
-	if (forma_metric_is_set(config->border_width)) input->border_width = config->border_width.value;
-	if (forma_metric_is_set(config->padding_x)) input->padding_x = config->padding_x.value;
-	if (forma_metric_is_set(config->padding_y)) input->padding_y = config->padding_y.value;
+	if (forma_metric_is_set(config->border.width)) input->border_width = config->border.width.value;
+	if (forma_padding_is_set(config->padding)) input->padding = config->padding;
 	if (forma_metric_is_set(config->cursor_width)) input->cursor_width = config->cursor_width.value;
 	if (forma_bool_is_set(config->read_only)) input->read_only = config->read_only.value;
 	if (forma_bool_is_set(config->select_all_on_focus)) input->select_all_on_focus = config->select_all_on_focus.value;
@@ -542,35 +555,29 @@ bool forma_input_get(const FormaWidget *widget, FormaInputConfig *config) {
 	if (!input || !config) return false;
 
 	*config = (FormaInputConfig){
-		.text = input->text,
-		.placeholder = input->placeholder,
-		.width = input->widget.layout.width,
-		.height = input->widget.layout.height,
-		.min_width = input->widget.min_width,
-		.max_width = input->widget.max_width,
-		.min_height = input->widget.min_height,
-		.max_height = input->widget.max_height,
+		.text = forma_string(input->text),
+		.placeholder = forma_string(input->placeholder),
+		.size = input->widget.dimensions,
+		.constraints = forma_widget_stored_constraints(&input->widget),
 		.background = input->widget.background,
 		.hover_background = input->hover_background,
 		.focus_background = input->focus_background,
 		.text_color = input->text_color,
 		.placeholder_color = input->placeholder_color,
-		.border_color = input->border_color,
+		.border = forma_border(input->border_color, forma_metric(input->border_width)),
 		.cursor_color = input->cursor_color,
 		.selection_color = input->selection_color,
 		.selected_text_color = input->selected_text_color,
-		.border_width = forma_metric(input->border_width),
-		.padding_x = forma_metric(input->padding_x),
-		.padding_y = forma_metric(input->padding_y),
+		.padding = input->padding,
 		.cursor_width = forma_metric(input->cursor_width),
-		.radius = forma_metric(input->widget.radius),
-		.max_length = input->max_length,
+		.caret = input->caret,
+		.rounding = forma_rounding(input->widget.rounding),
+		.max_length = forma_count(input->max_length),
 		.read_only = forma_bool(input->read_only),
 		.select_all_on_focus = forma_bool(input->select_all_on_focus),
 		.multiline = forma_bool(input->multiline),
 		.filter = input->filter,
-		.caret = input->caret,
-		.name = input->widget.name
+		.name = forma_string(input->widget.name)
 	};
 	return true;
 }

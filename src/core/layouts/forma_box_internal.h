@@ -34,18 +34,12 @@ typedef enum {
  */
 typedef struct {
 	FormaWidget widget;
-	FormaBoxDirection direction;
+	FormaDirection direction;
 	FormaPadding padding;
 	FormaSpacing spacing;
-	/*
-	 * LAY-10: latch journal'а SPACING_CROSS_IGNORED — последнее сообщённое
-	 * значение перекрёстной (не применяемой layout'ом) компоненты spacing.
-	 * 0 = не сообщалось/обнулено; новая ненулевая величина - новая запись.
-	 */
-	float cross_spacing_reported;
 	bool scrollable;
 	FormaEffectState effects;
-	FormaBoxJustify justify;
+	FormaJustify justify;
 	/*
 	 * Хранилище подсистемы прокрутки FormaGUI. Offset — источник истины,
 	 * native-ячейки — представление для placement; прокрутка всегда

@@ -35,73 +35,73 @@ static bool build_titlebar(FormaWidget *root)
 	const FsTheme *t = fs_theme();
 
 	s.bar = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(44.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(44.0f),
 		.background = t->titlebar,
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER)));
+		.justify = FORMA_JUSTIFY_CENTER));
 	if (!s.bar || !forma_widget_add(root, s.bar)) return false;
 
 	FormaWidget *row = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.spacing = forma_spacing(10.0f),
 		.padding = forma_padding(8.0f)));
 	if (!row || !forma_widget_add(s.bar, row)) return false;
 
 	/* логотип: акцентный квадрат с ядром */
 	s.logo = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fixed(22.0f), .height = forma_size_fixed(22.0f),
-		.background = t->accent, .radius = forma_metric(6.0f),
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER)));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fixed(22.0f), .size.height = forma_size_fixed(22.0f),
+		.background = t->accent, .rounding = forma_rounding(6.0f),
+		.justify = FORMA_JUSTIFY_CENTER));
 	if (!s.logo || !forma_widget_add(row, s.logo)) return false;
 	s.logo_core = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fixed(8.0f), .height = forma_size_fixed(8.0f),
-		.background = t->on_accent, .radius = forma_metric(2.0f)));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fixed(8.0f), .size.height = forma_size_fixed(8.0f),
+		.background = t->on_accent, .rounding = forma_rounding(2.0f)));
 	if (!s.logo_core || !forma_widget_add(s.logo, s.logo_core)) return false;
 	forma_widget_set_position(s.logo_core, forma_pos_px(0.0f), forma_pos_center(0.5f));
 
 	s.title = forma_label_create(g_app.win, forma_label_config(
-		.text = "FORMA STUDIO", .text_color = t->text_bright,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.text = forma_string("FORMA STUDIO"), .text_color = t->text_bright,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	if (!s.title || !forma_widget_add(row, s.title)) return false;
 	forma_widget_set_font(s.title, g_app.font_title);
 
 	s.sep = forma_separator_create(g_app.win, forma_separator_config(
-		.width = forma_size_fixed(1.0f), .height = forma_size_fixed(18.0f),
+		.size.width = forma_size_fixed(1.0f), .size.height = forma_size_fixed(18.0f),
 		.orientation = FORMA_SEPARATOR_VERTICAL,
 		.style = FORMA_SEPARATOR_STYLE_SOLID, .color = t->border));
 	if (!s.sep || !forma_widget_add(row, s.sep)) return false;
 
 	s.indicator = forma_label_create(g_app.win, forma_label_config(
-		.text = FS_SCREEN_TITLES[FS_SCREEN_OVERVIEW], .text_color = t->text_dim,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.text = forma_string(FS_SCREEN_TITLES[FS_SCREEN_OVERVIEW]), .text_color = t->text_dim,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	if (!s.indicator || !forma_widget_add(row, s.indicator)) return false;
 
 	s.drag_spacer = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_auto()));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto()));
 	if (!s.drag_spacer || !forma_widget_add(row, s.drag_spacer)) return false;
 
 	s.chip = forma_label_create(g_app.win, forma_label_config(
-		.text = "", .text_color = t->text_dim, .background = t->inset,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE,
-		.padding_x = forma_metric(10.0f), .padding_y = forma_metric(4.0f),
-		.radius = forma_metric(6.0f)));
+		.text = forma_string(""), .text_color = t->text_dim, .background = t->inset,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER,
+		.padding = forma_padding_xy(10.0f, 4.0f),
+		.rounding = forma_rounding(6.0f)));
 	if (!s.chip || !forma_widget_add(row, s.chip)) return false;
 	g_app.status_badge = s.chip;
 
 	s.close_btn = forma_button_create(g_app.win, forma_button_config(
-		.text = "x", .on_click = close_cb,
-		.background = forma_rgba(0, 0, 0, 0),
+		.text = forma_string("x"), .on_click = close_cb,
+		.background = forma_color_rgba(0, 0, 0, 0),
 		.hover_background = fs_alpha(t->err, 70),
 		.active_background = t->err,
 		.text_color = t->text_dim, .hover_text_color = t->text_bright,
 		.active_text_color = t->on_accent,
-		.alignment = FORMA_BUTTON_ALIGN_CENTER,
-		.width = forma_size_fixed(38.0f), .height = forma_size_fixed(30.0f),
-		.radius = forma_metric(6.0f)));
+		.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_CENTER,
+		.size.width = forma_size_fixed(38.0f), .size.height = forma_size_fixed(30.0f),
+		.rounding = forma_rounding(6.0f)));
 	if (!s.close_btn || !forma_widget_add(row, s.close_btn)) return false;
 
 	/* drag-регионы внутри titlebar: сам bar уже draggable native; эти
@@ -133,8 +133,8 @@ static bool build_sidebar(FormaWidget *body)
 	const FsTheme *t = fs_theme();
 
 	s.sidebar = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fixed(214.0f), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fixed(214.0f), .size.height = forma_size_fill(),
 		.padding = forma_padding(12.0f), .spacing = forma_spacing(6.0f),
 		.background = t->sidebar));
 	if (!s.sidebar || !forma_widget_add(body, s.sidebar)) return false;
@@ -145,30 +145,30 @@ static bool build_sidebar(FormaWidget *body)
 	for (int i = 0; i < FS_SCREEN_COUNT; i++) {
 		FsNavRow *nr = &g_nav_rows[i];
 		FormaWidget *row = forma_box_create(g_app.win, forma_box_config(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .height = forma_size_fixed(38.0f),
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(38.0f),
 			.spacing = forma_spacing(6.0f)));
 		if (!row || !forma_widget_add(s.sidebar, row)) return false;
 
 		nr->button = forma_button_create(g_app.win, forma_button_config(
-			.text = FS_SCREEN_TITLES[i], .on_click = nav_cb, .userdata = (void *)(intptr_t)i,
-			.alignment = FORMA_BUTTON_ALIGN_LEFT,
-			.background = forma_rgba(0, 0, 0, 0),
+			.text = forma_string(FS_SCREEN_TITLES[i]), .on_click = nav_cb, .userdata = (void *)(intptr_t)i,
+			.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_LEFT,
+			.background = forma_color_rgba(0, 0, 0, 0),
 			.hover_background = fs_alpha(t->text, 12),
 			.active_background = fs_alpha(t->text, 20),
 			.text_color = t->text_dim,
-			.width = forma_size_fill(), .height = forma_size_fixed(38.0f),
-			.padding_x = forma_metric(12.0f), .padding_y = forma_metric(8.0f),
-			.radius = forma_metric(8.0f)));
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(38.0f),
+			.padding = forma_padding_xy(12.0f, 8.0f),
+			.rounding = forma_rounding(8.0f)));
 		if (!nr->button || !forma_widget_add(row, nr->button)) return false;
 
 		if (i == FS_SCREEN_ACTIVITY) {
 			nr->badge = forma_label_create(g_app.win, forma_label_config(
-				.text = "", .text_color = t->on_accent, .background = t->accent,
-				.alignment = FORMA_TEXT_ALIGN_CENTER,
-				.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE,
-				.width = forma_size_fixed(28.0f), .height = forma_size_fixed(20.0f),
-				.radius = forma_metric(10.0f)));
+				.text = forma_string(""), .text_color = t->on_accent, .background = t->accent,
+				.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_CENTER,
+				.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER,
+				.size.width = forma_size_fixed(28.0f), .size.height = forma_size_fixed(20.0f),
+				.rounding = forma_rounding(10.0f)));
 			if (!nr->badge || !forma_widget_add(row, nr->badge)) return false;
 			forma_widget_set_font(nr->badge, g_app.font_body);
 			g_app.nav_badge = nr->badge;
@@ -180,7 +180,7 @@ static bool build_sidebar(FormaWidget *body)
 	fs_spacer(s.sidebar);
 	fs_fixed_spacer(s.sidebar, false, 6.0f);
 	s.side_sep = forma_separator_create(g_app.win, forma_separator_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(1.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(1.0f),
 		.orientation = FORMA_SEPARATOR_HORIZONTAL,
 		.style = FORMA_SEPARATOR_STYLE_SOLID, .color = t->border_soft));
 	if (!s.side_sep || !forma_widget_add(s.sidebar, s.side_sep)) return false;
@@ -198,14 +198,14 @@ static void apply_nav_states(void)
 	for (int i = 0; i < FS_SCREEN_COUNT; i++) {
 		bool active = (i == (int)g_app.current);
 		forma_button_set(g_app.nav_buttons[i], forma_button_config(
-			.background = active ? t->accent_deep : forma_rgba(0, 0, 0, 0),
+			.background = active ? t->accent_deep : forma_color_rgba(0, 0, 0, 0),
 			.text_color = active ? t->text_bright : t->text_dim,
 			.hover_background = active ? t->accent_deep : fs_alpha(t->text, 12),
 			.active_background = active ? t->accent_deep : fs_alpha(t->text, 20)));
 	}
 	if (s.indicator)
 		forma_label_set(s.indicator, forma_label_config(
-			.text = FS_SCREEN_TITLES[g_app.current]));
+			.text = forma_string(FS_SCREEN_TITLES[g_app.current])));
 }
 
 void fs_shell_refresh_nav(void) { apply_nav_states(); }
@@ -229,7 +229,7 @@ void fs_shell_update_badge(void)
 	if (g_app.nav_badge_count > 0) {
 		snprintf(g_app.nav_badge_buf, sizeof g_app.nav_badge_buf, "%d",
 			g_app.nav_badge_count > 99 ? 99 : g_app.nav_badge_count);
-		forma_label_set(g_app.nav_badge, forma_label_config(.text = g_app.nav_badge_buf));
+		forma_label_set(g_app.nav_badge, forma_label_config(.text = forma_string(g_app.nav_badge_buf)));
 		if (forma_widget_is_detached(g_app.nav_badge))
 			forma_widget_attach(g_app.nav_badge);
 	} else {
@@ -247,7 +247,7 @@ void fs_shell_set_status(const char *fmt, ...)
 	vsnprintf(g_app.status_buf, sizeof g_app.status_buf, fmt, ap);
 	va_end(ap);
 	if (g_app.status_badge)
-		forma_label_set(g_app.status_badge, forma_label_config(.text = g_app.status_buf));
+		forma_label_set(g_app.status_badge, forma_label_config(.text = forma_string(g_app.status_buf)));
 }
 
 /* ────────────────────────── клавиатура ────────────────────────── */
@@ -300,13 +300,13 @@ void fs_shell_apply_theme(void)
 
 	forma_box_set(g_app.root, forma_box_config(.background = t->window));
 	forma_box_set(s.bar, forma_box_config(.background = t->titlebar));
-	forma_box_set(s.logo, forma_box_config(.background = t->accent, .radius = forma_metric(6.0f)));
+	forma_box_set(s.logo, forma_box_config(.background = t->accent, .rounding = forma_rounding(6.0f)));
 	forma_box_set(s.logo_core, forma_box_config(.background = t->on_accent));
 	forma_label_set(s.title, forma_label_config(.text_color = t->text_bright));
 	forma_separator_set(s.sep, forma_separator_config(.color = t->border));
 	forma_label_set(s.indicator, forma_label_config(.text_color = t->text_dim));
 	forma_label_set(s.chip, forma_label_config(
-		.text_color = t->text_dim, .background = t->inset, .radius = forma_metric(6.0f)));
+		.text_color = t->text_dim, .background = t->inset, .rounding = forma_rounding(6.0f)));
 	forma_button_set(s.close_btn, forma_button_config(
 		.hover_background = fs_alpha(t->err, 70), .active_background = t->err,
 		.text_color = t->text_dim, .hover_text_color = t->text_bright,
@@ -334,23 +334,23 @@ bool fs_shell_build(void)
 	const FsTheme *t = fs_theme();
 
 	g_app.root = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.background = t->window));
 	if (!g_app.root || !forma_window_set_root(g_app.win, g_app.root)) return false;
 
 	if (!build_titlebar(g_app.root)) return false;
 
 	FormaWidget *body = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	if (!body || !forma_widget_add(g_app.root, body)) return false;
 
 	if (!build_sidebar(body)) return false;
 
 	FormaWidget *host = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	if (!host || !forma_widget_add(body, host)) return false;
 	g_app.screen_host = host;
 

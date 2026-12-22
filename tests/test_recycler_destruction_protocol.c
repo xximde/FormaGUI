@@ -60,11 +60,11 @@ static void counters_reset(void) {
 
 static FormaWidget *test_scene(void) {
 	g_window = forma_window_create(forma_window_config(
-		.title = "recycler destruction protocol", .width = 400, .height = 300
+		.title = forma_string("recycler destruction protocol"), .width = 400, .height = 300
 	));
 	if (!g_window) return NULL;
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(g_window, root)) return NULL;
 	return root;
@@ -72,8 +72,8 @@ static FormaWidget *test_scene(void) {
 
 static FormaWidget *make_recycler(FormaWidget *root, FormaRecyclerHeightFn height_fn, void *height_userdata) {
 	FormaWidget *rec = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fill(),
-		.height = forma_size_fill()
+		.size.width = forma_size_fill(),
+		.size.height = forma_size_fill()
 	));
 	if (!rec) return NULL;
 	if (root && !forma_widget_add(root, rec)) return NULL;
@@ -122,7 +122,7 @@ static FormaWidget *tpl_create(unsigned template_id, void *userdata) {
 	(void)template_id;
 	g_create_calls++;
 	FormaWidget *root = forma_button_create(g_window, forma_button_config(
-		.text = "", .width = forma_size_fill(), .height = forma_size_fixed(20.0f)
+		.text = forma_string(""), .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f)
 	));
 	if (g_destroy_on_create && root) g_recycler_destroy_ret = forma_recycler_destroy((FormaWidget *)userdata);
 	return root;
@@ -229,7 +229,7 @@ static int test_scope_balance_after_failed_set(void) {
 	)), 4, "set benign height_fn");
 
 	CHECK(forma_recycler_set(rec, forma_recycler_config(
-		.min_width = forma_metric(100.0f), .max_width = forma_metric(10.0f)
+		.constraints.min_width = forma_metric(100.0f), .constraints.max_width = forma_metric(10.0f)
 	)) == false, 5, "invalid constraints must be rejected");
 
 	CHECK(forma_recycler_set_count(rec, 5), 6, "set_count after rejected set (scope leak)");
@@ -437,7 +437,7 @@ static int test_sticky_destroy_oom(void) {
 	FormaWidget *fillers[16];
 	for (int i = 0; i < 16; i++) {
 		fillers[i] = forma_button_create(g_window, forma_button_config(
-			.text = "", .width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)
+			.text = forma_string(""), .size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f)
 		));
 		CHECK(fillers[i], 5, "filler create");
 		CHECK(forma_widget_add(root, fillers[i]), 6, "filler attach");
@@ -544,7 +544,8 @@ static int test_prefix_interruption_no_unbind(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_recycler_destruction_protocol(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_widget_destroy_from_height_fn_unattached())) return code;
 	if ((code = test_discard_unattached_from_height_fn())) return code;

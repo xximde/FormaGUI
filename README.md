@@ -16,7 +16,9 @@ Nuklear (модифицированный форк) поверх SDL3 и OpenGL 
   скругления, трей, файловые диалоги, буфер обмена, Drag & Drop.
 - Шрифты: динамический размер, Unicode-диапазоны, кернинг; Gaussian
   blur-эффекты на GLSL.
-- Императивный и декларативный (`FUI_*`) API, событийная модель с
+- Каноническая цветовая модель: линейный свет RGBA32F (sRGB, Display P3),
+  конверсии в HSL/HSV/HWB/Lab/LCh/OKLab/OKLCh/XYZ и hex, метрика ΔE2000.
+- Императивный и декларативный (`Fui*`) API, событийная модель с
   фокусом и потокобезопасным `forma_window_post`.
 
 ## Платформы
@@ -58,19 +60,19 @@ target_link_libraries(my_app PRIVATE FormaGUI::Shared)  # или FormaGUI::Stati
 
 int main(void) {
     FormaWindow *window = forma_window_create(forma_window_config(
-        .title = "FormaGUI", .width = 480, .height = 320));
+        .title = forma_string("FormaGUI"), .width = 480, .height = 320));
     if (!window) return 1;
 
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(20.0f), .spacing = forma_spacing(10.0f)));
     forma_window_set_root(window, root);
 
     forma_widget_add(root, forma_label_create(window,
-        forma_label_config(.text = "Hello, FormaGUI")));
+        forma_label_config(.text = forma_string("Hello, FormaGUI"))));
     forma_widget_add(root, forma_button_create(window,
-        forma_button_config(.text = "Press me")));
+        forma_button_config(.text = forma_string("Press me"))));
 
     while (forma_window_is_open(window))
         forma_window_render(window);

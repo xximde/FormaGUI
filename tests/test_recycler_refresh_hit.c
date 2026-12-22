@@ -106,8 +106,8 @@ static FormaWidget *tpl_create(unsigned template_id, void *userdata) {
 	if (template_id != TID_ROW) return NULL;
 	/* create возвращает только корень; составное поддерево — в fill. */
 	return forma_box_create(g_window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(0.0f),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
@@ -117,14 +117,14 @@ static void tpl_fill(FormaWidget *root, unsigned template_id, void *userdata) {
 	if (template_id != TID_ROW) return;
 
 	FormaWidget *check = forma_checkbox_create(g_window, forma_checkbox_config(
-		.width = forma_size_fixed(24.0f), .height = forma_size_fixed(28.0f)
+		.size.width = forma_size_fixed(24.0f), .size.height = forma_size_fixed(28.0f)
 	));
 	FormaWidget *spacer = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(28.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(28.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *menu = forma_button_create(g_window, forma_button_config(
-		.text = "", .width = forma_size_fixed(30.0f), .height = forma_size_fixed(28.0f)
+		.text = forma_string(""), .size.width = forma_size_fixed(30.0f), .size.height = forma_size_fixed(28.0f)
 	));
 	if (!check || !spacer || !menu ||
 		!forma_widget_add(root, check) || !forma_widget_add(root, spacer) ||
@@ -144,7 +144,7 @@ static void tpl_bind(FormaWidget *item, uint64_t index, void *userdata) {
 	if (!t) return;
 	char text[32];
 	snprintf(text, sizeof(text), "M%llu", (unsigned long long)index);
-	forma_button_set(t->menu, forma_button_config(.text = text));
+	forma_button_set(t->menu, forma_button_config(.text = forma_string(text)));
 	/* Set-конфигурация не переносит callback-поля: привязка dedicated-сеттером,
 	 * userdata = индекс записи (контракт актуальности binding). */
 	forma_button_set_on_click(t->menu, menu_cb, (void *)(uintptr_t)index);
@@ -191,7 +191,7 @@ static void check_cb(FormaWidget *widget, bool checked, void *userdata) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = (int)WINDOW_W, .height = (int)WINDOW_H
+		.title = forma_string(title), .width = (int)WINDOW_W, .height = (int)WINDOW_H
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -316,11 +316,11 @@ static bool scene_init(int renders) {
 	if (!g_window) { fprintf(stderr, "scene_init: window failed\n"); return false; }
 
 	g_root = forma_float_create(g_window, forma_float_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f)
 	));
 	g_recycler = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform, .default_item_height = forma_metric(ROW_H)
 	));
 	if (!g_root || !g_recycler || !forma_window_set_root(g_window, g_root) ||
@@ -511,8 +511,8 @@ static int test_shrink_refresh_and_reuse(void) {
 	}
 	/* Контент актуален: текст кнопки соответствует записи. */
 	FormaButtonConfig config;
-	if (!forma_button_get(g_tracked[14].menu, &config) || !config.text ||
-		strcmp(config.text, "M14") != 0) return 15;
+	if (!forma_button_get(g_tracked[14].menu, &config) || !config.text.value ||
+		strcmp(config.text.value, "M14") != 0) return 15;
 	forma_test_push_button_up(click_x, click_y14);
 	forma_window_render(g_window);
 
@@ -552,7 +552,8 @@ static int test_fresh_process_few_frames(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_recycler_refresh_hit(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int failures = 0;
 	struct {
 		const char *name;

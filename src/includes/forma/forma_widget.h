@@ -120,22 +120,24 @@ FORMA_API bool forma_widget_delete(FormaWidget *widget);
 FORMA_API bool forma_widget_destroy(FormaWidget *widget);
 
 /*
- * Задаёт layout hints widget.
+ * Задаёт dimensions (size hints) widget по обеим осям.
  *
- * Layout описывает запрашиваемое поведение по горизонтальной и вертикальной
- * оси. Фактическую интерпретацию выполняет parent container.
+ * Dimensions описывают запрашиваемое поведение по горизонтальной и
+ * вертикальной оси. Фактическую интерпретацию выполняет parent container.
+ * Операция тотальна: unset-ось в переданном FormaDimensions отклоняется
+ * (частичное обновление осей выполняется через forma_*_set конфигураций).
  *
- * Возвращает false для NULL widget, неизвестного size mode либо
+ * Возвращает false для NULL widget, unset-оси, неизвестного size mode либо
  * отрицательного FIXED-размера.
  */
-FORMA_API bool forma_widget_set_layout(FormaWidget *widget, FormaLayout layout);
+FORMA_API bool forma_widget_set_dimensions(FormaWidget *widget, FormaDimensions dimensions);
 
 /*
- * Возвращает текущие layout hints widget.
+ * Возвращает текущие dimensions (size hints) widget.
  *
- * Для NULL возвращается полностью AUTO layout.
+ * Для NULL возвращаются полностью AUTO dimensions.
  */
-FORMA_API FormaLayout forma_widget_get_layout(const FormaWidget *widget);
+FORMA_API FormaDimensions forma_widget_get_dimensions(const FormaWidget *widget);
 
 /*
  * Задаёт позиционные hints child относительно content area его родителя.
@@ -157,7 +159,7 @@ FORMA_API bool forma_widget_get_position(const FormaWidget *widget, FormaPos *x,
  *
  * Rect — это layout slot, вычисленный движком в последнем проходе, в котором
  * widget участвовал: разрешённые размеры (AUTO/FILL уже развернуты), а не
- * hints из forma_widget_get_layout. Координаты — logical space клиентской
+ * hints из forma_widget_get_dimensions. Координаты — logical space клиентской
  * области окна (те же единицы, что у событий FormaEvent), начало — левый
  * верхний угол; для детей прокручиваемых контейнеров позиция уже включает
  * scroll offset предков. Прямоугольник полный, до clipping родительских
@@ -243,21 +245,22 @@ FORMA_API bool forma_widget_set_background(FormaWidget *widget, FormaColor color
 FORMA_API bool forma_widget_clear_background(FormaWidget *widget);
 
 /*
- * Задаёт радиус скругления widget в пикселях.
+ * Задаёт равномерное скругление углов widget в пикселях.
  *
- * Radius является общим визуальным свойством widget, а не частью layout:
- * layout определяет размер и размещение, radius — форму отображаемой области.
+ * Rounding является общим визуальным свойством widget, а не частью layout:
+ * layout определяет размер и размещение, rounding — форму отображаемой
+ * области.
  *
- * Ноль означает прямоугольные углы. Отрицательный radius недопустим.
+ * Ноль означает прямоугольные углы. Отрицательный rounding недопустим.
  */
-FORMA_API bool forma_widget_set_radius(FormaWidget *widget, float radius);
+FORMA_API bool forma_widget_set_rounding(FormaWidget *widget, float rounding);
 
 /*
- * Возвращает текущий радиус скругления widget.
+ * Возвращает текущее равномерное скругление widget.
  *
  * Для NULL возвращается 0.
  */
-FORMA_API float forma_widget_get_radius(const FormaWidget *widget);
+FORMA_API float forma_widget_get_rounding(const FormaWidget *widget);
 
 /*
  * Устанавливает собственный font widget.

@@ -201,12 +201,10 @@ static double forma_recycler_uniform_h(const FormaRecycler *recycler) {
 	return (double)forma_recycler_default_height(recycler);
 }
 
-/* Зазор между соседними записями по главной оси: vertical — spacing.y,
- * horizontal — spacing.x (семантика Box). */
+/* Зазор между соседними записями по главной оси (семантика Box): одно
+ * значение для обоих направлений, сохраняется при смене direction. */
 static double forma_recycler_spacing(const FormaRecycler *recycler) {
-	double value = recycler->box.direction == FORMA_BOX_VERTICAL
-		? (double)recycler->box.spacing.y
-		: (double)recycler->box.spacing.x;
+	double value = (double)recycler->box.spacing.value;
 	if (!isfinite(value) || value < 0.0) value = 0.0;
 	return value;
 }
@@ -632,7 +630,7 @@ static FormaWidget *forma_recycler_instance_resolve(FormaRecycler *recycler, For
  * (rebind, смена direction) обновляют «последнее записанное». */
 static void forma_recycler_set_axis_size(FormaWidget *root, FormaRecyclerInstance *instance,
 	bool is_width, FormaSize applied, bool only_if_auto) {
-	FormaSize *cur = is_width ? &root->layout.width : &root->layout.height;
+	FormaSize *cur = is_width ? &root->dimensions.width : &root->dimensions.height;
 	int slot = is_width ? 0 : 1;
 	if (only_if_auto && cur->mode != FORMA_SIZE_AUTO) return;
 	if (!(instance->lay_mask & (1u << slot))) {
@@ -659,7 +657,7 @@ static void forma_recycler_restore_template_layout(FormaRecycler *recycler, Form
 	bool changed = false;
 	for (int slot = 0; slot < 2; slot++) {
 		if (!(mask & (1u << slot))) continue;
-		FormaSize *cur = slot == 0 ? &root->layout.width : &root->layout.height;
+		FormaSize *cur = slot == 0 ? &root->dimensions.width : &root->dimensions.height;
 		if (forma_recycler_size_same(*cur, instance->lay_applied[slot])) {
 			*cur = instance->lay_orig[slot];
 			changed = true;
@@ -762,7 +760,7 @@ static bool forma_recycler_apply_binding(FormaRecycler *recycler, FormaRecyclerI
 	double bottom_d = forma_recycler_bottom(recycler, index);
 	float main = (float)(bottom_d > top_d && isfinite(bottom_d) ? bottom_d - top_d : 0.0);
 
-	if (recycler->box.direction == FORMA_BOX_VERTICAL) {
+	if (recycler->box.direction == FORMA_DIRECTION_VERTICAL) {
 		forma_recycler_set_axis_size(root, instance, false, forma_size_fixed(main), false);
 		forma_recycler_set_axis_size(root, instance, true, forma_size_fill(), true);
 	} else {
@@ -1089,7 +1087,7 @@ static FormaVisitResult forma_recycler_enter(FormaWidget *widget, void *context)
 	if (recycler && nk && recycler->pending_scroll_valid) {
 		recycler->pending_scroll_valid = false;
 		struct nk_rect bounds = nk_widget_bounds(nk);
-		float viewport_main = recycler->box.direction == FORMA_BOX_VERTICAL ? bounds.h : bounds.w;
+		float viewport_main = recycler->box.direction == FORMA_DIRECTION_VERTICAL ? bounds.h : bounds.w;
 		if (!isfinite(viewport_main) || viewport_main < 0.0f) viewport_main = 0.0f;
 
 		double total = forma_recycler_total(recycler);
@@ -1100,7 +1098,7 @@ static FormaVisitResult forma_recycler_enter(FormaWidget *widget, void *context)
 		if (max_offset < 0.0) max_offset = 0.0;
 		if (target > max_offset) target = max_offset;
 		if (target < 0.0) target = 0.0;
-		if (recycler->box.direction == FORMA_BOX_VERTICAL)
+		if (recycler->box.direction == FORMA_DIRECTION_VERTICAL)
 			recycler->box.scroll.offset.y = (float)target;
 		else
 			recycler->box.scroll.offset.x = (float)target;
@@ -1130,7 +1128,7 @@ static void forma_recycler_children_begin(FormaWidget *widget, void *context) {
 	if (!isfinite(overscan) || overscan < 0.0f) overscan = 0.25f * viewport_main;
 	if (!isfinite(overscan) || overscan < 0.0f) overscan = 0.0f;
 
-	double offset = recycler->box.direction == FORMA_BOX_VERTICAL
+	double offset = recycler->box.direction == FORMA_DIRECTION_VERTICAL
 		? (double)recycler->box.scroll.offset.y
 		: (double)recycler->box.scroll.offset.x;
 
@@ -1154,7 +1152,7 @@ static void forma_recycler_children_begin(FormaWidget *widget, void *context) {
 	forma_box_children_solve(widget, context);
 
 	double total = forma_recycler_total(recycler);
-	if (recycler->box.direction == FORMA_BOX_VERTICAL)
+	if (recycler->box.direction == FORMA_DIRECTION_VERTICAL)
 		recycler->box.scroll.content.y = (float)total;
 	else
 		recycler->box.scroll.content.x = (float)total;
@@ -1201,6 +1199,8 @@ static const FormaWidgetClass forma_recycler_class = {
 static bool forma_recycler_state_valid(const FormaRecyclerConfig *config) {
 	if (config->default_item_height.set && (!isfinite(config->default_item_height.value) || config->default_item_height.value < 0.0f)) return false;
 	if (config->overscan.set && (!isfinite(config->overscan.value) || config->overscan.value < 0.0f)) return false;
+	if (!forma_optional_size_valid(config->size.width) || !forma_optional_size_valid(config->size.height)) return false;
+	if (config->max_instances.set && config->max_instances.value > UINT32_MAX) return false;
 	return true;
 }
 
@@ -1211,19 +1211,21 @@ static bool forma_recycler_state_valid(const FormaRecyclerConfig *config) {
  * своей геометрии. Такой конфиг отклоняется целиком с ERROR-записью
  * (молчаливый приём неприменимого поля запрещён, Q8).
  */
-static bool forma_recycler_justify_rejected(const FormaRecycler *recycler, FormaBoxJustifyValue justify) {
-	if (!forma_box_justify_is_set(justify) || justify.value == FORMA_BOX_JUSTIFY_START) return false;
-	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_UI,
-		FORMA_DIAG_REASON_RECYCLER_JUSTIFY_UNSUPPORTED,
-		recycler ? forma_object_id(&recycler->box.widget.object) : 0,
-		(unsigned long long)justify.value);
-	return true;
+static bool forma_recycler_justify_rejected(const FormaRecycler *recycler, FormaJustify justify) {
+	if (justify != FORMA_JUSTIFY_UNSET && justify != FORMA_JUSTIFY_START) {
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_UI,
+			FORMA_DIAG_REASON_RECYCLER_JUSTIFY_UNSUPPORTED,
+			recycler ? forma_object_id(&recycler->box.widget.object) : 0,
+			(unsigned long long)justify);
+		return true;
+	}
+	return false;
 }
 
 FormaWidget *forma_recycler_create(FormaWindow *window, const FormaRecyclerConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
-	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	if (config && config->name.set && config->name.value && !forma_widget_name_valid(config->name.value)) return NULL;
 
 	FormaRecycler *recycler = calloc(1, sizeof(*recycler));
 	if (!recycler) return NULL;
@@ -1234,22 +1236,18 @@ FormaWidget *forma_recycler_create(FormaWindow *window, const FormaRecyclerConfi
 
 	if (config) {
 		if (forma_recycler_justify_rejected(recycler, config->justify)) goto failure;
-		/* Box-поля маппятся 1:1 (имена/типы совпадают); scrollable по
-		 * умолчанию true — список прокручиваем. Валидация direction/размеров/
-		 * padding/spacing/radius/effects/justify выполняется forma_box_state_init. */
+		/* Box-поля маппятся 1:1; scrollable по умолчанию true — список
+		 * прокручиваем. Валидация direction/размеров/padding/spacing/rounding/
+		 * effects/justify выполняется forma_box_state_init. */
 		FormaBoxConfig box_config = {0};
 		box_config.direction = config->direction;
-		box_config.width = config->width;
-		box_config.height = config->height;
-		box_config.min_width = config->min_width;
-		box_config.max_width = config->max_width;
-		box_config.min_height = config->min_height;
-		box_config.max_height = config->max_height;
+		box_config.size = config->size;
+		box_config.constraints = config->constraints;
 		box_config.padding = config->padding;
 		box_config.spacing = config->spacing;
 		box_config.background = config->background;
-		box_config.radius = config->radius;
-		box_config.scrollable = config->scrollable.set ? config->scrollable : forma_bool(true);
+		box_config.rounding = config->rounding;
+		box_config.scrollable = forma_bool_is_set(config->scrollable) ? config->scrollable : forma_bool(true);
 		box_config.effects = config->effects;
 		box_config.justify = config->justify;
 		if (!forma_box_state_init(&recycler->box, &box_config)) goto failure;
@@ -1259,7 +1257,7 @@ FormaWidget *forma_recycler_create(FormaWindow *window, const FormaRecyclerConfi
 		recycler->height_userdata = config->height_userdata;
 		recycler->template_fn = config->template_fn;
 		recycler->template_userdata = config->template_userdata;
-		recycler->max_instances = config->max_instances ? config->max_instances : FORMA_RECYCLER_DEFAULT_MAX_INSTANCES;
+		recycler->max_instances = config->max_instances.set ? (uint32_t)config->max_instances.value : FORMA_RECYCLER_DEFAULT_MAX_INSTANCES;
 		recycler->overscan = config->overscan;
 	}
 	else {
@@ -1274,7 +1272,7 @@ FormaWidget *forma_recycler_create(FormaWindow *window, const FormaRecyclerConfi
 	snprintf(recycler->box.name, sizeof(recycler->box.name), "FormaRecycler:%llu",
 		(unsigned long long)forma_object_id(&recycler->box.widget.object));
 
-	if (config && config->name && !forma_widget_name_register(&recycler->box.widget, config->name)) goto failure;
+	if (config && config->name.set && config->name.value && !forma_widget_name_register(&recycler->box.widget, config->name.value)) goto failure;
 	return &recycler->box.widget;
 
 failure:
@@ -1313,7 +1311,7 @@ static void forma_recycler_reposition_from(FormaRecycler *recycler, uint64_t fro
 		double top_d = forma_recycler_top(recycler, instance->index);
 		double bottom_d = forma_recycler_bottom(recycler, instance->index);
 		float main = (float)(bottom_d > top_d && isfinite(bottom_d) ? bottom_d - top_d : 0.0);
-		if (recycler->box.direction == FORMA_BOX_VERTICAL)
+		if (recycler->box.direction == FORMA_DIRECTION_VERTICAL)
 			forma_recycler_set_axis_size(root, instance, false, forma_size_fixed(main), false);
 		else
 			forma_recycler_set_axis_size(root, instance, true, forma_size_fixed(main), false);
@@ -1344,7 +1342,7 @@ static void forma_recycler_detach_out_of_count(FormaRecycler *recycler) {
  * поперечной — размер сбрасывается в FILL (unset-семантика строк),
  * позиционный hint снимается; размеры новой главной оси применяются
  * reposition_from по новому направлению. */
-static void forma_recycler_on_direction_changed(FormaRecycler *recycler, FormaBoxDirection old_direction) {
+static void forma_recycler_on_direction_changed(FormaRecycler *recycler, FormaDirection old_direction) {
 	FormaWindow *window = recycler->box.widget.window;
 	if (!window) return;
 	FormaTree *tree = &window->tree;
@@ -1352,7 +1350,7 @@ static void forma_recycler_on_direction_changed(FormaRecycler *recycler, FormaBo
 	forma_scroll_set_offset(&recycler->box.scroll, FORMA_SCROLL_Y, 0.0f);
 	recycler->pending_scroll_valid = false;
 
-	bool old_vertical = old_direction == FORMA_BOX_VERTICAL;
+	bool old_vertical = old_direction == FORMA_DIRECTION_VERTICAL;
 	FormaNodeIndex self = forma_tree_find(tree, forma_object_id(&recycler->box.widget.object));
 	for (uint32_t i = 0; i < recycler->instance_count; i++) {
 		if (forma_recycler_gone(recycler, self)) return;
@@ -1393,7 +1391,7 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 	}
 
 	char *staged_name = NULL;
-	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) {
+	if (config->name.set && config->name.value && !forma_widget_name_stage(widget, config->name.value, &staged_name)) {
 		forma_recycler_end_mutation(recycler);
 		forma_tree_mutation_scope_end(tree);
 		return false;
@@ -1404,23 +1402,23 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 	 * forma_box_state_apply; отказ откатывает всё Box-состояние целиком. */
 	FormaBoxConfig box_config = {0};
 	bool has_box_state = false;
-	if (forma_box_direction_is_set(config->direction)) { box_config.direction = config->direction; has_box_state = true; }
-	if (forma_size_is_set(config->width)) { box_config.width = config->width; has_box_state = true; }
-	if (forma_size_is_set(config->height)) { box_config.height = config->height; has_box_state = true; }
-	if (config->min_width.set) { box_config.min_width = config->min_width; has_box_state = true; }
-	if (config->max_width.set) { box_config.max_width = config->max_width; has_box_state = true; }
-	if (config->min_height.set) { box_config.min_height = config->min_height; has_box_state = true; }
-	if (config->max_height.set) { box_config.max_height = config->max_height; has_box_state = true; }
+	if (config->direction != FORMA_DIRECTION_UNSET) { box_config.direction = config->direction; has_box_state = true; }
+	if (forma_size_is_set(config->size.width)) { box_config.size.width = config->size.width; has_box_state = true; }
+	if (forma_size_is_set(config->size.height)) { box_config.size.height = config->size.height; has_box_state = true; }
+	if (config->constraints.min_width.set) { box_config.constraints.min_width = config->constraints.min_width; has_box_state = true; }
+	if (config->constraints.max_width.set) { box_config.constraints.max_width = config->constraints.max_width; has_box_state = true; }
+	if (config->constraints.min_height.set) { box_config.constraints.min_height = config->constraints.min_height; has_box_state = true; }
+	if (config->constraints.max_height.set) { box_config.constraints.max_height = config->constraints.max_height; has_box_state = true; }
 	if (forma_padding_is_set(config->padding)) { box_config.padding = config->padding; has_box_state = true; }
 	if (forma_spacing_is_set(config->spacing)) { box_config.spacing = config->spacing; has_box_state = true; }
 	if (forma_color_is_set(config->background)) { box_config.background = config->background; has_box_state = true; }
-	if (config->radius.set) { box_config.radius = config->radius; has_box_state = true; }
+	if (forma_rounding_is_set(config->rounding)) { box_config.rounding = config->rounding; has_box_state = true; }
 	if (forma_bool_is_set(config->scrollable)) { box_config.scrollable = config->scrollable; has_box_state = true; }
 	if (config->effects.set) { box_config.effects = config->effects; has_box_state = true; }
-	if (forma_box_justify_is_set(config->justify)) { box_config.justify = config->justify; has_box_state = true; }
+	if (config->justify != FORMA_JUSTIFY_UNSET) { box_config.justify = config->justify; has_box_state = true; }
 
 	if (has_box_state) {
-		FormaBoxDirection old_direction = recycler->box.direction;
+		FormaDirection old_direction = recycler->box.direction;
 		if (!forma_box_state_apply(&recycler->box, &box_config)) {
 			/* Отказ после begin_mutation: баланс scope/mutation обязателен,
 			 * иначе recycler навсегда теряет работоспособность (S03). */
@@ -1491,7 +1489,7 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 		recycler->template_fn = config->template_fn;
 		recycler->template_userdata = config->template_userdata;
 	}
-	if (config->max_instances) recycler->max_instances = config->max_instances;
+	if (config->max_instances.set) recycler->max_instances = (uint32_t)config->max_instances.value;
 	if (config->overscan.set) recycler->overscan = config->overscan;
 
 	if (staged_name) forma_widget_name_commit(widget, staged_name);

@@ -18,7 +18,7 @@
 
 static FormaWindow *test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -66,7 +66,7 @@ static int test_widget_config(void) {
 	FormaWindow *window = test_window("image widget");
 	CHECK(window != NULL, 30, "window");
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	CHECK(root && forma_window_set_root(window, root), 31, "root");
 
@@ -74,7 +74,7 @@ static int test_widget_config(void) {
 	CHECK(image != NULL, 32, "load");
 
 	FormaWidget *widget = forma_image_create(window, forma_image_config(
-		.source = image, .width = forma_size_fixed(64.0f), .height = forma_size_fixed(64.0f),
+		.source = image, .size.width = forma_size_fixed(64.0f), .size.height = forma_size_fixed(64.0f),
 		.fit = FORMA_IMAGE_FIT_CONTAIN));
 	CHECK(widget != NULL, 33, "create");
 	CHECK(forma_widget_add(root, widget), 34, "add");
@@ -83,7 +83,7 @@ static int test_widget_config(void) {
 	CHECK(forma_image_get(widget, &read), 35, "get");
 	CHECK(read.source == image, 36, "source сохранена");
 	CHECK(read.fit == FORMA_IMAGE_FIT_CONTAIN, 37, "fit roundtrip");
-	CHECK(read.width.value == 64.0f, 38, "width roundtrip");
+	CHECK(read.size.width.value == 64.0f, 38, "width roundtrip");
 
 	/* Чужой window у источника недостижим: runtime singleton, второй
 	 * forma_window_create отклоняется; source другого Window невозможен. */
@@ -101,7 +101,7 @@ static int test_widget_config(void) {
 	/* NULL-виджет / не-image виджет. */
 	CHECK(forma_image_get(NULL, &read) == false, 46, "get(NULL)");
 	CHECK(forma_image_set(NULL, &read) == false, 47, "set(NULL)");
-	FormaWidget *label = forma_label_create(window, forma_label_config(.text = "no"));
+	FormaWidget *label = forma_label_create(window, forma_label_config(.text = forma_string("no")));
 	CHECK(label && forma_image_get(label, &read) == false, 48, "get на не-image виджете");
 
 	/* clear_source: источник обнуляется, виджет жив. */
@@ -114,7 +114,7 @@ static int test_widget_config(void) {
 
 	/* destroy image при живом widget: source сбрасывается на всех виджетах. */
 	FormaWidget *widget2 = forma_image_create(window, forma_image_config(
-		.source = image, .width = forma_size_fixed(32.0f), .height = forma_size_fixed(32.0f)));
+		.source = image, .size.width = forma_size_fixed(32.0f), .size.height = forma_size_fixed(32.0f)));
 	CHECK(widget2 && forma_widget_add(root, widget2), 53, "second image widget");
 	CHECK(forma_image_destroy(image), 54, "destroy source image");
 	CHECK(forma_image_get(widget, &read) && read.source == NULL, 55, "source1 сброшена");
@@ -131,13 +131,13 @@ static int test_render(void) {
 	FormaWindow *window = test_window("image render");
 	CHECK(window != NULL, 60, "window");
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	CHECK(root && forma_window_set_root(window, root), 61, "root");
 	FormaImage *image = forma_image_load(window, "demos/assets/studio_image.png");
 	CHECK(image != NULL, 62, "load");
 	FormaWidget *widget = forma_image_create(window, forma_image_config(
-		.source = image, .width = forma_size_fixed(128.0f), .height = forma_size_fixed(96.0f)));
+		.source = image, .size.width = forma_size_fixed(128.0f), .size.height = forma_size_fixed(96.0f)));
 	CHECK(widget && forma_widget_add(root, widget), 63, "widget");
 
 	for (int i = 0; i < 2; i++) forma_window_render(window);
@@ -153,7 +153,8 @@ static int test_render(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_image(int argc, char **argv) {
+    (void)argc; (void)argv;
 	static const struct {
 		const char *name;
 		int (*fn)(void);

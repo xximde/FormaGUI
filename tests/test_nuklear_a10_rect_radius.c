@@ -16,7 +16,6 @@
  * usage: test_nuklear_a10_rect_radius
  * exit: 0 = pass, >=10 = harness/assertion failure code
  */
-#define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
 

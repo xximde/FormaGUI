@@ -22,7 +22,7 @@
 #include "core/widgets/forma_measure_cache_internal.h"
 #include "platform/platform.h"
 
-#define FORMA_WINDOW_DEFAULT_BACKGROUND forma_rgb(24, 24, 24)
+#define FORMA_WINDOW_DEFAULT_BACKGROUND forma_color_rgb(24, 24, 24)
 
 static bool forma_window_config_valid(const FormaWindowConfig *config) {
 	if (!config || config->width <= 0 || config->height <= 0) return false;
@@ -35,7 +35,7 @@ static bool forma_window_config_valid(const FormaWindowConfig *config) {
 	if (config->max_height && config->height > config->max_height) return false;
 	/* Этап 5: rounding — конечное значение >= 0; невалидный отвергает
 	 * конфигурацию целиком (как отрицательные размеры). */
-	if (!isfinite(config->rounding) || config->rounding < 0.0f) return false;
+	if (config->rounding.set && (!isfinite(config->rounding.value) || config->rounding.value < 0.0f)) return false;
 	return true;
 }
 
@@ -52,8 +52,9 @@ static void forma_window_destroy_remaining_widgets(FormaWindow *window) { while 
 static void forma_window_transparency_diag(const FormaWindow *window, const FormaWindowConfig *config) {
 	if (!window || !window->platform) return;
 	bool transparency_requested = forma_window_is_floatwin(window)
-		? (config->transparent || config->rounding > 0.0f)
-		: config->transparent;
+		? (forma_bool_is_set(config->transparent) && config->transparent.value)
+			|| (config->rounding.set && config->rounding.value > 0.0f)
+		: forma_bool_is_set(config->transparent) && config->transparent.value;
 	if (!transparency_requested) return;
 	if (forma_platform_window_is_transparent(window->platform)) return;
 	forma_diag_record(0, 0, FORMA_DIAG_KIND_INFO, FORMA_DIAG_CAT_LIFECYCLE,
@@ -68,7 +69,7 @@ static void forma_window_transparency_diag(const FormaWindow *window, const Form
  * молча — повторных записей нет. */
 static void forma_window_rounding_diag(const FormaWindow *window, const FormaWindowConfig *config) {
 	if (!window || forma_window_is_floatwin(window)) return;
-	if (!(config->rounding > 0.0f)) return;
+	if (!(config->rounding.set && config->rounding.value > 0.0f)) return;
 	forma_diag_record(0, 0, FORMA_DIAG_KIND_INFO, FORMA_DIAG_CAT_LIFECYCLE,
 		FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED, 0, 0);
 }

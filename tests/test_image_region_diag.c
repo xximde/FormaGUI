@@ -39,11 +39,11 @@ static bool error_is_invalid_arg(FormaObjectId want_object) {
 
 static FormaWindow *test_window(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI image region diag AL-15", .width = 200, .height = 200
+		.title = forma_string("FormaGUI image region diag AL-15"), .width = 200, .height = 200
 	));
 	if (!window) return NULL;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -52,7 +52,8 @@ static FormaWindow *test_window(void) {
 	return window;
 }
 
-int main(void) {
+int forma_test_entry_test_image_region_diag(int argc, char **argv) {
+    (void)argc; (void)argv;
 	FormaWindow *window = test_window();
 	if (!window) {
 		printf("image-region-diag: FAIL window create\n");

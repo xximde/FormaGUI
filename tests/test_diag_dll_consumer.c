@@ -27,12 +27,12 @@ static int run_consumer(void) {
 	CHECK(forma_diag_get_level() == FORMA_DIAG_FULL, 20, "level");
 
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "diag consumer", .width = 320, .height = 240
+		.title = forma_string("diag consumer"), .width = 320, .height = 240
 	));
 	CHECK(window != NULL, 21, "window create");
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	CHECK(root != NULL && forma_window_set_root(window, root), 22, "root setup");
 
@@ -92,7 +92,7 @@ static int run_consumer(void) {
 
 	/* Restart: новое окно - новое поколение журнала; курсор сохраняется. */
 	window = forma_window_create(forma_window_config(
-		.title = "diag consumer 2", .width = 320, .height = 240
+		.title = forma_string("diag consumer 2"), .width = 320, .height = 240
 	));
 	CHECK(window != NULL, 40, "restart window create");
 	n = forma_diag_journal_snapshot(recs, 64);
@@ -103,7 +103,8 @@ static int run_consumer(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_diag_dll_consumer(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code = run_consumer();
 	if (code) {
 		fprintf(stderr, "test_diag_dll_consumer: FAIL %d\n", code);

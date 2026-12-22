@@ -80,11 +80,11 @@ static void cb_font_ops_in_sat_frame(FormaEvent *event, void *userdata) {
 
 static FormaWidget *panel(FormaWindow *window, const char *text) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box || !forma_window_set_root(window, box)) return NULL;
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = text, .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string(text), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	if (!label || !forma_widget_add(box, label)) return NULL;
 	return box;
 }
@@ -106,10 +106,10 @@ static void push_focus(bool gained) {
 /* --- 1: destroy(root) из задачи спутника ---------------------------------- */
 static int scenario_task_destroy_root(void) {
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "reentr-r1"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("reentr-r1")));
 	CHECK(root != NULL);
 	FormaWindow *sat = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "reentr-s1"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("reentr-s1")}));
 	CHECK(sat != NULL);
 	CHECK(panel(root, "R") != NULL && panel(sat, "S") != NULL);
 	forma_window_show(sat);
@@ -144,10 +144,10 @@ static int scenario_task_destroy_root(void) {
 /* --- 2: destroy(root) из подписочного колбэка спутника -------------------- */
 static int scenario_dispatch_destroy_root(void) {
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "reentr-r2"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("reentr-r2")));
 	CHECK(root != NULL);
 	FormaWindow *sat = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "reentr-s2"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("reentr-s2")}));
 	CHECK(sat != NULL);
 	CHECK(panel(root, "R") != NULL && panel(sat, "S") != NULL);
 	forma_window_show(sat);
@@ -177,10 +177,10 @@ static int scenario_dispatch_destroy_root(void) {
 /* --- 3: контроль существующей семантики ----------------------------------- */
 static int scenario_controls(void) {
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "reentr-r3"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("reentr-r3")));
 	CHECK(root != NULL);
 	FormaWindow *sat = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "reentr-s3"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("reentr-s3")}));
 	CHECK(sat != NULL);
 	CHECK(panel(root, "R") != NULL && panel(sat, "S") != NULL);
 	forma_window_show(sat);
@@ -193,7 +193,7 @@ static int scenario_controls(void) {
 
 	/* Самоуничтожение из собственной задачи: отложено. */
 	FormaWindow *sat2 = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "reentr-s4"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("reentr-s4")}));
 	CHECK(sat2 != NULL);
 	CHECK(panel(sat2, "S2") != NULL);
 	forma_window_show(sat2);
@@ -225,13 +225,13 @@ static int scenario_controls(void) {
 /* --- 4 (MEM-02): деструктивные шрифтовые операции в чужом кадре ----------- */
 static int scenario_font_group_gate(void) {
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "reentr-r4"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("reentr-r4")));
 	CHECK(root != NULL);
 	FormaFont *base = forma_font_load(root, "fonts/sharetech.otf", 18.0f);
 	CHECK(base != NULL);
 	CHECK(forma_window_set_font(root, base));
 	FormaWindow *sat = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "reentr-s5"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("reentr-s5")}));
 	CHECK(sat != NULL);
 	CHECK(panel(root, "R") != NULL && panel(sat, "S") != NULL);
 	forma_window_show(sat);
@@ -270,7 +270,8 @@ static int scenario_font_group_gate(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_window_group_reentrancy(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 	int code;
 	code = scenario_task_destroy_root(); if (code) return code;

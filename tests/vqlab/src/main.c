@@ -154,6 +154,10 @@ int main(int argc, char **argv) {
         SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
         SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+        /* RD-08: raw-сцены снимаются на том же основном пути (sRGB-capable
+         * backbuffer + щуп), что и FormaGUI-сцены; при отказе формата/щупа
+         * бэкенд сам уходит в линейный фоллбек §5.6. */
+        SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 1);
         SDL_Window *window = SDL_CreateWindow("vqlab-raw", cap_w, cap_h,
                                               SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
                                               (g_vqlab_visible ? 0 : SDL_WINDOW_HIDDEN));

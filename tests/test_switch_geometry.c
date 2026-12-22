@@ -87,11 +87,11 @@ static ThumbCircle collect_thumb(struct nk_context *nk) {
 
 static FormaWindow *test_window(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI switch geometry VQ-01", .width = 300, .height = 300
+		.title = forma_string("FormaGUI switch geometry VQ-01"), .width = 300, .height = 300
 	));
 	if (!window) return NULL;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) {
@@ -111,7 +111,7 @@ static int scenario(const char *tag, float w, float h, int expect_horizontal_tra
 	}
 	FormaWidget *root = forma_window_get_root(window);
 	FormaWidget *sw = forma_switch_create(window, forma_switch_config(
-		.width = forma_size_fixed(w), .height = forma_size_fixed(h)
+		.size.width = forma_size_fixed(w), .size.height = forma_size_fixed(h)
 	));
 	if (!sw || !forma_widget_add(root, sw)) {
 		printf("switch-geometry: FAIL %s switch create/add\n", tag);
@@ -203,7 +203,8 @@ static int scenario(const char *tag, float w, float h, int expect_horizontal_tra
 	return fails;
 }
 
-int main(void) {
+int forma_test_entry_test_switch_geometry(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int fails = 0;
 	/* Горизонтальный путь w > h: travel = w - h = 7 px. */
 	fails += scenario("horizontal 63x56", 63.0f, 56.0f, 1, 7.0f, 0);

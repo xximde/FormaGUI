@@ -33,11 +33,11 @@
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root) ||
@@ -922,7 +922,8 @@ static int test_request_close_recorded(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_raw_events(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_event_sequence())) { fprintf(stderr, "test_event_sequence: FAIL %d\n", code); return code; }
 	printf("OK event order, DOWN+UP in one frame\n");

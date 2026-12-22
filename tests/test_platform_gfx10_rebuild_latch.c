@@ -48,11 +48,11 @@ static bool hook_fail(void) { return true; }
 
 static FormaWidget *panel(FormaWindow *window, const char *text) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box) return NULL;
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = text, .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string(text), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	if (label) forma_widget_add(box, label);
 	return box;
 }
@@ -74,12 +74,13 @@ static int expect_render_error(void) {
 	return 1;
 }
 
-int main(void) {
+int forma_test_entry_test_platform_gfx10_rebuild_latch(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 	SETENV("FORMA_UI_SCALE", "1.0");
 
 	FormaWindow *root = forma_window_create(forma_window_config(
-		.width = 320, .height = 240, .title = "gfx10 root"));
+		.width = 320, .height = 240, .title = forma_string("gfx10 root")));
 	CHECK(root != NULL);
 	FormaFont *font = forma_font_load(root, "fonts/sharetech.otf", 18.0f);
 	CHECK(font != NULL);

@@ -45,17 +45,23 @@ typedef struct {
 	 * членов. Не предназначен для прямого использования. */
 	bool forma_reserved;
 
-	const char *text;
-	const char *placeholder;
+	/*
+	 * Текст и placeholder (копируются виджетом). Unset — не менять (set) /
+	 * пустые (create). forma_string(NULL) — явная установка пустой строки
+	 * (set) / пустая строка (create).
+	 */
+	FormaString text;
+	FormaString placeholder;
 
-	FormaSize width;
-	FormaSize height;
+	/*
+	 * Размеры по осям (агрегатная designated-инициализация:
+	 * .size = { .width = forma_size_fill(), .height = ... } либо
+	 * .size.width = ...). Unset-ось — AUTO / не менять (set).
+	 */
+	FormaDimensions size;
 
 	/* Ограничения итогового размера (unset — не задано). */
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaConstraints constraints;
 
 	FormaColor background;
 	FormaColor hover_background;
@@ -64,22 +70,37 @@ typedef struct {
 	FormaColor text_color;
 	FormaColor placeholder_color;
 
-	FormaColor border_color;
 	FormaColor cursor_color;
 	FormaColor selection_color;
 	FormaColor selected_text_color;
 
-	FormaMetric border_width;
-	FormaMetric padding_x;
-	FormaMetric padding_y;
+	/*
+	 * Граница поля (FormaBorder: цвет и толщина линии). Поля независимы;
+	 * unset-поле не меняет соответствующую часть (set) / отсутствует (create).
+	 */
+	FormaBorder border;
+
+	/*
+	 * Отступы содержимого от краёв виджета по сторонам (px). Фабрики:
+	 * forma_padding — все стороны, forma_padding_xy — left/right = x,
+	 * top/bottom = y, forma_padding_trbl(top, right, bottom, left).
+	 * Unset — не менять (set) / нулевые (create).
+	 */
+	FormaPadding padding;
+
 	FormaMetric cursor_width;
 
 	/* Стиль caret: LINE (по умолчанию) или BLOCK. Ширина линии — cursor_width. */
 	FormaInputCaret caret;
 
-	FormaMetric radius;
+	FormaRounding rounding;
 
-	size_t max_length;
+	/*
+	 * Максимальная длина текста в кодовых точках. Unset — не менять (set) /
+	 * без ограничения (create). forma_count(0) — явное снятие ограничения
+	 * (unlimited) и в create, и в set.
+	 */
+	FormaCount max_length;
 
 	FormaBool read_only;
 	FormaBool select_all_on_focus;
@@ -101,11 +122,11 @@ typedef struct {
 	 * Пользовательское имя: непустая строка из ASCII строчных букв,
 	 * цифр и '_' (^[a-z0-9_]+$), уникальная в пределах Window.
 	 *
-	 * NULL — не менять имя (set) / не назначать имя (create).
+	 * Unset — не менять имя (set) / не назначать имя (create).
 	 * Имя также доступно через forma_widget_set_name()/get_name(),
 	 * поиск по нему — forma_window_find_widget().
 	 */
-	const char *name;
+	FormaString name;
 } FormaInputConfig;
 
 #ifdef __cplusplus
@@ -125,13 +146,16 @@ FORMA_API FormaWidget *forma_input_create(
 /*
  * Применяет только явно заданные поля config.
  *
- * NULL string          -> не менять
- * unset FormaColor     -> не менять
- * unset FormaMetric    -> не менять
- * unset FormaSize      -> не менять
- * unset FormaBool      -> не менять
- * FILTER_UNSET         -> не менять
- * max_length == 0      -> не менять
+ * unset FormaString      -> не менять (forma_string(NULL) — явная пустая строка)
+ * unset FormaColor       -> не менять
+ * unset FormaMetric      -> не менять
+ * unset-ось FormaSize    -> не менять
+ * unset FormaBool        -> не менять
+ * unset FormaRounding    -> не менять
+ * unset FormaCount       -> не менять (forma_count(0) — явное unlimited)
+ * unset-поле FormaBorder -> не менять соответствующую часть
+ * unset-сторона FormaPadding -> не менять соответствующую сторону
+ * FILTER_UNSET / CARET_UNSET -> не менять
  *
  * Events через этот setter не изменяются.
  */

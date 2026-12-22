@@ -77,11 +77,11 @@ static ThumbRect collect_thumb(struct nk_context *nk, float tw, float th) {
 
 static FormaWindow *test_window(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI slider thumb VQ-05", .width = 300, .height = 300
+		.title = forma_string("FormaGUI slider thumb VQ-05"), .width = 300, .height = 300
 	));
 	if (!window) return NULL;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) {
@@ -101,7 +101,7 @@ static int scenario(const char *tag, float cell_x, float cell_y, float w, float 
 	}
 	FormaWidget *root = forma_window_get_root(window);
 	FormaWidget *slider = forma_slider_create(window, forma_slider_config(
-		.width = forma_size_fixed(w), .height = forma_size_fixed(h)
+		.size.width = forma_size_fixed(w), .size.height = forma_size_fixed(h)
 	));
 	if (!slider || !forma_widget_add(root, slider)) {
 		printf("slider-thumb: FAIL %s slider create/add\n", tag);
@@ -145,7 +145,8 @@ static int scenario(const char *tag, float cell_x, float cell_y, float w, float 
 	return fails;
 }
 
-int main(void) {
+int forma_test_entry_test_slider_thumb_round(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int fails = 0;
 	/* delta = 7.5: floorf давал y=17 (−1 px от центра), roundf даёт 18. */
 	fails += scenario("half-delta 100x31", 10.0f, 10.0f, 100.0f, 31.0f, 18.0f);

@@ -5,6 +5,7 @@
 
 #include "forma_api.h"
 #include "forma_types.h"
+#include "forma_font.h"
 
 FORMA_EXTERN_C_BEGIN
 
@@ -23,45 +24,45 @@ typedef struct FormaFont FormaFont;
  * переопределяет его. Один стиль на Window; per-widget переопределений
  * нет.
  *
- *   background  unset → forma_rgb(38, 38, 38)
- *   text_color  unset → forma_rgb(235, 235, 235)
- *   font        NULL  → default font Window
+ *   background  unset → forma_color_rgb(38, 38, 38)
+ *   text_color  unset → forma_color_rgb(235, 235, 235)
+ *   font        unset → default font Window; forma_font_ref(NULL) — явный
+ *               сброс на default font
  *   font_size   unset/0 → собственный размер font
  *   padding     unset → 6
- *   radius      unset → 3
+ *   rounding    unset → 3
  *   max_width   unset → 280 (текст шире переносится)
- *   delay_ms    unset → 500
+ *   delay       unset → 500 ms
  */
 typedef struct {
-	/* D13 (SONUS): служебный член макроса forma_tooltip_config — вызов без
+	/* D13 (SONUS): служебный член макроса forma_tooltip_style — вызов без
 	 * аргументов раскрывается в непустой initializer и не пересекается с
 	 * designated-инициализацией реальных членов (аналог FormaPopupConfig). */
 	bool forma_reserved;
 
 	FormaColor background;
 	FormaColor text_color;
-	FormaFont *font;
+	FormaFontRef font;
 	FormaMetric font_size;
-	FormaMetric padding;
-	FormaMetric radius;
+	FormaPadding padding;
+	FormaRounding rounding;
 	FormaMetric max_width;
-	FormaMetric delay_ms;
+	FormaDuration delay;
 } FormaTooltipStyle;
 
 #ifdef __cplusplus
-#define forma_tooltip_config(...) (&static_cast<const FormaTooltipStyle&>(FormaTooltipStyle{__VA_ARGS__}))
+#define forma_tooltip_style(...) (&static_cast<const FormaTooltipStyle&>(FormaTooltipStyle{__VA_ARGS__}))
 #else
-#define forma_tooltip_config(...) (&(FormaTooltipStyle){ .forma_reserved = false, __VA_ARGS__ })
+#define forma_tooltip_style(...) (&(FormaTooltipStyle){ .forma_reserved = false, __VA_ARGS__ })
 #endif
 
 /*
- * Задаёт стиль tooltip Window. Строка копируется семантически: поля
- * значений копируются в Window; font — существующий handle этого Window
- * или окна той же share-группы (MEM-11; чужая группа — false).
- * Изменение стиля применяется к уже созданной
- * панели tooltip: цвета/радиус читаются панелью каждый кадр, текстовые
+ * Задаёт стиль tooltip Window. Значения копируются в Window; font —
+ * существующий handle этого Window или окна той же share-группы (MEM-11;
+ * чужая группа — false). Изменение стиля применяется к уже созданной
+ * панели tooltip: цвета/скругление читаются панелью каждый кадр, текстовые
  * метрики (padding/font/font_size/max_width) пересчитывают размер панели;
- * delay_ms действует на последующие задержки. NULL style возвращает стиль
+ * delay действует на последующие задержки. NULL style возвращает стиль
  * по умолчанию.
  *
  * false: NULL Window, destroy_pending Window, font чужого Window вне

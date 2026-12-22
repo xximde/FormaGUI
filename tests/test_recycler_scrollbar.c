@@ -68,7 +68,7 @@ static void forma_test_push_wheel(float x, float y) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = (int)WINDOW_W, .height = (int)WINDOW_H
+		.title = forma_string(title), .width = (int)WINDOW_W, .height = (int)WINDOW_H
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -96,26 +96,26 @@ static bool scene_init(Scene *s, const char *title) {
 	if (!s->window) return false;
 
 	s->root = forma_box_create(s->window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	s->screen = forma_box_create(s->window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(SCREEN_PAD), .spacing = forma_spacing(SCREEN_SPACING)
 	));
 	if (!s->root || !s->screen || !forma_window_set_root(s->window, s->root) ||
 		!forma_widget_add(s->root, s->screen)) return false;
 
 	FormaWidget *label = forma_label_create(s->window, forma_label_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(LABEL_H),
-		.text = "recycler scrollbar"
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(LABEL_H),
+		.text = forma_string("recycler scrollbar")
 	));
 	if (!label || !forma_widget_add(s->screen, label)) return false;
 
 	s->recycler = forma_recycler_create(s->window, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.default_item_height = forma_metric(ITEM_H),
-		.max_instances = 64
+		.max_instances = forma_count(64)
 	});
 	if (!s->recycler || !forma_widget_add(s->screen, s->recycler)) return false;
 	return true;
@@ -336,7 +336,8 @@ static int test_notify_updates_geometry(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_recycler_scrollbar(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_track_inside_clip())) { fprintf(stderr, "test_track_inside_clip: FAIL %d\n", code); return code; }
 	if ((code = test_no_overflow_no_bar())) { fprintf(stderr, "test_no_overflow_no_bar: FAIL %d\n", code); return code; }

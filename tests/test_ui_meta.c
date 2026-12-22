@@ -30,7 +30,7 @@
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -100,12 +100,12 @@ static int test_draggable_applies(void) {
 	CHECK_D(window != NULL, 10, "create window");
 
 	FormaWidget *marked = NULL, *plain = NULL;
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-		.children = FUI_CHILDREN(
-			FUI_LABEL(.text = "Drag", .draggable = true, .out = &marked),
-			FUI_LABEL(.text = "Plain", .out = &plain))));
+		FuiChildren(
+			FuiLabel(.text = forma_string("Drag"), .draggable = forma_bool(true), .out = &marked),
+			FuiLabel(.text = forma_string("Plain"), .out = &plain))));
 	CHECK_D(forma_ui_ok(result), 11, "forma_ui_build");
 	CHECK_D(marked != NULL && plain != NULL, 12, ".out заполнен");
 	CHECK_D(forma_widget_is_draggable(marked), 13, ".draggable=true применён");
@@ -125,9 +125,9 @@ static int test_titlebar_assigns(void) {
 	/* Метаполе на корне: назначается корень. Корневой Box занимает всю
 	 * клиентскую область (height-hint root'а не ограничивает layout) —
 	 * проверяется только факт назначения и draggable региона. */
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.meta_titlebar_self = true,
-			.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.meta_titlebar_self = forma_bool(true),
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	CHECK_D(forma_ui_ok(result), 22, "forma_ui_build");
 	CHECK_D(forma_window_get_custom_titlebar(window) == result.root, 23, "root назначен titlebar");
@@ -143,16 +143,16 @@ static int test_titlebar_assigns(void) {
 	CHECK_D(window != NULL, 25, "create window (child)");
 
 	FormaWidget *label = NULL;
-	result = forma_ui_build(window, FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+	result = forma_ui_build(window, FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-		.children = FUI_CHILDREN(
-			FUI_BOX(.meta_titlebar_self = true,
-				.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-				.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+		FuiChildren(
+			FuiBox(.meta_titlebar_self = forma_bool(true),
+				.direction = FORMA_DIRECTION_HORIZONTAL,
+				.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 				.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-			.children = FUI_CHILDREN(
-				FUI_LABEL(.text = "Title", .out = &label))))));
+			FuiChildren(
+				FuiLabel(.text = forma_string("Title"), .out = &label))))));
 	CHECK_D(forma_ui_ok(result), 26, "forma_ui_build");
 	FormaWidget *bar = forma_window_get_custom_titlebar(window);
 	CHECK_D(bar != NULL && bar != result.root, 27, "назначен узел с метаполем");
@@ -176,11 +176,11 @@ static int test_build_without_meta(void) {
 	CHECK_D(window != NULL, 30, "create window");
 
 	for (int i = 0; i < 2; i++) {
-		FormaUIResult result = forma_ui_build(window, FUI_BOX(
-				.width = forma_size_fill(), .height = forma_size_fill(),
+		FormaUIResult result = forma_ui_build(window, FuiBox(
+				.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 				.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-			.children = FUI_CHILDREN(
-				FUI_LABEL(.text = "Body"))));
+			FuiChildren(
+				FuiLabel(.text = forma_string("Body")))));
 		CHECK_D(forma_ui_ok(result), 31, "forma_ui_build");
 		CHECK_D(forma_window_get_custom_titlebar(window) == NULL, 32, "titlebar не назначен");
 	}
@@ -196,13 +196,13 @@ static int test_titlebar_conflict(void) {
 	CHECK_D(window != NULL, 40, "create window");
 
 	FormaWidget *out_probe = (FormaWidget *)&window->tree;
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.meta_titlebar_self = true,
-			.width = forma_size_fill(), .height = forma_size_fill(),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.meta_titlebar_self = forma_bool(true),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-		.children = FUI_CHILDREN(
-			FUI_BOX(.meta_titlebar_self = true,
-				.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+		FuiChildren(
+			FuiBox(.meta_titlebar_self = forma_bool(true),
+				.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 				.out = &out_probe))));
 	CHECK_D(result.error == FORMA_UI_ERR_META, 41, "конфликт диагностирован");
 	CHECK_D(strcmp(forma_ui_error_name(result.error), "FORMA_UI_ERR_META") == 0, 42, "имя ошибки");
@@ -224,13 +224,13 @@ static int test_failure_after_titlebar(void) {
 	CHECK_D(window != NULL, 50, "create window");
 
 	FormaWidget *out_probe = (FormaWidget *)&window->tree;
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.meta_titlebar_self = true,
-			.width = forma_size_fill(), .height = forma_size_fill(),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.meta_titlebar_self = forma_bool(true),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-		.children = FUI_CHILDREN(
-			FUI_LABEL(.text = "ok"),
-			FUI_LABEL(.text = "bad", .weight = -1.0f, .out = &out_probe))));
+		FuiChildren(
+			FuiLabel(.text = forma_string("ok")),
+			FuiLabel(.text = forma_string("bad"), .weight = forma_float(-1.0f), .out = &out_probe))));
 	CHECK_D(result.error == FORMA_UI_ERR_PROPERTY, 51, "отказ на weight<0");
 	CHECK_D(result.depth == 1 && result.child_index == 1, 52, "диагностика плохого узла");
 	CHECK_D(forma_window_get_custom_titlebar(window) == NULL, 53, "native decorations возвращены");
@@ -247,9 +247,9 @@ static int test_delete_titlebar(void) {
 	FormaWindow *window = forma_test_window("ui meta delete");
 	CHECK_D(window != NULL, 60, "create window");
 
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.meta_titlebar_self = true,
-			.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.meta_titlebar_self = forma_bool(true),
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	CHECK_D(forma_ui_ok(result), 61, "forma_ui_build");
 	FormaWidget *bar = result.root;
@@ -272,12 +272,12 @@ static int test_imperative_api(void) {
 	CHECK_D(window != NULL, 70, "create window");
 
 	FormaWidget *label = NULL, *button = NULL;
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-		.children = FUI_CHILDREN(
-			FUI_LABEL(.text = "L", .out = &label),
-			FUI_BUTTON(.text = "B", .out = &button))));
+		FuiChildren(
+			FuiLabel(.text = forma_string("L"), .out = &label),
+			FuiButton(.text = forma_string("B"), .out = &button))));
 	CHECK_D(forma_ui_ok(result), 71, "forma_ui_build");
 	CHECK_D(button != NULL, 710, ".out кнопки");
 	CHECK_D(forma_window_set_custom_titlebar(window, label), 72, "императивное назначение");
@@ -287,15 +287,15 @@ static int test_imperative_api(void) {
 	 * назначение (replace-семантика повторного императивного вызова).
 	 * Прежнее дерево уничтожено — императивный replace делается на новом
 	 * дереве, stale-указатели не разыменовываются. */
-	FormaUIResult second = forma_ui_build(window, FUI_BOX(
-			.meta_titlebar_self = true,
-			.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+	FormaUIResult second = forma_ui_build(window, FuiBox(
+			.meta_titlebar_self = forma_bool(true),
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	CHECK_D(forma_ui_ok(second), 74, "повторная сборка");
 	CHECK_D(forma_window_get_custom_titlebar(window) == second.root, 75, "декларативный replace");
 
 	FormaWidget *replacement = NULL;
-	FormaUIResult added = forma_ui_add(second.root, FUI_LABEL(.text = "New", .out = &replacement));
+	FormaUIResult added = forma_ui_add(second.root, FuiLabel(.text = forma_string("New"), .out = &replacement));
 	CHECK_D(forma_ui_ok(added), 76, "forma_ui_add в новое дерево");
 	CHECK_D(forma_window_set_custom_titlebar(window, replacement), 77, "императивный replace");
 	CHECK_D(forma_window_get_custom_titlebar(window) == replacement, 78, "замена видна");
@@ -312,16 +312,16 @@ static int test_combined_fields(void) {
 
 	int clicks = 0;
 	FormaWidget *label = NULL, *button = NULL;
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.meta_titlebar_self = true,
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.meta_titlebar_self = forma_bool(true),
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-		.children = FUI_CHILDREN(
-			FUI_LABEL(.text = "ShadowsocksWrapper", .draggable = true,
-				.width = forma_size_fill(), .out = &label),
-			FUI_BUTTON(.text = "X", .width = forma_size_fixed(60.0f),
-				.height = forma_size_fixed(20.0f), .on_click = forma_test_click_cb,
+		FuiChildren(
+			FuiLabel(.text = forma_string("ShadowsocksWrapper"), .draggable = forma_bool(true),
+				.size.width = forma_size_fill(), .out = &label),
+			FuiButton(.text = forma_string("X"), .size.width = forma_size_fixed(60.0f),
+				.size.height = forma_size_fixed(20.0f), .on_click = forma_test_click_cb,
 				.userdata = &clicks, .out = &button))));
 	CHECK_D(forma_ui_ok(result), 81, "forma_ui_build");
 	CHECK_D(forma_window_get_custom_titlebar(window) == result.root, 82, "titlebar назначен");
@@ -355,17 +355,17 @@ static int test_tooltip_on_draggable(void) {
 	CHECK_D(window != NULL, 90, "create window");
 
 	FormaTooltipStyle style = {0};
-	style.delay_ms = forma_metric(0.0f);
+	style.delay = forma_duration_ms(0.0f);
 	CHECK_D(forma_window_set_tooltip_style(window, &style), 91, "delay 0");
 
 	FormaWidget *label = NULL;
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.meta_titlebar_self = true,
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.meta_titlebar_self = forma_bool(true),
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-		.children = FUI_CHILDREN(
-			FUI_LABEL(.text = "Hover me", .draggable = true, .tooltip = "Hint",
+		FuiChildren(
+			FuiLabel(.text = forma_string("Hover me"), .draggable = forma_bool(true), .tooltip = forma_string("Hint"),
 				.out = &label))));
 	CHECK_D(forma_ui_ok(result), 92, "forma_ui_build");
 	forma_window_render(window);
@@ -392,16 +392,16 @@ static int test_rebuild_titlebar(void) {
 	FormaWindow *window = forma_test_window("ui meta rebuild");
 	CHECK_D(window != NULL, 100, "create window");
 
-	FormaUIResult first = forma_ui_build(window, FUI_BOX(
-			.meta_titlebar_self = true,
-			.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+	FormaUIResult first = forma_ui_build(window, FuiBox(
+			.meta_titlebar_self = forma_bool(true),
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	CHECK_D(forma_ui_ok(first), 101, "первая сборка");
 	FormaObjectId first_id = forma_object_id(&first.root->object);
 
-	FormaUIResult second = forma_ui_build(window, FUI_BOX(
-			.meta_titlebar_self = true,
-			.width = forma_size_fill(), .height = forma_size_fixed(40.0f),
+	FormaUIResult second = forma_ui_build(window, FuiBox(
+			.meta_titlebar_self = forma_bool(true),
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	CHECK_D(forma_ui_ok(second), 102, "вторая сборка");
 	CHECK_D(forma_window_get_custom_titlebar(window) == second.root, 103, "titlebar перепривязан");
@@ -422,23 +422,23 @@ static int test_add_and_popup_meta(void) {
 	CHECK_D(window != NULL, 110, "create window");
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	CHECK_D(root != NULL && forma_window_set_root(window, root), 111, "императивный root");
 
 	FormaWidget *bar = NULL;
-	FormaUIResult result = forma_ui_add(root, FUI_BOX(
-		.meta_titlebar_self = true,
-		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+	FormaUIResult result = forma_ui_add(root, FuiBox(
+		.meta_titlebar_self = forma_bool(true),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 		.out = &bar));
 	CHECK_D(forma_ui_ok(result), 112, "forma_ui_add с метаполем");
 	CHECK_D(forma_window_get_custom_titlebar(window) == bar, 113, "add назначил titlebar");
 
 	FormaWidget *popup_bar = NULL;
 	FormaUIResult err;
-	FormaPopup *popup = forma_ui_popup(window, forma_popup_config(.close_on_escape = true),
-		FUI_BOX(.meta_titlebar_self = true,
-			.width = forma_size_fixed(100.0f), .height = forma_size_fixed(50.0f),
+	FormaPopup *popup = forma_ui_popup(window, forma_popup_config(.close_on_escape = forma_bool(true)),
+		FuiBox(.meta_titlebar_self = forma_bool(true),
+			.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(50.0f),
 			.out = &popup_bar),
 		&err);
 	CHECK_D(popup != NULL && forma_ui_ok(err), 114, "forma_ui_popup с метаполем");
@@ -451,7 +451,8 @@ static int test_add_and_popup_meta(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_ui_meta(int argc, char **argv) {
+    (void)argc; (void)argv;
 	const struct {
 		const char *name;
 		int (*fn)(void);

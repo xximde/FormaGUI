@@ -51,32 +51,40 @@
  * --wrap-интерпозиции.
  */
 #include "forma_alloc_hooks.h"
+#include "forma_test_fixture.h"
 
 static long g_live;
 
-void *forma_test_malloc(size_t size) {
+static void *fixture_malloc(size_t size, void *site) {
+	(void)site;
 	void *ptr = malloc(size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *forma_test_calloc(size_t nmemb, size_t size) {
+static void *fixture_calloc(size_t nmemb, size_t size, void *site) {
+	(void)site;
 	void *ptr = calloc(nmemb, size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *forma_test_realloc(void *ptr, size_t size) {
+static void *fixture_realloc(void *ptr, size_t size, void *site) {
+	(void)site;
 	if (ptr) g_live--;
 	void *out = realloc(ptr, size);
 	if (out) g_live++;
 	return out;
 }
 
-void forma_test_free(void *ptr) {
+static void fixture_free(void *ptr) {
 	if (ptr) g_live--;
 	free(ptr);
 }
+
+static const forma_test_alloc_vtable s_fixture_vtable = {
+	fixture_malloc, fixture_calloc, fixture_realloc, fixture_free,
+};
 
 /* ---------- инъекция событий ---------- */
 
@@ -136,7 +144,7 @@ static int forma_test_find(FormaEventType type, const FormaWidget *target) {
 
 static FormaWindow *forma_test_window_sized(const char *title, int width, int height) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = width, .height = height
+		.title = forma_string(title), .width = width, .height = height
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -154,13 +162,13 @@ static FormaWindow *forma_test_window(const char *title) {
 /* Стакан кнопок: row0 y 0..60, row1 y 60..120. */
 static FormaWidget *forma_test_rows(FormaWindow *window, FormaWidget **rows, int count) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	for (int i = 0; i < count; i++) {
 		rows[i] = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 		));
 		if (!rows[i] || !forma_widget_add(root, rows[i])) return NULL;
 	}
@@ -169,7 +177,7 @@ static FormaWidget *forma_test_rows(FormaWindow *window, FormaWidget **rows, int
 
 static bool forma_test_set_delay(FormaWindow *window, float delay_ms) {
 	FormaTooltipStyle style = {0};
-	style.delay_ms = forma_metric(delay_ms);
+	style.delay = forma_duration_ms(delay_ms);
 	return forma_window_set_tooltip_style(window, &style);
 }
 
@@ -223,36 +231,38 @@ static int scenario_api_and_style(void) {
 	/* Стиль: до первой установки всё не задано (дефолты на стороне чтения). */
 	FormaTooltipStyle style = {0};
 	CHECK(forma_window_get_tooltip_style(window, &style), 20, "get style");
-	CHECK(style.font == NULL &&
+	CHECK(!style.font.set && style.font.value == NULL &&
 		!forma_color_is_set(style.background) && !forma_color_is_set(style.text_color) &&
-		!forma_metric_is_set(style.font_size) && !forma_metric_is_set(style.padding) &&
-		!forma_metric_is_set(style.radius) && !forma_metric_is_set(style.max_width) &&
-		!forma_metric_is_set(style.delay_ms), 21, "initial style unset");
+		!forma_metric_is_set(style.font_size) && !style.padding.set &&
+		!style.rounding.set && !forma_metric_is_set(style.max_width) &&
+		!forma_duration_is_set(style.delay), 21, "initial style unset");
 
 	FormaTooltipStyle custom = {0};
-	custom.background = forma_rgb(20, 20, 20);
-	custom.text_color = forma_rgb(255, 255, 255);
-	custom.padding = forma_metric(4.0f);
-	custom.radius = forma_metric(2.0f);
+	custom.background = forma_color_rgb(20, 20, 20);
+	custom.text_color = forma_color_rgb(255, 255, 255);
+	custom.padding = forma_padding(4.0f);
+	custom.rounding = forma_rounding(2.0f);
 	custom.max_width = forma_metric(240.0f);
-	custom.delay_ms = forma_metric(80.0f);
+	custom.delay = forma_duration_ms(80.0f);
 	CHECK(forma_window_set_tooltip_style(window, &custom), 22, "set custom style");
 	FormaTooltipStyle read = {0};
 	CHECK(forma_window_get_tooltip_style(window, &read), 23, "get custom style");
-	CHECK(read.font == NULL &&
-		forma_metric_is_set(read.padding) && fabsf(read.padding.value - 4.0f) < EPS &&
-		forma_metric_is_set(read.radius) && fabsf(read.radius.value - 2.0f) < EPS &&
+	CHECK(read.font.value == NULL &&
+		read.padding.set && fabsf(read.padding.top - 4.0f) < EPS &&
+			fabsf(read.padding.right - 4.0f) < EPS && fabsf(read.padding.bottom - 4.0f) < EPS &&
+			fabsf(read.padding.left - 4.0f) < EPS &&
+		read.rounding.set && fabsf(read.rounding.value - 2.0f) < EPS &&
 		forma_metric_is_set(read.max_width) && fabsf(read.max_width.value - 240.0f) < EPS &&
-		forma_metric_is_set(read.delay_ms) && fabsf(read.delay_ms.value - 80.0f) < EPS, 24, "metrics roundtrip");
+		forma_duration_is_set(read.delay) && fabsf((read.delay.seconds * 1000.0) - 80.0f) < EPS, 24, "metrics roundtrip");
 	CHECK(memcmp(&read.background, &custom.background, sizeof(FormaColor)) == 0 &&
 		memcmp(&read.text_color, &custom.text_color, sizeof(FormaColor)) == 0, 25, "colors roundtrip");
 
 	/* Отказ валидации: ни одно поле не применено. */
 	FormaTooltipStyle bad = custom;
-	bad.padding = forma_metric(-1.0f);
+	bad.padding = forma_padding(-1.0f);
 	CHECK(!forma_window_set_tooltip_style(window, &bad), 30, "negative padding");
 	bad = custom;
-	bad.padding = forma_metric(NAN);
+	bad.padding = forma_padding(NAN);
 	CHECK(!forma_window_set_tooltip_style(window, &bad), 31, "NaN padding");
 	bad = custom;
 	bad.font_size = forma_metric(0.0f);
@@ -267,10 +277,10 @@ static int scenario_api_and_style(void) {
 	bad.max_width = forma_metric(NAN);
 	CHECK(!forma_window_set_tooltip_style(window, &bad), 35, "NaN max_width");
 	bad = custom;
-	bad.delay_ms = forma_metric(-5.0f);
+	bad.delay = forma_duration_ms(-5.0f);
 	CHECK(!forma_window_set_tooltip_style(window, &bad), 36, "negative delay");
 	bad = custom;
-	bad.radius = forma_metric(-1.0f);
+	bad.rounding = forma_rounding(-1.0f);
 	CHECK(!forma_window_set_tooltip_style(window, &bad), 37, "negative radius");
 
 	/* Runtime однооконный (forma_runtime_start CAS): чужой шрифт из другого
@@ -279,8 +289,8 @@ static int scenario_api_and_style(void) {
 	/* NULL-стиль — сброс к дефолтам. */
 	CHECK(forma_window_set_tooltip_style(window, NULL), 41, "reset to defaults");
 	CHECK(forma_window_get_tooltip_style(window, &read), 42, "get reset");
-	CHECK(!forma_metric_is_set(read.delay_ms) && !forma_metric_is_set(read.padding) &&
-		read.font == NULL && !forma_color_is_set(read.background), 43, "defaults restored");
+	CHECK(!forma_duration_is_set(read.delay) && !read.padding.set &&
+		read.font.value == NULL && !forma_color_is_set(read.background), 43, "defaults restored");
 
 	/* Стилевые операции не трогали хранилище tooltip виджета. */
 	tip = forma_widget_get_tooltip(rows[1]);
@@ -474,8 +484,8 @@ static int scenario_text_update(void) {
 	CHECK(label_idx != FORMA_NODE_INVALID, 165, "label resolved");
 	FormaWidget *label = forma_tree_widget(&window->tree, label_idx);
 	FormaLabelConfig cfg = {0};
-	CHECK(label && forma_label_get(label, &cfg) && cfg.text &&
-		strcmp(cfg.text, "Beta updated") == 0, 166, "label text updated");
+	CHECK(label && forma_label_get(label, &cfg) && cfg.text.value &&
+		strcmp(cfg.text.value, "Beta updated") == 0, 166, "label text updated");
 
 	/* Пустая строка: панель закрывается, владелец сбрасывается. */
 	CHECK(forma_widget_set_tooltip(rows[0], ""), 167, "set empty");
@@ -489,8 +499,8 @@ static int scenario_text_update(void) {
 	CHECK(forma_test_show(window, t) == 0, 171, "shown again");
 	label_idx = forma_tree_find(&window->tree, t->label_id);
 	label = label_idx == FORMA_NODE_INVALID ? NULL : forma_tree_widget(&window->tree, label_idx);
-	CHECK(label && forma_label_get(label, &cfg) && cfg.text &&
-		strcmp(cfg.text, "Gamma") == 0, 172, "gamma shown");
+	CHECK(label && forma_label_get(label, &cfg) && cfg.text.value &&
+		strcmp(cfg.text.value, "Gamma") == 0, 172, "gamma shown");
 
 	CHECK(forma_widget_set_tooltip(rows[0], NULL), 173, "remove text");
 	forma_window_render(window);
@@ -517,12 +527,12 @@ static int scenario_modal_gating(void) {
 	CHECK(forma_test_show(window, t) == 0, 202, "shown");
 
 	/* Открытая модалка: tooltip владельца вне её content скрывается. */
-	FormaPopup *modal = forma_popup_create(window, forma_popup_config(.modal = true));
+	FormaPopup *modal = forma_popup_create(window, forma_popup_config(.modal = forma_bool(true)));
 	CHECK(modal != NULL, 203, "modal popup");
 	CHECK(forma_popup_set_bounds(modal, 100.0f, 100.0f, 200.0f, 120.0f), 204, "modal bounds");
 	FormaWidget *host = forma_popup_get_content(modal);
 	FormaWidget *modal_btn = forma_button_create(window, forma_button_config(
-		.text = "M", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("M"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	CHECK(host && modal_btn && forma_widget_add(host, modal_btn), 205, "modal content");
 	CHECK(forma_widget_set_tooltip(modal_btn, "Modal hint"), 206, "modal tooltip");
@@ -565,16 +575,16 @@ static int scenario_positioning(void) {
 	if (!window) return 1;
 	FormaTooltipStyle style = {0};
 	style.max_width = forma_metric(200.0f);
-	style.delay_ms = forma_metric(0.0f);
+	style.delay = forma_duration_ms(0.0f);
 	CHECK(forma_window_set_tooltip_style(window, &style), 250, "style max_width 200");
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	CHECK(root && forma_window_set_root(window, root), 251, "root");
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fill(), .height = forma_size_fill()
+		.text = forma_string("B"), .size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	CHECK(button && forma_widget_add(root, button) && forma_widget_set_tooltip(button, g_long_text),
 		252, "long tooltip");
@@ -714,16 +724,16 @@ static int scenario_fui_tooltip(void) {
 	FormaWidget *btn = NULL;
 	FormaWidget *lbl = NULL;
 	FormaWidget *chk = NULL;
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.direction = FORMA_DIRECTION_VERTICAL,
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.out = &root,
-		.children = FUI_CHILDREN(
-			FUI_BUTTON(.text = "Connect", .height = forma_size_fixed(60.0f),
-				.tooltip = "Подключиться к серверу", .out = &btn),
-			FUI_LABEL(.text = "Status", .tooltip = "Последнее состояние", .out = &lbl),
-			FUI_CHECKBOX(.tooltip = "Автоподключение", .out = &chk))));
+		FuiChildren(
+			FuiButton(.text = forma_string("Connect"), .size.height = forma_size_fixed(60.0f),
+				.tooltip = forma_string("Подключиться к серверу"), .out = &btn),
+			FuiLabel(.text = forma_string("Status"), .tooltip = forma_string("Последнее состояние"), .out = &lbl),
+			FuiCheckbox(.tooltip = forma_string("Автоподключение"), .out = &chk))));
 	CHECK(forma_ui_ok(result), 400, "forma_ui_build");
 	CHECK(root && btn && lbl && chk, 401, "widgets materialized");
 
@@ -816,7 +826,10 @@ static int forma_test_scenario(int (*scenario)(void), const char *name) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_tooltip(int argc, char **argv) {
+	(void)argc;
+	(void)argv;
+	forma_test_fixture_install(&s_fixture_vtable);
 	forma_test_init_long_text();
 	static const struct {
 		const char *name;

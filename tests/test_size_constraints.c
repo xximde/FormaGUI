@@ -18,7 +18,7 @@
 
 static FormaWindow *test_make_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 
@@ -40,12 +40,12 @@ static int test_build_fill_scenario(FormaWindow **out_window, float r, const flo
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *inner = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fixed(r), .height = forma_size_fixed(100.0f),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fixed(r), .size.height = forma_size_fixed(100.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !inner || !forma_window_set_root(window, root) || !forma_widget_add(root, inner)) {
@@ -55,12 +55,12 @@ static int test_build_fill_scenario(FormaWindow **out_window, float r, const flo
 
 	for (int i = 0; i < count; i++) {
 		FormaWidget *button = forma_button_create(window, forma_button_config(
-			.text = "F",
-			.width = forma_size_fill(),
-			.height = forma_size_fixed(40.0f),
-			.min_width = mins[i] >= 0.0f ? forma_metric(mins[i]) : (FormaMetric){0},
-			.max_width = maxs[i] >= 0.0f ? forma_metric(maxs[i]) : (FormaMetric){0},
-			.radius = forma_metric(0.0f)
+			.text = forma_string("F"),
+			.size.width = forma_size_fill(),
+			.size.height = forma_size_fixed(40.0f),
+			.constraints.min_width = mins[i] >= 0.0f ? forma_metric(mins[i]) : (FormaMetric){0},
+			.constraints.max_width = maxs[i] >= 0.0f ? forma_metric(maxs[i]) : (FormaMetric){0},
+			.rounding = forma_rounding(0.0f)
 		));
 		if (!button || !forma_widget_add(inner, button)) {
 			forma_window_destroy(window);
@@ -133,19 +133,19 @@ static int test_fill_min_in_parent_measure(int code_base) {
 	if (!window) return code_base + 0;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *inner = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "M",
-		.width = forma_size_fill(),
-		.height = forma_size_fill(),
-		.min_height = forma_metric(150.0f),
-		.radius = forma_metric(0.0f)
+		.text = forma_string("M"),
+		.size.width = forma_size_fill(),
+		.size.height = forma_size_fill(),
+		.constraints.min_height = forma_metric(150.0f),
+		.rounding = forma_rounding(0.0f)
 	));
 	if (!root || !inner || !button || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, inner) || !forma_widget_add(inner, button)) {
@@ -176,22 +176,22 @@ static int test_fixed_and_auto_clamp(int code_base) {
 	if (!window) return code_base + 0;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *fixed_min = forma_button_create(window, forma_button_config(
-		.text = "A", .width = forma_size_fixed(50.0f), .height = forma_size_fixed(40.0f),
-		.min_width = forma_metric(100.0f), .radius = forma_metric(0.0f)
+		.text = forma_string("A"), .size.width = forma_size_fixed(50.0f), .size.height = forma_size_fixed(40.0f),
+		.constraints.min_width = forma_metric(100.0f), .rounding = forma_rounding(0.0f)
 	));
 	FormaWidget *fixed_max = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fixed(300.0f), .height = forma_size_fixed(40.0f),
-		.max_width = forma_metric(120.0f), .radius = forma_metric(0.0f)
+		.text = forma_string("B"), .size.width = forma_size_fixed(300.0f), .size.height = forma_size_fixed(40.0f),
+		.constraints.max_width = forma_metric(120.0f), .rounding = forma_rounding(0.0f)
 	));
 	FormaWidget *auto_min = forma_label_create(window, forma_label_config(
-		.text = "A", .min_width = forma_metric(200.0f)
+		.text = forma_string("A"), .constraints.min_width = forma_metric(200.0f)
 	));
 	FormaWidget *auto_max = forma_label_create(window, forma_label_config(
-		.text = "AAAAAAAAAAAAAAAA", .max_width = forma_metric(10.0f)
+		.text = forma_string("AAAAAAAAAAAAAAAA"), .constraints.max_width = forma_metric(10.0f)
 	));
 	if (!root || !fixed_min || !fixed_max || !auto_min || !auto_max ||
 		!forma_window_set_root(window, root) ||
@@ -229,21 +229,21 @@ static int test_float_constraints(int code_base) {
 	if (!window) return code_base + 0;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *floating = forma_float_create(window, forma_float_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f)
 	));
 	FormaWidget *clamped = forma_button_create(window, forma_button_config(
-		.text = "C", .width = forma_size_fill(), .height = forma_size_fixed(40.0f),
-		.max_width = forma_metric(500.0f), .radius = forma_metric(0.0f)
+		.text = forma_string("C"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
+		.constraints.max_width = forma_metric(500.0f), .rounding = forma_rounding(0.0f)
 	));
 	FormaWidget *pinned = forma_button_create(window, forma_button_config(
-		.text = "P", .width = forma_size_fill(), .height = forma_size_fixed(40.0f),
-		.min_width = forma_metric(300.0f), .max_width = forma_metric(300.0f),
-		.radius = forma_metric(0.0f)
+		.text = forma_string("P"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
+		.constraints.min_width = forma_metric(300.0f), .constraints.max_width = forma_metric(300.0f),
+		.rounding = forma_rounding(0.0f)
 	));
 	if (!root || !floating || !clamped || !pinned || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, floating) || !forma_widget_add(floating, clamped) ||
@@ -279,17 +279,17 @@ static int test_nested_fill(int code_base) {
 	if (!window) return code_base + 0;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *first = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-		.min_width = forma_metric(500.0f)
+		.constraints.min_width = forma_metric(500.0f)
 	));
 	FormaWidget *second = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !first || !second || !forma_window_set_root(window, root) ||
@@ -321,7 +321,7 @@ static int test_constraints_api(int code_base) {
 	FormaWindow *window = test_make_window("FormaGUI constraints api");
 	if (!window) return code_base + 0;
 
-	FormaWidget *button = forma_button_create(window, forma_button_config(.text = "C"));
+	FormaWidget *button = forma_button_create(window, forma_button_config(.text = forma_string("C")));
 	if (!button) {
 		forma_window_destroy(window);
 		return code_base + 1;
@@ -406,17 +406,17 @@ static int test_config_validation(int code_base) {
 	FormaWindow *window = test_make_window("FormaGUI constraints config");
 	if (!window) return code_base + 0;
 
-	if (forma_button_create(window, forma_button_config(.text = "X", .min_width = forma_metric(-5.0f))) ||
-		forma_button_create(window, forma_button_config(.text = "X", .min_width = forma_metric(100.0f), .max_width = forma_metric(50.0f))) ||
-		forma_label_create(window, forma_label_config(.text = "X", .max_height = forma_metric(NAN))) ||
-		forma_box_create(window, forma_box_config(.min_height = forma_metric(INFINITY)))) {
+	if (forma_button_create(window, forma_button_config(.text = forma_string("X"), .constraints.min_width = forma_metric(-5.0f))) ||
+		forma_button_create(window, forma_button_config(.text = forma_string("X"), .constraints.min_width = forma_metric(100.0f), .constraints.max_width = forma_metric(50.0f))) ||
+		forma_label_create(window, forma_label_config(.text = forma_string("X"), .constraints.max_height = forma_metric(NAN))) ||
+		forma_box_create(window, forma_box_config(.constraints.min_height = forma_metric(INFINITY)))) {
 		forma_window_destroy(window);
 		return code_base + 1;
 	}
 
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "K", .width = forma_size_fixed(100.0f),
-		.min_width = forma_metric(100.0f), .max_width = forma_metric(100.0f)
+		.text = forma_string("K"), .size.width = forma_size_fixed(100.0f),
+		.constraints.min_width = forma_metric(100.0f), .constraints.max_width = forma_metric(100.0f)
 	));
 	if (!button) {
 		forma_window_destroy(window);
@@ -424,26 +424,26 @@ static int test_config_validation(int code_base) {
 	}
 
 	/* Частичный set без constraints сохраняет ограничения. */
-	if (!forma_button_set(button, forma_button_config(.text = "K2"))) {
+	if (!forma_button_set(button, forma_button_config(.text = forma_string("K2")))) {
 		forma_window_destroy(window);
 		return code_base + 3;
 	}
 
 	/* set с невалидным min_width отклоняется целиком: текст остаётся "K2". */
-	if (forma_button_set(button, forma_button_config(.text = "BAD", .min_width = forma_metric(-1.0f)))) {
+	if (forma_button_set(button, forma_button_config(.text = forma_string("BAD"), .constraints.min_width = forma_metric(-1.0f)))) {
 		forma_window_destroy(window);
 		return code_base + 4;
 	}
 	/* set с min_width 500 > сохранённого max 100 отклоняется. */
-	if (forma_button_set(button, forma_button_config(.min_width = forma_metric(500.0f)))) {
+	if (forma_button_set(button, forma_button_config(.constraints.min_width = forma_metric(500.0f)))) {
 		forma_window_destroy(window);
 		return code_base + 5;
 	}
 
 	FormaButtonConfig snapshot = {0};
-	if (!forma_button_get(button, &snapshot) || !snapshot.min_width.set || snapshot.min_width.value != 100.0f ||
-		!snapshot.max_width.set || snapshot.max_width.value != 100.0f ||
-		!snapshot.text || strcmp(snapshot.text, "K2") != 0) {
+	if (!forma_button_get(button, &snapshot) || !snapshot.constraints.min_width.set || snapshot.constraints.min_width.value != 100.0f ||
+		!snapshot.constraints.max_width.set || snapshot.constraints.max_width.value != 100.0f ||
+		!snapshot.text.value || strcmp(snapshot.text.value, "K2") != 0) {
 		forma_window_destroy(window);
 		return code_base + 6;
 	}
@@ -452,7 +452,8 @@ static int test_config_validation(int code_base) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_size_constraints(int argc, char **argv) {
+    (void)argc; (void)argv;
 	/* Обязательная числовая таблица: R, mins, maxs -> widths. */
 	{
 		float mins[2] = {200.0f, -1.0f};

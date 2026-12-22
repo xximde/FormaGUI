@@ -14,7 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-int main(int argc, char **argv) {
+int forma_test_entry_test_forma_deep_nesting(int argc, char **argv) {
 	int depth = argc > 1 ? atoi(argv[1]) : 48;
 	int frames = argc > 2 ? atoi(argv[2]) : 5;
 	int i;
@@ -25,16 +25,16 @@ int main(int argc, char **argv) {
 	if (depth < 1 || depth > 256 || frames < 1 || frames > 1024) { fprintf(stderr, "bad arguments\n"); return 2; }
 
 	window = forma_window_create(forma_window_config(
-		.title = "FormaGUI deep nesting stress",
+		.title = forma_string("FormaGUI deep nesting stress"),
 		.width = 800,
 		.height = 600,
-		.root_color = forma_rgb(20, 20, 20)
+		.root_color = forma_color_rgb(20, 20, 20)
 	));
 	if (!window) { fprintf(stderr, "window create failed\n"); return 3; }
 
 	root = forma_float_create(window, forma_float_config(
-		.width = forma_size_fill(),
-		.height = forma_size_fill()
+		.size.width = forma_size_fill(),
+		.size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(window, root)) { fprintf(stderr, "root setup failed\n"); return 4; }
 
@@ -47,15 +47,15 @@ int main(int argc, char **argv) {
 
 		if (child_is_float) {
 			container = forma_float_create(window, forma_float_config(
-				.width = forma_size_fill(),
-				.height = forma_size_fill(),
+				.size.width = forma_size_fill(),
+				.size.height = forma_size_fill(),
 				.padding = forma_padding(2.0f),
 				.scrollable = scrollable
 			));
 		} else {
 			container = forma_box_create(window, forma_box_config(
-				.width = forma_size_fill(),
-				.height = forma_size_fill(),
+				.size.width = forma_size_fill(),
+				.size.height = forma_size_fill(),
 				.padding = forma_padding(2.0f),
 				.scrollable = scrollable
 			));

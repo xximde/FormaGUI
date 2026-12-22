@@ -13,11 +13,7 @@
  * usage: test_version
  * exit: 0 = pass, >0 = код упавшей проверки
  */
-/* -std=c17 (CMAKE_C_EXTENSIONS OFF) на glibc прячет POSIX-объявления:
- * без _DEFAULT_SOURCE нет strtok_r. */
-#if !defined(_WIN32)
-#define _DEFAULT_SOURCE
-#endif
+/* Парсер строки ниже переносим (sscanf): strtok_r недоступен в UCRT. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,19 +26,8 @@ static int fail(int code, const char *what, const char *detail) {
 	return code;
 }
 
-static int parse_uint(const char *s, unsigned *out) {
-	if (!s || !*s) return 0;
-	unsigned value = 0;
-	for (const char *p = s; *p; p++) {
-		if (*p < '0' || *p > '9') return 0;
-		value = value * 10u + (unsigned)(*p - '0');
-		if (value > 9999u) return 0;
-	}
-	*out = value;
-	return 1;
-}
-
-int main(void) {
+int forma_test_entry_test_version(int argc, char **argv) {
+    (void)argc; (void)argv;
 	/* 1. Числовая версия библиотеки совпадает с версией заголовков. */
 	if (forma_version() != FORMA_VERSION)
 		return fail(1, "forma_version != FORMA_VERSION", "header/library mismatch");
@@ -76,19 +61,11 @@ int main(void) {
 	if (strlen(str) != expected_len)
 		return fail(9, "version_string длина", str);
 	{
-		char buffer[64];
-		if (strlen(str) >= sizeof(buffer)) return fail(10, "buffer", "unexpected");
-		strcpy(buffer, str);
-		char *save = NULL;
-		const char *major = strtok_r(buffer, ".", &save);
-		const char *minor = strtok_r(NULL, ".", &save);
-		const char *patch = strtok_r(NULL, ".", &save);
-		if (!major || !minor || !patch || strtok_r(NULL, ".", &save) != NULL)
+		unsigned a = 0, b = 0, c = 0;
+		char extra[8];
+		if (sscanf(str, "%u.%u.%u%7s", &a, &b, &c, extra) != 3)
 			return fail(11, "version_string формат", "not MAJOR.MINOR.PATCH");
-		unsigned mjr = 0, mnr = 0, pat = 0;
-		if (!parse_uint(major, &mjr) || !parse_uint(minor, &mnr) || !parse_uint(patch, &pat))
-			return fail(12, "version_string нечисловые части", str);
-		if (mjr != FORMA_VERSION_MAJOR || mnr != FORMA_VERSION_MINOR || pat != FORMA_VERSION_PATCH)
+		if (a != FORMA_VERSION_MAJOR || b != FORMA_VERSION_MINOR || c != FORMA_VERSION_PATCH)
 			return fail(13, "version_string != числовые части", str);
 	}
 

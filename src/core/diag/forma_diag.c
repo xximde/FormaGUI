@@ -26,7 +26,8 @@
  * (release/acquire) дополнительно исключает чтение недостроенного или
  * уже разобранного journal. Per-thread состояние (курсор ошибки, ambient)
  * живёт независимо от journal: переживает shutdown/restart, освобождается
- * деструктором FLS при завершении потока.
+ * SDL-протоколом очистки TLS при завершении SDL-потока (чужие потоки — при
+ * завершении процесса).
  */
 
 typedef struct {
@@ -90,16 +91,34 @@ static _Atomic uint64_t stat_evicted = 0;
 static _Atomic uint64_t stat_rejected = 0;
 static _Atomic uint64_t stat_filtered = 0;
 
-/* Per-thread состояние диагностики: ~80B на поток.
+/* Per-thread состояние диагностики: статическая таблица слотов (Q3,
+ * 2026-12-17) — динамическая аллокация TLS-состояния устранена полностью.
  *
- * Windows: структура malloc'ed, указатель в FLS-слоте; деструктор FLS
- * освобождает её при завершении ЛЮБОГО потока (проверено экспериментально:
- * FLS dtor срабатывает на не-SDL потоках, в отличие от SDL TLS). Отказ
- * FlsAlloc/calloc — деградация: состояние NULL, error_last/error_clear
- * недоступны, ambient не разрешается, записи в кольцо продолжают писаться.
- * POSIX: структура в _Thread_local (автоматическая очистка потока,
- * аллокации нет). _Thread_local на MinGW не используется: gcc раскрывает
- * его в emutls, где контракт очистки при OOM нереализуем. */
+ * Слот адресуется переносимым идентификатором потока. У живых потоков
+ * идентификаторы уникальны (гарантия ядра для Win32 TID и pthread_self),
+ * поэтому совпадение id означает «свой слот» либо «мёртвый предшественник»
+ * — наследование состояния живого чужого потока невозможно в принципе.
+ * Нулевание состояния — только при первом claim свободного слота; повторные
+ * обращения потока возвращают своё состояние как есть (курсор/ambient
+ * переживают shutdown/restart — retained-семантика internal.h). Остаточный
+ * риск: переиспользование Win32 TID новым потоком означает наследование
+ * состояния мёртвого предшественника (не память: слот статический; новые
+ * ambient/cursor перезаписываются при первом использовании). Указатель,
+ * возвращённый diag_thread_state, эксклюзивно принадлежит потоку: слот
+ * никогда не переписывается другим потоком, блокировка нужна только на
+ * время claim — после возврата указателя обращения к состоянию идут
+ * без синхронизации.
+ * При исчерпании таблицы (256 слотов при одновременной жизни 256+ потоков
+ * диагностики — за пределами профилей FormaGUI) — штатная деградация:
+ * состояние NULL, error_last/error_clear недоступны, ambient не
+ * разрешается, записи в кольцо продолжают писаться. Отказ claim (шов
+ * теста) — та же деградация, локально для «нового» потока. Курсоры и
+ * счётчики переживают restart runtime (состояние не сбрасывается).
+ * Единый код для всех платформ; _Thread_local не используется вовсе —
+ * на MinGW gcc раскрывает его в emutls (libwinpthread import, контракт
+ * очистки нереализуем). Остаточный риск: переиспользование Win32 TID
+ * новым потоком означает наследование обнулённого слота — семантика
+ * нового состояния, не чужого. */
 typedef struct {
 	FormaDiagRecord error;      /* полная копия последней ERROR-записи потока */
 	uint64_t ambient_op;        /* текущая ambient-операция (0 — вне операции) */
@@ -109,73 +128,68 @@ typedef struct {
 	uint8_t reserved[3];
 } FormaDiagThreadState;
 
-/* Test seam (forma_diag_internal.h): подмена TLS-аллокации. Задействован
- * Windows-веткой; POSIX-ветка использует _Thread_local без аллокации и
- * шов игнорирует. */
-FormaPlatformTlsSlot (*forma_diag_tls_alloc_hook)(FormaPlatformTlsDtor dtor) = NULL;
+#define FORMA_DIAG_TLS_SLOTS 256
+typedef struct {
+	_Atomic uint8_t lock;       /* спин-флаг: только claim слота */
+	_Atomic uint64_t id;        /* идентификатор потока-владельца; 0 — свободен */
+	FormaDiagThreadState state; /* ~80B POD, без указателей */
+} FormaDiagSlot;
 
-/* Test seam (forma_diag_internal.h): подмена аллокации per-thread состояния
- * (независимый OOM одного потока). Windows-ветка; POSIX инертен. */
-void *(*forma_diag_state_alloc_hook)(size_t size) = NULL;
+static FormaDiagSlot diag_slots[FORMA_DIAG_TLS_SLOTS];
 
-#if defined(_WIN32)
-static _Atomic uint32_t diag_tls_init = 0; /* 0 — не пробовали, 1 — идёт, 2 — готово, 3 — отказ */
-static FormaPlatformTlsSlot diag_tls_slot = 0;
+/* Test seam (forma_diag_internal.h): отказ claim'а per-thread состояния
+ * для заданного потока. NULL — обычный протокол; вне тестов не
+ * устанавливается. Проверяется только при открытии нового слота: уже
+ * занятые слоты (например, состояние main-потока, созданное до установки
+ * шва) не затрагиваются. */
+bool (*forma_diag_tls_claim_fail_hook)(uint64_t thread_id) = NULL;
 
-static void diag_tls_state_dtor(void *value) {
-	free(value);
+static void diag_slot_lock(FormaDiagSlot *slot) {
+	uint8_t expected = 0;
+	while (!atomic_compare_exchange_strong_explicit(&slot->lock, &expected, 1,
+		memory_order_acquire, memory_order_relaxed))
+		expected = 0;
 }
 
-static FormaPlatformTlsSlot diag_tls_slot_get(void) {
-	uint32_t state = atomic_load_explicit(&diag_tls_init, memory_order_acquire);
-	if (state == 2) return diag_tls_slot;
-	if (state == 3) return 0;
-	uint32_t expected = 0;
-	if (atomic_compare_exchange_strong(&diag_tls_init, &expected, 1)) {
-		FormaPlatformTlsSlot slot = forma_diag_tls_alloc_hook
-			? forma_diag_tls_alloc_hook(diag_tls_state_dtor)
-			: forma_platform_tls_alloc(diag_tls_state_dtor);
-		if (!slot) {
-			/* Отказ latch'ится внутри одной генерации runtime: повторная
-			 * попытка на каждый вызов давала бы syscall-шторм; init_cap
-			 * сбрасывает latch — следующее поколение получает новую попытку. */
-			atomic_store_explicit(&diag_tls_init, 3, memory_order_release);
-			return 0;
-		}
-		diag_tls_slot = slot; /* публикуется до release-публикации состояния */
-		atomic_store_explicit(&diag_tls_init, 2, memory_order_release);
-		return slot;
-	}
-	/* Инициализация идёт в конкурентном потоке: деградация этого вызова
-	 * без спина; следующий вызов увидит опубликованный слот. */
-	return 0;
+static void diag_slot_unlock(FormaDiagSlot *slot) {
+	atomic_store_explicit(&slot->lock, 0, memory_order_release);
 }
 
 static FormaDiagThreadState *diag_thread_state(void) {
-	FormaPlatformTlsSlot slot = diag_tls_slot_get();
-	if (!slot) return NULL;
-	FormaDiagThreadState *st = forma_platform_tls_get(slot);
-	if (!st) {
-		/* Локальный отказ — на уровне одного потока: latch нет, следующее
-		 * обращение этого потока повторяет попытку, остальные потоки
-		 * продолжают работать. */
-		st = forma_diag_state_alloc_hook
-			? forma_diag_state_alloc_hook(sizeof(*st))
-			: calloc(1, sizeof(*st));
-		if (!st) return NULL; /* OOM: деградация без abort */
-		if (!forma_platform_tls_set(slot, st)) {
-			free(st);
+	uint64_t self = forma_platform_current_thread_id();
+	if (!self) return NULL;
+	/* Свой слот или мёртвый предшественник с тем же id: состояние
+	 * эксклюзивно принадлежит этому потоку (id живых уникальны) —
+	 * возвращается как есть. Нулевание — только при первом claim
+	 * (путь ниже); состояние переживает shutdown/restart (retained-
+	 * семантика курсора, см. forma_diag_internal.h). Остаточный риск
+	 * задокументирован в комментарии блока выше. */
+	for (uint32_t i = 0; i < FORMA_DIAG_TLS_SLOTS; i++) {
+		if (atomic_load_explicit(&diag_slots[i].id, memory_order_relaxed) != self)
+			continue;
+		return &diag_slots[i].state;
+	}
+	/* Claim свободного слота. */
+	for (uint32_t i = 0; i < FORMA_DIAG_TLS_SLOTS; i++) {
+		if (atomic_load_explicit(&diag_slots[i].id, memory_order_relaxed) != 0)
+			continue;
+		diag_slot_lock(&diag_slots[i]);
+		if (atomic_load_explicit(&diag_slots[i].id, memory_order_relaxed) != 0) {
+			diag_slot_unlock(&diag_slots[i]);
+			continue;
+		}
+		if (forma_diag_tls_claim_fail_hook &&
+			forma_diag_tls_claim_fail_hook(self)) {
+			diag_slot_unlock(&diag_slots[i]);
 			return NULL;
 		}
+		memset(&diag_slots[i].state, 0, sizeof(FormaDiagThreadState));
+		atomic_store_explicit(&diag_slots[i].id, self, memory_order_relaxed);
+		diag_slot_unlock(&diag_slots[i]);
+		return &diag_slots[i].state;
 	}
-	return st;
+	return NULL; /* исчерпание: штатная деградация */
 }
-#else
-static FormaDiagThreadState *diag_thread_state(void) {
-	static _Thread_local FormaDiagThreadState tls_state;
-	return &tls_state;
-}
-#endif
 
 bool forma_diag_runtime_init(void) {
 	return forma_diag_runtime_init_cap(FORMA_DIAG_JOURNAL_CAPACITY);
@@ -184,14 +198,6 @@ bool forma_diag_runtime_init(void) {
 bool forma_diag_runtime_init_cap(uint32_t capacity) {
 	if (atomic_load_explicit(&journal_ready, memory_order_acquire))
 		return false; /* повторная инициализация без shutdown */
-
-#ifdef _WIN32
-	/* Новая генерация runtime — новая попытка FLS-ключа после отказа. */
-	{
-		uint32_t failed = 3;
-		atomic_compare_exchange_strong(&diag_tls_init, &failed, 0);
-	}
-#endif
 
 	/* Хранилище прошлой генерации живо (retained shutdown): совпадающая
 	 * ёмкость переиспользуется без аллокаций; замена — в рамках lifecycle-
@@ -656,6 +662,7 @@ static const char *diag_reason_name(uint16_t reason) {
 		case FORMA_DIAG_REASON_EFFECT_BLUR_RETRY: return "EFFECT_BLUR_RETRY";
 		case FORMA_DIAG_REASON_OVERLAY_DEFERRED_DROPPED: return "OVERLAY_DEFERRED_DROPPED";
 		case FORMA_DIAG_REASON_DIALOG_FILTER_LIMIT: return "DIALOG_FILTER_LIMIT";
+		case FORMA_DIAG_REASON_PIPELINE_LINEAR_FALLBACK: return "PIPELINE_LINEAR_FALLBACK";
 		case FORMA_DIAG_REASON_TEST_A: return "TEST_A";
 		case FORMA_DIAG_REASON_TEST_B: return "TEST_B";
 		case FORMA_DIAG_REASON_TEST_C: return "TEST_C";

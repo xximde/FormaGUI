@@ -14,20 +14,20 @@
  */
 static int test_effect_validation_and_render(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI effect smoke",
+		.title = forma_string("FormaGUI effect smoke"),
 		.width = 400,
 		.height = 300
 	));
 	if (!window) return 10;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *panel = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(120.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(120.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(24.0f)))
 	));
@@ -116,19 +116,19 @@ static int test_effect_validation_and_render(void) {
  */
 static int test_extreme_geometry_render(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI effect extreme",
+		.title = forma_string("FormaGUI effect extreme"),
 		.width = 400,
 		.height = 300
 	));
 	if (!window) return 30;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *huge = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fixed(1.0e30f), .height = forma_size_fixed(1.0e30f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fixed(1.0e30f), .size.height = forma_size_fixed(1.0e30f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(24.0f)))
 	));
@@ -143,7 +143,7 @@ static int test_extreme_geometry_render(void) {
 	 * bounds и проходит через те же конверсии в nuklear_sdl3_gl3.h. */
 	FormaPopup *popup = forma_popup_create(window, forma_popup_config());
 	FormaWidget *content = popup ? forma_popup_get_content(popup) : NULL;
-	FormaWidget *button = forma_button_create(window, forma_button_config(.text = "x"));
+	FormaWidget *button = forma_button_create(window, forma_button_config(.text = forma_string("x")));
 	if (!popup || !content || !button || !forma_widget_add(content, button) ||
 		!forma_popup_set_bounds(popup, 0.0f, 0.0f, 1.0e30f, 1.0e30f) ||
 		!forma_popup_open(popup)) {
@@ -157,7 +157,8 @@ static int test_extreme_geometry_render(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_effect_render(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int status = test_effect_validation_and_render();
 	if (status) return status;
 	status = test_extreme_geometry_render();

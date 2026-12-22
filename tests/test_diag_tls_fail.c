@@ -6,18 +6,15 @@
 
 /*
  * Phase 2 (2.0.2): деградация при недоступном per-thread состоянии и
- * повторная попытка в следующей генерации runtime.
+ * восстановление в следующей генерации runtime.
  *
- * Отказ аллокации TLS-слота (FLS на Windows) latch'ится ВНУТРИ ОДНОЙ
- * генерации runtime (без syscall-шторма на каждый вызов) и сбрасывается
- * forma_diag_runtime_init_cap — следующее поколение получает новую попытку.
- * Поэтому процесс больше не обязан завершаться после сценария отказа:
- * после shutdown + повторной init (шов снят) per-thread состояние
- * восстанавливается: error_last/error_clear/ambient работают.
- *
- * POSIX: шов TLS-аллокации инертен (_Thread_local без аллокации) —
- * Windows-ветка утверждений собрана под #if; POSIX-ветка проверяет, что
- * шов действительно ничего не ломает.
+ * Сценарий отказа (Q3, 2026-12-17): claim нового слота статической таблицы
+ * отклонён швом forma_diag_tls_claim_fail_hook. Хук проверяется только при
+ * открытии слота, latch не нужен (claim без syscall — скан таблицы), снятие
+ * шва восстанавливает состояние при следующем обращении. Поэтому после
+ * shutdown + повторной init (шов снят) per-thread состояние работает:
+ * error_last/error_clear/ambient доступны. Утверждения деградации едины
+ * для всех платформ; динамической аллокации TLS-состояния больше нет.
  *
  * usage: test_diag_tls_fail
  * exit: 0 = pass, >=10 = assertion failure code
@@ -25,19 +22,19 @@
 
 #define CHECK(cond, code, msg) do { if (!(cond)) { fprintf(stderr, "%s: %s [%d]\n", __func__, (msg), (code)); return (code); } } while (0)
 
-static FormaPlatformTlsSlot failing_alloc(FormaPlatformTlsDtor dtor) {
-	(void)dtor;
-	return 0;
+static bool failing_claim(uint64_t thread_id) {
+	(void)thread_id;
+	return true;
 }
 
-int main(void) {
+int forma_test_entry_test_diag_tls_fail(int argc, char **argv) {
+    (void)argc; (void)argv;
 	/* Шов устанавливается до первого diag-вызова процесса. */
-	forma_diag_tls_alloc_hook = failing_alloc;
+	forma_diag_tls_claim_fail_hook = failing_claim;
 
 	forma_diag_set_level(FORMA_DIAG_FULL);
 	CHECK(forma_diag_runtime_init_cap(8), 1, "init");
 
-#if defined(_WIN32)
 	/* Генерация 1: слот недоступен. Записи продолжают писаться в кольцо. */
 	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_TEST,
 		FORMA_DIAG_REASON_TEST_A, 0, 7);
@@ -66,9 +63,9 @@ int main(void) {
 
 	forma_diag_runtime_shutdown();
 
-	/* Генерация 2: шов снят — реальная FLS-аллокация, состояние восстанав-
-	 * ливается (per-generation latch: init_cap сбрасывает отказ). */
-	forma_diag_tls_alloc_hook = NULL;
+	/* Генерация 2: шов снят — claim succeed'ит, состояние
+	 * восстанавливается (состояние создано заново, нулевое). */
+	forma_diag_tls_claim_fail_hook = NULL;
 	CHECK(forma_diag_runtime_init_cap(8), 11, "re-init");
 
 	FormaDiagError err2;
@@ -84,22 +81,8 @@ int main(void) {
 	CHECK(err2.record.op_id == op2, 16, "ambient inherited after recovery");
 	CHECK(forma_diag_op_report(op2, NULL, 0) > 0, 17, "report works after recovery");
 	forma_diag_op_ctx_restore((FormaDiagOpCtx){0, 0});
-#else
-	/* POSIX: шов инертен — состояние доступно и с установленным швом. */
-	forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_TEST,
-		FORMA_DIAG_REASON_TEST_A, 0, 7);
-	FormaDiagRecord recs[8];
-	CHECK(forma_diag_journal_snapshot(recs, 8) == 1, 2, "record written");
-	FormaDiagError err;
-	CHECK(forma_diag_error_last(&err) && err.record.reason == FORMA_DIAG_REASON_TEST_A, 4, "cursor works (hook inert)");
-	FormaDiagOpCtx ctx = forma_diag_op_ctx();
-	CHECK(ctx.op == 0 && ctx.parent == 0, 6, "ambient works (hook inert)");
-	forma_diag_runtime_shutdown();
-	forma_diag_runtime_init_cap(8);
-	forma_diag_error_clear();
-#endif
 
-	forma_diag_tls_alloc_hook = NULL;
+	forma_diag_tls_claim_fail_hook = NULL;
 	forma_diag_runtime_shutdown();
 	printf("test_diag_tls_fail: PASS\n");
 	return 0;

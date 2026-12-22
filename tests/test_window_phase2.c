@@ -56,11 +56,11 @@ static void cb_down_destroy_sat(FormaEvent *event, void *ud) {
 
 static FormaWidget *button_panel(FormaWindow *window, FormaWidget **out_btn) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box || !forma_window_set_root(window, box)) return NULL;
 	FormaWidget *btn = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fixed(80.0f), .height = forma_size_fixed(24.0f)));
+		.text = forma_string("B"), .size.width = forma_size_fixed(80.0f), .size.height = forma_size_fixed(24.0f)));
 	if (!btn || !forma_widget_add(box, btn)) return NULL;
 	if (out_btn) *out_btn = btn;
 	return box;
@@ -101,16 +101,17 @@ static SDL_WindowID native_id(FormaWindow *window) {
 	return SDL_GetWindowID((SDL_Window *)forma_platform_test_window_handle(window->platform));
 }
 
-int main(void) {
+int forma_test_entry_test_window_phase2(int argc, char **argv) {
+    (void)argc; (void)argv;
 	/* --- 1: WIN-13 — создание спутника на закрытом root -------------------- */
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "p2-root"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("p2-root")));
 	CHECK(root != NULL);
 	forma_window_request_close(root);
 	forma_window_render(root);
 	CHECK(!forma_window_is_open(root));
 	FormaWindow *ghost = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 100, .height = 80, .title = "p2-ghost"}));
+		forma_floatwin_config(.window = {.width = 100, .height = 80, .title = forma_string("p2-ghost")}));
 	CHECK(ghost == NULL);
 	FormaDiagError diag;
 	CHECK(forma_diag_error_last(&diag));
@@ -122,7 +123,7 @@ int main(void) {
 
 	/* --- 2: WIN-15 — tooltip wake невидимых окон группы --------------------- */
 	FormaWindow *w2 = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "p2-tt"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("p2-tt")));
 	CHECK(w2 != NULL);
 	FormaWidget *w2_btn = NULL;
 	CHECK(button_panel(w2, &w2_btn) != NULL);
@@ -143,10 +144,10 @@ int main(void) {
 
 	/* Спутник: wake подчиняется эффективной видимости группы. */
 	FormaWindow *r3 = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "p2-grp"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("p2-grp")));
 	CHECK(r3 != NULL);
 	FormaWindow *s3 = forma_floatwin_create(r3,
-		forma_floatwin_config(.window = {.width = 120, .height = 90, .title = "p2-sat"}));
+		forma_floatwin_config(.window = {.width = 120, .height = 90, .title = forma_string("p2-sat")}));
 	CHECK(s3 != NULL);
 	FormaWidget *s3_btn = NULL;
 	CHECK(button_panel(s3, &s3_btn) != NULL);
@@ -173,10 +174,10 @@ int main(void) {
 
 	/* --- 3: WIN-16 + WIN-02 — hover/leave/захваты и перекрёстный render ---- */
 	FormaWindow *r5 = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "p2-io"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("p2-io")));
 	CHECK(r5 != NULL);
 	FormaWindow *sat5 = forma_floatwin_create(r5,
-		forma_floatwin_config(.window = {.width = 120, .height = 90, .title = "p2-io-sat"}));
+		forma_floatwin_config(.window = {.width = 120, .height = 90, .title = forma_string("p2-io-sat")}));
 	CHECK(sat5 != NULL);
 	forma_window_show(r5);
 	FormaWidget *r5_btn = NULL;
@@ -229,10 +230,10 @@ int main(void) {
 
 	/* --- 4: WIN-05 + WIN-08 — каскад пропускает неживые спутники ----------- */
 	FormaWindow *r6 = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "p2-casc"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("p2-casc")));
 	CHECK(r6 != NULL);
 	FormaWindow *s6 = forma_floatwin_create(r6,
-		forma_floatwin_config(.window = {.width = 120, .height = 90, .title = "p2-casc-a"}));
+		forma_floatwin_config(.window = {.width = 120, .height = 90, .title = forma_string("p2-casc-a")}));
 	CHECK(s6 != NULL);
 	forma_window_show(r6);
 	forma_window_show(s6);
@@ -260,7 +261,7 @@ int main(void) {
 	 * синхронизирует видимость (WIN-05) и пропускает кадр; повторный
 	 * destroy освобождает. */
 	FormaWindow *s7 = forma_floatwin_create(r6,
-		forma_floatwin_config(.window = {.width = 120, .height = 90, .title = "p2-casc-b"}));
+		forma_floatwin_config(.window = {.width = 120, .height = 90, .title = forma_string("p2-casc-b")}));
 	CHECK(s7 != NULL);
 	forma_window_show(s7);
 	FormaWidget *s7_btn = NULL;

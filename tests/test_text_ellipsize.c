@@ -230,7 +230,8 @@ static int test_linear_work(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_text_ellipsize(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int rc = test_differential();
 	if (rc) { fprintf(stderr, "test_differential FAIL %d\n", rc); return rc; }
 	rc = test_contract();

@@ -19,7 +19,7 @@
 
 static FormaWindow *test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 400, .height = 300
+		.title = forma_string(title), .width = 400, .height = 300
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -32,7 +32,7 @@ static FormaWindow *test_window(const char *title) {
 
 static FormaWidget *test_root(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
@@ -157,8 +157,8 @@ static int test_click_cycle(void) {
 	FormaWidget *root = test_root(window);
 	if (!root) { forma_window_destroy(window); return 2; }
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "p12",
-		.width = forma_size_fixed(120.0f), .height = forma_size_fixed(32.0f),
+		.text = forma_string("p12"),
+		.size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(32.0f),
 		.on_click = click_cb
 	));
 	if (!button || !forma_widget_add(root, button)) { forma_window_destroy(window); return 3; }
@@ -228,8 +228,8 @@ static int test_scroll_clamp_frame(void) {
 	if (!root) { forma_window_destroy(window); return 2; }
 
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(100.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(100.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
@@ -237,8 +237,8 @@ static int test_scroll_clamp_frame(void) {
 	FormaWidget *items[6];
 	for (int i = 0; i < 6; i++) {
 		items[i] = forma_button_create(window, forma_button_config(
-			.text = "item",
-			.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+			.text = forma_string("item"),
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 		));
 		if (!items[i] || !forma_widget_add(scroller, items[i])) { forma_window_destroy(window); return 4; }
 	}
@@ -280,7 +280,8 @@ static int test_scroll_clamp_frame(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_window_wait(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int rc = test_idle();
 	if (rc) { fprintf(stderr, "window wait FAIL %d (idle)\n", rc); return rc; }
 	rc = test_event_wake();

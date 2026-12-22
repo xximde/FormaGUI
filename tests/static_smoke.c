@@ -11,7 +11,7 @@
 
 int main(void) {
     FormaWindow *win = forma_window_create(forma_window_config(
-        .title = "static smoke", .width = 320, .height = 240));
+        .title = forma_string("static smoke"), .width = 320, .height = 240));
     if (!win) {
         fprintf(stderr, "window create failed\n");
         return 1;

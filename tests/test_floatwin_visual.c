@@ -144,17 +144,17 @@ static SDL_Window *find_sdl_window(int w, int h) {
 /* --- blur-сцена (общая для root и спутника) ---------------------------------- */
 static bool build_blur_scene(FormaWindow *window) {
 	FormaWidget *root = forma_float_create(window, forma_float_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.background = forma_rgb(28, 30, 38)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.background = forma_color_rgb(28, 30, 38)));
 	if (!root) return false;
 
 	for (int row = 0; row < 2; row++) {
 		for (int col = 0; col < 3; col++) {
-			FormaColor c = (row + col) % 2 ? forma_rgb(230, 120, 40) : forma_rgb(30, 60, 160);
+			FormaColor c = (row + col) % 2 ? forma_color_rgb(230, 120, 40) : forma_color_rgb(30, 60, 160);
 			FormaWidget *tile = forma_label_create(window, forma_label_config(
-				.text = (row * 3 + col) % 3 == 0 ? "BLUR SRC TEXT" : "текст фон",
-				.width = forma_size_fixed(120.0f), .height = forma_size_fixed(80.0f),
-				.background = c, .text_color = forma_rgb(255, 255, 255)));
+				.text = forma_string((row * 3 + col) % 3 == 0 ? "BLUR SRC TEXT" : "текст фон"),
+				.size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(80.0f),
+				.background = c, .text_color = forma_color_rgb(255, 255, 255)));
 			if (!tile || !forma_widget_add(root, tile)) return false;
 			forma_widget_set_position(tile, forma_pos_px(20.0f + col * 125.0f),
 				forma_pos_px(20.0f + row * 90.0f));
@@ -162,9 +162,9 @@ static bool build_blur_scene(FormaWindow *window) {
 	}
 
 	FormaWidget *glass = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(140.0f), .height = forma_size_fixed(70.0f),
-		.background = forma_rgba(255, 255, 255, 60),
-		.radius = forma_metric(8.0f),
+		.size.width = forma_size_fixed(140.0f), .size.height = forma_size_fixed(70.0f),
+		.background = forma_color_rgba(255, 255, 255, 60),
+		.rounding = forma_rounding(8.0f),
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(16.0f)))));
 	if (!glass || !forma_widget_add(root, glass)) return false;
 	forma_widget_set_position(glass, forma_pos_px(200.0f), forma_pos_px(90.0f));
@@ -174,18 +174,18 @@ static bool build_blur_scene(FormaWindow *window) {
 /* --- 1: bit-exact паритет blur root ↔ спутник -------------------------------- */
 static int test_blur_parity_root_satellite(void) {
 	FormaWindow *root = forma_window_create(forma_window_config(
-		.title = "stage5 parity root",
+		.title = forma_string("stage5 parity root"),
 		.width = 400, .height = 300,
-		.root_color = forma_rgb(28, 30, 38)));
+		.root_color = forma_color_rgb(28, 30, 38)));
 	CHECK(root != NULL);
 	CHECK(build_blur_scene(root));
 	forma_window_render(root);
 
 	FormaWindow *sat = forma_floatwin_create(root, forma_floatwin_config(
 		.window = {
-			.title = "stage5 parity sat",
+			.title = forma_string("stage5 parity sat"),
 			.width = 400, .height = 300,
-			.root_color = forma_rgb(28, 30, 38)
+			.root_color = forma_color_rgb(28, 30, 38)
 		}));
 	CHECK(sat != NULL);
 	CHECK(forma_floatwin_get_owner(sat) == root);
@@ -261,10 +261,10 @@ static int test_rounding_root_erase_shape(void) {
 	 * уровень только внутри секции. */
 	forma_diag_set_level(FORMA_DIAG_FULL);
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "stage5 rounding root",
+		.title = forma_string("stage5 rounding root"),
 		.width = 400, .height = 300,
-		.transparent = true,
-		.rounding = 24.0f));
+		.transparent = forma_bool(true),
+		.rounding = forma_rounding(24.0f)));
 	CHECK(window != NULL);
 	CHECK(count_diag_reason(FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED) == diag_before + 1);
 
@@ -279,14 +279,14 @@ static int test_rounding_root_erase_shape(void) {
 	}
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.background = forma_rgb(40, 44, 60)));
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.background = forma_color_rgb(40, 44, 60)));
 	CHECK(root != NULL);
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "rounded transparent window",
-		.width = forma_size_fixed(220.0f), .height = forma_size_fixed(40.0f),
-		.background = forma_rgb(60, 70, 110)));
+		.text = forma_string("rounded transparent window"),
+		.size.width = forma_size_fixed(220.0f), .size.height = forma_size_fixed(40.0f),
+		.background = forma_color_rgb(60, 70, 110)));
 	CHECK(label != NULL);
 	CHECK(forma_widget_add(root, label));
 	CHECK(forma_window_set_root(window, root));
@@ -387,15 +387,15 @@ static int test_rounding_root_no_transparency(void) {
 	forma_diag_set_level(FORMA_DIAG_FULL);
 	size_t diag_before = count_diag_reason(FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED);
 	FormaWindow *opaque = forma_window_create(forma_window_config(
-		.title = "stage5 rounding opaque root",
+		.title = forma_string("stage5 rounding opaque root"),
 		.width = 300, .height = 200,
-		.rounding = 16.0f));
+		.rounding = forma_rounding(16.0f)));
 	CHECK(opaque != NULL);
 	CHECK(count_diag_reason(FORMA_DIAG_REASON_WINDOW_ROUNDING_IGNORED) == diag_before + 1);
 	CHECK(!forma_platform_window_is_transparent(opaque->platform));
 	FormaWidget *oroot = forma_box_create(opaque, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.background = forma_rgb(40, 44, 60)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.background = forma_color_rgb(40, 44, 60)));
 	CHECK(oroot != NULL);
 	CHECK(forma_window_set_root(opaque, oroot));
 	forma_window_render(opaque);
@@ -417,10 +417,10 @@ static int test_rounding_root_no_transparency(void) {
 /* --- 3: resize → re-apply shape (кастомный титлбар) --------------------------- */
 static int test_rounding_shape_reapply_resize(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "stage5 rounding resize",
+		.title = forma_string("stage5 rounding resize"),
 		.width = 360, .height = 280,
-		.transparent = true,
-		.rounding = 20.0f));
+		.transparent = forma_bool(true),
+		.rounding = forma_rounding(20.0f)));
 	CHECK(window != NULL);
 
 	if (!forma_platform_window_is_transparent(window->platform)) {
@@ -430,8 +430,8 @@ static int test_rounding_shape_reapply_resize(void) {
 	}
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.background = forma_rgb(40, 44, 60)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.background = forma_color_rgb(40, 44, 60)));
 	CHECK(root != NULL);
 	CHECK(forma_window_set_root(window, root));
 	forma_window_render(window);
@@ -484,15 +484,15 @@ static int test_rounding_shape_reapply_resize(void) {
 /* --- 4: transparent без rounding — erase не запускается ----------------------- */
 static int test_transparent_no_rounding(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "stage5 transparent only",
+		.title = forma_string("stage5 transparent only"),
 		.width = 400, .height = 300,
-		.transparent = true));
+		.transparent = forma_bool(true)));
 	CHECK(window != NULL);
 
 	if (forma_platform_window_is_transparent(window->platform)) {
 		FormaWidget *root = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.background = forma_rgb(30, 34, 44)));
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.background = forma_color_rgb(30, 34, 44)));
 		CHECK(root != NULL);
 		CHECK(forma_window_set_root(window, root));
 		forma_window_render(window);
@@ -516,19 +516,19 @@ static int test_transparent_no_rounding(void) {
 /* --- 5: спутник со скруглением ------------------------------------------------ */
 static int test_rounding_satellite(void) {
 	FormaWindow *root = forma_window_create(forma_window_config(
-		.title = "stage5 sat rounding root",
+		.title = forma_string("stage5 sat rounding root"),
 		.width = 400, .height = 300));
 	CHECK(root != NULL);
 	FormaWindow *sat = forma_floatwin_create(root, forma_floatwin_config(
-		.window = {.title = "stage5 sat rounding", .width = 360, .height = 240,
-			.rounding = 12.0f}));
+		.window = {.title = forma_string("stage5 sat rounding"), .width = 360, .height = 240,
+			.rounding = forma_rounding(12.0f)}));
 	CHECK(sat != NULL);
 	forma_window_show(sat);
 
 	if (forma_platform_window_is_transparent(sat->platform)) {
 		FormaWidget *sroot = forma_box_create(sat, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.background = forma_rgb(44, 40, 60)));
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.background = forma_color_rgb(44, 40, 60)));
 		CHECK(sroot != NULL);
 		CHECK(forma_window_set_root(sat, sroot));
 
@@ -584,15 +584,15 @@ static int test_rounding_satellite(void) {
  * Прокси traversal — layout_frame спутника (инкремент на открытии). */
 static int test_satellite_represent_after_show(void) {
 	FormaWindow *root = forma_window_create(forma_window_config(
-		.title = "stage5 represent root",
+		.title = forma_string("stage5 represent root"),
 		.width = 400, .height = 300,
-		.root_color = forma_rgb(28, 30, 38)));
+		.root_color = forma_color_rgb(28, 30, 38)));
 	CHECK(root != NULL);
 	CHECK(build_blur_scene(root));
 
 	FormaWindow *sat = forma_floatwin_create(root, forma_floatwin_config(
-		.window = {.title = "stage5 represent sat", .width = 360, .height = 240,
-			.root_color = forma_rgb(28, 30, 38)}));
+		.window = {.title = forma_string("stage5 represent sat"), .width = 360, .height = 240,
+			.root_color = forma_color_rgb(28, 30, 38)}));
 	CHECK(sat != NULL);
 	CHECK(build_blur_scene(sat));
 	forma_window_show(sat);
@@ -644,15 +644,15 @@ static int test_satellite_represent_after_show(void) {
 /* --- 6: изоляция per-device инстансов ----------------------------------------- */
 static int test_gaussian_instances_isolation(void) {
 	FormaWindow *root = forma_window_create(forma_window_config(
-		.title = "stage5 isolation root",
+		.title = forma_string("stage5 isolation root"),
 		.width = 400, .height = 300,
-		.root_color = forma_rgb(28, 30, 38)));
+		.root_color = forma_color_rgb(28, 30, 38)));
 	CHECK(root != NULL);
 	CHECK(build_blur_scene(root));
 
 	FormaWindow *sat = forma_floatwin_create(root, forma_floatwin_config(
-		.window = {.title = "stage5 isolation sat", .width = 400, .height = 300,
-			.root_color = forma_rgb(28, 30, 38)}));
+		.window = {.title = forma_string("stage5 isolation sat"), .width = 400, .height = 300,
+			.root_color = forma_color_rgb(28, 30, 38)}));
 	CHECK(sat != NULL);
 	CHECK(build_blur_scene(sat));
 	forma_window_show(sat);
@@ -693,9 +693,9 @@ static int test_rounding_config_validation(void) {
 	};
 	for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
 		FormaWindow *window = forma_window_create(forma_window_config(
-			.title = "stage5 invalid rounding",
+			.title = forma_string("stage5 invalid rounding"),
 			.width = 200, .height = 150,
-			.rounding = invalid[i].rounding));
+			.rounding = forma_rounding(invalid[i].rounding)));
 		if (window) {
 			printf("stage5 config: invalid rounding accepted: %s\n", invalid[i].name);
 			forma_window_destroy(window);
@@ -704,17 +704,18 @@ static int test_rounding_config_validation(void) {
 	}
 	/* Спутник: та же валидация config.window. */
 	FormaWindow *root = forma_window_create(forma_window_config(
-		.title = "stage5 validation root", .width = 200, .height = 150));
+		.title = forma_string("stage5 validation root"), .width = 200, .height = 150));
 	CHECK(root != NULL);
 	FormaWindow *sat = forma_floatwin_create(root, forma_floatwin_config(
-		.window = {.title = "invalid", .width = 100, .height = 80, .rounding = -3.0f}));
+		.window = {.title = forma_string("invalid"), .width = 100, .height = 80, .rounding = forma_rounding(-3.0f)}));
 	CHECK(sat == NULL);
 	forma_window_destroy(root);
 	printf("stage5 rounding config validation: OK\n");
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_floatwin_visual(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int status = test_rounding_config_validation();
 	if (status) return status;
 	status = test_blur_parity_root_satellite();

@@ -6,9 +6,12 @@
  * (RGB x NK_WIDGET_DISABLED_FACTOR), spinner не приглушался вовсе.
  * Единая политика — forma_nuklear_disabled(): RGB x 0.5, alpha сохраняется.
  *
+ * Q2: nk_color несёт линейный float, поэтому «вдвое темнее» означает
+ * умножение ЛИНЕЙНОГО света на 0.5 (раньше множились sRGB-байты).
  * Проверка: headless-кадр через vtable enter() (паттерн
  * test_switch_geometry), в конфиге виджета задаётся явный цвет фона
- * forma_rgb(100,100,100,255); disabled-кадр обязан дать 50,50,50,255.
+ * forma_color_rgb(100,100,100,255); disabled-кадр обязан дать
+ * 0.5*srgb_decode(100/255) в RGB (≈ sRGB 71) и alpha 1.0.
  *
  * usage: test_widget_disabled_dim
  * exit: 0 = pass, >0 = число упавших проверок
@@ -26,7 +29,23 @@
 
 #define EPS 0.01f
 
-static const FormaColor BASE = {100, 100, 100, 255, true};
+static FormaColor BASE;
+static float EXPECT_DIM_R, EXPECT_DIM_G, EXPECT_DIM_B;
+static float EXPECT_ALPHA = 1.0f;
+
+/* RD-06: тот же кусочный sRGB-перенос в двойной точности, что и в
+ * forma_color.c / nuklear.h — ожидание считается по формуле, а не пином. */
+static double srgb_decode_byte(int b) {
+	double c = (double)b / 255.0;
+	return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+static void test_colors_init(void) {
+	BASE = forma_color_rgb(100, 100, 100);
+	EXPECT_DIM_R = (float)srgb_decode_byte(100) * 0.5f;
+	EXPECT_DIM_G = EXPECT_DIM_R;
+	EXPECT_DIM_B = EXPECT_DIM_R;
+}
 
 static float probe_font_width(nk_handle handle, float height, const char *text, int len) {
 	(void)handle; (void)height; (void)text;
@@ -58,7 +77,7 @@ static bool draw_frame(struct nk_context *nk, FormaWidget *widget, float w, floa
 }
 
 /* Ищет RECT_FILLED заданного размера и проверяет цвет: RGB вдвое темнее
- * BASE, alpha полностью сохранена (не полупрозрачность). */
+ * BASE в линейном свете, alpha полностью сохранена (не полупрозрачность). */
 static int check_dim_rect(struct nk_context *nk, const char *tag, float w, float h) {
 	const struct nk_command *cmd;
 	int found = 0, fails = 0;
@@ -67,15 +86,19 @@ static int check_dim_rect(struct nk_context *nk, const char *tag, float w, float
 		const struct nk_command_rect_filled *r = (const struct nk_command_rect_filled *)cmd;
 		if (fabsf(r->w - w) > EPS || fabsf(r->h - h) > EPS) continue;
 		found++;
-		/* RGB x 0.5: 100 -> 50. */
-		if (r->color.r != 50 || r->color.g != 50 || r->color.b != 50) {
-			printf("disabled-dim: FAIL %s rgb=(%u,%u,%u) expected (50,50,50)\n",
-				tag, r->color.r, r->color.g, r->color.b);
+		/* Линейный RGB x 0.5 (Q2): 0.5*srgb_decode(100/255) ≈ 0.063719. */
+		if (fabsf(r->color.r - EXPECT_DIM_R) > 1e-6f ||
+			fabsf(r->color.g - EXPECT_DIM_G) > 1e-6f ||
+			fabsf(r->color.b - EXPECT_DIM_B) > 1e-6f) {
+			printf("disabled-dim: FAIL %s rgb=(%.7f,%.7f,%.7f) expected (%.7f,%.7f,%.7f)\n",
+				tag, r->color.r, r->color.g, r->color.b,
+				EXPECT_DIM_R, EXPECT_DIM_G, EXPECT_DIM_B);
 			fails++;
 		}
-		/* alpha сохранена: 255, а не 127 (старая alpha-политика). */
-		if (r->color.a != 255) {
-			printf("disabled-dim: FAIL %s alpha=%u expected 255 (RGB policy, alpha intact)\n", tag, r->color.a);
+		/* alpha сохранена: 1.0, а не 0.5 (старая alpha-политика). */
+		if (r->color.a != EXPECT_ALPHA) {
+			printf("disabled-dim: FAIL %s alpha=%.7f expected %.7f (RGB policy, alpha intact)\n",
+				tag, r->color.a, EXPECT_ALPHA);
 			fails++;
 		}
 	}
@@ -88,11 +111,11 @@ static int check_dim_rect(struct nk_context *nk, const char *tag, float w, float
 
 static FormaWindow *test_window(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI disabled dim AL-09", .width = 300, .height = 300
+		.title = forma_string("FormaGUI disabled dim AL-09"), .width = 300, .height = 300
 	));
 	if (!window) return NULL;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) {
@@ -106,7 +129,7 @@ static int scenario_switch(void) {
 	FormaWindow *window = test_window();
 	if (!window) { printf("disabled-dim: FAIL switch window\n"); return 1; }
 	FormaWidget *sw = forma_switch_create(window, forma_switch_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(24.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(24.0f),
 		.background = BASE, .disabled = forma_bool(true)
 	));
 	if (!sw || !forma_widget_add(forma_window_get_root(window), sw)) {
@@ -127,7 +150,7 @@ static int scenario_checkbox(void) {
 	FormaWindow *window = test_window();
 	if (!window) { printf("disabled-dim: FAIL checkbox window\n"); return 1; }
 	FormaWidget *cb = forma_checkbox_create(window, forma_checkbox_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(24.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(24.0f),
 		.background = BASE, .disabled = forma_bool(true)
 	));
 	if (!cb || !forma_widget_add(forma_window_get_root(window), cb)) {
@@ -149,7 +172,7 @@ static int scenario_slider(void) {
 	FormaWindow *window = test_window();
 	if (!window) { printf("disabled-dim: FAIL slider window\n"); return 1; }
 	FormaWidget *slider = forma_slider_create(window, forma_slider_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(24.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(24.0f),
 		.background = BASE, .track_height = forma_metric(8.0f), .disabled = forma_bool(true)
 	));
 	if (!slider || !forma_widget_add(forma_window_get_root(window), slider)) {
@@ -171,7 +194,7 @@ static int scenario_spinner(void) {
 	FormaWindow *window = test_window();
 	if (!window) { printf("disabled-dim: FAIL spinner window\n"); return 1; }
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(24.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(24.0f),
 		.background = BASE, .disabled = forma_bool(true)
 	));
 	if (!spinner || !forma_widget_add(forma_window_get_root(window), spinner)) {
@@ -188,8 +211,10 @@ static int scenario_spinner(void) {
 	return fails;
 }
 
-int main(void) {
+int forma_test_entry_test_widget_disabled_dim(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int fails = 0;
+	test_colors_init();
 	fails += scenario_switch();
 	fails += scenario_checkbox();
 	fails += scenario_slider();

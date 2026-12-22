@@ -40,7 +40,7 @@ typedef struct {
 static int attempt_fn(void *data) {
 	Attempt *attempt = (Attempt *)data;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "race", .width = 120, .height = 100
+		.title = forma_string("race"), .width = 120, .height = 100
 	));
 	if (!window) return 0;
 	atomic_store(&attempt->result, 1);
@@ -57,7 +57,7 @@ static int attempt_hold_fn(void *data) {
 	Attempt *attempt = (Attempt *)data;
 	RaceSync *sync = attempt->sync;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "race", .width = 120, .height = 100
+		.title = forma_string("race"), .width = 120, .height = 100
 	));
 	SDL_LockMutex(sync->mutex);
 	if (window) {
@@ -89,7 +89,7 @@ static int test_owner_before_runtime(void) {
 	CHECK(forma_runtime_is_owner_thread() == false, 1, "owner before runtime");
 
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "owner", .width = 200, .height = 150
+		.title = forma_string("owner"), .width = 200, .height = 150
 	));
 	CHECK(window != NULL, 2, "window create");
 	CHECK(forma_runtime_is_owner_thread() == true, 3, "owner not pinned after create");
@@ -111,7 +111,7 @@ static int test_owner_before_runtime(void) {
 static int test_runtime_recreation(void) {
 	for (int round = 0; round < 3; round++) {
 		FormaWindow *window = forma_window_create(forma_window_config(
-			.title = "recreate", .width = 200, .height = 150
+			.title = forma_string("recreate"), .width = 200, .height = 150
 		));
 		CHECK(window != NULL, 1, "window create");
 		CHECK(forma_runtime_is_owner_thread() == true, 2, "owner not pinned");
@@ -192,7 +192,7 @@ static int test_concurrent_admission(void) {
 /* Конкурентный bootstrap при живом окне: активный runtime не даёт пере-допуск. */
 static int test_concurrent_admission_while_active(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "active", .width = 200, .height = 150
+		.title = forma_string("active"), .width = 200, .height = 150
 	));
 	CHECK(window != NULL, 1, "window create");
 
@@ -217,7 +217,8 @@ static int test_concurrent_admission_while_active(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_runtime_ownership(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_owner_before_runtime())) return code;
 	if ((code = test_runtime_recreation())) return code;

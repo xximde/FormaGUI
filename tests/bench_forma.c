@@ -100,7 +100,7 @@ static double pct(double *v, size_t n, double p) {
 
 static FormaWindow *bench_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = (int)WINDOW_W, .height = (int)WINDOW_H));
+		.title = forma_string(title), .width = (int)WINDOW_W, .height = (int)WINDOW_H));
 	if (window) {
 		/* Vsync-по-умолчанию драйвера даёт floor ~10мс на кадр и маскирует
 		 * CPU-разницу меньше порога: измеряем чистую CPU-стоимость. */
@@ -116,7 +116,7 @@ static const FormaBoxConfig *bench_box_cfg(void) {
 	static bool init;
 	if (!init) {
 		cfg = *forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 		init = true;
 	}
@@ -128,7 +128,7 @@ static const FormaLabelConfig *bench_label_cfg(void) {
 	static bool init;
 	if (!init) {
 		cfg = *forma_label_config(
-			.text = "row", .height = forma_size_fixed(20.0f));
+			.text = forma_string("row"), .size.height = forma_size_fixed(20.0f));
 		init = true;
 	}
 	return &cfg;
@@ -191,7 +191,7 @@ static int bench_w05(void) {
 	static FormaLabelConfig auto_cfg;
 	static bool init;
 	if (!init) {
-		auto_cfg = *forma_label_config(.text = "row", .height = forma_size_auto());
+		auto_cfg = *forma_label_config(.text = forma_string("row"), .size.height = forma_size_auto());
 		init = true;
 	}
 
@@ -241,16 +241,16 @@ static int bench_w04(void) {
 	static bool init;
 	if (!init) {
 		fill_cfg = *forma_box_config(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 		fill_child_cfg = *forma_label_config(
-			.text = "", .width = forma_size_fill(), .height = forma_size_fixed(20.0f));
+			.text = forma_string(""), .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f));
 		constrained_child_cfg = fill_child_cfg;
 		/* Σmin = 0.2·n/4 < 800 доступной ширины при всех n: бисекция реально
 		 * выполняется (min=2 давал бы Σmin > remaining и MIN_FLOOR). */
-		constrained_child_cfg.min_width = forma_metric(0.2f);
-		constrained_child_cfg.max_width = forma_metric(100000.0f);
+		constrained_child_cfg.constraints.min_width = forma_metric(0.2f);
+		constrained_child_cfg.constraints.max_width = forma_metric(100000.0f);
 		init = true;
 	}
 
@@ -294,7 +294,7 @@ static int bench_w04(void) {
 static FormaWidget *w08_create(unsigned template_id, void *userdata) {
 	FormaWindow *window = userdata;
 	return forma_label_create(window, forma_label_config(
-		.text = "x", .width = forma_size_fill(), .height = forma_size_fixed(1.0f)));
+		.text = forma_string("x"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(1.0f)));
 }
 
 static void w08_bind(FormaWidget *item, uint64_t index, void *userdata) {
@@ -315,7 +315,7 @@ static int bench_w08(void) {
 
 	FormaWidget *root = forma_box_create(window, bench_box_cfg());
 	FormaWidget *recycler = forma_recycler_create(window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.default_item_height = forma_metric(1.0f),
 		.template_fn = w08_template_for));
 	if (!root || !recycler || !forma_window_set_root(window, root) || !forma_widget_add(root, recycler))
@@ -507,10 +507,10 @@ static int bench_w03(void) {
 	static bool init;
 	if (!init) {
 		box_cfg_s = *forma_box_config(
-			.width = forma_size_fixed(200.0f), .height = forma_size_fixed(200.0f),
+			.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(200.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 		float_cfg_s = *forma_float_config(
-			.width = forma_size_fixed(200.0f), .height = forma_size_fixed(200.0f));
+			.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(200.0f));
 		init = true;
 	}
 
@@ -624,8 +624,8 @@ static int bench_w06(void) {
 				FormaWidget *root = forma_box_create(window, bench_box_cfg());
 				if (!root || !forma_window_set_root(window, root)) return 2;
 				FormaLabelConfig cfg = *forma_label_config(
-					.text = texts[b], .width = forma_size_fixed(200.0f),
-					.height = forma_size_fixed(24.0f), .overflow = overflows[ov]);
+					.text = forma_string(texts[b]), .size.width = forma_size_fixed(200.0f),
+					.size.height = forma_size_fixed(24.0f), .overflow = overflows[ov]);
 				for (size_t i = 0; i < n; i++) {
 					labels[i] = forma_label_create(window, &cfg);
 					if (!labels[i] || !forma_widget_add(root, labels[i])) return 3;
@@ -636,7 +636,7 @@ static int bench_w06(void) {
 				       n, byte_sizes[b], p50, p50 * 1e6 / (double)n);
 
 				/* волна re-measure: setter на всех детях + один кадр */
-				FormaLabelConfig wide = *forma_label_config(.width = forma_size_fixed(260.0f));
+				FormaLabelConfig wide = *forma_label_config(.size.width = forma_size_fixed(260.0f));
 				double t0 = now_ms();
 				for (size_t i = 0; i < n; i++) forma_label_set(labels[i], &wide);
 				double t1 = now_ms();
@@ -685,8 +685,8 @@ static int bench_w07(void) {
 			FormaWidget *root = forma_box_create(window, bench_box_cfg());
 			if (!root || !forma_window_set_root(window, root)) return 2;
 			FormaInputConfig cfg = *forma_input_config(
-				.text = text, .width = forma_size_fixed(300.0f),
-				.height = forma_size_fixed(24.0f), .max_length = 4096,
+				.text = forma_string(text), .size.width = forma_size_fixed(300.0f),
+				.size.height = forma_size_fixed(24.0f), .max_length = forma_count(4096),
 				.on_change = bench_w07_on_change);
 			for (size_t i = 0; i < n; i++) {
 				inputs[i] = forma_input_create(window, &cfg);
@@ -730,10 +730,10 @@ static int bench_w07(void) {
 	static char utf8buf[65];
 	bench_fill_multilingual(utf8buf, 64);
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.text = "x", .width = forma_size_fixed(300.0f), .height = forma_size_fixed(24.0f)));
+		.text = forma_string("x"), .size.width = forma_size_fixed(300.0f), .size.height = forma_size_fixed(24.0f)));
 	if (!input || !forma_widget_add(root, input)) return 3;
 	forma_window_render(window);
-	bool utf8_ok = forma_input_set(input, forma_input_config(.text = utf8buf));
+	bool utf8_ok = forma_input_set(input, forma_input_config(.text = forma_string(utf8buf)));
 	forma_window_render(window);
 	printf("BENCH w07 utf8-commit set=%d\n", (int)utf8_ok);
 
@@ -755,7 +755,7 @@ static FormaWidget *bench_w09_create(unsigned template_id, void *userdata) {
 	(void)template_id;
 	FormaWindow *window = userdata;
 	return forma_label_create(window, forma_label_config(
-		.text = "x", .width = forma_size_fill(), .height = forma_size_fixed(1.0f)));
+		.text = forma_string("x"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(1.0f)));
 }
 
 static void bench_w09_bind(FormaWidget *item, uint64_t index, void *userdata) {
@@ -767,7 +767,7 @@ static int bench_w09(void) {
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, bench_box_cfg());
 	FormaRecyclerConfig rcfg = *forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.default_item_height = forma_metric(24.0f),
 		.height_fn = bench_w09_height);
 	FormaWidget *recycler = forma_recycler_create(window, &rcfg);
@@ -850,12 +850,12 @@ static int bench_w10(void) {
 		FormaWidget *root = forma_box_create(window, bench_box_cfg());
 		if (!root || !forma_window_set_root(window, root)) return 2;
 		static FormaWidget *labels[1000];
-		FormaLabelConfig lcfg = *forma_label_config(.text = "row", .height = forma_size_fixed(20.0f));
+		FormaLabelConfig lcfg = *forma_label_config(.text = forma_string("row"), .size.height = forma_size_fixed(20.0f));
 		for (size_t i = 0; i < n; i++) {
 			labels[i] = forma_label_create(window, &lcfg);
 			if (!labels[i] || !forma_widget_add(root, labels[i])) return 3;
 		}
-		FormaPopupConfig pcfg = *forma_popup_config(.radius = forma_metric(4.0f));
+		FormaPopupConfig pcfg = *forma_popup_config(.rounding = forma_rounding(4.0f));
 		for (size_t i = 0; i < n; i++) {
 			FormaPopup *popup = forma_popup_create(window, &pcfg);
 			if (!popup) return 3;
@@ -863,7 +863,7 @@ static int bench_w10(void) {
 			    !forma_popup_set_anchor(popup, labels[i])) return 4;
 			FormaWidget *host = forma_popup_get_content(popup);
 			if (!host || !forma_widget_add(host,
-			    forma_label_create(window, forma_label_config(.text = "p")))) return 3;
+			    forma_label_create(window, forma_label_config(.text = forma_string("p"))))) return 3;
 		}
 		double p50 = bench_frame_p50(window, 20, 60);
 		printf("BENCH w10 closed n=%zu frame_p50_ms=%.3f\n", n, p50);
@@ -875,7 +875,7 @@ static int bench_w10(void) {
 		if (!window) return 1;
 		FormaWidget *root = forma_box_create(window, bench_box_cfg());
 		if (!root || !forma_window_set_root(window, root)) return 2;
-		FormaPopupConfig pcfg = *forma_popup_config(.radius = forma_metric(4.0f));
+		FormaPopupConfig pcfg = *forma_popup_config(.rounding = forma_rounding(4.0f));
 		for (int i = 0; i < 4; i++) {
 			FormaPopup *popup = forma_popup_create(window, &pcfg);
 			if (!popup) return 3;
@@ -883,7 +883,7 @@ static int bench_w10(void) {
 			    40.0f + (float)i * 30.0f, 40.0f + (float)i * 30.0f, 200.0f, 150.0f)) return 4;
 			FormaWidget *host = forma_popup_get_content(popup);
 			if (!host || !forma_widget_add(host,
-			    forma_label_create(window, forma_label_config(.text = "panel")))) return 3;
+			    forma_label_create(window, forma_label_config(.text = forma_string("panel"))))) return 3;
 			if (!forma_popup_open_at(popup, 40.0f + (float)i * 30.0f, 40.0f + (float)i * 30.0f)) return 5;
 		}
 		double p50 = bench_frame_p50(window, 20, 60);
@@ -908,7 +908,7 @@ static int bench_w10(void) {
 		}
 		FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
 			.values = forma_spinner_values(items, n),
-			.width = forma_size_fixed(200.0f), .height = forma_size_fixed(24.0f)));
+			.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(24.0f)));
 		if (!spinner || !forma_widget_add(root, spinner)) return 3;
 		forma_window_render(window);
 
@@ -942,10 +942,10 @@ static int bench_w11(void) {
 	if (!init) {
 		static FormaLabelConfig label_cfg_s;
 		label_cfg_s = *forma_label_config(
-			.text = "row", .width = forma_size_fixed(40.0f), .height = forma_size_fixed(20.0f),
-			.background = forma_rgb(40, 40, 48));
+			.text = forma_string("row"), .size.width = forma_size_fixed(40.0f), .size.height = forma_size_fixed(20.0f),
+			.background = forma_color_rgb(40, 40, 48));
 		static FormaFloatConfig float_cfg_s;
-		float_cfg_s = *forma_float_config(.width = forma_size_fill(), .height = forma_size_fill());
+		float_cfg_s = *forma_float_config(.size.width = forma_size_fill(), .size.height = forma_size_fill());
 		float_cfg = &float_cfg_s;
 		label_cfg = &label_cfg_s;
 		init = true;
@@ -1015,11 +1015,11 @@ static int bench_w12(void) {
 		size_t n = counts[c];
 		for (size_t s = 0; s < 2; s++) {
 			FormaBoxConfig box_cfg = *forma_box_config(
-				.width = forma_size_fixed(region_sizes[s][0]),
-				.height = forma_size_fixed(region_sizes[s][1]),
+				.size.width = forma_size_fixed(region_sizes[s][0]),
+				.size.height = forma_size_fixed(region_sizes[s][1]),
 				.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(32.0f))));
 			FormaWidget *root = forma_float_create(window, forma_float_config(
-				.width = forma_size_fill(), .height = forma_size_fill()));
+				.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 			if (!root || !forma_window_set_root(window, root)) return 2;
 			for (size_t i = 0; i < n; i++) {
 				FormaWidget *child = forma_box_create(window, &box_cfg);
@@ -1040,10 +1040,10 @@ static int bench_w12(void) {
 	static const float sweep[] = {2.0f, 16.0f, 32.0f, 48.0f, 64.0f};
 	for (size_t ri = 0; ri < sizeof(sweep) / sizeof(sweep[0]); ri++) {
 		FormaBoxConfig box_cfg = *forma_box_config(
-			.width = forma_size_fixed(600.0f), .height = forma_size_fixed(400.0f),
+			.size.width = forma_size_fixed(600.0f), .size.height = forma_size_fixed(400.0f),
 			.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(sweep[ri]))));
 		FormaWidget *root = forma_float_create(window, forma_float_config(
-			.width = forma_size_fill(), .height = forma_size_fill()));
+			.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 		if (!root || !forma_window_set_root(window, root)) return 2;
 		for (size_t i = 0; i < 4; i++) {
 			FormaWidget *child = forma_box_create(window, &box_cfg);
@@ -1058,7 +1058,7 @@ static int bench_w12(void) {
 
 	{
 		FormaBoxConfig beyond = *forma_box_config(
-			.width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f),
+			.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(100.0f),
 			.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(96.0f))));
 		FormaWidget *rejected = forma_box_create(window, &beyond);
 		printf("BENCH w12 beyond-limit radius=96.0 rejected_clean=%d\n", rejected == NULL);
@@ -1138,7 +1138,7 @@ static int bench_w13(void) {
 	for (size_t i = 0; i < 50; i++) {
 		FormaWidget *la = forma_label_create(window, bench_label_cfg());
 		FormaWidget *lb = forma_button_create(window, forma_button_config(
-			.text = "b", .width = forma_size_fixed(80.0f), .height = forma_size_fixed(20.0f)));
+			.text = forma_string("b"), .size.width = forma_size_fixed(80.0f), .size.height = forma_size_fixed(20.0f)));
 		if (!la || !forma_widget_add(screen_a, la)) return 3;
 		if (!lb || !forma_widget_add(screen_b, lb)) return 3;
 	}
@@ -1190,7 +1190,7 @@ static int bench_w14(void) {
 	static FormaLabelConfig update_cfg_s;
 	static bool update_init;
 	if (!update_init) {
-		update_cfg_s = *forma_label_config(.text = "xyz");
+		update_cfg_s = *forma_label_config(.text = forma_string("xyz"));
 		update_init = true;
 	}
 
@@ -1198,7 +1198,7 @@ static int bench_w14(void) {
 	double t0 = now_ms();
 	for (int c = 0; c < 10000; c++) {
 		FormaWidget *box = forma_box_create(window, forma_box_config(
-			.width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f),
+			.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(100.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 		if (!box || !forma_widget_add(root, box)) return 3;
 		for (size_t j = 0; j < 10; j++) {
@@ -1220,7 +1220,7 @@ static int bench_w14(void) {
 	g_w14_deleted = 0;
 	for (int c = 0; c < 200; c++) {
 		FormaWidget *button = forma_button_create(window, forma_button_config(
-			.text = "del", .width = forma_size_fixed(60.0f), .height = forma_size_fixed(24.0f),
+			.text = forma_string("del"), .size.width = forma_size_fixed(60.0f), .size.height = forma_size_fixed(24.0f),
 			.on_click = bench_w14_self_delete));
 		if (!button || !forma_widget_add(root, button)) return 3;
 		forma_window_render(window);
@@ -1238,7 +1238,7 @@ static int bench_w14(void) {
 	printf("BENCH w14 callback-delete count=200 deleted=%d\n", g_w14_deleted);
 
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "sub", .width = forma_size_fixed(60.0f), .height = forma_size_fixed(24.0f)));
+		.text = forma_string("sub"), .size.width = forma_size_fixed(60.0f), .size.height = forma_size_fixed(24.0f)));
 	if (!button || !forma_widget_add(root, button)) return 3;
 	forma_window_render(window);
 	t0 = now_ms();

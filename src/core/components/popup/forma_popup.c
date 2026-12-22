@@ -90,14 +90,14 @@ static void forma_popup_style_before_begin(FormaWindow *window, struct nk_contex
 	(void)nk_style_push_float(nk, &nk->style.window.border, 0.0f);
 	if (popup->background_set)
 		(void)nk_style_push_style_item(nk, &nk->style.window.fixed_background, nk_style_item_color(forma_nuklear_color(popup->background)));
-	if (popup->radius_set)
-		(void)nk_style_push_float(nk, &nk->style.window.rounding, popup->radius);
+	if (popup->rounding_set)
+		(void)nk_style_push_float(nk, &nk->style.window.rounding, popup->rounding);
 }
 
 static void forma_popup_style_after_end(FormaWindow *window, struct nk_context *nk, void *userdata) {
 	(void)window;
 	FormaPopup *popup = (FormaPopup *)userdata;
-	if (popup->radius_set) nk_style_pop_float(nk);
+	if (popup->rounding_set) nk_style_pop_float(nk);
 	if (popup->background_set) nk_style_pop_style_item(nk);
 	nk_style_pop_float(nk);
 	nk_style_pop_vec2(nk);
@@ -193,11 +193,10 @@ FormaPopup *forma_popup_create(FormaWindow *window, const FormaPopupConfig *conf
 	 * Scrollable: ужатая площадью позиционирования панель делает
 	 * переполневший контент доступным прокруткой (FormaScrollState). */
 	FormaWidget *content = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(),
-		.height = forma_size_fill(),
-		.background = config && forma_color_is_set(config->background) ? config->background : forma_rgb(0, 0, 0),
-		.radius = config && forma_metric_is_set(config->radius) ? config->radius : forma_metric(0.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size = {.width = forma_size_fill(), .height = forma_size_fill()},
+		.background = config && forma_color_is_set(config->background) ? config->background : forma_color_rgb(0, 0, 0),
+		.rounding = config && forma_rounding_is_set(config->rounding) ? config->rounding : forma_rounding(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	if (!content) {
@@ -214,13 +213,13 @@ FormaPopup *forma_popup_create(FormaWindow *window, const FormaPopupConfig *conf
 		return NULL;
 	}
 
-	popup->modal = config ? config->modal : false;
-	popup->close_on_outside_click = config ? config->close_on_outside_click : false;
-	popup->close_on_escape = config ? config->close_on_escape : false;
+	popup->modal = config && forma_bool_is_set(config->modal) && config->modal.value;
+	popup->close_on_outside_click = config && forma_bool_is_set(config->close_on_outside_click) && config->close_on_outside_click.value;
+	popup->close_on_escape = config && forma_bool_is_set(config->close_on_escape) && config->close_on_escape.value;
 	popup->background_set = true;
-	popup->background = config && forma_color_is_set(config->background) ? config->background : forma_rgb(38, 38, 38);
-	popup->radius_set = true;
-	popup->radius = config && forma_metric_is_set(config->radius) ? config->radius.value : 0.0f;
+	popup->background = config && forma_color_is_set(config->background) ? config->background : forma_color_rgb(38, 38, 38);
+	popup->rounding_set = true;
+	popup->rounding = config && forma_rounding_is_set(config->rounding) ? config->rounding.value : 0.0f;
 
 	if (!forma_event_core_observer_add(window, FORMA_EVENT_MOUSE_DOWN, forma_popup_window_mouse_down, popup) ||
 		!(popup->key_sub = forma_window_on(window, FORMA_EVENT_KEY_DOWN, forma_popup_window_key_down, popup))) {

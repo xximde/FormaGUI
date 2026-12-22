@@ -94,7 +94,7 @@ FormaTray *forma_window_tray_create(FormaWindow *window, const FormaTrayConfig *
 	for (size_t i = 0; i < config->entry_count; i++) {
 		const FormaTrayEntryConfig *entry = &config->entries[i];
 		if (entry->type < FORMA_TRAY_BUTTON || entry->type > FORMA_TRAY_SEPARATOR) return NULL;
-		if (entry->type != FORMA_TRAY_SEPARATOR && (!entry->label || !entry->label[0])) return NULL;
+		if (entry->type != FORMA_TRAY_SEPARATOR && (!entry->label.set || !entry->label.value || !entry->label.value[0])) return NULL;
 	}
 
 	FormaTray *tray = calloc(1, sizeof(*tray));
@@ -116,7 +116,7 @@ FormaTray *forma_window_tray_create(FormaWindow *window, const FormaTrayConfig *
 		}
 	}
 
-	tray->platform = forma_platform_tray_create(window->platform, config->icon_path, config->tooltip,
+	tray->platform = forma_platform_tray_create(window->platform, config->icon_path.value, config->tooltip.value,
 		config->entries, config->entry_count, forma_tray_platform_callback, tray);
 	if (!tray->platform) {
 		forma_tray_free(tray);

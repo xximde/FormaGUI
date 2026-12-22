@@ -83,7 +83,7 @@ static void forma_test_push_escape(void) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -97,14 +97,14 @@ static FormaWindow *forma_test_window(const char *title) {
 /* Три full-width Input по 40 в высоту: y0..40, y50..90, y100..140. */
 static bool forma_test_setup(FormaWindow *window, FormaWidget **inputs) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(10.0f)
 	));
 	if (!root) return false;
 	if (!forma_window_set_root(window, root)) return false;
 	for (int i = 0; i < 3; i++) {
 		inputs[i] = forma_input_create(window, forma_input_config(
-			.text = "", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+			.text = forma_string(""), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 		));
 		if (!inputs[i]) return false;
 		if (!forma_widget_add(root, inputs[i])) return false;
@@ -129,8 +129,8 @@ static bool forma_test_click_widget(FormaWindow *window, FormaWidget *widget) {
 
 static bool forma_test_text_is(const FormaWidget *widget, const char *expected) {
 	FormaInputConfig config;
-	if (!forma_input_get(widget, &config) || !config.text) return false;
-	return strcmp(config.text, expected) == 0;
+	if (!forma_input_get(widget, &config) || !config.text.value) return false;
+	return strcmp(config.text.value, expected) == 0;
 }
 
 /* ---------- 1. обычное редактирование: гейт не ломает happy path ---------- */
@@ -177,7 +177,7 @@ static int test_foreign_input_unblocked(void) {
 	FormaPopup *popup = forma_popup_create(window, forma_popup_config());
 	if (!popup) { forma_window_destroy(window); return 12; }
 	FormaWidget *item = forma_button_create(window, forma_button_config(
-		.text = "item", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string("item"), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!item || !forma_widget_add(forma_popup_get_content(popup), item)) { forma_window_destroy(window); return 13; }
 	if (!forma_popup_set_bounds(popup, 100.0f, 100.0f, 300.0f, 200.0f)) { forma_window_destroy(window); return 14; }
@@ -215,7 +215,7 @@ static int test_covered_input_no_focus(void) {
 	FormaPopup *popup = forma_popup_create(window, forma_popup_config());
 	if (!popup) { forma_window_destroy(window); return 32; }
 	FormaWidget *item = forma_button_create(window, forma_button_config(
-		.text = "item", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string("item"), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!item || !forma_widget_add(forma_popup_get_content(popup), item)) { forma_window_destroy(window); return 33; }
 	if (!forma_popup_set_bounds(popup, 100.0f, 100.0f, 300.0f, 200.0f)) { forma_window_destroy(window); return 34; }
@@ -265,7 +265,7 @@ static int test_active_input_no_caret_through_panel(void) {
 	FormaPopup *popup = forma_popup_create(window, forma_popup_config());
 	if (!popup) { forma_window_destroy(window); return 45; }
 	FormaWidget *item = forma_button_create(window, forma_button_config(
-		.text = "panel", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string("panel"), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!item || !forma_widget_add(forma_popup_get_content(popup), item)) { forma_window_destroy(window); return 46; }
 	if (!forma_popup_set_bounds(popup, 0.0f, 50.0f, 800.0f, 200.0f)) { forma_window_destroy(window); return 47; }
@@ -325,11 +325,11 @@ static int test_input_behind_modal_no_keyboard(void) {
 	if (!forma_test_text_is(inputs[1], "y")) { forma_window_destroy(window); return 63; }
 
 	FormaPopup *modal = forma_popup_create(window, forma_popup_config(
-		.modal = true, .close_on_escape = true
+		.modal = forma_bool(true), .close_on_escape = forma_bool(true)
 	));
 	if (!modal) { forma_window_destroy(window); return 64; }
 	FormaWidget *item = forma_button_create(window, forma_button_config(
-		.text = "modal", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string("modal"), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!item || !forma_widget_add(forma_popup_get_content(modal), item)) { forma_window_destroy(window); return 65; }
 	if (!forma_popup_set_bounds(modal, 0.0f, 50.0f, 800.0f, 200.0f)) { forma_window_destroy(window); return 66; }
@@ -363,13 +363,13 @@ static int test_input_inside_modal_and_restore(void) {
 	forma_window_render(window);
 
 	FormaPopup *modal = forma_popup_create(window, forma_popup_config(
-		.modal = true, .close_on_escape = true
+		.modal = forma_bool(true), .close_on_escape = forma_bool(true)
 	));
 	if (!modal) { forma_window_destroy(window); return 73; }
 	FormaWidget *host = forma_popup_get_content(modal);
 	if (!host) { forma_window_destroy(window); return 74; }
 	FormaWidget *popup_input = forma_input_create(window, forma_input_config(
-		.text = "", .width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string(""), .size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!popup_input || !forma_widget_add(host, popup_input)) { forma_window_destroy(window); return 75; }
 	if (!forma_popup_set_bounds(modal, 100.0f, 100.0f, 400.0f, 300.0f)) { forma_window_destroy(window); return 76; }
@@ -399,7 +399,8 @@ static int test_input_inside_modal_and_restore(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_input_overlay(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int rc;
 	if ((rc = test_normal_editing()) != 0) { printf("FAIL test_normal_editing rc=%d\n", rc); return 1; }
 	if ((rc = test_foreign_input_unblocked()) != 0) { printf("FAIL test_foreign_input_unblocked rc=%d\n", rc); return 2; }

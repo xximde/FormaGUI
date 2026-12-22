@@ -131,7 +131,7 @@ static void reset_dev(struct nk_sdl3_device *dev) {
  * новый — шрифт перепекается. */
 static void reinit_dev(void) {
     nk_sdl3_shutdown(g_dev);
-    g_dev = nk_sdl3_init(g_win, g_group);
+    g_dev = nk_sdl3_init(g_win, g_group, false);
     CK(g_dev != NULL);
     reset_dev(g_dev);
     bake_font(g_dev, nk_sdl3_context(g_dev), g_font_path);
@@ -306,7 +306,7 @@ int main(int argc, char **argv) {
     g_win = make_window(320, 240, &g_gl_ctx);
     g_group = nk_sdl3_share_group_create();
     CK(g_group != NULL);
-    g_dev = nk_sdl3_init(g_win, g_group);
+    g_dev = nk_sdl3_init(g_win, g_group, false);
     CK(g_dev != NULL);
     bake_font(g_dev, nk_sdl3_context(g_dev), font_path);
 

@@ -14,13 +14,6 @@ typedef struct FormaWidget FormaWidget;
 
 typedef void (*FormaButtonClickFn)(FormaWidget *widget, void *userdata);
 
-typedef enum {
-	FORMA_BUTTON_ALIGN_UNSET,
-	FORMA_BUTTON_ALIGN_LEFT,
-	FORMA_BUTTON_ALIGN_CENTER,
-	FORMA_BUTTON_ALIGN_RIGHT
-} FormaButtonAlign;
-
 typedef struct {
 	/* D13 (SONUS): служебный член макроса forma_button_config. Макрос
 	 * всегда инициализирует его первым, поэтому вызов без аргументов
@@ -29,16 +22,19 @@ typedef struct {
 	 * членов. Не предназначен для прямого использования. */
 	bool forma_reserved;
 
-	const char *text;
+	/* Подпись кнопки (копируется виджетом). Unset — пустая подпись
+	 * (create) / не менять (set). */
+	FormaString text;
 
-	FormaSize width;
-	FormaSize height;
+	/*
+	 * Размеры по осям (агрегатная designated-инициализация:
+	 * .size = { .width = forma_size_fill(), .height = ... } либо
+	 * .size.width = ...). Unset-ось — AUTO / не менять (set).
+	 */
+	FormaDimensions size;
 
 	/* Ограничения итогового размера (unset — не задано). */
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaConstraints constraints;
 
 	FormaColor background;
 	FormaColor hover_background;
@@ -48,14 +44,23 @@ typedef struct {
 	FormaColor hover_text_color;
 	FormaColor active_text_color;
 
-	FormaColor border_color;
+	/*
+	 * Граница кнопки (FormaBorder: цвет и толщина линии). Поля независимы;
+	 * unset-поле не меняет соответствующую часть (set) / отсутствует (create).
+	 */
+	FormaBorder border;
 
-	FormaMetric border_width;
-	FormaMetric padding_x;
-	FormaMetric padding_y;
-	FormaMetric radius;
+	/*
+	 * Отступы содержимого от краёв виджета по сторонам (px). Фабрики:
+	 * forma_padding — все стороны, forma_padding_xy — left/right = x,
+	 * top/bottom = y, forma_padding_trbl(top, right, bottom, left).
+	 * Unset — не менять (set) / нулевые (create).
+	 */
+	FormaPadding padding;
 
-	FormaButtonAlign alignment;
+	FormaRounding rounding;
+
+	FormaHorizontalAlign horizontal_alignment;
 	FormaTextOverflow overflow;
 	FormaBool disabled;
 	FormaEffects effects;
@@ -67,11 +72,11 @@ typedef struct {
 	 * Пользовательское имя: непустая строка из ASCII строчных букв,
 	 * цифр и '_' (^[a-z0-9_]+$), уникальная в пределах Window.
 	 *
-	 * NULL — не менять имя (set) / не назначать имя (create).
+	 * Unset — не менять имя (set) / не назначать имя (create).
 	 * Имя также доступно через forma_widget_set_name()/get_name(),
 	 * поиск по нему — forma_window_find_widget().
 	 */
-	const char *name;
+	FormaString name;
 } FormaButtonConfig;
 
 #ifdef __cplusplus

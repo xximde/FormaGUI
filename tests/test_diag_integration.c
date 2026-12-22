@@ -68,7 +68,7 @@ static uint64_t oldest_live_seq(void) {
 
 static FormaWindow *test_window(const char *title) {
 	return forma_window_create(forma_window_config(
-		.title = title, .width = 400, .height = 300
+		.title = forma_string(title), .width = 400, .height = 300
 	));
 }
 
@@ -289,7 +289,7 @@ static int test_window_create_already_active(void) {
 
 	/* Вторая форма при живом runtime: реальный отказ с терминальной
 	 * ошибкой; исходное окно не затронуто. */
-	FormaWindowConfig cfg = {.title = "diag-second", .width = 400, .height = 300};
+	FormaWindowConfig cfg = {.title = forma_string("diag-second"), .width = 400, .height = 300};
 	FormaWindow *second = forma_window_create(&cfg);
 	CHECK(second == NULL, 1, "second window rejected");
 	CHECK(forma_window_is_open(g_window), 2, "first window intact");
@@ -353,7 +353,7 @@ static int test_ui_build_validation_failures(void) {
 
 	/* Корень не Box/Float: отказ до создания виджетов. */
 	forma_diag_error_clear();
-	result = forma_ui_build(g_window, FUI_LABEL(.text = "not a root"));
+	result = forma_ui_build(g_window, FuiLabel(.text = forma_string("not a root")));
 	CHECK(!forma_ui_ok(result) && result.error == FORMA_UI_ERR_ROOT_KIND, 14, "ROOT_KIND");
 	CHECK(forma_diag_error_last(&err), 15, "error_last");
 	CHECK(err.record.reason == FORMA_DIAG_REASON_UI_ERR_ROOT_KIND, 16, "reason");
@@ -374,9 +374,9 @@ static int test_ui_build_component_rollback(void) {
 
 	/* Primary: отказ внутри компонент-функции; secondary: запись отката;
 	 * терминальный итог операции — UI_BUILD_FAILED. */
-	FormaUIResult result = forma_ui_build(g_window, FUI_BOX(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.children = FUI_CHILDREN(FUI_COMPONENT(&diag_fail_component_def))
+	FormaUIResult result = forma_ui_build(g_window, FuiBox(
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		FuiChildren(FuiComponent(&diag_fail_component_def))
 	));
 	CHECK(!forma_ui_ok(result), 1, "build failed");
 	CHECK(result.error == FORMA_UI_ERR_COMPONENT, 2, "ERR_COMPONENT");
@@ -523,7 +523,8 @@ static int test_off_real_scenario(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_diag_integration(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int failures = 0;
 	int code;
 

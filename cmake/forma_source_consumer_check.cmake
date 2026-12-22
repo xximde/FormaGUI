@@ -12,6 +12,8 @@
 #
 # Аргументы: MODE, SOURCE_ROOT, CONSUMER_DIR, CONSUMER_BINARY_DIR,
 # GENERATOR, MAKE_PROGRAM, C_COMPILER, EXPECT_CONSUMERS (опционально),
+# SDL_PACKAGE_DIR (опционально — импорт готового SDL3-пакета: FormaGUI в
+# подпроекте линкуется с seed-SDL3 вместо вендор-сборки),
 # CXX_COMPILER (опционально — тот же тулчейн, что у родительской сборки),
 # C_COMPILER_TARGET / CXX_COMPILER_TARGET (опционально — target компилятора,
 # как в родительской сборке: clang на Windows без target берёт MSVC-flavor
@@ -50,6 +52,12 @@ if(MODE STREQUAL "fetchcontent")
         -DFETCHCONTENT_FULLY_DISCONNECTED=ON)
 else()
     list(APPEND forma_sc_extra -DFORMA_SOURCE_ROOT=${SOURCE_ROOT})
+endif()
+if(SDL_PACKAGE_DIR)
+    if(NOT EXISTS "${SDL_PACKAGE_DIR}/lib/cmake/SDL3/SDL3Config.cmake")
+        message(FATAL_ERROR "forma_source_consumer [${MODE}]: ${SDL_PACKAGE_DIR} не содержит SDL3-пакет (сначала forma_sdk_sdl_seed)")
+    endif()
+    list(APPEND forma_sc_extra -DFORMA_SDL_PACKAGE_DIR=${SDL_PACKAGE_DIR})
 endif()
 
 # Дерево сборки потребителя — одноразовое: устаревший CMakeCache из прежнего

@@ -22,12 +22,13 @@
  * usage: test_nuklear_convert_alloc_failures
  * exit: 0 = pass, >0 = номер упавшей проверки
  */
-#define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
+#include "nk_fork_test_common.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 struct fail_alloc {
 	int calls;
@@ -57,33 +58,6 @@ static float stub_width(nk_handle handle, float height, const char *text, int le
 }
 
 static struct nk_user_font stub_font;
-
-struct test_vertex {
-	float position[2];
-	float uv[2];
-	nk_byte col[4];
-};
-
-static void fill_convert_config(struct nk_convert_config *config) {
-	static const struct nk_draw_vertex_layout_element vertex_layout[] = {
-		{ NK_VERTEX_POSITION, NK_FORMAT_FLOAT, NK_OFFSETOF(struct test_vertex, position) },
-		{ NK_VERTEX_TEXCOORD, NK_FORMAT_FLOAT, NK_OFFSETOF(struct test_vertex, uv) },
-		{ NK_VERTEX_COLOR, NK_FORMAT_R8G8B8A8, NK_OFFSETOF(struct test_vertex, col) },
-		{ NK_VERTEX_LAYOUT_END }
-	};
-	memset(config, 0, sizeof(*config));
-	config->vertex_layout = vertex_layout;
-	config->vertex_size = sizeof(struct test_vertex);
-	config->vertex_alignment = NK_ALIGNOF(struct test_vertex);
-	config->tex_null.texture = nk_handle_id(0);
-	config->tex_null.uv = nk_vec2(0.0f, 0.0f);
-	config->circle_segment_count = 32;
-	config->curve_segment_count = 32;
-	config->arc_segment_count = 32;
-	config->global_alpha = 1.0f;
-	config->shape_AA = NK_ANTI_ALIASING_ON;
-	config->line_AA = NK_ANTI_ALIASING_ON;
-}
 
 /* Кадр: окно с одной AA-линией (thick: 2 точки, thickness 2.0 > 1.0). */
 static void build_frame(struct nk_context *ctx) {

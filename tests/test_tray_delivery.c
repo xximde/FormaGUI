@@ -29,32 +29,40 @@
 /* ---------- обёртки аллокатора ---------- */
 
 #include "forma_alloc_hooks.h"
+#include "forma_test_fixture.h"
 
 static long g_live;
 
-void *forma_test_malloc(size_t size) {
+static void *fixture_malloc(size_t size, void *site) {
+	(void)site;
 	void *ptr = malloc(size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *forma_test_calloc(size_t nmemb, size_t size) {
+static void *fixture_calloc(size_t nmemb, size_t size, void *site) {
+	(void)site;
 	void *ptr = calloc(nmemb, size);
 	if (ptr) g_live++;
 	return ptr;
 }
 
-void *forma_test_realloc(void *ptr, size_t size) {
+static void *fixture_realloc(void *ptr, size_t size, void *site) {
+	(void)site;
 	if (ptr) g_live--;
 	void *out = realloc(ptr, size);
 	if (out) g_live++;
 	return out;
 }
 
-void forma_test_free(void *ptr) {
+static void fixture_free(void *ptr) {
 	if (ptr) g_live--;
 	free(ptr);
 }
+
+static const forma_test_alloc_vtable s_fixture_vtable = {
+	fixture_malloc, fixture_calloc, fixture_realloc, fixture_free,
+};
 
 /* ---------- каркас ---------- */
 
@@ -67,7 +75,7 @@ static void forma_test_entry_cb(FormaTray *tray, uint32_t entry_id, bool checked
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 320, .height = 240
+		.title = forma_string(title), .width = 320, .height = 240
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 16.0f);
@@ -80,11 +88,11 @@ static FormaWindow *forma_test_window(const char *title) {
 
 static FormaTray *forma_test_tray(FormaWindow *window) {
 	FormaTrayEntryConfig entries[] = {
-		{.type = FORMA_TRAY_BUTTON, .label = "one", .callback = forma_test_entry_cb},
-		{.type = FORMA_TRAY_BUTTON, .label = "two", .callback = forma_test_entry_cb},
+		{.type = FORMA_TRAY_BUTTON, .label = forma_string("one"), .callback = forma_test_entry_cb},
+		{.type = FORMA_TRAY_BUTTON, .label = forma_string("two"), .callback = forma_test_entry_cb},
 	};
 	return forma_window_tray_create(window, forma_tray_config(
-		.tooltip = "d07", .entries = entries, .entry_count = 2
+		.tooltip = forma_string("d07"), .entries = entries, .entry_count = 2
 	));
 }
 
@@ -251,7 +259,10 @@ static int scenario_plain(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_tray_delivery(int argc, char **argv) {
+	(void)argc;
+	(void)argv;
+	forma_test_fixture_install(&s_fixture_vtable);
 	/* Прогрев ленивых кэшей SDL и tray-платформы до измерений (первый
 	 * SDL_CreateTray/уничтожение оставляют живые блоки). */
 	if (scenario_delivered()) return 1;

@@ -20,7 +20,7 @@ static FormaWidget *u_create(unsigned template_id, void *userdata) {
 	(void)template_id;
 	FormaWindow *window = userdata;
 	return forma_label_create(window, forma_label_config(
-		.text = "x", .width = forma_size_fill(), .height = forma_size_fixed(0.0f)));
+		.text = forma_string("x"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f)));
 }
 
 static void u_bind(FormaWidget *item, uint64_t index, void *userdata) {
@@ -61,10 +61,10 @@ static int u_collect_positions(FormaWidget *recycler, double *out_index, double 
 
 static int u_check_uniform(void) {
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *recycler = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(120.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(120.0f),
 		.default_item_height = forma_metric(24.0f),
 		/* overscan 0: диапазон привязки совпадает с видимым окном, проверки
 		 * нижних границ индексов точны. */
@@ -127,13 +127,13 @@ static int u_check_uniform(void) {
  * геометрию при одинаковых прыжках. */
 static int u_check_differential(void) {
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *uniform_rc = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.default_item_height = forma_metric(24.0f)));
 	FormaWidget *variable_rc = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = u_height_fn));
 	if (!root || !uniform_rc || !variable_rc ||
 		!forma_window_set_root(g_window, root) ||
@@ -173,10 +173,10 @@ static int u_check_differential(void) {
 /* Переход uniform -> variable через forma_recycler_set. */
 static int u_check_transition(void) {
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *recycler = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(200.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(200.0f),
 		.default_item_height = forma_metric(24.0f)));
 	if (!root || !recycler || !forma_window_set_root(g_window, root) || !forma_widget_add(root, recycler))
 		return 1;
@@ -210,10 +210,10 @@ static int u_check_transition(void) {
  * prefix_rebuild пишет его безусловно. Ранее: NULL-write при refresh. */
 static int u_check_empty_transition(void) {
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *recycler = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(120.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(120.0f),
 		.default_item_height = forma_metric(24.0f)));
 	if (!root || !recycler || !forma_window_set_root(g_window, root) || !forma_widget_add(root, recycler))
 		return 1;
@@ -249,10 +249,10 @@ static int u_check_empty_transition(void) {
  * height_fn. */
 static int u_check_uniform_geometry(void) {
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *recycler = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(200.0f),
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(200.0f),
 		.default_item_height = forma_metric(24.0f),
 		.overscan = forma_metric(0.0f)));
 	if (!root || !recycler || !forma_window_set_root(g_window, root) || !forma_widget_add(root, recycler))
@@ -308,7 +308,7 @@ static int u_check_uniform_geometry(void) {
 		FormaRect rect;
 		if (!forma_widget_get_bounds(inst->root, &rect)) return 11;
 		if (fabs((double)rect.y - expected_y) > 0.01) return 11;
-		if (fabs(inst->root->layout.height.value - 48.0f) > 0.01) return 12;
+		if (fabs(inst->root->dimensions.height.value - 48.0f) > 0.01) return 12;
 	}
 	if (!forma_recycler_refresh(recycler)) return 13;
 	forma_window_render(g_window);
@@ -320,14 +320,15 @@ static int u_check_uniform_geometry(void) {
 		FormaRect rect;
 		if (!forma_widget_get_bounds(inst->root, &rect)) return 14;
 		if (fabs((double)rect.y - expected_y) > 0.01) return 14;
-		if (fabs(inst->root->layout.height.value - 48.0f) > 0.01) return 15;
+		if (fabs(inst->root->dimensions.height.value - 48.0f) > 0.01) return 15;
 	}
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_recycler_uniform(int argc, char **argv) {
+    (void)argc; (void)argv;
 	g_window = forma_window_create(forma_window_config(
-		.title = "P05 recycler uniform metadata", .width = 400, .height = 600
+		.title = forma_string("P05 recycler uniform metadata"), .width = 400, .height = 600
 	));
 	if (!g_window) return 1;
 	FormaFont *font = forma_font_load(g_window, "fonts/sharetech.otf", 18.0f);

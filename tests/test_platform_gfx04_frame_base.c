@@ -136,7 +136,7 @@ static int run_probe(FormaWindow *window, unsigned char a) {
 static int test_opaque_base(void) {
 	/* Empty tree: единственный источник пикселей кадра - база очистки. */
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "gfx04 opaque", .width = 320, .height = 240));
+		.title = forma_string("gfx04 opaque"), .width = 320, .height = 240));
 	CHECK(window != NULL);
 	int rc = run_probe(window, 255);
 	forma_window_destroy(window);
@@ -145,7 +145,7 @@ static int test_opaque_base(void) {
 
 static int test_transparent_base(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "gfx04 transparent", .width = 320, .height = 240, .transparent = true));
+		.title = forma_string("gfx04 transparent"), .width = 320, .height = 240, .transparent = forma_bool(true)));
 	CHECK(window != NULL);
 	SDL_Window *handle = (SDL_Window *)forma_platform_test_window_handle(window->platform);
 	bool active = handle && (SDL_GetWindowFlags(handle) & SDL_WINDOW_TRANSPARENT) != 0;
@@ -156,7 +156,8 @@ static int test_transparent_base(void) {
 	return rc;
 }
 
-int main(void) {
+int forma_test_entry_test_platform_gfx04_frame_base(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 	/* Пин масштаба до boot runtime: pixel-размер окна == логический. */
 	SDL_setenv_unsafe("FORMA_UI_SCALE", "1.0", 1);

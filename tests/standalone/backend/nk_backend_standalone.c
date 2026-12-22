@@ -96,7 +96,7 @@ static void test_lifecycle(const char *font_path, int round) {
     SDL_Window *win = make_window("standalone-backend", 320, 240, &gl_ctx);
     struct nk_sdl3_share_group *group = nk_sdl3_share_group_create();
     CK(group != NULL);
-    struct nk_sdl3_device *dev = nk_sdl3_init(win, group);
+    struct nk_sdl3_device *dev = nk_sdl3_init(win, group, false);
     CK(dev != NULL);
     struct nk_context *ctx = nk_sdl3_context(dev);
     CK(ctx != NULL);

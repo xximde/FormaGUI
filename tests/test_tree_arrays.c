@@ -60,12 +60,12 @@ static void hook_reset(void) {
 #define CHECK(cond, code, msg) do { if (!(cond)) { fprintf(stderr, "%s: %s [%d]\n", __func__, (msg), (code)); return (code); } } while (0)
 
 static FormaWindow *test_window(const char *title) {
-	return forma_window_create(forma_window_config(.title = title, .width = 800, .height = 600));
+	return forma_window_create(forma_window_config(.title = forma_string(title), .width = 800, .height = 600));
 }
 
 static FormaWidget *test_root(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root) return NULL;
@@ -74,7 +74,7 @@ static FormaWidget *test_root(FormaWindow *window) {
 }
 
 static FormaWidget *test_label(FormaWindow *window) {
-	return forma_label_create(window, forma_label_config(.text = "x"));
+	return forma_label_create(window, forma_label_config(.text = forma_string("x")));
 }
 
 static FormaNodeIndex node_of(const FormaWidget *widget) {
@@ -465,7 +465,8 @@ static int test_attach_index_oom(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_tree_arrays(int argc, char **argv) {
+    (void)argc; (void)argv;
 	struct { const char *name; int (*fn)(void); } tests[] = {
 		{"init OOM", test_init_oom},
 		{"attach growth OOM + recovery", test_attach_growth_oom},

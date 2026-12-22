@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 #include "forma_api.h"
+#include "forma_types.h"
 
 FORMA_EXTERN_C_BEGIN
 
@@ -46,12 +47,12 @@ typedef struct FormaFileDialogFilter {
 typedef void (*FormaFileDialogCallbackFn)(const char *const *files, void *userdata);
 
 /*
- * Конфигурация диалога. Все строки копируются функцией; NULL-строки
- * допустимы и означают значения платформы по умолчанию.
+ * Конфигурация диалога. Строки копируются функцией; unset-строки означают
+ * значения платформы по умолчанию, forma_string(NULL) — явную пустую строку.
  *
  * filters требует заполненные name и pattern (непустые); filter_count
- * игнорируется при filters == NULL. many - разрешить выбор нескольких
- * элементов (не на всех платформах).
+ * игнорируется при filters == NULL. many — разрешить выбор нескольких
+ * элементов (не на всех платформах); unset — false.
  */
 typedef struct {
 	/* D13 (SONUS): служебный член макроса forma_file_dialog_config. Макрос
@@ -62,13 +63,13 @@ typedef struct {
 	bool forma_reserved;
 
 	FormaFileDialogKind kind;
-	const char *title;
-	const char *accept;
-	const char *cancel;
-	const char *location;
+	FormaString title;
+	FormaString accept;
+	FormaString cancel;
+	FormaString location;
 	const FormaFileDialogFilter *filters;
 	size_t filter_count;
-	bool many;
+	FormaBool many;
 	FormaFileDialogCallbackFn callback;
 	void *userdata;
 } FormaFileDialogConfig;

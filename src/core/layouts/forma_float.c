@@ -45,11 +45,11 @@ typedef struct {
 } FormaFloatLayout;
 
 typedef struct {
-	FormaLayout layout;
+	FormaDimensions dimensions;
 	FormaConstraints constraints;
 	FormaPadding padding;
 	FormaColor background;
-	float radius;
+	float rounding;
 	bool scrollable;
 	FormaEffectState effects;
 } FormaFloatState;
@@ -61,7 +61,7 @@ static const FormaFloatLayout *forma_float_from_widget_const(const FormaWidget *
 
 static FormaFloatState forma_float_default_state(void) {
 	return (FormaFloatState){
-		.layout = {
+		.dimensions = {
 			.width = forma_size_auto(),
 			.height = forma_size_auto()
 		}
@@ -70,11 +70,11 @@ static FormaFloatState forma_float_default_state(void) {
 
 static FormaFloatState forma_float_current_state(const FormaFloatLayout *floating) {
 	return (FormaFloatState){
-		.layout = floating->widget.layout,
+		.dimensions = floating->widget.dimensions,
 		.constraints = forma_widget_stored_constraints(&floating->widget),
 		.padding = floating->padding,
 		.background = floating->widget.background,
-		.radius = floating->widget.radius,
+		.rounding = floating->widget.rounding,
 		.scrollable = floating->scrollable,
 		.effects = floating->effects
 	};
@@ -83,14 +83,14 @@ static FormaFloatState forma_float_current_state(const FormaFloatLayout *floatin
 static bool forma_float_prepare_state(FormaFloatState *state, const FormaFloatConfig *config) {
 	if (!state || !config) return false;
 
-	if (forma_size_is_set(config->width)) {
-		if (!forma_required_size_valid(config->width)) return false;
-		state->layout.width = config->width;
+	if (forma_size_is_set(config->size.width)) {
+		if (!forma_required_size_valid(config->size.width)) return false;
+		state->dimensions.width = config->size.width;
 	}
 
-	if (forma_size_is_set(config->height)) {
-		if (!forma_required_size_valid(config->height)) return false;
-		state->layout.height = config->height;
+	if (forma_size_is_set(config->size.height)) {
+		if (!forma_required_size_valid(config->size.height)) return false;
+		state->dimensions.height = config->size.height;
 	}
 
 	if (forma_padding_is_set(config->padding)) {
@@ -100,32 +100,32 @@ static bool forma_float_prepare_state(FormaFloatState *state, const FormaFloatCo
 
 	if (forma_color_is_set(config->background)) state->background = config->background;
 
-	if (forma_metric_is_set(config->radius)) {
-		if (!forma_float_nonnegative_valid(config->radius.value)) return false;
-		state->radius = config->radius.value;
+	if (forma_rounding_is_set(config->rounding)) {
+		if (!forma_float_nonnegative_valid(config->rounding.value)) return false;
+		state->rounding = config->rounding.value;
 	}
 
 	if (forma_bool_is_set(config->scrollable)) state->scrollable = config->scrollable.value;
-	if (forma_metric_is_set(config->min_width)) state->constraints.min_width = config->min_width;
-	if (forma_metric_is_set(config->max_width)) state->constraints.max_width = config->max_width;
-	if (forma_metric_is_set(config->min_height)) state->constraints.min_height = config->min_height;
-	if (forma_metric_is_set(config->max_height)) state->constraints.max_height = config->max_height;
+	if (config->constraints.min_width.set) state->constraints.min_width = config->constraints.min_width;
+	if (config->constraints.max_width.set) state->constraints.max_width = config->constraints.max_width;
+	if (config->constraints.min_height.set) state->constraints.min_height = config->constraints.min_height;
+	if (config->constraints.max_height.set) state->constraints.max_height = config->constraints.max_height;
 	if (!forma_effect_state_prepare(&state->effects, config->effects)) return false;
 
-	return forma_required_size_valid(state->layout.width) &&
-		forma_required_size_valid(state->layout.height) &&
+	return forma_required_size_valid(state->dimensions.width) &&
+		forma_required_size_valid(state->dimensions.height) &&
 		forma_widget_constraints_state_valid(state->constraints) &&
 		forma_padding_nonnegative_valid(state->padding) &&
-		forma_float_nonnegative_valid(state->radius);
+		forma_float_nonnegative_valid(state->rounding);
 }
 
 static void forma_float_commit_state(FormaFloatLayout *floating, const FormaFloatState *state) {
 	bool disable_scroll = floating->scrollable && !state->scrollable;
 
-	floating->widget.layout = state->layout;
+	floating->widget.dimensions = state->dimensions;
 	floating->padding = state->padding;
 	floating->widget.background = state->background;
-	floating->widget.radius = state->radius;
+	floating->widget.rounding = state->rounding;
 	floating->scrollable = state->scrollable;
 	floating->effects = state->effects;
 	forma_widget_constraints_apply(&floating->widget, &state->constraints);
@@ -238,7 +238,7 @@ static FormaVisitResult forma_float_enter(FormaWidget *widget, void *context) {
 	forma_scroll_sync_native(&floating->scroll);
 
 	/* Guarded so a plain float container never pays for nk_widget_bounds(). */
-	if (floating->effects.gauss_enabled) forma_effect_state_draw(&floating->effects, nk, nk_widget_bounds(nk), widget->radius);
+	if (floating->effects.gauss_enabled) forma_effect_state_draw(&floating->effects, nk, nk_widget_bounds(nk), widget->rounding);
 
 	/* Nuklear group_padding симметричен по X и запекается в bounds/clip:
 	 * берём min(left, right), асимметрия компенсируется координатами
@@ -247,7 +247,7 @@ static FormaVisitResult forma_float_enter(FormaWidget *widget, void *context) {
 	float pad_nk_x = fminf(floating->padding.left, floating->padding.right);
 	if (!forma_nuklear_group_begin(nk, floating->name,
 			&floating->scroll.native_offset_x, &floating->scroll.native_offset_y,
-			widget->background, widget->radius, pad_nk_x, floating->padding.top))
+			widget->background, widget->rounding, pad_nk_x, floating->padding.top))
 		return FORMA_SKIP_CHILDREN;
 
 	struct nk_panel *panel = nk_window_get_panel(nk);
@@ -314,7 +314,7 @@ static void forma_float_children_begin(FormaWidget *widget, void *context) {
 
 		if (child && forma_tree_is_visible(tree, child_node)) {
 			float child_width = forma_widget_resolve_axis(child, FORMA_WIDGET_AXIS_WIDTH, floating->available_width, nk);
-			float child_height = child->layout.height.mode == FORMA_SIZE_AUTO
+			float child_height = child->dimensions.height.mode == FORMA_SIZE_AUTO
 				/* L1: AUTO-высота при итоговой ширине child — как в before_child. */
 				? forma_widget_resolve_intrinsic_axis_constrained(child, FORMA_WIDGET_AXIS_HEIGHT, child_width, nk)
 				: forma_widget_resolve_axis(child, FORMA_WIDGET_AXIS_HEIGHT, floating->available_height, nk);
@@ -345,7 +345,7 @@ static void forma_float_before_child(FormaWidget *widget, FormaWidget *child, vo
 
 	float x = 0.0f, y = 0.0f;
 	float width = forma_widget_resolve_axis(child, FORMA_WIDGET_AXIS_WIDTH, floating->available_width, nk);
-	float height = child->layout.height.mode == FORMA_SIZE_AUTO
+	float height = child->dimensions.height.mode == FORMA_SIZE_AUTO
 		/* L1: AUTO-высота при итоговой ширине child. */
 		? forma_widget_resolve_intrinsic_axis_constrained(child, FORMA_WIDGET_AXIS_HEIGHT, width, nk)
 		: forma_widget_resolve_axis(child, FORMA_WIDGET_AXIS_HEIGHT, floating->available_height, nk);
@@ -439,7 +439,7 @@ FormaScrollState *forma_float_scroll(FormaWidget *widget) {
 FormaWidget *forma_float_create(FormaWindow *window, const FormaFloatConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
-	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	if (config && forma_string_is_set(config->name) && !forma_widget_name_valid(config->name.value)) return NULL;
 
 	FormaFloatState state = forma_float_default_state();
 	if (config && !forma_float_prepare_state(&state, config)) return NULL;
@@ -455,7 +455,7 @@ FormaWidget *forma_float_create(FormaWindow *window, const FormaFloatConfig *con
 	forma_float_commit_state(floating, &state);
 	snprintf(floating->name, sizeof(floating->name), "FormaFloat:%llu", (unsigned long long)forma_object_id(&floating->widget.object));
 
-	if (config && !forma_widget_name_register(&floating->widget, config->name)) {
+	if (config && config->name.set && config->name.value && !forma_widget_name_register(&floating->widget, config->name.value)) {
 		forma_widget_destroy_unchecked(&floating->widget);
 		return NULL;
 	}
@@ -468,7 +468,7 @@ bool forma_float_set(FormaWidget *widget, const FormaFloatConfig *config) {
 	if (!floating || !config) return false;
 
 	char *staged_name = NULL;
-	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+	if (forma_string_is_set(config->name) && !forma_widget_name_stage(widget, config->name.value, &staged_name)) return false;
 
 	FormaFloatState state = forma_float_current_state(floating);
 	if (!forma_float_prepare_state(&state, config)) {
@@ -488,18 +488,19 @@ bool forma_float_get(const FormaWidget *widget, FormaFloatConfig *config) {
 	if (!floating || !config) return false;
 
 	*config = (FormaFloatConfig){
-		.width = floating->widget.layout.width,
-		.height = floating->widget.layout.height,
-		.min_width = floating->widget.min_width,
-		.max_width = floating->widget.max_width,
-		.min_height = floating->widget.min_height,
-		.max_height = floating->widget.max_height,
+		.size = {.width = floating->widget.dimensions.width, .height = floating->widget.dimensions.height},
+		.constraints = {
+			.min_width = floating->widget.min_width,
+			.max_width = floating->widget.max_width,
+			.min_height = floating->widget.min_height,
+			.max_height = floating->widget.max_height
+		},
 		.padding = floating->padding,
 		.background = floating->widget.background,
-		.radius = forma_metric(floating->widget.radius),
+		.rounding = forma_rounding(floating->widget.rounding),
 		.scrollable = forma_bool(floating->scrollable),
 		.effects = forma_effect_state_get(&floating->effects),
-		.name = floating->widget.name
+		.name = forma_string(floating->widget.name)
 	};
 
 	return true;

@@ -58,17 +58,21 @@ static int step_failed(int code, const char *what) {
 
 #include <stdlib.h>
 
+#include "forma_test_fixture.h"
+
 static int g_fail_growth_calloc;
 static size_t g_growth_calloc_size;
 static size_t g_hook_allocs;
 
-void *forma_test_malloc(size_t size) {
+static void *fixture_malloc(size_t size, void *site) {
+	(void)site;
 	void *p = malloc(size);
 	g_hook_allocs++;
 	return p;
 }
 
-void *forma_test_calloc(size_t nmemb, size_t size) {
+static void *fixture_calloc(size_t nmemb, size_t size, void *site) {
+	(void)site;
 	void *p = calloc(nmemb, size);
 	g_hook_allocs++;
 	if (g_fail_growth_calloc && p && nmemb * size == g_growth_calloc_size) {
@@ -79,20 +83,25 @@ void *forma_test_calloc(size_t nmemb, size_t size) {
 	return p;
 }
 
-void *forma_test_realloc(void *ptr, size_t size) {
+static void *fixture_realloc(void *ptr, size_t size, void *site) {
+	(void)site;
 	g_hook_allocs++;
 	return realloc(ptr, size);
 }
 
-void forma_test_free(void *ptr) {
+static void fixture_free(void *ptr) {
 	free(ptr);
 }
+
+static const forma_test_alloc_vtable s_fixture_vtable = {
+	fixture_malloc, fixture_calloc, fixture_realloc, fixture_free,
+};
 
 /* ---- 1. Выживание кэша через enter: O(depth) промахов ---- */
 
 static FormaWidget *build_chain(FormaWindow *window, int depth) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root) return NULL;
@@ -106,7 +115,7 @@ static FormaWidget *build_chain(FormaWindow *window, int depth) {
 		parent = box;
 	}
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "chain leaf"
+		.text = forma_string("chain leaf")
 	));
 	if (!label || !forma_widget_add(parent, label)) return NULL;
 	return root;
@@ -115,7 +124,7 @@ static FormaWidget *build_chain(FormaWindow *window, int depth) {
 static int test_cache_survives_enter(void) {
 	int code = 100;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI opt02 cache survival", .width = 800, .height = 600
+		.title = forma_string("FormaGUI opt02 cache survival"), .width = 800, .height = 600
 	));
 	if (!window) return step_failed(code + 0, "window_create");
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -165,7 +174,7 @@ static void forma_test_click_expand(FormaWidget *widget, void *userdata) {
 	if (g_target_label) {
 		FormaLabelConfig cfg;
 		if (forma_label_get(g_target_label, &cfg)) {
-			cfg.text = g_new_text;
+			cfg.text = forma_string(g_new_text);
 			(void)forma_label_set(g_target_label, &cfg);
 		}
 	}
@@ -174,7 +183,7 @@ static void forma_test_click_expand(FormaWidget *widget, void *userdata) {
 static int test_callback_mutation_visible_same_frame(void) {
 	int code = 200;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI opt02 callback mutation", .width = 800, .height = 600
+		.title = forma_string("FormaGUI opt02 callback mutation"), .width = 800, .height = 600
 	));
 	if (!window) return step_failed(code + 0, "window_create");
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -182,17 +191,17 @@ static int test_callback_mutation_visible_same_frame(void) {
 	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 2, "set_font"); }
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "click", .width = forma_size_fill()
+		.text = forma_string("click"), .size.width = forma_size_fill()
 	));
 	FormaWidget *sibling = forma_box_create(window, forma_box_config(
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "short"
+		.text = forma_string("short")
 	));
 	if (!root || !button || !sibling || !label) {
 		forma_window_destroy(window);
@@ -312,14 +321,14 @@ static int test_address_reuse_no_stale_hit(void) {
 	return 0;
 #endif
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI opt02 address reuse", .width = 800, .height = 600
+		.title = forma_string("FormaGUI opt02 address reuse"), .width = 800, .height = 600
 	));
 	if (!window) return step_failed(code + 0, "window_create");
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (!font) { forma_window_destroy(window); return step_failed(code + 1, "font_load"); }
 	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 2, "set_font"); }
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -414,17 +423,17 @@ static int test_teardown_release_and_reinit(void) {
 	int code = 300;
 	float width_a = 0.0f, height_a = 0.0f;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI opt02 teardown", .width = 800, .height = 600
+		.title = forma_string("FormaGUI opt02 teardown"), .width = 800, .height = 600
 	));
 	if (!window) return step_failed(code + 0, "window_create");
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (!font) { forma_window_destroy(window); return step_failed(code + 1, "font_load"); }
 	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 2, "set_font"); }
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *label = root ? forma_label_create(window, forma_label_config(
-		.text = "teardown probe")) : NULL;
+		.text = forma_string("teardown probe"))) : NULL;
 	if (!root || !label || !forma_widget_add(root, label) ||
 		!forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -449,17 +458,17 @@ static int test_teardown_release_and_reinit(void) {
 
 	/* Повторный runtime: свежая таблица, метрики детерминированы. */
 	window = forma_window_create(forma_window_config(
-		.title = "FormaGUI opt02 reinit", .width = 800, .height = 600
+		.title = forma_string("FormaGUI opt02 reinit"), .width = 800, .height = 600
 	));
 	if (!window) return step_failed(code + 7, "window_create reinit");
 	font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (!font) { forma_window_destroy(window); return step_failed(code + 8, "font_load reinit"); }
 	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 9, "set_font reinit"); }
 	root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	label = root ? forma_label_create(window, forma_label_config(
-		.text = "teardown probe")) : NULL;
+		.text = forma_string("teardown probe"))) : NULL;
 	if (!root || !label || !forma_widget_add(root, label) ||
 		!forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -503,7 +512,7 @@ static int pressure_pass(FormaWindow *window, FormaWidget *probe) {
 static int test_oom_growth_keeps_working(void) {
 	int code = 400;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI opt02 oom growth", .width = 800, .height = 600
+		.title = forma_string("FormaGUI opt02 oom growth"), .width = 800, .height = 600
 	));
 	if (!window) return step_failed(code + 0, "window_create");
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -583,32 +592,32 @@ static int test_oom_growth_keeps_working(void) {
 static int test_tree_shrink_keeps_correct(void) {
 	int code = 500;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI opt02 shrink", .width = 800, .height = 600
+		.title = forma_string("FormaGUI opt02 shrink"), .width = 800, .height = 600
 	));
 	if (!window) return step_failed(code + 0, "window_create");
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (!font) { forma_window_destroy(window); return step_failed(code + 1, "font_load"); }
 	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 2, "set_font"); }
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
 		return step_failed(code + 3, "root");
 	}
 	FormaWidget *keep = forma_label_create(window, forma_label_config(
-		.text = "kept after shrink"));
+		.text = forma_string("kept after shrink")));
 	if (!keep || !forma_widget_add(root, keep)) {
 		forma_window_destroy(window);
 		return step_failed(code + 4, "kept label");
 	}
 	for (size_t i = 0; i < 2000; i++) {
 		FormaWidget *row = forma_box_create(window, forma_box_config(
-			.height = forma_size_fixed(20.0f),
+			.size.height = forma_size_fixed(20.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 		if (!row) break;
 		FormaWidget *label = forma_label_create(window, forma_label_config(
-			.text = "row"));
+			.text = forma_string("row")));
 		if (label && forma_widget_add(row, label)) {
 			(void)forma_widget_add(root, row);
 		} else {
@@ -650,17 +659,17 @@ static int test_tree_shrink_keeps_correct(void) {
 	float keep_h = keep->bounds_h;
 	forma_window_destroy(window);
 	window = forma_window_create(forma_window_config(
-		.title = "FormaGUI opt02 shrink ref", .width = 800, .height = 600
+		.title = forma_string("FormaGUI opt02 shrink ref"), .width = 800, .height = 600
 	));
 	if (!window) return step_failed(code + 7, "window_create ref");
 	font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (!font) { forma_window_destroy(window); return step_failed(code + 8, "font_load ref"); }
 	if (!forma_window_set_font(window, font)) { forma_window_destroy(window); return step_failed(code + 9, "set_font ref"); }
 	root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *ref = root ? forma_label_create(window, forma_label_config(
-		.text = "kept after shrink")) : NULL;
+		.text = forma_string("kept after shrink"))) : NULL;
 	if (!root || !ref || !forma_widget_add(root, ref) ||
 		!forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -684,7 +693,7 @@ static int test_tree_shrink_keeps_correct(void) {
 static int test_geometry_setters_touch(void) {
 	int code = 700;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI lay04 setters", .width = 800, .height = 600
+		.title = forma_string("FormaGUI lay04 setters"), .width = 800, .height = 600
 	));
 	if (!window) return step_failed(code + 0, "window_create");
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -692,27 +701,27 @@ static int test_geometry_setters_touch(void) {
 		forma_window_destroy(window); return step_failed(code + 1, "font");
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *hb = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	/* Те же условия, что в репродукторе lay04: wrap-оверфлов и min_width,
 	 * иначе перенос (и функциональный след веса) ненаблюдаем. */
 	FormaWidget *a = forma_label_create(window, forma_label_config(
-		.text = "aaaa bbbb cccc dddd eeee ffff", .width = forma_size_fill(),
-		.height = forma_size_auto(), .min_width = forma_metric(40.0f),
+		.text = forma_string("aaaa bbbb cccc dddd eeee ffff"), .size.width = forma_size_fill(),
+		.size.height = forma_size_auto(), .constraints.min_width = forma_metric(40.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP));
 	FormaWidget *b = forma_label_create(window, forma_label_config(
-		.text = "BBBB", .width = forma_size_fill(),
-		.height = forma_size_auto(), .min_width = forma_metric(40.0f),
+		.text = forma_string("BBBB"), .size.width = forma_size_fill(),
+		.size.height = forma_size_auto(), .constraints.min_width = forma_metric(40.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP));
 	FormaWidget *next = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(20.0f)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f)));
 	if (!root || !hb || !a || !b || !next || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, hb) || !forma_widget_add(hb, a) ||
 		!forma_widget_add(hb, b) || !forma_widget_add(root, next)) {
@@ -788,7 +797,10 @@ static int test_geometry_setters_touch(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_measure_cache_invalidation(int argc, char **argv) {
+	(void)argc;
+	(void)argv;
+	forma_test_fixture_install(&s_fixture_vtable);
 	int fails = 0;
 	fails += test_cache_survives_enter();
 	fails += test_callback_mutation_visible_same_frame();

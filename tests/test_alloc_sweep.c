@@ -7,6 +7,7 @@
 
 #include <forma/forma.h>
 #include "forma_alloc_hooks.h"
+#include "forma_test_fixture.h"
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
 #include "core/components/recycler/forma_recycler_internal.h"
@@ -151,12 +152,12 @@ static void region_end(void) {
 	g_fail_at = 0;
 }
 
-void *forma_test_malloc(size_t size) {
+static void *fixture_malloc(size_t size, void *site) {
 	void *p = malloc(size);
 	g_seq++;
 	if (p) {
 		g_live++;
-		live_track(p, size, __builtin_return_address(0));
+		live_track(p, size, site);
 	}
 	if (g_counting && g_fail_at && region_index() == g_fail_at) {
 		free(p);
@@ -167,12 +168,12 @@ void *forma_test_malloc(size_t size) {
 	return p;
 }
 
-void *forma_test_calloc(size_t nmemb, size_t size) {
+static void *fixture_calloc(size_t nmemb, size_t size, void *site) {
 	void *p = calloc(nmemb, size);
 	g_seq++;
 	if (p) {
 		g_live++;
-		live_track(p, nmemb * size, __builtin_return_address(0));
+		live_track(p, nmemb * size, site);
 	}
 	if (g_counting && g_fail_at && region_index() == g_fail_at) {
 		free(p);
@@ -183,15 +184,15 @@ void *forma_test_calloc(size_t nmemb, size_t size) {
 	return p;
 }
 
-void *forma_test_realloc(void *ptr, size_t size) {
+static void *fixture_realloc(void *ptr, size_t size, void *site) {
 	void *p = realloc(ptr, size);
 	g_seq++;
 	if (p && !ptr) {
 		g_live++;
-		live_track(p, size, __builtin_return_address(0));
+		live_track(p, size, site);
 	} else if (p && ptr && p != ptr) {
 		live_untrack(ptr);
-		live_track(p, size, __builtin_return_address(0));
+		live_track(p, size, site);
 	} else if (p && ptr) {
 		live_track_update_size(ptr, size);
 	}
@@ -207,13 +208,17 @@ void *forma_test_realloc(void *ptr, size_t size) {
 	return p;
 }
 
-void forma_test_free(void *ptr) {
+static void fixture_free(void *ptr) {
 	if (ptr) {
 		g_live--;
 		live_untrack(ptr);
 	}
 	free(ptr);
 }
+
+static const forma_test_alloc_vtable s_fixture_vtable = {
+	fixture_malloc, fixture_calloc, fixture_realloc, fixture_free,
+};
 
 /* ---------- общая часть сценариев ---------- */
 
@@ -234,7 +239,7 @@ static void enter_event_cb(FormaEvent *event, void *userdata) {
 
 static FormaWindow *sweep_window(const char *title) {
 	return forma_window_create(forma_window_config(
-		.title = title, .width = (int)WINDOW_W, .height = (int)WINDOW_H
+		.title = forma_string(title), .width = (int)WINDOW_W, .height = (int)WINDOW_H
 	));
 }
 
@@ -255,7 +260,7 @@ static const FormaBoxConfig *sweep_box_cfg(void) {
 	static bool init;
 	if (!init) {
 		cfg = *forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f));
 		init = true;
 	}
@@ -267,7 +272,7 @@ static const FormaLabelConfig *sweep_label_cfg(void) {
 	static bool init;
 	if (!init) {
 		cfg = *forma_label_config(
-			.text = "sweep label", .height = forma_size_fixed(20.0f));
+			.text = forma_string("sweep label"), .size.height = forma_size_fixed(20.0f));
 		init = true;
 	}
 	return &cfg;
@@ -314,7 +319,7 @@ static int sweep_body_construction(FormaWindow *window) {
 		} else {
 			(void)forma_widget_set_name(label, "sweep_name");
 			(void)forma_widget_on(label, FORMA_EVENT_MOUSE_ENTER, enter_event_cb, &g_enter_events);
-			(void)forma_label_set(label, forma_label_config(.text = "renamed"));
+			(void)forma_label_set(label, forma_label_config(.text = forma_string("renamed")));
 		}
 	}
 	forma_window_render(window);
@@ -350,7 +355,7 @@ static FormaWidget *sweep_recycler_create(unsigned template_id, void *userdata) 
 	(void)template_id;
 	(void)userdata;
 	return forma_box_create(g_sweep_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(24.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(24.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
@@ -385,7 +390,7 @@ static int sweep_recycler_scene(FormaWindow *window) {
 		return 2;
 	}
 	g_recycler = forma_recycler_create(window, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	});
 	if (!g_recycler) return 3;
 	if (!forma_widget_add(root, g_recycler)) {
@@ -438,10 +443,10 @@ static const FormaUINode *sweep_ui_root(void) {
 	static bool init;
 	if (!init) {
 		label_cfg = (FormaUILabelNode){
-			.text = "ui row", .height = forma_size_fixed(20.0f)};
+			.text = forma_string("ui row"), .size.height = forma_size_fixed(20.0f)};
 		box_cfg = (FormaUIBoxNode){
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.direction = FORMA_DIRECTION_VERTICAL,
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)};
 		for (size_t i = 0; i < UI_LABELS; i++) {
 			labels[i].kind = FORMA_UI_LABEL;
@@ -551,7 +556,10 @@ static int sweep_run(const SweepScenario *sc, size_t *out_total) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_alloc_sweep(int argc, char **argv) {
+	(void)argc;
+	(void)argv;
+	forma_test_fixture_install(&s_fixture_vtable);
 	printf("test_alloc_sweep: portable allocator-failure sweep (FORMA_TEST_ALLOC_SHIM)\n");
 
 	size_t total = 0;

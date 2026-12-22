@@ -193,11 +193,11 @@ static void render_group(FormaWindow *root) {
 
 static FormaWidget *panel(FormaWindow *window, const char *title) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box || !forma_window_set_root(window, box)) return NULL;
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = title, .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string(title), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	if (!label || !forma_widget_add(box, label)) return NULL;
 	return box;
 }
@@ -221,35 +221,36 @@ static bool widget_center(FormaWidget *widget, float *x, float *y) {
 	return true;
 }
 
-int main(void) {
+int forma_test_entry_test_core_floatwin_input(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 
 	/* --- 1: root + спутник, атрибуция windowID ------------------------------ */
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "input-root"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("input-root")));
 	CHECK(root != NULL);
 	FormaWidget *root_box = panel(root, "root");
 	CHECK(root_box != NULL);
 	FormaWidget *root_button = forma_button_create(root, forma_button_config(
-		.text = "root-b", .width = forma_size_fixed(80.0f),
-		.height = forma_size_fixed(24.0f)));
+		.text = forma_string("root-b"), .size.width = forma_size_fixed(80.0f),
+		.size.height = forma_size_fixed(24.0f)));
 	CHECK(root_button != NULL && forma_widget_add(root_box, root_button));
 	CHECK(forma_button_set_on_click(root_button, cb_root_click, NULL));
 
 	FormaWindow *sat = forma_floatwin_create(root, forma_floatwin_config(
-		.window = {.width = 160, .height = 120, .title = "input-sat"}));
+		.window = {.width = 160, .height = 120, .title = forma_string("input-sat")}));
 	CHECK(sat != NULL && forma_floatwin_get_owner(sat) == root);
 	/* Created-hidden контракт: интерактивный спутник показывает приложение. */
 	forma_window_show(sat);
 	FormaWidget *sat_box = panel(sat, "sat");
 	CHECK(sat_box != NULL);
 	FormaWidget *sat_button = forma_button_create(sat, forma_button_config(
-		.text = "sat-b", .width = forma_size_fixed(80.0f),
-		.height = forma_size_fixed(24.0f)));
+		.text = forma_string("sat-b"), .size.width = forma_size_fixed(80.0f),
+		.size.height = forma_size_fixed(24.0f)));
 	CHECK(sat_button != NULL && forma_widget_add(sat_box, sat_button));
 	CHECK(forma_button_set_on_click(sat_button, cb_sat_click, NULL));
 	FormaWidget *sat_input = forma_input_create(sat, forma_input_config(
-		.text = "", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(24.0f),
+		.text = forma_string(""), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(24.0f),
 		.on_change = cb_input_change));
 	CHECK(sat_input != NULL && forma_widget_add(sat_box, sat_input));
 
@@ -323,8 +324,8 @@ int main(void) {
 	CHECK(g_sat_texts == 1 && g_root_texts == 0);
 	CHECK(strcmp(g_sat_text, "ok") == 0);
 	FormaInputConfig snapshot;
-	CHECK(forma_input_get(sat_input, &snapshot) && snapshot.text &&
-	      strcmp(snapshot.text, "ok") == 0);
+	CHECK(forma_input_get(sat_input, &snapshot) && snapshot.text.value &&
+	      strcmp(snapshot.text.value, "ok") == 0);
 	CHECK(g_input_changes >= 1);
 
 	/* TEXT_EDITING без потребителя (паритет с root): кадр не ломается. */
@@ -334,15 +335,15 @@ int main(void) {
 
 	/* --- 5: focusable=false --------------------------------------------------- */
 	FormaWindow *sat2 = forma_floatwin_create(root, forma_floatwin_config(
-		.window = {.width = 120, .height = 100, .title = "input-sat2"},
+		.window = {.width = 120, .height = 100, .title = forma_string("input-sat2")},
 		.focusable = forma_bool(false)));
 	CHECK(sat2 != NULL);
 	forma_window_show(sat2);
 	FormaWidget *sat2_box = panel(sat2, "sat2");
 	CHECK(sat2_box != NULL);
 	FormaWidget *sat2_button = forma_button_create(sat2, forma_button_config(
-		.text = "sat2-b", .width = forma_size_fixed(60.0f),
-		.height = forma_size_fixed(24.0f)));
+		.text = forma_string("sat2-b"), .size.width = forma_size_fixed(60.0f),
+		.size.height = forma_size_fixed(24.0f)));
 	CHECK(sat2_button != NULL && forma_widget_add(sat2_box, sat2_button));
 	CHECK(forma_button_set_on_click(sat2_button, cb_sat2_click, NULL));
 	render_group(root);
@@ -386,7 +387,7 @@ int main(void) {
 
 	/* --- 7: Popup, Modal и Tooltip в спутнике --------------------------------- */
 	FormaPopup *popup = forma_popup_create(sat, forma_popup_config(
-		.close_on_outside_click = true));
+		.close_on_outside_click = forma_bool(true)));
 	CHECK(popup != NULL);
 	CHECK(forma_popup_set_bounds(popup, 10.0f, 10.0f, 80.0f, 40.0f));
 	CHECK(forma_popup_get_content(popup) != NULL);
@@ -405,7 +406,7 @@ int main(void) {
 	float b3x, b3y;
 	CHECK(widget_center(sat_button, &b3x, &b3y));
 	int clicks_before = g_sat_clicks;
-	FormaPopup *modal = forma_popup_create(sat, forma_popup_config(.modal = true));
+	FormaPopup *modal = forma_popup_create(sat, forma_popup_config(.modal = forma_bool(true)));
 	CHECK(modal != NULL);
 	CHECK(forma_popup_set_bounds(modal, 20.0f, 20.0f, 60.0f, 30.0f));
 	CHECK(forma_popup_open(modal));
@@ -423,7 +424,7 @@ int main(void) {
 	 * раздела 7 курсор уже на кнопке — сначала уводим, потом возвращаем. */
 	FormaTooltipStyle style;
 	memset(&style, 0, sizeof(style));
-	style.delay_ms = forma_metric(0.0f);
+	style.delay = forma_duration_ms(0.0f);
 	CHECK(forma_window_set_tooltip_style(sat, &style));
 	CHECK(forma_widget_set_tooltip(sat_button, "tip"));
 	push_motion(sat_id, 2.0f, 2.0f);
@@ -440,7 +441,7 @@ int main(void) {
 	/* --- 8: hide/destroy из колбэка ввода ------------------------------------- */
 	{
 		FormaWindow *sat3 = forma_floatwin_create(root, forma_floatwin_config(
-			.window = {.width = 120, .height = 100, .title = "input-sat3"}));
+			.window = {.width = 120, .height = 100, .title = forma_string("input-sat3")}));
 		CHECK(sat3 != NULL);
 		forma_window_show(sat3);
 		FormaWidget *box3 = panel(sat3, "sat3");
@@ -477,14 +478,14 @@ int main(void) {
 
 	{
 		FormaWindow *sat4 = forma_floatwin_create(root, forma_floatwin_config(
-			.window = {.width = 120, .height = 100, .title = "input-sat4"}));
+			.window = {.width = 120, .height = 100, .title = forma_string("input-sat4")}));
 		CHECK(sat4 != NULL);
 		forma_window_show(sat4);
 		FormaWidget *box4 = panel(sat4, "sat4");
 		CHECK(box4 != NULL);
 		FormaWidget *button4 = forma_button_create(sat4, forma_button_config(
-			.text = "sat4-b", .width = forma_size_fixed(60.0f),
-			.height = forma_size_fixed(24.0f)));
+			.text = forma_string("sat4-b"), .size.width = forma_size_fixed(60.0f),
+			.size.height = forma_size_fixed(24.0f)));
 		CHECK(button4 != NULL && forma_widget_add(box4, button4));
 		CHECK(forma_button_set_on_click(button4, cb_sat4_click, NULL));
 		render_group(root);

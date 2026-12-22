@@ -59,7 +59,7 @@ typedef struct {
 
 static FormaWindow *forma_test_window(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI Box scroll padding regression", .width = 600, .height = 600
+		.title = forma_string("FormaGUI Box scroll padding regression"), .width = 600, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -80,12 +80,12 @@ static bool scene_build(Scene *scene, float padding, float spacing, int rows, fl
 	scene->window = forma_test_window();
 	if (!scene->window) return false;
 	scene->root = forma_box_create(scene->window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	scene->scroller = forma_box_create(scene->window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_HEIGHT),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(SCROLLER_HEIGHT),
 		.padding = forma_padding(padding), .spacing = forma_spacing(spacing),
 		.scrollable = forma_bool(true)
 	));
@@ -94,7 +94,7 @@ static bool scene_build(Scene *scene, float padding, float spacing, int rows, fl
 		!forma_widget_add(scene->root, scene->scroller)) return false;
 	for (int i = 0; i < rows; i++) {
 		scene->rows[i] = forma_button_create(scene->window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(row_height)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(row_height)
 		));
 		if (!scene->rows[i] || !forma_widget_add(scene->scroller, scene->rows[i])) return false;
 	}
@@ -316,7 +316,7 @@ static int test_height_change(void) {
 		return 72;
 	}
 
-	if (!forma_box_set(scene.scroller, forma_box_config(.height = forma_size_fixed(500.0f)))) {
+	if (!forma_box_set(scene.scroller, forma_box_config(.size.height = forma_size_fixed(500.0f)))) {
 		scene_destroy(&scene);
 		return 73;
 	}
@@ -347,18 +347,18 @@ static int test_nested(void) {
 	FormaWindow *window = forma_test_window();
 	if (!window) return 81;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *outer = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(10.0f), .spacing = forma_spacing(10.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *inner = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(300.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(300.0f),
 		.padding = forma_padding(5.0f), .spacing = forma_spacing(5.0f),
 		.scrollable = forma_bool(true)
 	));
@@ -371,7 +371,7 @@ static int test_nested(void) {
 	}
 	for (int i = 0; i < 12; i++) {
 		inner_rows[i] = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 		));
 		if (!inner_rows[i] || !forma_widget_add(inner, inner_rows[i])) {
 			forma_window_destroy(window);
@@ -380,7 +380,7 @@ static int test_nested(void) {
 	}
 	for (int i = 0; i < 6; i++) {
 		fillers[i] = forma_button_create(window, forma_button_config(
-			.text = "F", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+			.text = forma_string("F"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 		));
 		if (!fillers[i] || !forma_widget_add(outer, fillers[i])) {
 			forma_window_destroy(window);
@@ -428,17 +428,17 @@ static int test_wide_child(void) {
 	FormaWindow *window = forma_test_window();
 	if (!window) return 91;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_HEIGHT),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(SCROLLER_HEIGHT),
 		.padding = forma_padding(10.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *wide = forma_button_create(window, forma_button_config(
-		.text = "W", .width = forma_size_fixed(700.0f), .height = forma_size_fixed(ROW_HEIGHT)
+		.text = forma_string("W"), .size.width = forma_size_fixed(700.0f), .size.height = forma_size_fixed(ROW_HEIGHT)
 	));
 	FormaWidget *rows[7] = {0};
 	if (!root || !scroller || !wide || !forma_window_set_root(window, root) ||
@@ -448,7 +448,7 @@ static int test_wide_child(void) {
 	}
 	for (int i = 0; i < 7; i++) {
 		rows[i] = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(ROW_HEIGHT)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_HEIGHT)
 		));
 		if (!rows[i] || !forma_widget_add(scroller, rows[i])) {
 			forma_window_destroy(window);
@@ -574,7 +574,8 @@ static int test_disable_resets_offset(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_box_scroll_padding(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int result = 0;
 	if ((result = test_matrix()) != 0) { fprintf(stderr, "test_matrix failed: %d\n", result); return result; }
 	if ((result = test_exact_fit()) != 0) { fprintf(stderr, "test_exact_fit failed: %d\n", result); return result; }

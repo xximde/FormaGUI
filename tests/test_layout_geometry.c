@@ -55,7 +55,7 @@ static int forma_test_regions_finite(const FormaWindow *window) {
  */
 static int test_scrollable_toggle_clears_group_offset(bool as_box, int code_base) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI B5 group offset reset", .width = 800, .height = 600
+		.title = forma_string("FormaGUI B5 group offset reset"), .width = 800, .height = 600
 	));
 	if (!window) return code_base + 0;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -65,24 +65,24 @@ static int test_scrollable_toggle_clears_group_offset(bool as_box, int code_base
 	}
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroller = as_box ?
 		forma_box_create(window, forma_box_config(
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.width = forma_size_fill(), .height = forma_size_fixed(200.0f),
+			.direction = FORMA_DIRECTION_VERTICAL,
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(200.0f),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 			.scrollable = forma_bool(true)
 		)) :
 		forma_float_create(window, forma_float_config(
-			.width = forma_size_fill(), .height = forma_size_fixed(200.0f),
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(200.0f),
 			.padding = forma_padding(0.0f),
 			.scrollable = forma_bool(true)
 		));
 	FormaWidget *rows[4] = {0};
 	for (int i = 0; i < 4; i++) rows[i] = forma_button_create(window, forma_button_config(
-		.text = "R", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(60.0f)
+		.text = forma_string("R"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(60.0f)
 	));
 	if (!root || !scroller || !rows[0] || !rows[1] || !rows[2] || !rows[3] ||
 		!forma_window_set_root(window, root) || !forma_widget_add(root, scroller)) {
@@ -163,7 +163,7 @@ static int test_scrollable_toggle_clears_group_offset(bool as_box, int code_base
  */
 static int test_box_huge_extent_keeps_group_offset(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI B4 scroll extent clamp", .width = 800, .height = 600
+		.title = forma_string("FormaGUI B4 scroll extent clamp"), .width = 800, .height = 600
 	));
 	if (!window) return 30;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -173,26 +173,26 @@ static int test_box_huge_extent_keeps_group_offset(void) {
 	}
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(200.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(200.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *first = forma_button_create(window, forma_button_config(
-		.text = "A", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(60.0f)
+		.text = forma_string("A"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(60.0f)
 	));
 	FormaWidget *second = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(60.0f)
+		.text = forma_string("B"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(60.0f)
 	));
 	/* LAY-42: высота вне домена кастов Nuklear — слот небезопасен, контейнер
 	 * обнуляет его ДО учёта extent: такой ребёнок не создаёт scroll-ёмкость
 	 * (ранее extent строился через UB-cast и курсор уезжал на 3e9). */
 	FormaWidget *huge = forma_button_create(window, forma_button_config(
-		.text = "H", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(3000000000.0f)
+		.text = forma_string("H"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(3000000000.0f)
 	));
 	if (!root || !scroller || !first || !second || !huge ||
 		!forma_window_set_root(window, root) || !forma_widget_add(root, scroller) ||
@@ -241,7 +241,7 @@ static int test_box_huge_extent_keeps_group_offset(void) {
 
 static int test_float_positions_and_auto_measure(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI FormaPos regression",
+		.title = forma_string("FormaGUI FormaPos regression"),
 		.width = 800,
 		.height = 600
 	));
@@ -253,32 +253,32 @@ static int test_float_positions_and_auto_measure(void) {
 	}
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *frame = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(220.0f)
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(220.0f)
 	));
 	FormaWidget *percent = forma_button_create(window, forma_button_config(
-		.text = "PERCENT", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(32.0f)
+		.text = forma_string("PERCENT"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(32.0f)
 	));
 	FormaWidget *center = forma_button_create(window, forma_button_config(
-		.text = "CENTER", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(32.0f)
+		.text = forma_string("CENTER"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(32.0f)
 	));
 	FormaWidget *end = forma_button_create(window, forma_button_config(
-		.text = "END", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(32.0f)
+		.text = forma_string("END"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(32.0f)
 	));
 	FormaWidget *fill = forma_button_create(window, forma_button_config(
-		.text = "FILL", .width = forma_size_fill(), .height = forma_size_fixed(32.0f)
+		.text = forma_string("FILL"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(32.0f)
 	));
 	FormaWidget *fill_center_end = forma_button_create(window, forma_button_config(
-		.text = "FILL CENTER END", .width = forma_size_fill(), .height = forma_size_fixed(32.0f)
+		.text = forma_string("FILL CENTER END"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(32.0f)
 	));
 	FormaWidget *center_start = forma_button_create(window, forma_button_config(
-		.text = "CENTER ZERO", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(32.0f)
+		.text = forma_string("CENTER ZERO"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(32.0f)
 	));
 	FormaWidget *huge = forma_button_create(window, forma_button_config(
-		.text = "OFFSCREEN", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(32.0f)
+		.text = forma_string("OFFSCREEN"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(32.0f)
 	));
 	/* OUTSET: начало child на value за концевым краем area (этап 7 FloatWin);
 	 * child_size не участвует. Положительный outset (вне области) в float-
@@ -287,19 +287,19 @@ static int test_float_positions_and_auto_measure(void) {
 	 * 340, правый край 440 клипится границей frame → видимая ширина 60.
 	 * Позитивный случай проверяется нативно в test_floatwin_geometry. */
 	FormaWidget *outset = forma_button_create(window, forma_button_config(
-		.text = "OUTSET", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(32.0f)
+		.text = forma_string("OUTSET"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(32.0f)
 	));
 	FormaWidget *auto_a = forma_float_create(window, NULL);
 	FormaWidget *auto_b = forma_float_create(window, NULL);
 	FormaWidget *auto_c = forma_float_create(window, NULL);
 	FormaWidget *auto_child_a = forma_button_create(window, forma_button_config(
-		.text = "A", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string("A"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *auto_child_b = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string("B"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *auto_child_c = forma_button_create(window, forma_button_config(
-		.text = "C", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string("C"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaPos stored_x = {0}, stored_y = {0};
 	if (!root || !frame || !percent || !center || !end || !fill || !fill_center_end || !center_start || !huge || !outset ||
@@ -370,9 +370,10 @@ static int test_float_positions_and_auto_measure(void) {
 	return ok ? 0 : 14;
 }
 
-int main(void) {
+int forma_test_entry_test_layout_geometry(int argc, char **argv) {
+    (void)argc; (void)argv;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI layout geometry regression",
+		.title = forma_string("FormaGUI layout geometry regression"),
 		.width = 800,
 		.height = 600
 	));
@@ -385,46 +386,46 @@ int main(void) {
 	}
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(),
-		.height = forma_size_fill(),
+		.size.width = forma_size_fill(),
+		.size.height = forma_size_fill(),
 		.padding = forma_padding(0.5f),
 		.spacing = forma_spacing(0.5f)
 	));
 	FormaWidget *square = forma_button_create(window, forma_button_config(
-		.text = "A",
-		.width = forma_size_fixed(100.0f),
-		.height = forma_size_auto(),
-		.radius = forma_metric(0.0f)
+		.text = forma_string("A"),
+		.size.width = forma_size_fixed(100.0f),
+		.size.height = forma_size_auto(),
+		.rounding = forma_rounding(0.0f)
 	));
 	FormaWidget *rounded = forma_button_create(window, forma_button_config(
-		.text = "B",
-		.radius = forma_metric(8.0f)
+		.text = forma_string("B"),
+		.rounding = forma_rounding(8.0f)
 	));
 	FormaWidget *fill_a = forma_button_create(window, forma_button_config(
-		.text = "C",
-		.width = forma_size_fill(),
-		.height = forma_size_fill()
+		.text = forma_string("C"),
+		.size.width = forma_size_fill(),
+		.size.height = forma_size_fill()
 	));
 	FormaWidget *fill_b = forma_button_create(window, forma_button_config(
-		.text = "D",
-		.width = forma_size_fill(),
-		.height = forma_size_fill()
+		.text = forma_string("D"),
+		.size.width = forma_size_fill(),
+		.size.height = forma_size_fill()
 	));
 	FormaWidget *horizontal = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(),
-		.height = forma_size_fixed(100.0f),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(),
+		.size.height = forma_size_fixed(100.0f),
 		.spacing = forma_spacing(2.0f)
 	));
 	FormaWidget *fixed_cross = forma_button_create(window, forma_button_config(
-		.text = "E",
-		.width = forma_size_fixed(80.0f),
-		.height = forma_size_fill()
+		.text = forma_string("E"),
+		.size.width = forma_size_fixed(80.0f),
+		.size.height = forma_size_fill()
 	));
 	FormaWidget *fill_main = forma_button_create(window, forma_button_config(
-		.text = "F",
-		.width = forma_size_fill(),
-		.height = forma_size_auto()
+		.text = forma_string("F"),
+		.size.width = forma_size_fill(),
+		.size.height = forma_size_auto()
 	));
 	FormaPos saved_position = {0};
 	if (!root || !square || !rounded || !fill_a || !fill_b || !horizontal ||
@@ -474,10 +475,10 @@ int main(void) {
 	}
 
 	FormaWidget *floating = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(100.0f),
-		.height = forma_size_fixed(80.0f)
+		.size.width = forma_size_fixed(100.0f),
+		.size.height = forma_size_fixed(80.0f)
 	));
-	FormaWidget *placed = forma_button_create(window, forma_button_config(.text = "P"));
+	FormaWidget *placed = forma_button_create(window, forma_button_config(.text = forma_string("P")));
 	FormaPos x = {0}, y = {0};
 	if (!floating || !placed || !forma_widget_add(root, floating) ||
 		!forma_widget_set_position(placed, forma_pos_px(12.25f), forma_pos_px(7.5f)) ||

@@ -50,17 +50,22 @@ static bool forma_gl_blur_init(FormaGaussianGL *dev) {
         "uv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }\n";
     static const GLchar *blur = FORMA_SHADER_VERSION
         "in vec2 uv; out vec4 color; uniform sampler2D source; uniform sampler1D weights;"
-        "uniform vec2 extent; uniform vec2 direction; uniform int radius; uniform int premultiplied_input;"
+        "uniform vec2 extent; uniform vec2 direction; uniform int radius;"
         /* Динамическая граница цикла (GL3.3 desktop допускает): стоимость
          * строго пропорциональна радиусу, фиксированный статический потолок
          * больше не ограничивает большие ядра. G05: веса нормированы на CPU
-         * (R32F-текстура, texelFetch) - без exp и деления на фрагмент. */
+         * (R32F-текстура, texelFetch) - без exp и деления на фрагмент.
+         * RD-09: вход ВСЕГДА linear premul - копия кадра приходит из
+         * SRGB8_ALPHA8 (HW-декод на сэмплинге) либо из 16F-фоллбек FBO
+         * (уже линейный); свёртка линейного оператора на premul-образе
+         * корректна, прежняя ветка premultiplied_input удалена вместе с
+         * двойным premul прозрачных регионов. */
         "void main(){ vec2 pos=uv*extent; vec4 sum=vec4(0.0);"
         "for(int i=-radius;i<=radius;i++){"
         "float w=texelFetch(weights,abs(i),0).r;"
         "vec2 q=clamp(pos+direction*float(i),vec2(0.5),extent-vec2(0.5));"
         "vec4 value=texture(source,q/vec2(textureSize(source,0)));"
-        "if(premultiplied_input==0)value.rgb*=value.a; sum+=value*w;}"
+        "sum+=value*w;}"
         "color=sum; }\n";
     static const GLchar *composite = FORMA_SHADER_VERSION
         "in vec2 uv; out vec4 color; uniform sampler2D source;"
@@ -75,8 +80,11 @@ static bool forma_gl_blur_init(FormaGaussianGL *dev) {
         "vec2 d=abs(logical_p-center)-half_size+vec2(corner_radius);"
         "float sdf=length(max(d,vec2(0.0)))+min(max(d.x,d.y),0.0)-corner_radius;"
         "float aa=max(fwidth(sdf),0.0001); coverage=1.0-smoothstep(-aa,aa,sdf); }"
-        "if(sample_color.a>0.00001)sample_color.rgb/=sample_color.a; else sample_color.rgb=vec3(0.0);"
-        "sample_color.a*=coverage; color=sample_color; }\n";
+        /* RD-09: un-premultiply удалён - выход linear premul, домноженный на
+         * SDF-coverage (премул-цвет масштабируется всеми компонентами
+         * равномерно). Запись в sRGB-кадровый буфер кодируется HW; blend
+         * серии - GL_ONE, GL_ONE_MINUS_SRC_ALPHA (§5.5). */
+        "color=sample_color*coverage; }\n";
     if (dev->blur_failed) return false;
     if (dev->blur_prog && dev->composite_prog) return true;
     /* GFX-06: отказ классифицируется — отвержение шейдера/программы
@@ -98,7 +106,6 @@ static bool forma_gl_blur_init(FormaGaussianGL *dev) {
     dev->blur_extent = glGetUniformLocation(dev->blur_prog, "extent");
     dev->blur_direction = glGetUniformLocation(dev->blur_prog, "direction");
     dev->blur_radius = glGetUniformLocation(dev->blur_prog, "radius");
-    dev->blur_premultiplied_input = glGetUniformLocation(dev->blur_prog, "premultiplied_input");
     dev->blur_weights = glGetUniformLocation(dev->blur_prog, "weights");
     dev->composite_source = glGetUniformLocation(dev->composite_prog, "source");
     dev->composite_origin = glGetUniformLocation(dev->composite_prog, "origin");
@@ -139,18 +146,35 @@ fail:
 
 /* Только увеличение capacity. При сбое сохраняем старые валидные ресурсы.
  * B2: пара FBO с постоянным attach к текстурам; полнота проверяется один
- * раз на изменение ёмкости, а не на каждый проход каждого эффекта. */
-static bool forma_gl_blur_capacity(FormaGaussianGL *dev, int width, int height) {
+ * раз на изменение ёмкости, а не на каждый проход каждого эффекта.
+ * RD-09: copy_texture — цель glCopyTexSubImage2D; формат задаётся доменом
+ * источника (source_srgb): основной пайплайн (sRGB-кадровый буфер) —
+ * SRGB8_ALPHA8 (robust к обеим семантикам копирования драйвера: raw-байты
+ * и decode+encode дают одинаковый результат на u8-решётке, HW-декод на
+ * сэмплинге), фоллбек (linear 16F FBO) — RGBA16F. Рабочая пара — RGBA16F
+ * linear premul без квантования. */
+static bool forma_gl_blur_capacity(FormaGaussianGL *dev, int width, int height, bool source_srgb) {
     if (width <= dev->blur_capacity_w && height <= dev->blur_capacity_h) return true;
     GLint maximum = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
     if (width > maximum || height > maximum) return false;
     int w = dev->blur_capacity_w > width ? dev->blur_capacity_w : width;
     int h = dev->blur_capacity_h > height ? dev->blur_capacity_h : height;
+    GLuint copy_texture = 0;
     GLuint textures[2] = {0,0};
     GLuint fbo_a = 0, fbo_b = 0;
+    glGenTextures(1, &copy_texture);
     glGenTextures(2, textures);
-    if (!textures[0] || !textures[1]) goto fail;
+    if (!copy_texture || !textures[0] || !textures[1]) goto fail;
+    glBindTexture(GL_TEXTURE_2D, copy_texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    while (glGetError()!=GL_NO_ERROR) {}
+    glTexImage2D(GL_TEXTURE_2D,0,source_srgb?GL_SRGB8_ALPHA8:GL_RGBA16F,w,h,0,GL_RGBA,
+                 source_srgb?GL_UNSIGNED_BYTE:GL_HALF_FLOAT,NULL);
+    if (glGetError()!=GL_NO_ERROR) goto fail;
     for (int i=0;i<2;i++) {
         glBindTexture(GL_TEXTURE_2D, textures[i]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -158,7 +182,7 @@ static bool forma_gl_blur_capacity(FormaGaussianGL *dev, int width, int height) 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         while (glGetError()!=GL_NO_ERROR) {}
-        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA16F,w,h,0,GL_RGBA,GL_HALF_FLOAT,NULL);
         if (glGetError()!=GL_NO_ERROR) goto fail;
     }
     glGenFramebuffers(1, &fbo_a);
@@ -171,9 +195,11 @@ static bool forma_gl_blur_capacity(FormaGaussianGL *dev, int width, int height) 
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[1], 0);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) goto fail;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (dev->copy_texture) glDeleteTextures(1,&dev->copy_texture);
     if (dev->blur_textures[0] || dev->blur_textures[1]) glDeleteTextures(2,dev->blur_textures);
     if (dev->fbo_a) glDeleteFramebuffers(1, &dev->fbo_a);
     if (dev->fbo_b) glDeleteFramebuffers(1, &dev->fbo_b);
+    dev->copy_texture = copy_texture;
     memcpy(dev->blur_textures,textures,sizeof(textures));
     dev->fbo_a = fbo_a;
     dev->fbo_b = fbo_b;
@@ -181,6 +207,7 @@ static bool forma_gl_blur_capacity(FormaGaussianGL *dev, int width, int height) 
     dev->blur_capacity_h=h;
     return true;
 fail:
+    if (copy_texture) glDeleteTextures(1,&copy_texture);
     glDeleteTextures(2,textures);
     if (fbo_a) glDeleteFramebuffers(1, &fbo_a);
     if (fbo_b) glDeleteFramebuffers(1, &fbo_b);
@@ -290,9 +317,11 @@ void forma_gaussian_gl_run_begin(FormaGaussianGL *dev) {
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
     /* Факторы блендинга нужны только composite-проходу; выставляются один
-     * раз на серию вместо каждого эффекта. */
+     * раз на серию вместо каждого эффекта. RD-08: premul over-оператор —
+     * композит в линейном свете (sRGB-кадровый буфер кодирует HW на записи;
+     * 16F-фоллбек кодирует encode-blit'ом). */
     glBlendEquationSeparate(GL_FUNC_ADD,GL_FUNC_ADD);
-    glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+    glBlendFuncSeparate(GL_ONE,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
     if (dev->blur_prog && dev->blur_vao) glBindVertexArray(dev->blur_vao);
 }
 
@@ -313,7 +342,8 @@ static void forma_gl_blur_retry_note(FormaGaussianGL *dev) {
 
 bool forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
     const FormaGaussianBounds *marker, FormaGaussianRect clip,
-    FormaGaussianScale scale, int framebuffer_w, int framebuffer_h) {
+    FormaGaussianScale scale, int framebuffer_w, int framebuffer_h,
+    bool source_srgb) {
     if (!dev) return false;
     if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return false;
     /* GFX-06: в окне backoff GL не вызывается вовсе — эффект молча
@@ -354,7 +384,7 @@ bool forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
     if(!dev->run_saved) forma_gaussian_gl_run_begin(dev);
     bool was_init = dev->blur_prog != 0;
     if(!forma_gl_blur_init(dev)) { forma_gl_blur_retry_note(dev); return false; }
-    if(!forma_gl_blur_capacity(dev,w,h)) { forma_gl_blur_retry_note(dev); return false; }
+    if(!forma_gl_blur_capacity(dev,w,h,source_srgb)) { forma_gl_blur_retry_note(dev); return false; }
     if(!was_init) glBindVertexArray(dev->blur_vao);
     /* После composite предыдущего эффекта серии scissor и blend остаются
      * включёнными: копия подчиняется scissor (обрезала бы регион), а blur
@@ -362,14 +392,19 @@ bool forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
      * обязательно перед каждым эффектом, не только перед серией. */
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
+    /* RD-09: копия читает домен текущего кадрового буфера (run_old_draw)
+     * и попадает в copy_texture, формат которой задан доменом источника
+     * (source_srgb): sRGB-байты кадра в SRGB8_ALPHA8 (декод на сэмплинге)
+     * либо linear 16F кадра в RGBA16F. Первый blur-проход читает
+     * copy_texture, а не blur_textures[0]. */
     glBindFramebuffer(GL_READ_FRAMEBUFFER,(GLuint)dev->run_old_draw);
-    glBindTexture(GL_TEXTURE_2D,dev->blur_textures[0]);
+    glBindTexture(GL_TEXTURE_2D,dev->copy_texture);
     glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x0,framebuffer_h-y1,w,h);
     glViewport(0,0,w,h);
     glUseProgram(dev->blur_prog);
     glUniform2f(dev->blur_extent,(float)w,(float)h);
-    /* Горизонталь: A -> B. Вертикаль: B -> A. Ядро на unit 1, источник на
-     * unit 0. B2: пары FBO с постоянным attach вместо пер-проходного
+    /* Горизонталь: copy -> B. Вертикаль: B -> A. Ядро на unit 1, источник
+     * на unit 0. B2: пары FBO с постоянным attach вместо пер-проходного
      * glFramebufferTexture2D + glCheckFramebufferStatus. */
     for(int pass=0;pass<2;pass++) {
         glBindFramebuffer(GL_FRAMEBUFFER,pass==0?dev->fbo_b:dev->fbo_a);
@@ -384,8 +419,7 @@ bool forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
             dev->bound_weights=weights;
         }
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D,dev->blur_textures[pass]);
-        glUniform1i(dev->blur_premultiplied_input,pass==0?0:1);
+        glBindTexture(GL_TEXTURE_2D,pass==0?dev->copy_texture:dev->blur_textures[1]);
         glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     }
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,(GLuint)dev->run_old_draw);
@@ -437,9 +471,10 @@ void forma_gaussian_gl_run_end(FormaGaussianGL *dev) {
  * лениво сам render_in_run. Возвращает результат render_in_run (GFX-05). */
 bool forma_gaussian_gl_render(FormaGaussianGL *dev,
     const FormaGaussianBounds *marker, FormaGaussianRect clip,
-    FormaGaussianScale scale, int framebuffer_w, int framebuffer_h) {
+    FormaGaussianScale scale, int framebuffer_w, int framebuffer_h,
+    bool source_srgb) {
     if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return false;
-    bool drew = forma_gaussian_gl_render_in_run(dev, marker, clip, scale, framebuffer_w, framebuffer_h);
+    bool drew = forma_gaussian_gl_render_in_run(dev, marker, clip, scale, framebuffer_w, framebuffer_h, source_srgb);
     forma_gaussian_gl_run_end(dev);
     return drew;
 }
@@ -455,6 +490,7 @@ void forma_gaussian_gl_destroy(FormaGaussianGL *dev) {
     if (dev->composite_frag) glDeleteShader(dev->composite_frag);
     if (dev->blur_prog) glDeleteProgram(dev->blur_prog);
     if (dev->composite_prog) glDeleteProgram(dev->composite_prog);
+    if (dev->copy_texture) glDeleteTextures(1, &dev->copy_texture);
     if (dev->blur_textures[0] || dev->blur_textures[1]) glDeleteTextures(2, dev->blur_textures);
     for (int i = 0; i < FORMA_GAUSS_WEIGHT_SLOTS; i++)
         if (dev->weight_slots[i].texture) glDeleteTextures(1, &dev->weight_slots[i].texture);

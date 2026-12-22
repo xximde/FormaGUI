@@ -11,7 +11,6 @@
  * usage: test_nuklear_a12_no_input_movable
  * exit: 0 = pass, >0 = номер упавшей проверки
  */
-#define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"
 

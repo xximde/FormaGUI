@@ -19,14 +19,14 @@
 #include "core/forma_internal.h"
 #include "core/diag/forma_diag_internal.h"
 
-#define FORMA_IMAGE_DEFAULT_TINT forma_rgba(255, 255, 255, 255)
+#define FORMA_IMAGE_DEFAULT_TINT forma_color_rgba(255, 255, 255, 255)
 
 typedef struct {
 	FormaWidget widget;
 	FormaImage *source;
 	FormaImageFit fit;
-	FormaImageHorizontalAlign horizontal_alignment;
-	FormaImageVerticalAlign vertical_alignment;
+	FormaHorizontalAlign horizontal_alignment;
+	FormaVerticalAlign vertical_alignment;
 	FormaImageRegion region;
 	FormaColor tint;
 } FormaImageWidget;
@@ -72,22 +72,22 @@ static bool forma_image_fit_valid(FormaImageFit fit) {
 	}
 }
 
-static bool forma_image_horizontal_alignment_valid(FormaImageHorizontalAlign alignment) {
+static bool forma_image_horizontal_alignment_valid(FormaHorizontalAlign alignment) {
 	switch (alignment) {
-		case FORMA_IMAGE_HORIZONTAL_ALIGN_UNSET:
-		case FORMA_IMAGE_HORIZONTAL_ALIGN_LEFT:
-		case FORMA_IMAGE_HORIZONTAL_ALIGN_CENTER:
-		case FORMA_IMAGE_HORIZONTAL_ALIGN_RIGHT: return true;
+		case FORMA_HORIZONTAL_ALIGN_UNSET:
+		case FORMA_HORIZONTAL_ALIGN_LEFT:
+		case FORMA_HORIZONTAL_ALIGN_CENTER:
+		case FORMA_HORIZONTAL_ALIGN_RIGHT: return true;
 		default: return false;
 	}
 }
 
-static bool forma_image_vertical_alignment_valid(FormaImageVerticalAlign alignment) {
+static bool forma_image_vertical_alignment_valid(FormaVerticalAlign alignment) {
 	switch (alignment) {
-		case FORMA_IMAGE_VERTICAL_ALIGN_UNSET:
-		case FORMA_IMAGE_VERTICAL_ALIGN_TOP:
-		case FORMA_IMAGE_VERTICAL_ALIGN_MIDDLE:
-		case FORMA_IMAGE_VERTICAL_ALIGN_BOTTOM: return true;
+		case FORMA_VERTICAL_ALIGN_UNSET:
+		case FORMA_VERTICAL_ALIGN_TOP:
+		case FORMA_VERTICAL_ALIGN_CENTER:
+		case FORMA_VERTICAL_ALIGN_BOTTOM: return true;
 		default: return false;
 	}
 }
@@ -112,20 +112,20 @@ static bool forma_image_source_valid(const FormaWidget *widget, const FormaImage
 		forma_image_cross_window_allowed(widget->window, source->window);
 }
 
-static float forma_image_horizontal_factor(FormaImageHorizontalAlign alignment) {
+static float forma_image_horizontal_factor(FormaHorizontalAlign alignment) {
 	switch (alignment) {
-		case FORMA_IMAGE_HORIZONTAL_ALIGN_LEFT: return 0.0f;
-		case FORMA_IMAGE_HORIZONTAL_ALIGN_RIGHT: return 1.0f;
-		case FORMA_IMAGE_HORIZONTAL_ALIGN_CENTER:
+		case FORMA_HORIZONTAL_ALIGN_LEFT: return 0.0f;
+		case FORMA_HORIZONTAL_ALIGN_RIGHT: return 1.0f;
+		case FORMA_HORIZONTAL_ALIGN_CENTER:
 		default: return 0.5f;
 	}
 }
 
-static float forma_image_vertical_factor(FormaImageVerticalAlign alignment) {
+static float forma_image_vertical_factor(FormaVerticalAlign alignment) {
 	switch (alignment) {
-		case FORMA_IMAGE_VERTICAL_ALIGN_TOP: return 0.0f;
-		case FORMA_IMAGE_VERTICAL_ALIGN_BOTTOM: return 1.0f;
-		case FORMA_IMAGE_VERTICAL_ALIGN_MIDDLE:
+		case FORMA_VERTICAL_ALIGN_TOP: return 0.0f;
+		case FORMA_VERTICAL_ALIGN_BOTTOM: return 1.0f;
+		case FORMA_VERTICAL_ALIGN_CENTER:
 		default: return 0.5f;
 	}
 }
@@ -249,8 +249,8 @@ static FormaWidgetSize forma_image_measure(FormaWidget *widget, void *context) {
 	float width = source.width;
 	float height = source.height;
 
-	if (widget->layout.width.mode == FORMA_SIZE_FIXED && widget->layout.height.mode == FORMA_SIZE_AUTO && source.width > 0.0f) height = widget->layout.width.value * source.height / source.width;
-	else if (widget->layout.width.mode == FORMA_SIZE_AUTO && widget->layout.height.mode == FORMA_SIZE_FIXED && source.height > 0.0f) width = widget->layout.height.value * source.width / source.height;
+	if (widget->dimensions.width.mode == FORMA_SIZE_FIXED && widget->dimensions.height.mode == FORMA_SIZE_AUTO && source.width > 0.0f) height = widget->dimensions.width.value * source.height / source.width;
+	else if (widget->dimensions.width.mode == FORMA_SIZE_AUTO && widget->dimensions.height.mode == FORMA_SIZE_FIXED && source.height > 0.0f) width = widget->dimensions.height.value * source.width / source.height;
 
 	return (FormaWidgetSize){.width = width, .height = height};
 }
@@ -406,7 +406,7 @@ static FormaVisitResult forma_image_enter(FormaWidget *widget, void *context) {
 
 	if (forma_color_is_set(widget->background)) {
 		struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
-		nk_fill_rect(canvas, bounds, widget->radius, forma_nuklear_color(widget->background));
+		nk_fill_rect(canvas, bounds, widget->rounding, forma_nuklear_color(widget->background));
 	}
 
 	forma_image_draw(image_widget, nk, bounds);
@@ -423,12 +423,12 @@ static const FormaWidgetClass forma_image_class = {
 FormaWidget *forma_image_create(FormaWindow *window, const FormaImageConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
-	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	if (config && config->name.set && config->name.value && !forma_widget_name_valid(config->name.value)) return NULL;
 
 	FormaImageConfig initial = {0};
 	if (config) initial = *config;
 
-	if (!forma_optional_size_valid(initial.width) || !forma_optional_size_valid(initial.height)) return NULL;
+	if (!forma_optional_size_valid(initial.size.width) || !forma_optional_size_valid(initial.size.height)) return NULL;
 	if (!forma_image_fit_valid(initial.fit) || !forma_image_horizontal_alignment_valid(initial.horizontal_alignment) || !forma_image_vertical_alignment_valid(initial.vertical_alignment)) return NULL;
 	if (!forma_image_region_valid(initial.region)) {
 		/* AL-15: region вне 0..1 отклонялся тихим NULL — разработка
@@ -440,12 +440,7 @@ FormaWidget *forma_image_create(FormaWindow *window, const FormaImageConfig *con
 	if (initial.source && initial.source->window != window &&
 		!forma_image_cross_window_allowed(window, initial.source->window)) return NULL;
 
-	FormaConstraints constraints = {
-		.min_width = initial.min_width,
-		.max_width = initial.max_width,
-		.min_height = initial.min_height,
-		.max_height = initial.max_height
-	};
+	FormaConstraints constraints = initial.constraints;
 	if (!forma_widget_constraints_state_valid(constraints)) return NULL;
 
 	FormaImageWidget *image_widget = calloc(1, sizeof(*image_widget));
@@ -457,18 +452,18 @@ FormaWidget *forma_image_create(FormaWindow *window, const FormaImageConfig *con
 
 	image_widget->source = initial.source;
 	image_widget->fit = initial.fit != FORMA_IMAGE_FIT_UNSET ? initial.fit : FORMA_IMAGE_FIT_CONTAIN;
-	image_widget->horizontal_alignment = initial.horizontal_alignment != FORMA_IMAGE_HORIZONTAL_ALIGN_UNSET ? initial.horizontal_alignment : FORMA_IMAGE_HORIZONTAL_ALIGN_CENTER;
-	image_widget->vertical_alignment = initial.vertical_alignment != FORMA_IMAGE_VERTICAL_ALIGN_UNSET ? initial.vertical_alignment : FORMA_IMAGE_VERTICAL_ALIGN_MIDDLE;
+	image_widget->horizontal_alignment = initial.horizontal_alignment != FORMA_HORIZONTAL_ALIGN_UNSET ? initial.horizontal_alignment : FORMA_HORIZONTAL_ALIGN_CENTER;
+	image_widget->vertical_alignment = initial.vertical_alignment != FORMA_VERTICAL_ALIGN_UNSET ? initial.vertical_alignment : FORMA_VERTICAL_ALIGN_CENTER;
 	image_widget->region = initial.region;
 	image_widget->tint = forma_color_is_set(initial.tint) ? initial.tint : FORMA_IMAGE_DEFAULT_TINT;
 
-	if (!forma_widget_set_layout(&image_widget->widget, (FormaLayout){.width = forma_widget_resolve_size(initial.width), .height = forma_widget_resolve_size(initial.height)})) {
+	if (!forma_widget_set_dimensions(&image_widget->widget, (FormaDimensions){.width = forma_widget_resolve_size(initial.size.width), .height = forma_widget_resolve_size(initial.size.height)})) {
 		forma_widget_destroy_unchecked(&image_widget->widget);
 		return NULL;
 	}
 
 	forma_widget_constraints_apply(&image_widget->widget, &constraints);
-	if (config && !forma_widget_name_register(&image_widget->widget, config->name)) {
+	if (config && config->name.set && config->name.value && !forma_widget_name_register(&image_widget->widget, config->name.value)) {
 		forma_widget_destroy_unchecked(&image_widget->widget);
 		return NULL;
 	}
@@ -480,7 +475,7 @@ bool forma_image_set(FormaWidget *widget, const FormaImageConfig *config) {
 	FormaImageWidget *image_widget = forma_image_from_widget(widget);
 	if (!image_widget || !config) return false;
 
-	if (!forma_optional_size_valid(config->width) || !forma_optional_size_valid(config->height)) return false;
+	if (!forma_optional_size_valid(config->size.width) || !forma_optional_size_valid(config->size.height)) return false;
 	if (!forma_image_fit_valid(config->fit) || !forma_image_horizontal_alignment_valid(config->horizontal_alignment) || !forma_image_vertical_alignment_valid(config->vertical_alignment)) return false;
 	if (!forma_image_region_valid(config->region)) {
 		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_TREE,
@@ -489,35 +484,30 @@ bool forma_image_set(FormaWidget *widget, const FormaImageConfig *config) {
 	}
 	if (config->source && !forma_image_source_valid(widget, config->source)) return false;
 
-	FormaConstraints constraints = {
-		.min_width = config->min_width,
-		.max_width = config->max_width,
-		.min_height = config->min_height,
-		.max_height = config->max_height
-	};
+	FormaConstraints constraints = config->constraints;
 	if (!forma_widget_constraints_valid(widget, &constraints)) return false;
 
 	char *staged_name = NULL;
-	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+	if (config->name.set && config->name.value && !forma_widget_name_stage(widget, config->name.value, &staged_name)) return false;
 
-	FormaLayout layout = widget->layout;
+	FormaDimensions dimensions = widget->dimensions;
 	FormaImage *source = image_widget->source;
 	FormaImageFit fit = image_widget->fit;
-	FormaImageHorizontalAlign horizontal_alignment = image_widget->horizontal_alignment;
-	FormaImageVerticalAlign vertical_alignment = image_widget->vertical_alignment;
+	FormaHorizontalAlign horizontal_alignment = image_widget->horizontal_alignment;
+	FormaVerticalAlign vertical_alignment = image_widget->vertical_alignment;
 	FormaImageRegion region = image_widget->region;
 	FormaColor tint = image_widget->tint;
 
-	if (forma_size_is_set(config->width)) layout.width = config->width;
-	if (forma_size_is_set(config->height)) layout.height = config->height;
+	if (forma_size_is_set(config->size.width)) dimensions.width = config->size.width;
+	if (forma_size_is_set(config->size.height)) dimensions.height = config->size.height;
 	if (config->source) source = config->source;
 	if (config->fit != FORMA_IMAGE_FIT_UNSET) fit = config->fit;
-	if (config->horizontal_alignment != FORMA_IMAGE_HORIZONTAL_ALIGN_UNSET) horizontal_alignment = config->horizontal_alignment;
-	if (config->vertical_alignment != FORMA_IMAGE_VERTICAL_ALIGN_UNSET) vertical_alignment = config->vertical_alignment;
+	if (config->horizontal_alignment != FORMA_HORIZONTAL_ALIGN_UNSET) horizontal_alignment = config->horizontal_alignment;
+	if (config->vertical_alignment != FORMA_VERTICAL_ALIGN_UNSET) vertical_alignment = config->vertical_alignment;
 	if (config->region.set) region = config->region;
 	if (forma_color_is_set(config->tint)) tint = config->tint;
 
-	widget->layout = layout;
+	widget->dimensions = dimensions;
 	image_widget->source = source;
 	image_widget->fit = fit;
 	image_widget->horizontal_alignment = horizontal_alignment;
@@ -537,18 +527,14 @@ bool forma_image_get(const FormaWidget *widget, FormaImageConfig *config) {
 
 	*config = (FormaImageConfig){
 		.source = image_widget->source,
-		.width = image_widget->widget.layout.width,
-		.height = image_widget->widget.layout.height,
-		.min_width = image_widget->widget.min_width,
-		.max_width = image_widget->widget.max_width,
-		.min_height = image_widget->widget.min_height,
-		.max_height = image_widget->widget.max_height,
+		.size = image_widget->widget.dimensions,
+		.constraints = forma_widget_stored_constraints(&image_widget->widget),
 		.fit = image_widget->fit,
 		.horizontal_alignment = image_widget->horizontal_alignment,
 		.vertical_alignment = image_widget->vertical_alignment,
 		.region = image_widget->region,
 		.tint = image_widget->tint,
-		.name = image_widget->widget.name
+		.name = forma_string(image_widget->widget.name)
 	};
 	return true;
 }

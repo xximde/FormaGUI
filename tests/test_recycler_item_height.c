@@ -95,9 +95,9 @@ static float fn_height_b(uint64_t index, void *userdata) {
 static FormaWidget *make_row(unsigned template_id, void *userdata) {
 	(void)template_id; (void)userdata;
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(30.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f)
 	));
-	FormaWidget *label = forma_label_create(g_window, forma_label_config(.text = "row"));
+	FormaWidget *label = forma_label_create(g_window, forma_label_config(.text = forma_string("row")));
 	if (root && label && forma_widget_add(root, label) && !g_child_probe)
 		g_child_probe = label;
 	return root;
@@ -174,10 +174,11 @@ static void *oom_hook(void *ptr, size_t size) {
 	return realloc(ptr, size);
 }
 
-int main(void) {
+int forma_test_entry_test_recycler_item_height(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code = 100;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "recycler item height", .width = 800, .height = 600
+		.title = forma_string("recycler item height"), .width = 800, .height = 600
 	));
 	if (!window) { printf("recycler_item_height: FAIL window_create\n"); return code; }
 	g_window = window;
@@ -192,7 +193,7 @@ int main(void) {
 		CHECK(font && forma_window_set_font(window, font));
 
 		FormaWidget *root = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 		));
 		CHECK(root && forma_window_set_root(window, root));
@@ -203,7 +204,7 @@ int main(void) {
 		tmpl.create = make_row;
 		tmpl.bind = bind_row;
 		g_recycler1 = forma_recycler_create(window, forma_recycler_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.height_fn = fn_height
 		));
 		CHECK(g_recycler1 && forma_widget_add(root, g_recycler1));
@@ -227,7 +228,7 @@ int main(void) {
 		float seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(root2, &seen));
 		CHECK(seen == 50.0f);
-		CHECK(root2->layout.height.mode == FORMA_SIZE_FIXED && root2->layout.height.value == 50.0f);
+		CHECK(root2->dimensions.height.mode == FORMA_SIZE_FIXED && root2->dimensions.height.value == 50.0f);
 
 		/* Фаза 2: прямой setter вне колбэков — prefix/layout
 		 * применяются немедленно (запись 10: fn 30 -> 90). */
@@ -236,7 +237,7 @@ int main(void) {
 		CHECK(forma_recycler_item_set_height(root10, forma_metric(90.0f)));
 		CHECK(g_rc1->prefix[10] == 356.0);
 		CHECK(g_rc1->prefix[11] == 446.0);
-		CHECK(root10->layout.height.mode == FORMA_SIZE_FIXED && root10->layout.height.value == 90.0f);
+		CHECK(root10->dimensions.height.mode == FORMA_SIZE_FIXED && root10->dimensions.height.value == 90.0f);
 		CHECK(total_y(g_rc1) == 1776.0);
 		seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(root10, &seen));
@@ -404,7 +405,7 @@ int main(void) {
 		seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(r2, &seen) && seen == 77.0f);
 		CHECK(forma_recycler_item_get_height(r4, &seen) && seen == 38.0f);
-		CHECK(r4->layout.height.mode == FORMA_SIZE_FIXED && r4->layout.height.value == 38.0f);
+		CHECK(r4->dimensions.height.mode == FORMA_SIZE_FIXED && r4->dimensions.height.value == 38.0f);
 		CHECK(record_top_y(g_rc1, 4) == 225.0);
 
 		/* Фаза 10b (D1): сброс height_fn в NULL при живых override'ах.
@@ -428,7 +429,7 @@ int main(void) {
 		CHECK(g_rc1->prefix[4] == 225.0);
 		CHECK(g_rc1->prefix[5] == 305.0);
 		CHECK(total_y(g_rc1) == 305.0);
-		CHECK(r4->layout.height.mode == FORMA_SIZE_FIXED && r4->layout.height.value == 80.0f);
+		CHECK(r4->dimensions.height.mode == FORMA_SIZE_FIXED && r4->dimensions.height.value == 80.0f);
 		CHECK(record_top_y(g_rc1, 4) == 225.0);
 		seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(r4, &seen) && seen == 80.0f);
@@ -446,7 +447,7 @@ int main(void) {
 		CHECK(g_rc1->heights[4] == 80.0);
 		CHECK(g_rc1->prefix[3] == 157.0);
 		CHECK(g_rc1->prefix[5] == 315.0);
-		CHECK(r4->layout.height.mode == FORMA_SIZE_FIXED && r4->layout.height.value == 80.0f);
+		CHECK(r4->dimensions.height.mode == FORMA_SIZE_FIXED && r4->dimensions.height.value == 80.0f);
 		CHECK(record_top_y(g_rc1, 4) == 235.0);
 		seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(r2, &seen) && seen == 77.0f);
@@ -495,16 +496,16 @@ int main(void) {
 			FormaWidget *root0 = instance_root(g_rc1, 0);
 			CHECK(root0);
 			CHECK(record_top_y(g_rc1, 0) == 0.0);
-			CHECK(root0->layout.height.mode == FORMA_SIZE_FIXED && root0->layout.height.value == 25.0f);
+			CHECK(root0->dimensions.height.mode == FORMA_SIZE_FIXED && root0->dimensions.height.value == 25.0f);
 			seen = -1.0f;
 			CHECK(forma_recycler_item_get_height(root0, &seen) && seen == 25.0f);
 		}
 		CHECK(record_top_y(g_rc1, 2) == 55.0);
-		CHECK(r2->layout.height.mode == FORMA_SIZE_FIXED && r2->layout.height.value == 77.0f);
+		CHECK(r2->dimensions.height.mode == FORMA_SIZE_FIXED && r2->dimensions.height.value == 77.0f);
 		CHECK(record_top_y(g_rc1, 3) == 132.0);
-		CHECK(r3->layout.height.mode == FORMA_SIZE_FIXED && r3->layout.height.value == 78.0f);
+		CHECK(r3->dimensions.height.mode == FORMA_SIZE_FIXED && r3->dimensions.height.value == 78.0f);
 		CHECK(record_top_y(g_rc1, 4) == 210.0);
-		CHECK(r4->layout.height.mode == FORMA_SIZE_FIXED && r4->layout.height.value == 80.0f);
+		CHECK(r4->dimensions.height.mode == FORMA_SIZE_FIXED && r4->dimensions.height.value == 80.0f);
 		seen = -1.0f;
 		CHECK(forma_recycler_item_get_height(r3, &seen) && seen == 78.0f);
 
@@ -522,9 +523,9 @@ int main(void) {
 		CHECK(g_rc1->prefix[3] == 127.0);
 		CHECK(g_rc1->prefix[5] == 285.0);
 		CHECK(record_top_y(g_rc1, 2) == 50.0);
-		CHECK(r2->layout.height.mode == FORMA_SIZE_FIXED && r2->layout.height.value == 77.0f);
+		CHECK(r2->dimensions.height.mode == FORMA_SIZE_FIXED && r2->dimensions.height.value == 77.0f);
 		CHECK(record_top_y(g_rc1, 4) == 205.0);
-		CHECK(r4->layout.height.mode == FORMA_SIZE_FIXED && r4->layout.height.value == 80.0f);
+		CHECK(r4->dimensions.height.mode == FORMA_SIZE_FIXED && r4->dimensions.height.value == 80.0f);
 
 		forma_window_render(window);
 		CHECK(g_bind_fail == 0);
@@ -546,19 +547,19 @@ int main(void) {
 		/* Фаза 11: uniform-режим — первый override материализует массивы;
 		 * смена default_item_height не трогает override. */
 		window2 = forma_window_create(forma_window_config(
-			.title = "recycler item uniform", .width = 400, .height = 300
+			.title = forma_string("recycler item uniform"), .width = 400, .height = 300
 		));
 		CHECK(window2);
 		FormaFont *font2 = forma_font_load(window2, "fonts/sharetech.otf", 18.0f);
 		CHECK(font2 && forma_window_set_font(window2, font2));
 		FormaWidget *root_u = forma_box_create(window2, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 		));
 		CHECK(root_u && forma_window_set_root(window2, root_u));
 		g_window = window2;
 		recycler2 = forma_recycler_create(window2, forma_recycler_config(
-			.width = forma_size_fill(), .height = forma_size_fill()
+			.size.width = forma_size_fill(), .size.height = forma_size_fill()
 		));
 		CHECK(recycler2 && forma_widget_add(root_u, recycler2));
 		CHECK(forma_recycler_add_template(recycler2, &tmpl));
@@ -596,19 +597,19 @@ int main(void) {
 		 * override'ов нет, getter видит default; повторный setter после
 		 * снятия отказа дозаполняет массивы. */
 		window3 = forma_window_create(forma_window_config(
-			.title = "recycler item oom", .width = 400, .height = 300
+			.title = forma_string("recycler item oom"), .width = 400, .height = 300
 		));
 		CHECK(window3);
 		FormaFont *font3 = forma_font_load(window3, "fonts/sharetech.otf", 18.0f);
 		CHECK(font3 && forma_window_set_font(window3, font3));
 		FormaWidget *root_oom = forma_box_create(window3, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 		));
 		CHECK(root_oom && forma_window_set_root(window3, root_oom));
 		g_window = window3;
 		recycler3 = forma_recycler_create(window3, forma_recycler_config(
-			.width = forma_size_fill(), .height = forma_size_fill()
+			.size.width = forma_size_fill(), .size.height = forma_size_fill()
 		));
 		CHECK(recycler3 && forma_widget_add(root_oom, recycler3));
 		CHECK(forma_recycler_add_template(recycler3, &tmpl));

@@ -98,21 +98,22 @@ static bool owns(FormaWindow *window, const FormaWidget *widget) {
 
 static FormaWidget *add_button(FormaWidget *root, const char *text, float height) {
 	FormaWidget *button = forma_button_create(root->window, forma_button_config(
-		.text = text, .width = forma_size_fill(), .height = forma_size_fixed(height)));
+		.text = forma_string(text), .size.width = forma_size_fill(), .size.height = forma_size_fixed(height)));
 	if (!button || !forma_widget_add(root, button)) return NULL;
 	return button;
 }
 
-int main(void) {
+int forma_test_entry_test_widget_dispatch_release(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 
 	FormaWindow *window = forma_window_create(
-		forma_window_config(.width = 400, .height = 400, .title = "dispatch-release"));
+		forma_window_config(.width = 400, .height = 400, .title = forma_string("dispatch-release")));
 	CHECK(window != NULL);
 	CHECK(forma_font_load(window, "fonts/sharetech.otf", 16.0f) != NULL);
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	CHECK(root != NULL);
 	FormaWidget *target = add_button(root, "target", 60.0f);

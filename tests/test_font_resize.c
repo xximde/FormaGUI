@@ -55,7 +55,7 @@ static void push_focus(bool gained) {
 
 static FormaWindow *test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 400, .height = 300
+		.title = forma_string(title), .width = 400, .height = 300
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -68,7 +68,7 @@ static FormaWindow *test_window(const char *title) {
 
 static FormaWidget *test_root(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
@@ -85,7 +85,7 @@ static int test_sync_resize(void) {
 	FormaFont *font = forma_window_get_font(window);
 
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "Проверка размера шрифта", .width = forma_size_auto(), .height = forma_size_auto()
+		.text = forma_string("Проверка размера шрифта"), .size.width = forma_size_auto(), .size.height = forma_size_auto()
 	));
 	CHECK(label && forma_widget_add(root, label));
 	forma_window_render(window);
@@ -167,10 +167,10 @@ static int test_multiple_fonts(void) {
 	CHECK(font_b);
 
 	FormaWidget *label_a = forma_label_create(window, forma_label_config(
-		.text = "Шрифт A", .width = forma_size_auto(), .height = forma_size_auto()
+		.text = forma_string("Шрифт A"), .size.width = forma_size_auto(), .size.height = forma_size_auto()
 	));
 	FormaWidget *label_b = forma_label_create(window, forma_label_config(
-		.text = "Шрифт B", .width = forma_size_auto(), .height = forma_size_auto()
+		.text = forma_string("Шрифт B"), .size.width = forma_size_auto(), .size.height = forma_size_auto()
 	));
 	CHECK(label_a && label_b);
 	CHECK(forma_widget_set_font(label_b, font_b));
@@ -219,7 +219,7 @@ static int test_deferred_apply(void) {
 	CHECK(root);
 	FormaFont *font = forma_window_get_font(window);
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "Отложенный размер", .width = forma_size_auto(), .height = forma_size_auto()
+		.text = forma_string("Отложенный размер"), .size.width = forma_size_auto(), .size.height = forma_size_auto()
 	));
 	CHECK(label && forma_widget_add(root, label));
 	forma_window_render(window);
@@ -312,7 +312,7 @@ static float row_height(uint64_t index, void *userdata) {
 static FormaWindow *g_rc_window;
 static FormaWidget *make_row(unsigned template_id, void *userdata) {
 	(void)template_id; (void)userdata;
-	return forma_label_create(g_rc_window, forma_label_config(.text = "row"));
+	return forma_label_create(g_rc_window, forma_label_config(.text = forma_string("row")));
 }
 
 static void bind_row(FormaWidget *item, uint64_t index, void *userdata) {
@@ -334,7 +334,7 @@ static int test_recycler_recompute(void) {
 	tmpl.create = make_row;
 	tmpl.bind = bind_row;
 	FormaWidget *recycler_widget = forma_recycler_create(window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = row_height
 	));
 	CHECK(recycler_widget && forma_widget_add(root, recycler_widget));
@@ -382,7 +382,7 @@ static int test_bake_failure_rollback(void) {
 	fclose(dst);
 
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "font resize rollback", .width = 400, .height = 300
+		.title = forma_string("font resize rollback"), .width = 400, .height = 300
 	));
 	CHECK(window);
 	CHECK(test_root(window));
@@ -418,7 +418,8 @@ static int test_bake_failure_rollback(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_font_resize(int argc, char **argv) {
+    (void)argc; (void)argv;
 	forma_platform_fonts_build_hook = hook_count;
 
 	int rc = test_sync_resize();

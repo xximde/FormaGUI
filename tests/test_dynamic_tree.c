@@ -60,7 +60,7 @@ static void forma_test_push_button(int button, bool down, float x, float y) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -84,30 +84,30 @@ static int test_reparent(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
 	FormaWidget *a = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(300.0f), .height = forma_size_fill(),
-		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f), .name = "box_a"
+		.size.width = forma_size_fixed(300.0f), .size.height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f), .name = forma_string("box_a")
 	));
 	FormaWidget *b = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(300.0f), .height = forma_size_fill(),
-		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f), .name = "box_b"
+		.size.width = forma_size_fixed(300.0f), .size.height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f), .name = forma_string("box_b")
 	));
 	if (!a || !b || !forma_widget_add(root, a) || !forma_widget_add(root, b)) { forma_window_destroy(window); return 2; }
 
 	FormaWidget *panel = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f),
-		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f), .name = "panel"
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f), .name = forma_string("panel")
 	));
 	if (!panel || !forma_widget_add(a, panel)) { forma_window_destroy(window); return 3; }
 	FormaWidget *tag = forma_label_create(window, forma_label_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(20.0f),
-		.text = "tag", .name = "tag"
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f),
+		.text = forma_string("tag"), .name = forma_string("tag")
 	));
 	if (!tag || !forma_widget_add(panel, tag)) { forma_window_destroy(window); return 3; }
 
@@ -142,7 +142,7 @@ static int test_reorder(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
@@ -150,7 +150,7 @@ static int test_reorder(void) {
 	FormaWidget *kids[3];
 	for (int i = 0; i < 3; i++) {
 		kids[i] = forma_button_create(window, forma_button_config(
-			.text = "btn", .width = forma_size_fill(), .height = forma_size_fixed(50.0f)
+			.text = forma_string("btn"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(50.0f)
 		));
 		if (!kids[i] || !forma_widget_add(root, kids[i])) { forma_window_destroy(window); return 3; }
 	}
@@ -203,7 +203,7 @@ static int test_delete_from_callback(void) {
 	g_window = window;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
@@ -211,22 +211,22 @@ static int test_delete_from_callback(void) {
 	/* killer: Box с кнопкой; клик удаляет sibling и собственного ребёнка
 	 * (кнопка и child — children killer-Box'а). */
 	FormaWidget *killer = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(60.0f),
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *killer_button = forma_button_create(window, forma_button_config(
-		.text = "killer", .width = forma_size_fill(), .height = forma_size_fill(),
+		.text = forma_string("killer"), .size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.on_click = forma_test_delete_sibling_cb
 	));
 	g_sibling = forma_button_create(window, forma_button_config(
-		.text = "sibling", .width = forma_size_fill(), .height = forma_size_fixed(60.0f),
+		.text = forma_string("sibling"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
 		.on_click = forma_test_click_cb, .userdata = &g_clicks_a
 	));
 	if (!killer || !killer_button || !g_sibling ||
 		!forma_widget_add(root, killer) || !forma_widget_add(killer, killer_button) ||
 		!forma_widget_add(root, g_sibling)) { forma_window_destroy(window); return 3; }
-	g_child = forma_button_create(window, forma_button_config(.text = "child", .width = forma_size_fixed(100.0f), .height = forma_size_fill()));
+	g_child = forma_button_create(window, forma_button_config(.text = forma_string("child"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fill()));
 	if (!g_child || !forma_widget_add(killer, g_child)) { forma_window_destroy(window); return 4; }
 
 	forma_window_render(window);
@@ -260,16 +260,16 @@ static int test_delete_focused(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *next = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!input || !next || !forma_widget_add(root, input) || !forma_widget_add(root, next)) { forma_window_destroy(window); return 3; }
 
@@ -301,7 +301,7 @@ static int test_delete_focused(void) {
 	forma_window_render(window);
 
 	FormaInputConfig cfg;
-	if (!forma_input_get(next, &cfg) || !cfg.text || cfg.text[0] != '\0') { forma_window_destroy(window); return 8; }
+	if (!forma_input_get(next, &cfg) || !cfg.text.value || cfg.text.value[0] != '\0') { forma_window_destroy(window); return 8; }
 
 	forma_window_destroy(window);
 	return 0;
@@ -315,13 +315,13 @@ static int test_delete_with_subscriptions(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
 	FormaWidget *target = forma_button_create(window, forma_button_config(
-		.text = "target", .width = forma_size_fill(), .height = forma_size_fixed(80.0f)
+		.text = forma_string("target"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(80.0f)
 	));
 	if (!target || !forma_widget_add(root, target)) { forma_window_destroy(window); return 3; }
 	if (!forma_widget_set_draggable(target, true)) { forma_window_destroy(window); return 4; }
@@ -373,7 +373,7 @@ static void forma_test_mutate_cb(FormaWidget *widget, void *userdata) {
 	(void)widget; (void)userdata;
 	FormaWindow *window = g_window;
 	g_new_widget = forma_label_create(window, forma_label_config(
-		.width = forma_size_fixed(50.0f), .height = forma_size_fixed(20.0f), .text = "late"
+		.size.width = forma_size_fixed(50.0f), .size.height = forma_size_fixed(20.0f), .text = forma_string("late")
 	));
 	/* Добавление во время traversal отклоняется. */
 	if (g_new_widget) (void)forma_widget_add(forma_window_get_root(window), g_new_widget);
@@ -386,13 +386,13 @@ static int test_add_during_render(void) {
 	g_window = window;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "add", .width = forma_size_fill(), .height = forma_size_fixed(60.0f),
+		.text = forma_string("add"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
 		.on_click = forma_test_mutate_cb
 	));
 	if (!button || !forma_widget_add(root, button)) { forma_window_destroy(window); return 3; }
@@ -437,21 +437,21 @@ static int test_reparent_from_callback(void) {
 	g_window = window;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
 	FormaWidget *box_a = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(50.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(50.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	g_box_b = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(50.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(50.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *mover = forma_button_create(window, forma_button_config(
-		.text = "move", .width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+		.text = forma_string("move"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 		.on_click = forma_test_reparent_cb
 	));
 	if (!box_a || !g_box_b || !mover ||
@@ -459,7 +459,7 @@ static int test_reparent_from_callback(void) {
 		!forma_widget_add(root, mover)) { forma_window_destroy(window); return 3; }
 
 	g_move_label = forma_label_create(window, forma_label_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(20.0f), .text = "moving"
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f), .text = forma_string("moving")
 	));
 	if (!g_move_label || !forma_widget_add(box_a, g_move_label)) { forma_window_destroy(window); return 4; }
 
@@ -492,7 +492,7 @@ static int test_depth_bound(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
@@ -504,7 +504,7 @@ static int test_depth_bound(void) {
 	uint32_t depth = 1;
 	while (depth < FORMA_TREE_MAX_DEPTH) {
 		FormaWidget *box = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 		));
 		if (!box) { forma_window_destroy(window); return 3; }
@@ -517,7 +517,7 @@ static int test_depth_bound(void) {
 
 	/* Следующий уровень за границей отклоняется, дерево не меняется. */
 	FormaWidget *overflow = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(10.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(10.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!overflow) { forma_window_destroy(window); return 5; }
@@ -529,7 +529,7 @@ static int test_depth_bound(void) {
 	parent = NULL;
 	for (uint32_t i = 0; i < 300; i++) {
 		FormaWidget *box = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 		));
 		if (!box) { forma_window_destroy(window); return 8; }
@@ -553,7 +553,8 @@ static int test_depth_bound(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_dynamic_tree(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_reparent())) { fprintf(stderr, "test_reparent: FAIL %d\n", code); return code; }
 	if ((code = test_reorder())) { fprintf(stderr, "test_reorder: FAIL %d\n", code); return code; }

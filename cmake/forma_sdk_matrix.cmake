@@ -21,13 +21,16 @@
 # GENERATOR, MAKE_PROGRAM, C_COMPILER, OPT_SHARED, OPT_STATIC, OPT_SDL_STATIC,
 # EXPECT_CONFIG_FAIL (опционально: комбинация должна быть отклонена на
 # configure), EXPECT_CONSUMERS (опционально: сколько consumer-exe должно
-# собраться из установленного пакета), CXX_COMPILER (опционально — тот же
-# тулчейн, что у родительской сборки), C_COMPILER_TARGET / CXX_COMPILER_TARGET
-# (опционально — target компилятора, как в родительской сборке: clang на
-# Windows без target берёт MSVC-flavor с lld-link и требует Windows SDK;
-# GNU/MinGW target обязан наследоваться и родителем матрицы, и потребителем),
-# TOOLCHAIN_FILE (опционально — пробрасывается в оба configure: без файла
-# cross-тулчейн теряет target/sysroot/flags).
+# собраться из установленного пакета), SDL_PACKAGE_DIR + SDL_SEED_BINARY_DIR
+# (опционально, вместе: импорт готового SDL3-пакета из seed-префикса вместо
+# вендор-сборки; seed ставится в PREFIX рядом с FormaGUI — контракт
+# «SDL3 рядом с SDK» FormaGUIConfig сохраняется), CXX_COMPILER (опционально —
+# тот же тулчейн, что у родительской сборки), C_COMPILER_TARGET /
+# CXX_COMPILER_TARGET (опционально — target компилятора, как в родительской
+# сборке: clang на Windows без target берёт MSVC-flavor с lld-link и требует
+# Windows SDK; GNU/MinGW target обязан наследоваться и родителем матрицы, и
+# потребителем), TOOLCHAIN_FILE (опционально — пробрасывается в оба configure:
+# без файла cross-тулчейн теряет target/sysroot/flags).
 
 foreach(v IN ITEMS SOURCE_DIR BINARY_DIR PREFIX CONSUMER_DIR CONSUMER_BINARY_DIR
         GENERATOR MAKE_PROGRAM C_COMPILER OPT_SHARED OPT_STATIC OPT_SDL_STATIC)
@@ -58,6 +61,17 @@ file(REMOVE_RECURSE "${BINARY_DIR}" "${CONSUMER_BINARY_DIR}" "${PREFIX}")
 
 set(forma_mx_combo "SHARED=${OPT_SHARED} STATIC=${OPT_STATIC} SDL_STATIC=${OPT_SDL_STATIC}")
 
+set(forma_mx_sdl_import "")
+if(SDL_PACKAGE_DIR OR SDL_SEED_BINARY_DIR)
+    if(NOT SDL_PACKAGE_DIR OR NOT SDL_SEED_BINARY_DIR)
+        message(FATAL_ERROR "forma_sdk_matrix [${forma_mx_combo}]: SDL_PACKAGE_DIR и SDL_SEED_BINARY_DIR передаются вместе")
+    endif()
+    if(NOT EXISTS "${SDL_PACKAGE_DIR}/lib/cmake/SDL3/SDL3Config.cmake")
+        message(FATAL_ERROR "forma_sdk_matrix [${forma_mx_combo}]: ${SDL_PACKAGE_DIR} не содержит SDL3-пакет (сначала forma_sdk_sdl_seed)")
+    endif()
+    list(APPEND forma_mx_sdl_import -DFORMA_SDL_PACKAGE_DIR=${SDL_PACKAGE_DIR})
+endif()
+
 # -O0 (Debug): матрица проверяет упаковку, а не скорость; компиляция быстрее.
 execute_process(
     COMMAND "${CMAKE_COMMAND}"
@@ -75,6 +89,7 @@ execute_process(
         -DFORMA_SDL_STATIC=${OPT_SDL_STATIC}
         -DFORMA_BUILD_DEMOS=OFF
         -DBUILD_TESTING=OFF
+        ${forma_mx_sdl_import}
     RESULT_VARIABLE forma_mx_res
     OUTPUT_VARIABLE forma_mx_out
     ERROR_VARIABLE forma_mx_err)
@@ -116,6 +131,20 @@ execute_process(
     ERROR_VARIABLE forma_mx_err)
 if(forma_mx_res)
     message(FATAL_ERROR "forma_sdk_matrix [${forma_mx_combo}]: install FAILED (${forma_mx_res}):\n${forma_mx_out}\n${forma_mx_err}")
+endif()
+
+# Импортный путь: seed-SDL3 ставится в тот же PREFIX (SDL3 рядом с FormaGUI —
+# FormaGUIConfig ищет пакет строго по соседству, NO_DEFAULT_PATH). Рантайм
+# SDL3.dll попадает в PREFIX/bin и уходит в deploy потребителя штатным гло́бом.
+if(SDL_SEED_BINARY_DIR)
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" --install "${SDL_SEED_BINARY_DIR}" --prefix "${PREFIX}"
+        RESULT_VARIABLE forma_mx_res
+        OUTPUT_VARIABLE forma_mx_out
+        ERROR_VARIABLE forma_mx_err)
+    if(forma_mx_res)
+        message(FATAL_ERROR "forma_sdk_matrix [${forma_mx_combo}]: seed SDL3 install FAILED (${forma_mx_res}):\n${forma_mx_out}\n${forma_mx_err}")
+    endif()
 endif()
 
 execute_process(

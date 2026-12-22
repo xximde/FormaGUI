@@ -60,16 +60,17 @@ static double base_height(uint64_t index) {
 static FormaWindow *g_window;
 static FormaWidget *make_row(unsigned template_id, void *userdata) {
 	(void)template_id; (void)userdata;
-	return forma_label_create(g_window, forma_label_config(.text = "row"));
+	return forma_label_create(g_window, forma_label_config(.text = forma_string("row")));
 }
 static void bind_row(FormaWidget *item, uint64_t index, void *userdata) {
 	(void)item; (void)index; (void)userdata;
 }
 
-int main(void) {
+int forma_test_entry_test_recycler_height_cache(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code = 100;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "recycler height cache", .width = 800, .height = 600
+		.title = forma_string("recycler height cache"), .width = 800, .height = 600
 	));
 	if (!window) { printf("recycler_height_cache: FAIL window_create\n"); return code; }
 	g_window = window;
@@ -79,7 +80,7 @@ int main(void) {
 		CHECK(font && forma_window_set_font(window, font));
 
 		FormaWidget *root = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 		));
 		CHECK(root && forma_window_set_root(window, root));
@@ -90,7 +91,7 @@ int main(void) {
 		tmpl.create = make_row;
 		tmpl.bind = bind_row;
 		recycler_widget = forma_recycler_create(window, forma_recycler_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.height_fn = counting_height
 		));
 		CHECK(recycler_widget && forma_widget_add(root, recycler_widget));

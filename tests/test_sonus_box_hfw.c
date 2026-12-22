@@ -39,7 +39,7 @@ static void forma_test_init_text(void) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -52,15 +52,15 @@ static FormaWindow *forma_test_window(const char *title) {
 
 static FormaWidget *forma_test_vroot(FormaWindow *window) {
 	return forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
 
 static FormaWidget *forma_test_wrap_label(FormaWindow *window) {
 	return forma_label_create(window, forma_label_config(
-		.text = g_text, .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string(g_text), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 }
@@ -73,7 +73,7 @@ static int test_reference_height_at(float width, float *out_height) {
 	FormaWidget *root = forma_test_vroot(window);
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(width), .height = forma_size_auto()));
+		.size.width = forma_size_fixed(width), .size.height = forma_size_auto()));
 	FormaWidget *label = forma_test_wrap_label(window);
 	if (!box || !label || !forma_widget_add(root, box) || !forma_widget_add(box, label)) {
 		forma_window_destroy(window); return 3;
@@ -115,46 +115,46 @@ static int test_measure_arrange_consistency(void) {
 
 	/* 1) FILL с min/max: уровень 700 клампится в 600 -> wrap@600. */
 	FormaWidget *hbox_minmax = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *spacer = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(100.0f), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *clamped = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(),
-		.min_width = forma_metric(200.0f), .max_width = forma_metric(600.0f),
-		.height = forma_size_auto(),
+		.size.width = forma_size_fill(),
+		.constraints.min_width = forma_metric(200.0f), .constraints.max_width = forma_metric(600.0f),
+		.size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *label_minmax = forma_test_wrap_label(window);
 
 	/* 2) PERCENT: 0.5 от 800 = 400 -> wrap@400. */
 	FormaWidget *hbox_percent = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *label_percent = forma_label_create(window, forma_label_config(
-		.text = g_text, .width = forma_size_percent(0.5f), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string(g_text), .size.width = forma_size_percent(0.5f), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 
 	/* 3) Вложенный Box: HBox в HBox — рекурсивный hfw. */
 	FormaWidget *hbox_outer = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *hbox_inner = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *icon = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(24.0f), .height = forma_size_fixed(24.0f)
+		.size.width = forma_size_fixed(24.0f), .size.height = forma_size_fixed(24.0f)
 	));
 	FormaWidget *label_nested = forma_test_wrap_label(window);
 
@@ -206,7 +206,8 @@ static int test_measure_arrange_consistency(void) {
 	return ok ? 0 : 8;
 }
 
-int main(void) {
+int forma_test_entry_test_sonus_box_hfw(int argc, char **argv) {
+    (void)argc; (void)argv;
 	float reference = 0.0f;
 	int result = test_reference_height(&reference);
 	if (result != 0) { fprintf(stderr, "FAIL reference height (%d)\n", result); return 1; }
@@ -222,23 +223,22 @@ int main(void) {
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
 	FormaWidget *hbox = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *icon = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fixed(24.0f), .height = forma_size_fixed(24.0f)
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fixed(24.0f), .size.height = forma_size_fixed(24.0f)
 	));
 	FormaWidget *vbox = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *label = forma_test_wrap_label(window);
 	FormaWidget *sibling = forma_label_create(window, forma_label_config(
-		.text = "marker", .width = forma_size_fill(), .height = forma_size_fixed(30.0f),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f)
-	));
+		.text = forma_string("marker"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
+		.padding = forma_padding_xy(0.0f, 0.0f)));
 	if (!hbox || !icon || !vbox || !label || !sibling ||
 		!forma_widget_add(root, hbox) || !forma_widget_add(hbox, icon) ||
 		!forma_widget_add(hbox, vbox) || !forma_widget_add(vbox, label) ||

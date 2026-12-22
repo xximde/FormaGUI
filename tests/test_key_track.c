@@ -25,7 +25,7 @@
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 200, .height = 120
+		.title = forma_string(title), .width = 200, .height = 120
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -205,7 +205,8 @@ static int test_plain_and_home_dual(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_key_track(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_word_left_release_after_ctrl_release())) { fprintf(stderr, "test_word_left_release_after_ctrl_release: FAIL %d\n", code); return code; }
 	printf("OK word-left released after Ctrl release\n");

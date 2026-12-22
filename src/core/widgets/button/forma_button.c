@@ -38,9 +38,8 @@ typedef struct {
 	FormaColor active_background;
 	FormaColor border_color;
 	float border_width;
-	float padding_x;
-	float padding_y;
-	FormaButtonAlign alignment;
+	FormaPadding padding;
+	FormaHorizontalAlign horizontal_alignment;
 	FormaTextOverflow overflow;
 	bool disabled;
 	FormaButtonClickFn on_click;
@@ -80,15 +79,15 @@ static void forma_button_ellipsis_release(FormaButton *button) {
 
 static FormaButton *forma_button_from_widget(FormaWidget *widget) { return widget && widget->klass == &forma_button_class ? (FormaButton *)widget : NULL; }
 static const FormaButton *forma_button_from_const_widget(const FormaWidget *widget) { return widget && widget->klass == &forma_button_class ? (const FormaButton *)widget : NULL; }
-static bool forma_button_string_valid(const char *text) { return !text || strlen(text) <= INT_MAX - 1; }
-static bool forma_button_alignment_valid(FormaButtonAlign alignment) { return alignment >= FORMA_BUTTON_ALIGN_UNSET && alignment <= FORMA_BUTTON_ALIGN_RIGHT; }
+static bool forma_button_string_valid(FormaString text) { return !forma_string_is_set(text) || !text.value || strlen(text.value) <= INT_MAX - 1; }
+static bool forma_button_alignment_valid(FormaHorizontalAlign alignment) { return alignment >= FORMA_HORIZONTAL_ALIGN_UNSET && alignment <= FORMA_HORIZONTAL_ALIGN_RIGHT; }
 static bool forma_button_overflow_valid(FormaTextOverflow overflow) { return overflow == FORMA_TEXT_OVERFLOW_UNSET || overflow == FORMA_TEXT_OVERFLOW_CLIP || overflow == FORMA_TEXT_OVERFLOW_ELLIPSIS; }
 
-static nk_flags forma_button_nuklear_alignment(FormaButtonAlign alignment) {
+static nk_flags forma_button_nuklear_alignment(FormaHorizontalAlign alignment) {
 	switch (alignment) {
-		case FORMA_BUTTON_ALIGN_LEFT: return NK_TEXT_LEFT;
-		case FORMA_BUTTON_ALIGN_RIGHT: return NK_TEXT_RIGHT;
-		case FORMA_BUTTON_ALIGN_CENTER:
+		case FORMA_HORIZONTAL_ALIGN_LEFT: return NK_TEXT_LEFT;
+		case FORMA_HORIZONTAL_ALIGN_RIGHT: return NK_TEXT_RIGHT;
+		case FORMA_HORIZONTAL_ALIGN_CENTER:
 		default: return NK_TEXT_CENTERED;
 	}
 }
@@ -111,10 +110,11 @@ static FormaWidgetSize forma_button_measure(FormaWidget *widget, void *context) 
 	const struct nk_user_font *font = nk->style.font;
 	int length = (int)strlen(button->text);
 	float width = font->width(font->userdata, font->height, button->text, length);
-	/* Nuklear uses rounding as content inset on both axes (nk_do_button). */
+	/* Nuklear uses rounding as content inset on both axes (nk_do_button);
+	 * padding sides sum to the symmetric vec2 applied by Nuklear. */
 	return (FormaWidgetSize){
-		.width = width + 2.0f * (button->padding_x + button->border_width + widget->radius),
-		.height = font->height + 2.0f * (button->padding_y + button->border_width + widget->radius)
+		.width = width + (button->padding.left + button->padding.right) + 2.0f * (button->border_width + widget->rounding),
+		.height = font->height + (button->padding.top + button->padding.bottom) + 2.0f * (button->border_width + widget->rounding)
 	};
 }
 
@@ -169,11 +169,14 @@ static FormaVisitResult forma_button_enter(FormaWidget *widget, void *context) {
 	if (has_border_color) colors += nk_style_push_color(nk, &nk->style.button.border_color, forma_nuklear_color(button->border_color));
 
 	floats += nk_style_push_float(nk, &nk->style.button.border, button->border_width);
-	floats += nk_style_push_float(nk, &nk->style.button.rounding, widget->radius);
-	vec2s += nk_style_push_vec2(nk, &nk->style.button.padding, nk_vec2(button->padding_x, button->padding_y));
+	floats += nk_style_push_float(nk, &nk->style.button.rounding, widget->rounding);
+	/* Nuklear применяет vec2 симметрично, поэтому сумма сторон padding
+	 * распределяется поровну на обе стороны оси. */
+	vec2s += nk_style_push_vec2(nk, &nk->style.button.padding,
+		nk_vec2((button->padding.left + button->padding.right) * 0.5f, (button->padding.top + button->padding.bottom) * 0.5f));
 
 	nk_flags old_alignment = nk->style.button.text_alignment;
-	nk->style.button.text_alignment = forma_button_nuklear_alignment(button->alignment);
+	nk->style.button.text_alignment = forma_button_nuklear_alignment(button->horizontal_alignment);
 
 	/* B02: у кнопки вне canvas-clip текст отбрасывается в nk_draw_text по
 	 * пересечению (до измерения), а клик по ней невозможен - ellipsize не
@@ -192,7 +195,7 @@ static FormaVisitResult forma_button_enter(FormaWidget *widget, void *context) {
 		}
 	}
 
-	forma_effect_state_draw(&button->effects, nk, bounds, widget->radius);
+	forma_effect_state_draw(&button->effects, nk, bounds, widget->rounding);
 	if (button->disabled) nk_widget_disable_begin(nk);
 	nk_bool clicked = nk_button_label(nk, render_text);
 	if (button->disabled) nk_widget_disable_end(nk);
@@ -205,7 +208,7 @@ static FormaVisitResult forma_button_enter(FormaWidget *widget, void *context) {
 	while (items--) nk_style_pop_style_item(nk);
 
 	if (forma_focus_is_focused(widget->window, forma_object_id(&widget->object)))
-		forma_widget_draw_focus_ring(nk, bounds, widget->radius,
+		forma_widget_draw_focus_ring(nk, bounds, widget->rounding,
 			has_border_color ? button->border_color : hover_text_color);
 
 	/* nk_button_label активируется по press-edge позиционно; гейт press-стороны
@@ -239,21 +242,16 @@ static const FormaWidgetClass forma_button_class = {
 FormaWidget *forma_button_create(FormaWindow *window, const FormaButtonConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
-	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	if (config && config->name.set && config->name.value && !forma_widget_name_valid(config->name.value)) return NULL;
 
 	FormaButtonConfig initial = {0};
 	if (config) initial = *config;
 
-	if (!forma_optional_size_valid(initial.width) || !forma_optional_size_valid(initial.height)) return NULL;
-	if (!forma_metric_nonnegative_valid(initial.border_width) || !forma_metric_nonnegative_valid(initial.padding_x) || !forma_metric_nonnegative_valid(initial.padding_y) || !forma_metric_nonnegative_valid(initial.radius)) return NULL;
-	if (!forma_button_alignment_valid(initial.alignment) || !forma_button_overflow_valid(initial.overflow) || !forma_button_string_valid(initial.text)) return NULL;
+	if (!forma_optional_size_valid(initial.size.width) || !forma_optional_size_valid(initial.size.height)) return NULL;
+	if (!forma_metric_nonnegative_valid(initial.border.width) || !forma_padding_nonnegative_valid(initial.padding) || !forma_rounding_nonnegative_valid(initial.rounding)) return NULL;
+	if (!forma_button_alignment_valid(initial.horizontal_alignment) || !forma_button_overflow_valid(initial.overflow) || !forma_button_string_valid(initial.text)) return NULL;
 
-	FormaConstraints constraints = {
-		.min_width = initial.min_width,
-		.max_width = initial.max_width,
-		.min_height = initial.min_height,
-		.max_height = initial.max_height
-	};
+	FormaConstraints constraints = initial.constraints;
 	if (!forma_widget_constraints_state_valid(constraints)) return NULL;
 
 	FormaEffectState effects = {0};
@@ -266,7 +264,7 @@ FormaWidget *forma_button_create(FormaWindow *window, const FormaButtonConfig *c
 		return NULL;
 	}
 
-	button->text = forma_button_copy_text(initial.text);
+	button->text = forma_button_copy_text(initial.text.set ? initial.text.value : NULL);
 	if (!button->text) {
 		forma_widget_destroy_unchecked(&button->widget);
 		return NULL;
@@ -286,28 +284,27 @@ FormaWidget *forma_button_create(FormaWindow *window, const FormaButtonConfig *c
 	button->text_color = initial.text_color;
 	button->hover_text_color = initial.hover_text_color;
 	button->active_text_color = initial.active_text_color;
-	button->border_color = initial.border_color;
-	button->border_width = forma_metric_is_set(initial.border_width) ? initial.border_width.value : FORMA_BUTTON_DEFAULT_BORDER_WIDTH;
-	button->padding_x = forma_metric_is_set(initial.padding_x) ? initial.padding_x.value : FORMA_BUTTON_DEFAULT_PADDING_X;
-	button->padding_y = forma_metric_is_set(initial.padding_y) ? initial.padding_y.value : FORMA_BUTTON_DEFAULT_PADDING_Y;
-	button->alignment = initial.alignment != FORMA_BUTTON_ALIGN_UNSET ? initial.alignment : FORMA_BUTTON_ALIGN_CENTER;
+	button->border_color = initial.border.color;
+	button->border_width = forma_metric_is_set(initial.border.width) ? initial.border.width.value : FORMA_BUTTON_DEFAULT_BORDER_WIDTH;
+	button->padding = forma_padding_is_set(initial.padding) ? initial.padding : forma_padding_xy(FORMA_BUTTON_DEFAULT_PADDING_X, FORMA_BUTTON_DEFAULT_PADDING_Y);
+	button->horizontal_alignment = initial.horizontal_alignment != FORMA_HORIZONTAL_ALIGN_UNSET ? initial.horizontal_alignment : FORMA_HORIZONTAL_ALIGN_CENTER;
 	button->disabled = forma_bool_is_set(initial.disabled) ? initial.disabled.value : false;
 	button->on_click = initial.on_click;
 	button->userdata = initial.userdata;
 
-	FormaLayout layout = {.width = forma_widget_resolve_size(initial.width), .height = forma_widget_resolve_size(initial.height)};
-	float radius = forma_metric_is_set(initial.radius) ? initial.radius.value : FORMA_BUTTON_DEFAULT_RADIUS;
+	FormaDimensions dimensions = {.width = forma_widget_resolve_size(initial.size.width), .height = forma_widget_resolve_size(initial.size.height)};
+	float rounding = forma_rounding_is_set(initial.rounding) ? initial.rounding.value : FORMA_BUTTON_DEFAULT_RADIUS;
 
-	if (!forma_widget_set_layout(&button->widget, layout) ||
+	if (!forma_widget_set_dimensions(&button->widget, dimensions) ||
 		(forma_color_is_set(initial.background) && !forma_widget_set_background(&button->widget, initial.background)) ||
-		!forma_widget_set_radius(&button->widget, radius)) {
+		!forma_widget_set_rounding(&button->widget, rounding)) {
 		forma_widget_destroy_unchecked(&button->widget);
 		return NULL;
 	}
 
 	forma_widget_constraints_apply(&button->widget, &constraints);
 
-	if (config && !forma_widget_name_register(&button->widget, config->name)) {
+	if (config && config->name.set && config->name.value && !forma_widget_name_register(&button->widget, config->name.value)) {
 		forma_widget_destroy_unchecked(&button->widget);
 		return NULL;
 	}
@@ -319,37 +316,36 @@ bool forma_button_set(FormaWidget *widget, const FormaButtonConfig *config) {
 	FormaButton *button = forma_button_from_widget(widget);
 	if (!button || !config) return false;
 
-	if (!forma_optional_size_valid(config->width) || !forma_optional_size_valid(config->height)) return false;
-	if (!forma_metric_nonnegative_valid(config->border_width) || !forma_metric_nonnegative_valid(config->padding_x) || !forma_metric_nonnegative_valid(config->padding_y) || !forma_metric_nonnegative_valid(config->radius)) return false;
-	if (!forma_button_alignment_valid(config->alignment) || !forma_button_overflow_valid(config->overflow) || !forma_button_string_valid(config->text)) return false;
+	if (!forma_optional_size_valid(config->size.width) || !forma_optional_size_valid(config->size.height)) return false;
+	if (!forma_metric_nonnegative_valid(config->border.width) || !forma_padding_nonnegative_valid(config->padding) || !forma_rounding_nonnegative_valid(config->rounding)) return false;
+	if (!forma_button_alignment_valid(config->horizontal_alignment) || !forma_button_overflow_valid(config->overflow) || !forma_button_string_valid(config->text)) return false;
 
-	FormaConstraints constraints = {
-		.min_width = config->min_width,
-		.max_width = config->max_width,
-		.min_height = config->min_height,
-		.max_height = config->max_height
-	};
+	FormaConstraints constraints = config->constraints;
 	if (!forma_widget_constraints_valid(widget, &constraints)) return false;
 
 	FormaEffectState effects = button->effects;
 	if (!forma_effect_state_prepare(&effects, config->effects)) return false;
 
-	FormaLayout layout = button->widget.layout;
-	if (forma_size_is_set(config->width)) layout.width = config->width;
-	if (forma_size_is_set(config->height)) layout.height = config->height;
+	FormaDimensions dimensions = button->widget.dimensions;
+	if (forma_size_is_set(config->size.width)) dimensions.width = config->size.width;
+	if (forma_size_is_set(config->size.height)) dimensions.height = config->size.height;
 
 	char *staged_name = NULL;
-	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+	if (config->name.set && config->name.value && !forma_widget_name_stage(widget, config->name.value, &staged_name)) return false;
 
 	char *text = NULL;
 
 	/* P07: тот же текст не перераспределяет буферы; копирование до
-	 * освобождения старого — config->text может псевдонимить button->text. */
-	if (config->text && strcmp(config->text, button->text) != 0) {
-		text = forma_button_copy_text(config->text);
-		if (!text) {
-			free(staged_name);
-			return false;
+	 * освобождения старого — config->text.value может псевдонимить
+	 * button->text. forma_string(NULL) — явная очистка в пустую строку. */
+	if (config->text.set) {
+		const char *requested = config->text.value ? config->text.value : "";
+		if (strcmp(requested, button->text) != 0) {
+			text = forma_button_copy_text(requested);
+			if (!text) {
+				free(staged_name);
+				return false;
+			}
 		}
 	}
 
@@ -371,19 +367,18 @@ bool forma_button_set(FormaWidget *widget, const FormaButtonConfig *config) {
 	}
 
 	button->effects = effects;
-	button->widget.layout = layout;
+	button->widget.dimensions = dimensions;
 	if (forma_color_is_set(config->background)) button->widget.background = config->background;
 	if (forma_color_is_set(config->hover_background)) button->hover_background = config->hover_background;
 	if (forma_color_is_set(config->active_background)) button->active_background = config->active_background;
 	if (forma_color_is_set(config->text_color)) button->text_color = config->text_color;
 	if (forma_color_is_set(config->hover_text_color)) button->hover_text_color = config->hover_text_color;
 	if (forma_color_is_set(config->active_text_color)) button->active_text_color = config->active_text_color;
-	if (forma_color_is_set(config->border_color)) button->border_color = config->border_color;
-	if (forma_metric_is_set(config->border_width)) button->border_width = config->border_width.value;
-	if (forma_metric_is_set(config->padding_x)) button->padding_x = config->padding_x.value;
-	if (forma_metric_is_set(config->padding_y)) button->padding_y = config->padding_y.value;
-	if (forma_metric_is_set(config->radius)) button->widget.radius = config->radius.value;
-	if (config->alignment != FORMA_BUTTON_ALIGN_UNSET) button->alignment = config->alignment;
+	if (forma_color_is_set(config->border.color)) button->border_color = config->border.color;
+	if (forma_metric_is_set(config->border.width)) button->border_width = config->border.width.value;
+	if (forma_padding_is_set(config->padding)) button->padding = config->padding;
+	if (forma_rounding_is_set(config->rounding)) button->widget.rounding = config->rounding.value;
+	if (config->horizontal_alignment != FORMA_HORIZONTAL_ALIGN_UNSET) button->horizontal_alignment = config->horizontal_alignment;
 	if (config->overflow != FORMA_TEXT_OVERFLOW_UNSET) button->overflow = config->overflow;
 	if (forma_bool_is_set(config->disabled)) button->disabled = config->disabled.value;
 
@@ -399,29 +394,28 @@ bool forma_button_get(const FormaWidget *widget, FormaButtonConfig *config) {
 	if (!button || !config) return false;
 
 	*config = (FormaButtonConfig){
-		.text = button->text,
-		.width = button->widget.layout.width,
-		.height = button->widget.layout.height,
-		.min_width = button->widget.min_width,
-		.max_width = button->widget.max_width,
-		.min_height = button->widget.min_height,
-		.max_height = button->widget.max_height,
+		.text = forma_string(button->text),
+		.size = button->widget.dimensions,
+		.constraints = {
+			.min_width = button->widget.min_width,
+			.max_width = button->widget.max_width,
+			.min_height = button->widget.min_height,
+			.max_height = button->widget.max_height
+		},
 		.background = button->widget.background,
 		.hover_background = button->hover_background,
 		.active_background = button->active_background,
 		.text_color = button->text_color,
 		.hover_text_color = button->hover_text_color,
 		.active_text_color = button->active_text_color,
-		.border_color = button->border_color,
-		.border_width = forma_metric(button->border_width),
-		.padding_x = forma_metric(button->padding_x),
-		.padding_y = forma_metric(button->padding_y),
-		.radius = forma_metric(button->widget.radius),
-		.alignment = button->alignment,
+		.border = forma_border(button->border_color, forma_metric(button->border_width)),
+		.padding = button->padding,
+		.rounding = forma_rounding(button->widget.rounding),
+		.horizontal_alignment = button->horizontal_alignment,
 		.overflow = button->overflow,
 		.disabled = forma_bool(button->disabled),
 		.effects = forma_effect_state_get(&button->effects),
-		.name = button->widget.name,
+		.name = forma_string(button->widget.name),
 		.on_click = NULL,
 		.userdata = NULL
 	};

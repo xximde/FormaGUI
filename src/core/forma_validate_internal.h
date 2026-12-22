@@ -15,7 +15,7 @@ static inline bool forma_float_positive_valid(float value) { return isfinite(val
 static inline bool forma_metric_nonnegative_valid(FormaMetric metric) { return !forma_metric_is_set(metric) || forma_float_nonnegative_valid(metric.value); }
 static inline bool forma_metric_positive_valid(FormaMetric metric) { return !forma_metric_is_set(metric) || forma_float_positive_valid(metric.value); }
 
-/* Каждая сторона padding и каждая ось spacing обязаны быть конечными
+/* Каждая сторона padding и значение spacing обязаны быть конечными
  * неотрицательными; unset валиден («не менять» / нулевые). */
 static inline bool forma_padding_nonnegative_valid(FormaPadding padding) {
 	return !forma_padding_is_set(padding) ||
@@ -24,7 +24,16 @@ static inline bool forma_padding_nonnegative_valid(FormaPadding padding) {
 }
 
 static inline bool forma_spacing_nonnegative_valid(FormaSpacing spacing) {
-	return !forma_spacing_is_set(spacing) || (forma_float_nonnegative_valid(spacing.x) && forma_float_nonnegative_valid(spacing.y));
+	return !forma_spacing_is_set(spacing) || forma_float_nonnegative_valid(spacing.value);
+}
+
+/* Канонические валидаторы новых optional-типов. */
+static inline bool forma_rounding_nonnegative_valid(FormaRounding rounding) {
+	return !forma_rounding_is_set(rounding) || forma_float_nonnegative_valid(rounding.value);
+}
+
+static inline bool forma_duration_nonnegative_valid(FormaDuration duration) {
+	return !forma_duration_is_set(duration) || (isfinite(duration.seconds) && duration.seconds >= 0.0);
 }
 
 /* LAY-39: домен-кап PERCENT-размера. Отношение выше 1000.0 (100000% от

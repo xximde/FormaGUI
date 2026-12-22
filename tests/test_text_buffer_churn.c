@@ -38,7 +38,7 @@ static int label_checks(FormaWindow *window, FormaWidget *root) {
 
 	/* CLIP (default): ellipsis-буфер не выделяется вовсе. */
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "start", .width = forma_size_fixed(80.0f), .height = forma_size_fixed(20.0f)));
+		.text = forma_string("start"), .size.width = forma_size_fixed(80.0f), .size.height = forma_size_fixed(20.0f)));
 	if (!label || !forma_widget_add(root, label)) return 1;
 	if (g_alloc_calls != 0) return 2;
 
@@ -49,26 +49,26 @@ static int label_checks(FormaWindow *window, FormaWidget *root) {
 	if (g_alloc_calls != 1) return 5;
 
 	/* Более длинный текст растит буфер ровно один раз. */
-	if (!forma_label_set(label, &(FormaLabelConfig){.text = "hello world"})) return 6;
+	if (!forma_label_set(label, &(FormaLabelConfig){.text = forma_string("hello world")})) return 6;
 	if (g_alloc_calls != 2) return 7;
 
 	/* Тот же текст: ноль выделений. */
-	if (!forma_label_set(label, &(FormaLabelConfig){.text = "hello world"})) return 8;
+	if (!forma_label_set(label, &(FormaLabelConfig){.text = forma_string("hello world")})) return 8;
 	if (g_alloc_calls != 2) return 9;
 
 	/* Короткий текст в пределах ёмкости: ноль выделений. */
-	if (!forma_label_set(label, &(FormaLabelConfig){.text = "hi"})) return 10;
+	if (!forma_label_set(label, &(FormaLabelConfig){.text = forma_string("hi")})) return 10;
 	if (g_alloc_calls != 2) return 11;
 
 	forma_window_render(window);
 
 	/* Длинный текст сверх ёмкости: один рост. */
-	if (!forma_label_set(label, &(FormaLabelConfig){.text = "a considerably longer label text"})) return 13;
+	if (!forma_label_set(label, &(FormaLabelConfig){.text = forma_string("a considerably longer label text")})) return 13;
 	if (g_alloc_calls != 3) return 14;
 
 	/* Уход в CLIP освобождает буфер; смена текста в CLIP не выделяет. */
 	if (!forma_label_set(label, &(FormaLabelConfig){.overflow = FORMA_TEXT_OVERFLOW_CLIP})) return 15;
-	if (!forma_label_set(label, &(FormaLabelConfig){.text = "another"})) return 16;
+	if (!forma_label_set(label, &(FormaLabelConfig){.text = forma_string("another")})) return 16;
 	if (g_alloc_calls != 3) return 17;
 
 	/* Возврат в ELLIPSIS: выделение под текущий текст. */
@@ -77,21 +77,20 @@ static int label_checks(FormaWindow *window, FormaWidget *root) {
 
 	/* OOM роста буфера отклоняет set целиком: текст и режим не меняются. */
 	g_fail_next = true;
-	if (forma_label_set(label, &(FormaLabelConfig){.text = "a much longer replacement text"})) return 20;
+	if (forma_label_set(label, &(FormaLabelConfig){.text = forma_string("a much longer replacement text")})) return 20;
 	g_fail_next = false;
 	if (g_alloc_calls != 5) return 21;
 	FormaLabelConfig probe;
 	if (!forma_label_get(label, &probe)) return 22;
-	if (!probe.text || strcmp(probe.text, "another") != 0) return 23;
+	if (!probe.text.value || strcmp(probe.text.value, "another") != 0) return 23;
 	if (probe.overflow != FORMA_TEXT_OVERFLOW_ELLIPSIS) return 24;
 
 	/* Повтор после отказа успешен. */
-	if (!forma_label_set(label, &(FormaLabelConfig){.text = "a much longer replacement text"})) return 25;
+	if (!forma_label_set(label, &(FormaLabelConfig){.text = forma_string("a much longer replacement text")})) return 25;
 	if (g_alloc_calls != 6) return 26;
 
 	/* Псевдонимирование: cfg.text указывает на внутренний буфер. */
 	if (!forma_label_get(label, &probe)) return 27;
-	probe.padding_x = forma_metric(1.0f);
 	if (!forma_label_set(label, &probe)) return 28;
 	if (g_alloc_calls != 6) return 29;
 
@@ -103,7 +102,7 @@ static int button_checks(FormaWindow *window, FormaWidget *root) {
 	hook_arm();
 
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "start", .width = forma_size_fixed(80.0f), .height = forma_size_fixed(20.0f)));
+		.text = forma_string("start"), .size.width = forma_size_fixed(80.0f), .size.height = forma_size_fixed(20.0f)));
 	if (!button || !forma_widget_add(root, button)) return 1;
 	if (g_alloc_calls != 0) return 2;
 
@@ -112,16 +111,16 @@ static int button_checks(FormaWindow *window, FormaWidget *root) {
 	if (!forma_button_set(button, &(FormaButtonConfig){.overflow = FORMA_TEXT_OVERFLOW_ELLIPSIS})) return 4;
 	if (g_alloc_calls != 1) return 5;
 
-	if (!forma_button_set(button, &(FormaButtonConfig){.text = "hello world"})) return 6;
+	if (!forma_button_set(button, &(FormaButtonConfig){.text = forma_string("hello world")})) return 6;
 	if (g_alloc_calls != 2) return 7;
 
-	if (!forma_button_set(button, &(FormaButtonConfig){.text = "hello world"})) return 8;
+	if (!forma_button_set(button, &(FormaButtonConfig){.text = forma_string("hello world")})) return 8;
 	if (g_alloc_calls != 2) return 9;
 
-	if (!forma_button_set(button, &(FormaButtonConfig){.text = "hi"})) return 10;
+	if (!forma_button_set(button, &(FormaButtonConfig){.text = forma_string("hi")})) return 10;
 	if (g_alloc_calls != 2) return 11;
 
-	if (!forma_button_set(button, &(FormaButtonConfig){.overflow = FORMA_TEXT_OVERFLOW_CLIP, .text = "clip"})) return 12;
+	if (!forma_button_set(button, &(FormaButtonConfig){.overflow = FORMA_TEXT_OVERFLOW_CLIP, .text = forma_string("clip")})) return 12;
 	if (g_alloc_calls != 2) return 13;
 
 	/* OOM при переключении CLIP -> ELLIPSIS: режим не меняется. */
@@ -144,17 +143,18 @@ static int button_checks(FormaWindow *window, FormaWidget *root) {
 static int create_ellipsis_checks(FormaWindow *window, FormaWidget *root) {
 	hook_arm();
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "created right in ellipsis mode", .overflow = FORMA_TEXT_OVERFLOW_ELLIPSIS,
-		.width = forma_size_fixed(40.0f), .height = forma_size_fixed(20.0f)));
+		.text = forma_string("created right in ellipsis mode"), .overflow = FORMA_TEXT_OVERFLOW_ELLIPSIS,
+		.size.width = forma_size_fixed(40.0f), .size.height = forma_size_fixed(20.0f)));
 	if (!label || !forma_widget_add(root, label)) return 1;
 	if (g_alloc_calls != 1) return 2;
 	forma_window_render(window);
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_text_buffer_churn(int argc, char **argv) {
+    (void)argc; (void)argv;
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "P07 text buffer churn", .width = 400, .height = 600
+		.title = forma_string("P07 text buffer churn"), .width = 400, .height = 600
 	));
 	if (!window) return 1;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -163,7 +163,7 @@ int main(void) {
 	int rc = 0;
 	for (int round = 0; round < 3 && !rc; round++) {
 		FormaWidget *root = forma_box_create(window, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.spacing = forma_spacing(4.0f)));
 		if (!root || !forma_window_set_root(window, root)) { rc = 90; break; }
 		if (round == 0) rc = label_checks(window, root);

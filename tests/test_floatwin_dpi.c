@@ -46,10 +46,10 @@ extern void (*forma_platform_fonts_build_hook)(void);
 
 static FormaWidget *panel(FormaWindow *window, const char *text) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	if (!box || !forma_window_set_root(window, box)) return NULL;
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = text, .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string(text), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	if (!label || !forma_widget_add(box, label)) return NULL;
 	return box;
 }
@@ -71,7 +71,7 @@ static void fail_dump(const char *stage, const char *title) {
 static FormaWindow *test_window(const char *title) {
 	SDL_ClearError();
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600));
+		.title = forma_string(title), .width = 800, .height = 600));
 	if (!window) {
 		fail_dump("forma_window_create", title);
 		return NULL;
@@ -239,7 +239,8 @@ static int test_dpi_env_garbage(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_floatwin_dpi(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 	/* Реальная видимость окон без активации (фокус не крадётся). */
 	SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");

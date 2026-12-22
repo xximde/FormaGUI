@@ -5,11 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#endif
-
 #include <forma/forma.h>
 
 #include "platform/platform.h"
@@ -60,79 +55,79 @@ static FormaFont *forma_load_font(FormaWindow *window, const char *font_dir,
 static bool scene_widgets_grid(FormaWindow *window, const FormaEnv *env) {
     (void)env;
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(16.0f), .spacing = forma_spacing(10.0f)));
 
     const char *spinner_items[] = {"First", "Second", "Third"};
 
     for (int row = 0; row < 4; row++) {
         FormaWidget *line = forma_box_create(window, forma_box_config(
-            .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-            .width = forma_size_fill(), .height = forma_size_fixed(64.0f),
+            .direction = FORMA_DIRECTION_HORIZONTAL,
+            .size.width = forma_size_fill(), .size.height = forma_size_fixed(64.0f),
             .spacing = forma_spacing(8.0f)));
         forma_widget_add(root, line);
 
         FormaWidget *w = NULL;
 
         w = forma_label_create(window, forma_label_config(
-            .text = row % 2 ? "Лейбл cyr" : "Label lat",
-            .width = forma_size_fixed(150.0f), .height = forma_size_fill(),
-            .background = forma_rgb(38, 42, 56),
-            .padding_x = forma_metric(8.0f), .padding_y = forma_metric(8.0f)));
+            .text = forma_string(row % 2 ? "Лейбл cyr" : "Label lat"),
+            .size.width = forma_size_fixed(150.0f), .size.height = forma_size_fill(),
+            .background = forma_color_rgb(38, 42, 56),
+            .padding = forma_padding_xy(8.0f, 8.0f)));
         forma_widget_add(line, w);
 
         w = forma_button_create(window, forma_button_config(
-            .text = "Button",
-            .width = forma_size_fixed(120.0f), .height = forma_size_fill(),
-            .border_width = forma_metric((float)(row % 3)),
-            .radius = forma_metric(row == 3 ? 0.0f : 6.0f)));
+            .text = forma_string("Button"),
+            .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fill(),
+            .border.width = forma_metric((float)(row % 3)),
+            .rounding = forma_rounding(row == 3 ? 0.0f : 6.0f)));
         forma_widget_add(line, w);
 
         w = forma_input_create(window, forma_input_config(
-            .text = "text 123",
-            .placeholder = "placeholder",
-            .width = forma_size_fixed(180.0f), .height = forma_size_fill()));
+            .text = forma_string("text 123"),
+            .placeholder = forma_string("placeholder"),
+            .size.width = forma_size_fixed(180.0f), .size.height = forma_size_fill()));
         forma_widget_add(line, w);
 
         w = forma_checkbox_create(window, forma_checkbox_config(
             .checked = forma_bool(row >= 2),
-            .width = forma_size_fixed(28.0f), .height = forma_size_fill()));
+            .size.width = forma_size_fixed(28.0f), .size.height = forma_size_fill()));
         forma_widget_add(line, w);
 
         w = forma_switch_create(window, forma_switch_config(
             .checked = forma_bool(row >= 2),
-            .width = forma_size_fixed(56.0f), .height = forma_size_fill()));
+            .size.width = forma_size_fixed(56.0f), .size.height = forma_size_fill()));
         forma_widget_add(line, w);
 
         w = forma_slider_create(window, forma_slider_config(
             .min = forma_float(0.0f), .max = forma_float(100.0f),
             .value = forma_float(row * 33.0f),
-            .width = forma_size_fill(), .height = forma_size_fill()));
+            .size.width = forma_size_fill(), .size.height = forma_size_fill()));
         forma_widget_add(line, w);
 
         w = forma_spinner_create(window, forma_spinner_config(
             .values = forma_spinner_values(spinner_items, 3),
             .selected = forma_spinner_selection(row < 3 ? (size_t)row : 0),
-            .width = forma_size_fixed(140.0f), .height = forma_size_fill()));
+            .size.width = forma_size_fixed(140.0f), .size.height = forma_size_fill()));
         forma_widget_add(line, w);
 
         w = forma_progress_create(window, forma_progress_config(
             .min = forma_float(0.0f), .max = forma_float(100.0f),
             .value = forma_float(row * 30.0f + 10.0f),
-            .width = forma_size_fixed(140.0f), .height = forma_size_fill()));
+            .size.width = forma_size_fixed(140.0f), .size.height = forma_size_fill()));
         forma_widget_add(line, w);
     }
 
     FormaWidget *sep_solid = forma_separator_create(window, forma_separator_config(
-        .width = forma_size_fill(), .height = forma_size_fixed(8.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(8.0f),
         .orientation = FORMA_SEPARATOR_HORIZONTAL,
         .style = FORMA_SEPARATOR_STYLE_SOLID,
         .thickness = forma_metric(1.0f)));
     forma_widget_add(root, sep_solid);
 
     FormaWidget *sep_dash = forma_separator_create(window, forma_separator_config(
-        .width = forma_size_fill(), .height = forma_size_fixed(8.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(8.0f),
         .orientation = FORMA_SEPARATOR_HORIZONTAL,
         .style = FORMA_SEPARATOR_STYLE_DASHED,
         .thickness = forma_metric(1.0f), .dash_length = forma_metric(6.0f),
@@ -140,7 +135,7 @@ static bool scene_widgets_grid(FormaWindow *window, const FormaEnv *env) {
     forma_widget_add(root, sep_dash);
 
     FormaWidget *sep_dot = forma_separator_create(window, forma_separator_config(
-        .width = forma_size_fill(), .height = forma_size_fixed(8.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(8.0f),
         .orientation = FORMA_SEPARATOR_HORIZONTAL,
         .style = FORMA_SEPARATOR_STYLE_DOTTED,
         .thickness = forma_metric(2.0f)));
@@ -154,47 +149,47 @@ static bool scene_widgets_grid(FormaWindow *window, const FormaEnv *env) {
 static bool scene_widgets_disabled(FormaWindow *window, const FormaEnv *env) {
     (void)env;
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(16.0f), .spacing = forma_spacing(10.0f)));
 
     FormaWidget *line = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(64.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(64.0f),
         .spacing = forma_spacing(8.0f)));
     forma_widget_add(root, line);
 
     FormaWidget *w = forma_button_create(window, forma_button_config(
-        .text = "Disabled", .width = forma_size_fixed(120.0f),
-        .height = forma_size_fill(), .disabled = forma_bool(true)));
+        .text = forma_string("Disabled"), .size.width = forma_size_fixed(120.0f),
+        .size.height = forma_size_fill(), .disabled = forma_bool(true)));
     forma_widget_add(line, w);
 
     w = forma_checkbox_create(window, forma_checkbox_config(
         .checked = forma_bool(true), .disabled = forma_bool(true),
-        .width = forma_size_fixed(28.0f), .height = forma_size_fill()));
+        .size.width = forma_size_fixed(28.0f), .size.height = forma_size_fill()));
     forma_widget_add(line, w);
 
     w = forma_switch_create(window, forma_switch_config(
         .checked = forma_bool(true), .disabled = forma_bool(true),
-        .width = forma_size_fixed(56.0f), .height = forma_size_fill()));
+        .size.width = forma_size_fixed(56.0f), .size.height = forma_size_fill()));
     forma_widget_add(line, w);
 
     w = forma_slider_create(window, forma_slider_config(
         .min = forma_float(0.0f), .max = forma_float(100.0f),
         .value = forma_float(55.0f), .disabled = forma_bool(true),
-        .width = forma_size_fill(), .height = forma_size_fill()));
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
     forma_widget_add(line, w);
 
     FormaWidget *line2 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(64.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(64.0f),
         .spacing = forma_spacing(8.0f)));
     forma_widget_add(root, line2);
 
     w = forma_progress_create(window, forma_progress_config(
         .min = forma_float(0.0f), .max = forma_float(100.0f),
         .value = forma_float(40.0f),
-        .width = forma_size_fixed(220.0f), .height = forma_size_fill()));
+        .size.width = forma_size_fixed(220.0f), .size.height = forma_size_fill()));
     forma_widget_add(line2, w);
 
     forma_window_set_root(window, root);
@@ -205,20 +200,20 @@ static bool scene_widgets_disabled(FormaWindow *window, const FormaEnv *env) {
 static bool scene_widgets_hover(FormaWindow *window, const FormaEnv *env) {
     (void)env;
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(16.0f), .spacing = forma_spacing(10.0f)));
 
     FormaWidget *line = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(64.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(64.0f),
         .padding = forma_padding(8.0f), .spacing = forma_spacing(8.0f)));
     forma_widget_add(root, line);
 
     FormaWidget *hover_btn = forma_button_create(window, forma_button_config(
-        .text = "Hover target", .width = forma_size_fixed(200.0f),
-        .height = forma_size_fill(), .name = "hover_btn",
-        .hover_background = forma_rgb(110, 130, 200)));
+        .text = forma_string("Hover target"), .size.width = forma_size_fixed(200.0f),
+        .size.height = forma_size_fill(), .name = forma_string("hover_btn"),
+        .hover_background = forma_color_rgb(110, 130, 200)));
     forma_widget_add(line, hover_btn);
 
     forma_window_set_root(window, root);
@@ -233,8 +228,8 @@ static bool scene_text_sweep(FormaWindow *window, const FormaEnv *env) {
     const int size_count = (int)(sizeof(sizes) / sizeof(sizes[0]));
 
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .spacing = forma_spacing(2.0f)));
 
     for (int i = 0; i < size_count; i++) {
@@ -246,18 +241,18 @@ static bool scene_text_sweep(FormaWindow *window, const FormaEnv *env) {
         snprintf(text, sizeof(text), "Size %d The quick 0123 ЛЗЖЫщё", sizes[i]);
 
         FormaWidget *dark_row = forma_label_create(window, forma_label_config(
-            .text = text,
-            .width = forma_size_fill(), .height = forma_size_fixed(size + 8.0f),
-            .background = forma_rgb(24, 26, 34), .text_color = forma_rgb(235, 238, 245),
-            .padding_x = forma_metric(4.0f), .padding_y = forma_metric(4.0f)));
+            .text = forma_string(text),
+            .size.width = forma_size_fill(), .size.height = forma_size_fixed(size + 8.0f),
+            .background = forma_color_rgb(24, 26, 34), .text_color = forma_color_rgb(235, 238, 245),
+            .padding = forma_padding_xy(4.0f, 4.0f)));
         forma_widget_set_font(dark_row, font);
         forma_widget_add(root, dark_row);
 
         FormaWidget *light_row = forma_label_create(window, forma_label_config(
-            .text = text,
-            .width = forma_size_fill(), .height = forma_size_fixed(size + 8.0f),
-            .background = forma_rgb(240, 240, 244), .text_color = forma_rgb(20, 20, 28),
-            .padding_x = forma_metric(4.0f), .padding_y = forma_metric(4.0f)));
+            .text = forma_string(text),
+            .size.width = forma_size_fill(), .size.height = forma_size_fixed(size + 8.0f),
+            .background = forma_color_rgb(240, 240, 244), .text_color = forma_color_rgb(20, 20, 28),
+            .padding = forma_padding_xy(4.0f, 4.0f)));
         forma_widget_set_font(light_row, font);
         forma_widget_add(root, light_row);
     }
@@ -271,8 +266,8 @@ static bool scene_text_fractional(FormaWindow *window, const FormaEnv *env) {
     if (!env->font_dir) return false;
 
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding_trbl(10.5f, 10.5f, 10.5f, 10.5f),
         .spacing = forma_spacing(0.5f)));
 
@@ -283,18 +278,18 @@ static bool scene_text_fractional(FormaWindow *window, const FormaEnv *env) {
     const char *lines[] = {"Integer 13px abcdef", "Integer 13px ABCDEF"};
     for (int i = 0; i < 2; i++) {
         FormaWidget *l = forma_label_create(window, forma_label_config(
-            .text = lines[i],
-            .width = forma_size_fill(), .height = forma_size_fixed(20.0f),
-            .background = forma_rgb(30, 32, 42)));
+            .text = forma_string(lines[i]),
+            .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f),
+            .background = forma_color_rgb(30, 32, 42)));
         forma_widget_set_font(l, int_font);
         forma_widget_add(root, l);
     }
     const char *flines[] = {"Fraction 13.5px abcdef", "Fraction 13.5px ABCDEF"};
     for (int i = 0; i < 2; i++) {
         FormaWidget *l = forma_label_create(window, forma_label_config(
-            .text = flines[i],
-            .width = forma_size_fill(), .height = forma_size_fixed(20.0f),
-            .background = forma_rgb(30, 32, 42)));
+            .text = forma_string(flines[i]),
+            .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f),
+            .background = forma_color_rgb(30, 32, 42)));
         forma_widget_set_font(l, frac_font);
         forma_widget_add(root, l);
     }
@@ -302,9 +297,9 @@ static bool scene_text_fractional(FormaWindow *window, const FormaEnv *env) {
     /* Half-pixel offset boxes: fill backgrounds at fractional bounds. */
     for (int i = 0; i < 3; i++) {
         FormaWidget *b = forma_box_create(window, forma_box_config(
-            .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-            .width = forma_size_fill(), .height = forma_size_fixed(33.0f),
-            .background = forma_rgb(46 + i * 20, 52, 70),
+            .direction = FORMA_DIRECTION_HORIZONTAL,
+            .size.width = forma_size_fill(), .size.height = forma_size_fixed(33.0f),
+            .background = forma_color_rgb(46 + i * 20, 52, 70),
             .padding = forma_padding(0.5f + (float)i)));
         forma_widget_add(root, b);
     }
@@ -317,23 +312,23 @@ static bool scene_text_fractional(FormaWindow *window, const FormaEnv *env) {
 static bool scene_effects_backdrop(FormaWindow *window, const FormaEnv *env) {
     (void)env;
     FormaWidget *root = forma_float_create(window, forma_float_config(
-        .width = forma_size_fill(), .height = forma_size_fill()));
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
 
     /* Busy backdrop: alternating bright/dark tiles + text. */
     for (int i = 0; i < 6; i++) {
         FormaWidget *row = forma_box_create(window, forma_box_config(
-            .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-            .width = forma_size_fill(), .height = forma_size_fixed(60.0f),
+            .direction = FORMA_DIRECTION_HORIZONTAL,
+            .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
             .spacing = forma_spacing(6.0f)));
         forma_widget_add(root, row);
         forma_widget_set_position(row, forma_pos_px(10.0f), forma_pos_px(10.0f + i * 66.0f));
         for (int j = 0; j < 8; j++) {
-            FormaColor c = (i + j) % 2 ? forma_rgb(230, 120, 40)
-                                       : forma_rgb(30, 60, 160);
+            FormaColor c = (i + j) % 2 ? forma_color_rgb(230, 120, 40)
+                                       : forma_color_rgb(30, 60, 160);
             FormaWidget *tile = forma_label_create(window, forma_label_config(
-                .text = (i + j) % 3 == 0 ? "BACKDROP TEXT" : "текст фон",
-                .width = forma_size_fill(), .height = forma_size_fill(),
-                .background = c, .text_color = forma_rgb(255, 255, 255)));
+                .text = forma_string((i + j) % 3 == 0 ? "BACKDROP TEXT" : "текст фон"),
+                .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+                .background = c, .text_color = forma_color_rgb(255, 255, 255)));
             forma_widget_add(row, tile);
         }
     }
@@ -343,17 +338,17 @@ static bool scene_effects_backdrop(FormaWindow *window, const FormaEnv *env) {
     const float corners[] = {0, 8, 16, 32};
     for (int i = 0; i < 6; i++) {
         FormaWidget *glass = forma_box_create(window, forma_box_config(
-            .width = forma_size_fixed(140.0f), .height = forma_size_fixed(70.0f),
-            .background = forma_rgba(255, 255, 255, 60),
+            .size.width = forma_size_fixed(140.0f), .size.height = forma_size_fixed(70.0f),
+            .background = forma_color_rgba(255, 255, 255, 60),
             .effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(radii[i])))));
         forma_widget_add(root, glass);
         forma_widget_set_position(glass, forma_pos_px(30.0f + i * 150.0f),
                                   forma_pos_px(40.0f + (i % 3) * 100.0f));
         if (i < 4) {
             FormaWidget *corner_glass = forma_box_create(window, forma_box_config(
-                .width = forma_size_fixed(90.0f), .height = forma_size_fixed(50.0f),
-                .background = forma_rgba(40, 90, 220, 90),
-                .radius = forma_metric(corners[i]),
+                .size.width = forma_size_fixed(90.0f), .size.height = forma_size_fixed(50.0f),
+                .background = forma_color_rgba(40, 90, 220, 90),
+                .rounding = forma_rounding(corners[i]),
                 .effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(12.0f)))));
             forma_widget_add(root, corner_glass);
             forma_widget_set_position(corner_glass, forma_pos_px(120.0f + i * 150.0f),
@@ -369,35 +364,35 @@ static bool scene_effects_backdrop(FormaWindow *window, const FormaEnv *env) {
 static bool scene_effects_nested(FormaWindow *window, const FormaEnv *env) {
     (void)env;
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill()));
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
 
     /* Float root: busy banner and glasses as positioned siblings, glasses
      * added last so they draw over the banner. */
     FormaWidget *backdrop = forma_float_create(window, forma_float_config(
-        .width = forma_size_fill(), .height = forma_size_fill(),
-        .background = forma_rgb(20, 24, 40)));
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(20, 24, 40)));
     forma_widget_add(root, backdrop);
 
     FormaWidget *busy = forma_label_create(window, forma_label_config(
-        .text = "DENSE BACKDROP TEXT DENSE 0123456789",
-        .width = forma_size_fill(), .height = forma_size_fixed(220.0f),
-        .background = forma_rgb(200, 80, 30)));
+        .text = forma_string("DENSE BACKDROP TEXT DENSE 0123456789"),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(220.0f),
+        .background = forma_color_rgb(200, 80, 30)));
     forma_widget_add(backdrop, busy);
     forma_widget_set_position(busy, forma_pos_px(0.0f), forma_pos_px(0.0f));
 
     FormaWidget *glass_a = forma_box_create(window, forma_box_config(
-        .width = forma_size_fixed(260.0f), .height = forma_size_fixed(160.0f),
-        .background = forma_rgba(255, 255, 255, 70),
-        .radius = forma_metric(12.0f),
+        .size.width = forma_size_fixed(260.0f), .size.height = forma_size_fixed(160.0f),
+        .background = forma_color_rgba(255, 255, 255, 70),
+        .rounding = forma_rounding(12.0f),
         .effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(16.0f)))));
     forma_widget_add(backdrop, glass_a);
     forma_widget_set_position(glass_a, forma_pos_px(40.0f), forma_pos_px(120.0f));
 
     FormaWidget *glass_b = forma_box_create(window, forma_box_config(
-        .width = forma_size_fixed(260.0f), .height = forma_size_fixed(160.0f),
-        .background = forma_rgba(80, 160, 255, 90),
-        .radius = forma_metric(24.0f),
+        .size.width = forma_size_fixed(260.0f), .size.height = forma_size_fixed(160.0f),
+        .background = forma_color_rgba(80, 160, 255, 90),
+        .rounding = forma_rounding(24.0f),
         .effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(32.0f)))));
     forma_widget_add(backdrop, glass_b);
     forma_widget_set_position(glass_b, forma_pos_px(180.0f), forma_pos_px(180.0f));
@@ -410,23 +405,23 @@ static bool scene_effects_nested(FormaWindow *window, const FormaEnv *env) {
 static bool scene_scroll(FormaWindow *window, const FormaEnv *env) {
     (void)env;
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(12.0f)));
 
     FormaWidget *scroll = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .scrollable = forma_bool(true),
-        .background = forma_rgb(28, 30, 40),
+        .background = forma_color_rgb(28, 30, 40),
         .spacing = forma_spacing(7.0f)));
     forma_widget_add(root, scroll);
 
     for (int i = 0; i < 30; i++) {
         FormaWidget *item = forma_label_create(window, forma_label_config(
-            .text = "SCROLL ROW", .width = forma_size_fill(),
-            .height = forma_size_fixed(47.0f),
-            .background = forma_rgb(50 + (i % 4) * 12, 110, 170)));
+            .text = forma_string("SCROLL ROW"), .size.width = forma_size_fill(),
+            .size.height = forma_size_fixed(47.0f),
+            .background = forma_color_rgb(50 + (i % 4) * 12, 110, 170)));
         forma_widget_add(scroll, item);
     }
 
@@ -444,16 +439,16 @@ static bool scene_images(FormaWindow *window, const FormaEnv *env) {
     }
 
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(12.0f), .spacing = forma_spacing(6.0f)));
 
     const FormaImageFit fits[] = {FORMA_IMAGE_FIT_CONTAIN, FORMA_IMAGE_FIT_FILL,
                                   FORMA_IMAGE_FIT_COVER, FORMA_IMAGE_FIT_SCALE_DOWN};
     for (int i = 0; i < 4; i++) {
         FormaWidget *w = forma_image_create(window, forma_image_config(
-            .source = image, .width = forma_size_fill(),
-            .height = forma_size_fixed(120.0f),
+            .source = image, .size.width = forma_size_fill(),
+            .size.height = forma_size_fixed(120.0f),
             .fit = fits[i]));
         forma_widget_add(root, w);
     }
@@ -464,8 +459,8 @@ static bool scene_images(FormaWindow *window, const FormaEnv *env) {
      * 2.67x minification without mipmaps - deliberate aliasing probe. */
     for (int i = 0; i < 8; i++) {
         FormaWidget *w = forma_image_create(window, forma_image_config(
-            .source = image, .width = forma_size_fixed(24.0f),
-            .height = forma_size_fixed(24.0f),
+            .source = image, .size.width = forma_size_fixed(24.0f),
+            .size.height = forma_size_fixed(24.0f),
             .region = forma_image_region((i % 4) * 0.25f, (i / 4) * 0.5f,
                                          0.25f, 0.25f)));
         forma_widget_add(root, w);
@@ -481,68 +476,68 @@ static bool scene_images(FormaWindow *window, const FormaEnv *env) {
 static bool scene_layout_probe(FormaWindow *window, const FormaEnv *env) {
     (void)env;
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .name = "p_root",
-        .width = forma_size_fill(), .height = forma_size_fill(),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .name = forma_string("p_root"),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
         .padding = forma_padding(16.0f), .spacing = forma_spacing(10.0f)));
 
     FormaWidget *fixed = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .name = "p_row_fixed",
-        .width = forma_size_fill(), .height = forma_size_fixed(64.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .name = forma_string("p_row_fixed"),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(64.0f),
         .spacing = forma_spacing(8.0f)));
     forma_widget_add(root, fixed);
 
     FormaWidget *lbl = forma_label_create(window, forma_label_config(
-        .text = "Probe", .name = "p_label",
-        .width = forma_size_fixed(150.0f), .height = forma_size_fill(),
-        .padding_x = forma_metric(8.0f), .padding_y = forma_metric(8.0f)));
+        .text = forma_string("Probe"), .name = forma_string("p_label"),
+        .size.width = forma_size_fixed(150.0f), .size.height = forma_size_fill(),
+        .padding = forma_padding_xy(8.0f, 8.0f)));
     forma_widget_add(fixed, lbl);
 
     FormaWidget *btn = forma_button_create(window, forma_button_config(
-        .text = "B", .name = "p_button",
-        .width = forma_size_fixed(120.0f), .height = forma_size_fill()));
+        .text = forma_string("B"), .name = forma_string("p_button"),
+        .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fill()));
     forma_widget_add(fixed, btn);
 
     FormaWidget *stretch = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .name = "p_row_fill",
-        .width = forma_size_fill(), .height = forma_size_fixed(40.0f)));
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .name = forma_string("p_row_fill"),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)));
     forma_widget_add(root, stretch);
 
     FormaWidget *half_a = forma_box_create(window, forma_box_config(
-        .name = "p_half_a", .width = forma_size_fill(), .height = forma_size_fill(),
-        .background = forma_rgb(40, 44, 60)));
+        .name = forma_string("p_half_a"), .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(40, 44, 60)));
     forma_widget_add(stretch, half_a);
     FormaWidget *half_b = forma_box_create(window, forma_box_config(
-        .name = "p_half_b", .width = forma_size_fill(), .height = forma_size_fill(),
-        .background = forma_rgb(46, 50, 66)));
+        .name = forma_string("p_half_b"), .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(46, 50, 66)));
     forma_widget_add(stretch, half_b);
 
     FormaWidget *scroll = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .name = "p_scroll", .width = forma_size_fill(),
-        .height = forma_size_fixed(100.0f),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .name = forma_string("p_scroll"), .size.width = forma_size_fill(),
+        .size.height = forma_size_fixed(100.0f),
         .scrollable = forma_bool(true), .spacing = forma_spacing(7.0f)));
     forma_widget_add(root, scroll);
     for (int i = 0; i < 5; i++) {
         FormaWidget *item = forma_label_create(window, forma_label_config(
-            .text = "ROW", .name = i == 0 ? "p_scroll_first" : NULL,
-            .width = forma_size_fill(), .height = forma_size_fixed(47.0f)));
+            .text = forma_string("ROW"), .name = forma_string(i == 0 ? "p_scroll_first" : NULL),
+            .size.width = forma_size_fill(), .size.height = forma_size_fixed(47.0f)));
         forma_widget_add(scroll, item);
     }
 
     FormaWidget *frac = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .name = "p_frac_root",
-        .width = forma_size_fill(), .height = forma_size_fixed(80.0f),
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .name = forma_string("p_frac_root"),
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(80.0f),
         .padding = forma_padding_trbl(10.5f, 10.5f, 10.5f, 10.5f),
         .spacing = forma_spacing(0.5f)));
     forma_widget_add(root, frac);
     FormaWidget *frac_child = forma_box_create(window, forma_box_config(
-        .name = "p_frac_child", .width = forma_size_fill(),
-        .height = forma_size_fixed(20.0f),
-        .background = forma_rgb(30, 32, 42)));
+        .name = forma_string("p_frac_child"), .size.width = forma_size_fill(),
+        .size.height = forma_size_fixed(20.0f),
+        .background = forma_color_rgb(30, 32, 42)));
     forma_widget_add(frac, frac_child);
 
     forma_window_set_root(window, root);
@@ -682,62 +677,62 @@ static bool scene_box_props(FormaWindow *window, const FormaEnv *env) {
     if (!env->font_dir) return false;
 
     FormaWidget *root = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_VERTICAL),
-        .width = forma_size_fill(), .height = forma_size_fill(),
-        .background = forma_rgb(24, 24, 24)));
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(24, 24, 24)));
 
     /* row 1: fractional outer edges on A (100.5) and B (501.5), integer
      * adjacency seam A|B at 301.0 — A and B touch exactly. */
     FormaWidget *row1 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(120.0f),
-        .background = forma_rgb(24, 24, 24)));
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(120.0f),
+        .background = forma_color_rgb(24, 24, 24)));
     forma_widget_add(root, row1);
     FormaWidget *sp1 = forma_box_create(window, forma_box_config(
-        .width = forma_size_fixed(100.5f), .height = forma_size_fill(),
-        .background = forma_rgb(24, 24, 24)));
+        .size.width = forma_size_fixed(100.5f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(24, 24, 24)));
     forma_widget_add(row1, sp1);
     FormaWidget *pa = forma_box_create(window, forma_box_config(
-        .width = forma_size_fixed(200.5f), .height = forma_size_fill(),
-        .background = forma_rgb(40, 40, 40), .radius = forma_metric(0.0f)));
+        .size.width = forma_size_fixed(200.5f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(40, 40, 40), .rounding = forma_rounding(0.0f)));
     forma_widget_add(row1, pa);
     FormaWidget *pb = forma_box_create(window, forma_box_config(
-        .width = forma_size_fixed(200.5f), .height = forma_size_fill(),
-        .background = forma_rgb(64, 64, 64), .radius = forma_metric(0.0f)));
+        .size.width = forma_size_fixed(200.5f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(64, 64, 64), .rounding = forma_rounding(0.0f)));
     forma_widget_add(row1, pb);
 
     /* row 2: centered 301-wide panel C — both edges fractional (339.5 / 640.5) */
     FormaWidget *row2 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(120.0f),
-        .background = forma_rgb(24, 24, 24)));
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(120.0f),
+        .background = forma_color_rgb(24, 24, 24)));
     forma_widget_add(root, row2);
     FormaWidget *sp2a = forma_box_create(window, forma_box_config(
-        .width = forma_size_fill(), .height = forma_size_fill(),
-        .background = forma_rgb(24, 24, 24)));
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(24, 24, 24)));
     forma_widget_add(row2, sp2a);
     FormaWidget *pc = forma_box_create(window, forma_box_config(
-        .width = forma_size_fixed(301.0f), .height = forma_size_fill(),
-        .background = forma_rgb(40, 40, 40), .radius = forma_metric(0.0f)));
+        .size.width = forma_size_fixed(301.0f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(40, 40, 40), .rounding = forma_rounding(0.0f)));
     forma_widget_add(row2, pc);
     FormaWidget *sp2b = forma_box_create(window, forma_box_config(
-        .width = forma_size_fill(), .height = forma_size_fill(),
-        .background = forma_rgb(24, 24, 24)));
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(24, 24, 24)));
     forma_widget_add(row2, sp2b);
 
     /* row 3: fractional left edge + rounded r=8 panel D (300.5 wide) */
     FormaWidget *row3 = forma_box_create(window, forma_box_config(
-        .direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-        .width = forma_size_fill(), .height = forma_size_fixed(120.0f),
-        .background = forma_rgb(24, 24, 24)));
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(120.0f),
+        .background = forma_color_rgb(24, 24, 24)));
     forma_widget_add(root, row3);
     FormaWidget *sp3 = forma_box_create(window, forma_box_config(
-        .width = forma_size_fixed(50.5f), .height = forma_size_fill(),
-        .background = forma_rgb(24, 24, 24)));
+        .size.width = forma_size_fixed(50.5f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(24, 24, 24)));
     forma_widget_add(row3, sp3);
     FormaWidget *pd = forma_box_create(window, forma_box_config(
-        .width = forma_size_fixed(300.5f), .height = forma_size_fill(),
-        .background = forma_rgb(40, 40, 40), .radius = forma_metric(8.0f)));
+        .size.width = forma_size_fixed(300.5f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(40, 40, 40), .rounding = forma_rounding(8.0f)));
     forma_widget_add(row3, pd);
 
     /* text block: the nine audit sizes including 11.11 px */
@@ -749,11 +744,11 @@ static bool scene_box_props(FormaWindow *window, const FormaEnv *env) {
         char text[96];
         snprintf(text, sizeof(text), "Hamburg AV Wa 0123 - %.2fpx", sizes[i]);
         FormaWidget *row = forma_label_create(window, forma_label_config(
-            .text = text,
-            .width = forma_size_fill(), .height = forma_size_fixed(34.0f),
-            .background = forma_rgb(24, 24, 24),
-            .text_color = forma_rgb(230, 230, 230),
-            .padding_x = forma_metric(8.0f)));
+            .text = forma_string(text),
+            .size.width = forma_size_fill(), .size.height = forma_size_fixed(34.0f),
+            .background = forma_color_rgb(24, 24, 24),
+            .text_color = forma_color_rgb(230, 230, 230),
+            .padding = forma_padding_xy(8.0f, 0.0f)));
         forma_widget_set_font(row, font);
         forma_widget_add(root, row);
     }
@@ -765,10 +760,10 @@ static bool scene_box_props(FormaWindow *window, const FormaEnv *env) {
 bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
     FormaEnv env = {args->out, args->font_dir, args->image_path, args->frames};
 
-    FormaColor root_bg = forma_rgb(28, 30, 38);
+    FormaColor root_bg = forma_color_rgb(28, 30, 38);
 
     FormaWindow *window = forma_window_create(forma_window_config(
-        .title = "vqlab-forma", .width = 980, .height = 760, .resizable = true,
+        .title = forma_string("vqlab-forma"), .width = 980, .height = 760, .resizable = forma_bool(true),
         .root_color = root_bg));
     if (!window) {
         fprintf(stderr, "forma_window_create failed\n");
@@ -846,25 +841,10 @@ bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
                     if (w == 980 && h == 760) { sdl = wins[i]; break; }
                 }
                 SDL_free(wins);
-#ifdef _WIN32
-                HWND hwnd = FindWindowA(NULL, "vqlab-forma");
-                if (hwnd) {
-                    SetForegroundWindow(hwnd);
-                    SetFocus(hwnd);
-                }
-#endif
                 if (sdl) SDL_RaiseWindow(sdl);
                 for (int i = 0; i < 3; i++) forma_window_render(window);
                 if (sdl) SDL_WarpMouseInWindow(sdl, bounds.x + bounds.width / 2.0f,
                                                bounds.y + bounds.height / 2.0f);
-#ifdef _WIN32
-                else if (hwnd) {
-                    POINT origin = {0, 0};
-                    ClientToScreen(hwnd, &origin);
-                    SetCursorPos(origin.x + (int)bounds.x + (int)bounds.width / 2,
-                                 origin.y + (int)bounds.y + (int)bounds.height / 2);
-                }
-#endif
             }
         }
     } else {

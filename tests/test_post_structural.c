@@ -41,7 +41,7 @@ static void forma_test_task_add_label(FormaWindow *window, void *userdata) {
 	FormaWidget *root = forma_window_get_root(window);
 	if (!root) return;
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "posted", .name = "posted_label"));
+		.text = forma_string("posted"), .name = forma_string("posted_label")));
 	if (label) forma_widget_add(root, label);
 }
 
@@ -61,8 +61,8 @@ static void forma_test_task_ui_add(FormaWindow *window, void *userdata) {
 	(void)userdata;
 	FormaWidget *root = forma_window_get_root(window);
 	if (!root) return;
-	FormaUIResult r = forma_ui_add(root, FUI_LABEL(
-		.text = "ui-added", .name = "ui_label"));
+	FormaUIResult r = forma_ui_add(root, FuiLabel(
+		.text = forma_string("ui-added"), .name = forma_string("ui_label")));
 	g_ui_add_ok = forma_ui_ok(r);
 }
 
@@ -70,14 +70,14 @@ static bool g_ui_build_ok;
 static FormaWidget *g_built_root;
 static void forma_test_task_ui_build(FormaWindow *window, void *userdata) {
 	(void)userdata;
-	FormaUIResult r = forma_ui_build(window, FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.name = "built_root",
+	FormaUIResult r = forma_ui_build(window, FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.direction = FORMA_DIRECTION_VERTICAL,
+			.name = forma_string("built_root"),
 		.out = &g_built_root,
-		.children = FUI_CHILDREN(
-			FUI_LABEL(
-				.text = "built", .name = "built_label"))));
+		FuiChildren(
+			FuiLabel(
+				.text = forma_string("built"), .name = forma_string("built_label")))));
 	g_ui_build_ok = forma_ui_ok(r);
 }
 
@@ -94,7 +94,7 @@ static void forma_test_task_destroy(FormaWindow *window, void *userdata) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 400, .height = 300
+		.title = forma_string(title), .width = 400, .height = 300
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -103,7 +103,7 @@ static FormaWindow *forma_test_window(const char *title) {
 		return NULL;
 	}
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -177,7 +177,7 @@ static int test_post_worker_delete(void) {
 	if (!window) return 110;
 	FormaWidget *root = forma_window_get_root(window);
 	FormaWidget *victim = forma_label_create(window, forma_label_config(
-		.text = "victim", .name = "victim"));
+		.text = forma_string("victim"), .name = forma_string("victim")));
 	if (!victim || !forma_widget_add(root, victim)) { forma_window_destroy(window); return 111; }
 	forma_window_render(window);
 
@@ -396,8 +396,8 @@ static void forma_test_handler_guards(FormaEvent *event, void *userdata) {
 	FormaWindow *window = (FormaWindow *)userdata;
 	FormaWidget *root = forma_window_get_root(window);
 	g_add_rejected = !forma_widget_add(root, g_guard_label);
-	FormaUIResult r = forma_ui_add(root, FUI_LABEL(
-		.text = "no"));
+	FormaUIResult r = forma_ui_add(root, FuiLabel(
+		.text = forma_string("no")));
 	g_ui_add_rejected = !forma_ui_ok(r) && r.error == FORMA_UI_ERR_ADD;
 	g_set_root_rejected = !forma_window_set_root(window, g_guard_box);
 }
@@ -406,10 +406,10 @@ static int test_guards_during_dispatch(void) {
 	FormaWindow *window = forma_test_window("post guards");
 	if (!window) return 170;
 	FormaWidget *root = forma_window_get_root(window);
-	g_guard_label = forma_label_create(window, forma_label_config(.text = "detached"));
+	g_guard_label = forma_label_create(window, forma_label_config(.text = forma_string("detached")));
 	g_guard_box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL));
 	if (!g_guard_label || !g_guard_box) { forma_window_destroy(window); return 171; }
 	/* g_guard_box остаётся detached: set_root-отказ в колбэке должен
 	 * происходить по render-гейту, а не по «уже в дереве». */
@@ -442,7 +442,7 @@ static int SDLCALL forma_test_worker_direct(void *userdata) {
 	FormaWindow *window = userdata;
 	/* FORMA_THREAD_REJECT: root не выдаётся, виджет не создаётся. */
 	if (forma_window_get_root(window)) return 1;
-	FormaWidget *label = forma_label_create(window, forma_label_config(.text = "direct"));
+	FormaWidget *label = forma_label_create(window, forma_label_config(.text = forma_string("direct")));
 	if (label) return 2;
 	if (!forma_window_post(window, forma_test_task_record, (void *)(intptr_t)1)) return 3;
 	return 0;
@@ -467,7 +467,8 @@ static int test_foreign_thread_direct_rejected(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_post_structural(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_post_worker_add())) { fprintf(stderr, "test_post_worker_add: FAIL %d\n", code); return code; }
 	if ((code = test_post_worker_delete())) { fprintf(stderr, "test_post_worker_delete: FAIL %d\n", code); return code; }

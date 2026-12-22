@@ -8,6 +8,7 @@
 #include <forma/forma_widget.h>
 
 #include "core/forma_validate_internal.h"
+#include "core/widgets/forma_nuklear_internal.h"
 #include "core/widgets/forma_primitives.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/widgets/forma_measure_cache_internal.h"
@@ -36,7 +37,7 @@ typedef struct {
 	FormaColor background;
 	FormaColor fill_color;
 	float track_height;
-	float radius;
+	float rounding;
 	FormaConstraints constraints;
 } FormaProgressState;
 
@@ -63,7 +64,7 @@ static FormaProgressState forma_progress_default_state(void) {
 		.background = forma_track_default_background(),
 		.fill_color = forma_track_default_fill(),
 		.track_height = FORMA_TRACK_DEFAULT_HEIGHT,
-		.radius = FORMA_TRACK_DEFAULT_RADIUS
+		.rounding = FORMA_TRACK_DEFAULT_RADIUS
 	};
 }
 
@@ -72,34 +73,34 @@ static FormaProgressState forma_progress_current_state(const FormaProgress *prog
 		.min = progress->min,
 		.max = progress->max,
 		.value = progress->value,
-		.width = progress->widget.layout.width,
-		.height = progress->widget.layout.height,
+		.width = progress->widget.dimensions.width,
+		.height = progress->widget.dimensions.height,
 		.background = progress->widget.background,
 		.fill_color = progress->fill_color,
 		.track_height = progress->track_height,
-		.radius = progress->widget.radius,
+		.rounding = progress->widget.rounding,
 		.constraints = forma_widget_stored_constraints(&progress->widget)
 	};
 }
 
 static bool forma_progress_apply_config(FormaProgressState *state, const FormaProgressConfig *config) {
 	if (!state || !config) return false;
-	if (!forma_optional_size_valid(config->width) || !forma_optional_size_valid(config->height)) return false;
-	if (!forma_metric_nonnegative_valid(config->track_height) || !forma_metric_nonnegative_valid(config->radius)) return false;
+	if (!forma_optional_size_valid(config->size.width) || !forma_optional_size_valid(config->size.height)) return false;
+	if (!forma_metric_nonnegative_valid(config->track_height) || !forma_rounding_nonnegative_valid(config->rounding)) return false;
 
 	if (forma_float_is_set(config->min)) state->min = config->min.value;
 	if (forma_float_is_set(config->max)) state->max = config->max.value;
 	if (forma_float_is_set(config->value)) state->value = config->value.value;
-	if (forma_size_is_set(config->width)) state->width = config->width;
-	if (forma_size_is_set(config->height)) state->height = config->height;
+	if (forma_size_is_set(config->size.width)) state->width = config->size.width;
+	if (forma_size_is_set(config->size.height)) state->height = config->size.height;
 	if (forma_color_is_set(config->background)) state->background = config->background;
 	if (forma_color_is_set(config->fill_color)) state->fill_color = config->fill_color;
 	if (forma_metric_is_set(config->track_height)) state->track_height = config->track_height.value;
-	if (forma_metric_is_set(config->radius)) state->radius = config->radius.value;
-	if (forma_metric_is_set(config->min_width)) state->constraints.min_width = config->min_width;
-	if (forma_metric_is_set(config->max_width)) state->constraints.max_width = config->max_width;
-	if (forma_metric_is_set(config->min_height)) state->constraints.min_height = config->min_height;
-	if (forma_metric_is_set(config->max_height)) state->constraints.max_height = config->max_height;
+	if (forma_rounding_is_set(config->rounding)) state->rounding = config->rounding.value;
+	if (config->constraints.min_width.set) state->constraints.min_width = config->constraints.min_width;
+	if (config->constraints.max_width.set) state->constraints.max_width = config->constraints.max_width;
+	if (config->constraints.min_height.set) state->constraints.min_height = config->constraints.min_height;
+	if (config->constraints.max_height.set) state->constraints.max_height = config->constraints.max_height;
 
 	if (!forma_progress_domain_valid(state->min, state->max, state->value)) return false;
 	if (!forma_widget_constraints_state_valid(state->constraints)) return false;
@@ -110,21 +111,21 @@ static bool forma_progress_apply_config(FormaProgressState *state, const FormaPr
 static bool forma_progress_commit(FormaProgress *progress, const FormaProgressState *state) {
 	if (!progress || !state) return false;
 
-	FormaLayout old_layout = progress->widget.layout;
+	FormaDimensions old_layout = progress->widget.dimensions;
 	FormaColor old_background = progress->widget.background;
 
-	if (!forma_widget_set_layout(&progress->widget, (FormaLayout){.width = state->width, .height = state->height})) return false;
+	if (!forma_widget_set_dimensions(&progress->widget, (FormaDimensions){.width = state->width, .height = state->height})) return false;
 	/* Unset background (создание без фона, clear_background) — допустимое
 	 * состояние: шаг пропускается, текущее значение widget не трогается,
 	 * иначе частичный set после clear падал бы на unset-цвете. */
 	if (forma_color_is_set(state->background) &&
 		!forma_widget_set_background(&progress->widget, state->background)) {
-		(void)forma_widget_set_layout(&progress->widget, old_layout);
+		(void)forma_widget_set_dimensions(&progress->widget, old_layout);
 		return false;
 	}
-	if (!forma_widget_set_radius(&progress->widget, state->radius)) {
+	if (!forma_widget_set_rounding(&progress->widget, state->rounding)) {
 		(void)forma_widget_set_background(&progress->widget, old_background);
-		(void)forma_widget_set_layout(&progress->widget, old_layout);
+		(void)forma_widget_set_dimensions(&progress->widget, old_layout);
 		return false;
 	}
 
@@ -150,10 +151,10 @@ static FormaWidgetSize forma_progress_measure(FormaWidget *widget, void *context
 
 static void forma_progress_draw(const FormaProgress *progress, struct nk_context *nk, struct nk_rect bounds) {
 	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
-	FormaTrackGeometry geometry = forma_track_geometry(bounds.x, bounds.w, bounds.y, bounds.h, progress->track_height, progress->widget.radius, forma_progress_ratio(progress));
+	FormaTrackGeometry geometry = forma_track_geometry(bounds.x, bounds.w, bounds.y, bounds.h, progress->track_height, progress->widget.rounding, forma_progress_ratio(progress));
 	FormaColor background = progress->widget.background;
 	FormaColor fill = progress->fill_color;
-	forma_track_draw(canvas, &geometry, nk_rgba(background.r, background.g, background.b, background.a), nk_rgba(fill.r, fill.g, fill.b, fill.a));
+	forma_track_draw(canvas, &geometry, forma_nuklear_color(background), forma_nuklear_color(fill));
 }
 
 static FormaVisitResult forma_progress_enter(FormaWidget *widget, void *context) {
@@ -175,7 +176,7 @@ static const FormaWidgetClass forma_progress_class = {
 FormaWidget *forma_progress_create(FormaWindow *window, const FormaProgressConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
-	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	if (config && config->name.set && config->name.value && !forma_widget_name_valid(config->name.value)) return NULL;
 
 	FormaProgressState state = forma_progress_default_state();
 	/* The defaults already pass apply_config, so a missing config needs no merge pass. */
@@ -193,7 +194,7 @@ FormaWidget *forma_progress_create(FormaWindow *window, const FormaProgressConfi
 		return NULL;
 	}
 
-	if (config && !forma_widget_name_register(&progress->widget, config->name)) {
+	if (config && config->name.set && config->name.value && !forma_widget_name_register(&progress->widget, config->name.value)) {
 		forma_widget_destroy_unchecked(&progress->widget);
 		return NULL;
 	}
@@ -206,7 +207,7 @@ bool forma_progress_set(FormaWidget *widget, const FormaProgressConfig *config) 
 	if (!progress || !config) return false;
 
 	char *staged_name = NULL;
-	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+	if (config->name.set && config->name.value && !forma_widget_name_stage(widget, config->name.value, &staged_name)) return false;
 
 	FormaProgressState state = forma_progress_current_state(progress);
 	if (!forma_progress_apply_config(&state, config)) {
@@ -231,17 +232,13 @@ bool forma_progress_get(const FormaWidget *widget, FormaProgressConfig *config) 
 		.min = forma_float(progress->min),
 		.max = forma_float(progress->max),
 		.value = forma_float(progress->value),
-		.width = progress->widget.layout.width,
-		.height = progress->widget.layout.height,
-		.min_width = progress->widget.min_width,
-		.max_width = progress->widget.max_width,
-		.min_height = progress->widget.min_height,
-		.max_height = progress->widget.max_height,
+		.size = progress->widget.dimensions,
+		.constraints = forma_widget_stored_constraints(&progress->widget),
 		.background = progress->widget.background,
 		.fill_color = progress->fill_color,
 		.track_height = forma_metric(progress->track_height),
-		.radius = forma_metric(progress->widget.radius),
-		.name = progress->widget.name
+		.rounding = forma_rounding(progress->widget.rounding),
+		.name = forma_string(progress->widget.name)
 	};
 	return true;
 }

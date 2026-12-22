@@ -184,6 +184,8 @@ struct FormaPlatformWindow {
 	/* GFX-21: latch streak-а потери контекста — одна ERROR-запись до
 	 * первого успешного frame_end. */
 	bool context_lost_reported;
+	/* RD-08: WARN о линейном фоллбеке — одна запись на окно. */
+	bool pipeline_fallback_reported;
 
 	/*
 	 * Этап 1 (S7): per-window очередь SDL-событий. Единый pump (frame_begin
@@ -328,6 +330,12 @@ struct FormaPlatformLock {
 /* Тестовый шов (GFX-02): инъекция отказа make-current. NULL - штатное
  * поведение; сценарий обязан снять шов после проверки. */
 bool (*forma_platform_make_context_fail_hook)(void) = NULL;
+
+/* RD-08 test seam: форс линейного фоллбека (§5.6) для всех создаваемых
+ * после установки окон — device_create пропускает щуп sRGB и переводит
+ * устройство в фоллбек-режим. NULL - решение по щупу. Сценарий обязан
+ * снять шов после проверки. */
+bool (*forma_platform_pipeline_force_linear_fallback)(void) = NULL;
 
 /* GFX-03: drain отложенных удалений группы окна (форвард: определение ниже). */
 static struct nk_sdl3_share_group *forma_platform_window_group(const FormaPlatformWindow *window);
@@ -655,6 +663,45 @@ static FormaPlatformWindow *forma_platform_registry_find(SDL_WindowID id) {
 	return NULL;
 }
 
+/* SDL3 владеет строками TEXT_INPUT и DROP_FILE/DROP_TEXT как temporary
+ * memory: SDL_events.c освобождает её в начале КАЖДОГО SDL_PumpEvents.
+ * Очередь событий окна хранит структурные копии между pump (многоконный
+ * режим, pending), поэтому строки переходят в собственность FormaGUI при
+ * постановке в очередь и освобождаются при снятии. */
+static char *forma_platform_event_string_copy(const char *src) {
+	size_t length = strlen(src) + 1;
+	char *copy = malloc(length);
+	if (copy) memcpy(copy, src, length);
+	return copy;
+}
+
+static void forma_platform_sdl_event_own_strings(SDL_Event *event) {
+	if (event->type == SDL_EVENT_TEXT_INPUT) {
+		event->text.text = event->text.text
+			? forma_platform_event_string_copy(event->text.text) : NULL;
+	} else if (event->type == SDL_EVENT_DROP_FILE || event->type == SDL_EVENT_DROP_TEXT) {
+		event->drop.data = event->drop.data
+			? forma_platform_event_string_copy(event->drop.data) : NULL;
+	}
+}
+
+static void forma_platform_sdl_event_free_strings(SDL_Event *event) {
+	if (event->type == SDL_EVENT_TEXT_INPUT) {
+		free(event->text.text);
+		event->text.text = NULL;
+	} else if (event->type == SDL_EVENT_DROP_FILE || event->type == SDL_EVENT_DROP_TEXT) {
+		free(event->drop.data);
+		event->drop.data = NULL;
+	}
+}
+
+static void forma_platform_sdl_queue_free_strings(FormaPlatformWindow *window) {
+	for (size_t i = 0; i < window->sdl_queue_count; i++)
+		forma_platform_sdl_event_free_strings(&window->sdl_queue[i]);
+	if (window->pending_valid)
+		forma_platform_sdl_event_free_strings(&window->pending_event);
+}
+
 /* Этап 2: группа публикации атласа окна (root - собственная; спутник - root). */
 static struct nk_sdl3_share_group *forma_platform_window_group(const FormaPlatformWindow *window) {
 	if (!window) return NULL;
@@ -830,7 +877,7 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	FormaPlatformWindow *window = calloc(1, sizeof(*window));
 	if (!window) return NULL;
 
-	window->resizable = config->resizable;
+	window->resizable = forma_bool_is_set(config->resizable) && config->resizable.value;
 	window->min_width = config->min_width;
 	window->min_height = config->min_height;
 	window->max_width = config->max_width;
@@ -841,8 +888,8 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	 * запрашивается). rounding запоминается: включение кастомного титлбара
 	 * после создания пере-применяет скругление при доступной прозрачности.
 	 * Спутник (create_satellite) — безрамочный, складывает как раньше. */
-	window->rounding = config->rounding;
-	window->transparent_requested = config->transparent;
+	window->rounding = config->rounding.set && isfinite(config->rounding.value) && config->rounding.value > 0.0f ? config->rounding.value : 0.0f;
+	window->transparent_requested = forma_bool_is_set(config->transparent) && config->transparent.value;
 	/* E1: тип wakeup-события для forma_platform_wakeup; 0 — регистрация
 	 * не удалась (wakeup не работает, wait_event деградирует к таймауту). */
 	window->wakeup_event_type = SDL_RegisterEvents(1);
@@ -854,7 +901,7 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	}
 
 	SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-	if (config->resizable) flags |= SDL_WINDOW_RESIZABLE;
+	if (window->resizable) flags |= SDL_WINDOW_RESIZABLE;
 	if (window->transparent_requested) flags |= SDL_WINDOW_TRANSPARENT;
 #ifdef FORMA_TEST_WINDOWS_HIDDEN
 	/* Только инструментированная сборка (tests/CMakeLists.txt): окна
@@ -874,6 +921,13 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 		alpha_size_set = SDL_GL_GetAttribute(SDL_GL_ALPHA_SIZE, &old_alpha_size) &&
 			SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
 	}
+	/* RD-08 (§5.2 п.1): backbuffer sRGB-capable — запрос (SDL не гарантирует
+	 * выбор формата); фактическая способность определяется щупом
+	 * GL_FRAMEBUFFER_SRGB в device_create, провал щупа = фоллбек §5.6.
+	 * Атрибут не восстанавливается: все окна FormaGUI (root и спутники)
+	 * создаются sRGB-capable по единой политике. Если драйвер не даёт
+	 * подходящий формат и окно не создаётся — повтор без атрибута. */
+	bool srgb_attr_set = SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 1);
 	if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) ||
 		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) ||
 		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE) ||
@@ -889,7 +943,12 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	int width = forma_platform_scale_dimension(config->width, initial_scale);
 	int height = forma_platform_scale_dimension(config->height, initial_scale);
 
-	window->handle = SDL_CreateWindow(config->title, width, height, flags);
+	window->handle = SDL_CreateWindow(config->title.set ? config->title.value : NULL, width, height, flags);
+	if (!window->handle && srgb_attr_set) {
+		SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, -1);
+		srgb_attr_set = false;
+		window->handle = SDL_CreateWindow(config->title.set ? config->title.value : NULL, width, height, flags);
+	}
 	if (!window->handle && window->transparent_requested && alpha_size_set) {
 		/* Прямоугольный fallback (mandate): платформа не поддерживает
 		 * прозрачность — создание повторяется без TRANSPARENT. Предупреждение
@@ -897,7 +956,7 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 		SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, old_alpha_size);
 		alpha_size_set = false;
 		flags &= (SDL_WindowFlags)~SDL_WINDOW_TRANSPARENT;
-		window->handle = SDL_CreateWindow(config->title, width, height, flags);
+		window->handle = SDL_CreateWindow(config->title.set ? config->title.value : NULL, width, height, flags);
 	}
 	if (window->transparent_requested && alpha_size_set)
 		SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, old_alpha_size);
@@ -926,7 +985,9 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	window->gl_group = nk_sdl3_share_group_create();
 	if (!window->gl_group) goto fail;
 
-	window->nksdl = nk_sdl3_init(window->handle, window->gl_group);
+	window->nksdl = nk_sdl3_init(window->handle, window->gl_group,
+		forma_platform_pipeline_force_linear_fallback &&
+		forma_platform_pipeline_force_linear_fallback());
 	if (!window->nksdl) goto fail;
 	window->nk = nk_sdl3_context(window->nksdl);
 	if (!window->nk) goto fail;
@@ -1011,6 +1072,7 @@ fail:
 	if (window->handle) SDL_DestroyWindow(window->handle);
 
 	forma_platform_registry_remove(window);
+	forma_platform_sdl_queue_free_strings(window);
 	free(window->sdl_queue);
 	free(window->hit_regions);
 	free(window->raw_events);
@@ -1074,6 +1136,7 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 	}
 
 	forma_platform_registry_remove(window);
+	forma_platform_sdl_queue_free_strings(window);
 	free(window->sdl_queue);
 	free(window->hit_regions);
 	free(window->raw_events);
@@ -1151,8 +1214,8 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	 * forma_platform_rounding_applicable), поэтому rounding>0 складывается в
 	 * transparent_requested; visual-эффекты (erase-пасс, shape) gated
 	 * применимостью и прозрачностью. */
-	window->rounding = config->rounding;
-	window->transparent_requested = config->transparent || config->rounding > 0.0f;
+	window->rounding = config->rounding.set && isfinite(config->rounding.value) && config->rounding.value > 0.0f ? config->rounding.value : 0.0f;
+	window->transparent_requested = window->rounding > 0.0f;
 
 	if (window->transparent_requested) {
 		alpha_size_set = SDL_GL_GetAttribute(SDL_GL_ALPHA_SIZE, &old_alpha_size) &&
@@ -1162,7 +1225,7 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	SDL_PropertiesID props = SDL_CreateProperties();
 	if (!props) goto fail;
 	bool props_ok =
-		SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, config->title ? config->title : "") &&
+		SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, config->title.set && config->title.value ? config->title.value : "") &&
 		SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, forma_platform_scale_dimension(config->width, owner->ui_scale)) &&
 		SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, forma_platform_scale_dimension(config->height, owner->ui_scale)) &&
 		SDL_SetPointerProperty(props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, owner->handle) &&
@@ -1216,7 +1279,9 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	if (forma_platform_satellite_init_fail_hook &&
 		forma_platform_satellite_init_fail_hook()) goto fail;
 
-	window->nksdl = nk_sdl3_init(window->handle, owner->gl_group);
+	window->nksdl = nk_sdl3_init(window->handle, owner->gl_group,
+		forma_platform_pipeline_force_linear_fallback &&
+		forma_platform_pipeline_force_linear_fallback());
 	if (!window->nksdl) goto fail;
 	window->nk = nk_sdl3_context(window->nksdl);
 	if (!window->nk) goto fail;
@@ -1264,7 +1329,8 @@ fail:
 		if (window->context) SDL_GL_DestroyContext(window->context);
 		if (window->handle) SDL_DestroyWindow(window->handle);
 		forma_platform_registry_remove(window);
-		free(window->sdl_queue);
+		forma_platform_sdl_queue_free_strings(window);
+	free(window->sdl_queue);
 		free(window->hit_regions);
 		free(window->raw_events);
 		free(window->fonts);
@@ -1500,6 +1566,15 @@ const struct nk_font *forma_platform_font_nuklear(const FormaPlatformFont *font)
 }
 
 /*
+ * Q8: устройство backend окна (struct nk_sdl3_device*) для чтения
+ * переносимых счётчиков кадра nk_sdl3_device_stats_get в замерах (vqlab).
+ * NULL - окно или устройство не созданы.
+ */
+void *forma_platform_nk_device(const FormaPlatformWindow *window) {
+	return window ? window->nksdl : NULL;
+}
+
+/*
  * Загружает image из файла и создаёт OpenGL texture.
  *
  * stb_image декодирует source в RGBA8 независимо от исходного числа
@@ -1542,7 +1617,11 @@ FormaPlatformImage *forma_platform_image_load(FormaPlatformWindow *window, const
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 		while (glGetError() != GL_NO_ERROR) {} /* Ошибки предыдущих GL-вызовов не относятся к upload. */
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)width, (GLsizei)height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+		/* RD-08 (§5.2 п.5, вариант A): пиксели stb_load — sRGB-байты,
+		 * хранятся в SRGB8_ALPHA8; сэмплинг декодирует в линейный свет HW.
+		 * Widget-цвет вершины тоже декодируется в VS — tint применяется в
+		 * линейном домене. Альфа не кодируется (sRGB затрагивает только RGB). */
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, (GLsizei)width, (GLsizei)height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 		success = glGetError() == GL_NO_ERROR;
 	}
 
@@ -2277,7 +2356,9 @@ static bool forma_platform_sdl_queue_push(FormaPlatformWindow *window, const SDL
 		window->sdl_queue = grown;
 		window->sdl_queue_capacity = new_capacity;
 	}
-	window->sdl_queue[window->sdl_queue_count++] = *event;
+	SDL_Event *queued = &window->sdl_queue[window->sdl_queue_count++];
+	*queued = *event;
+	forma_platform_sdl_event_own_strings(queued);
 	return true;
 }
 
@@ -2530,6 +2611,7 @@ struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
 		window->pending_valid = false;
 		if (!window->wakeup_event_type || pending.type != window->wakeup_event_type)
 			forma_platform_frame_process_event(window, &pending, window_id);
+		forma_platform_sdl_event_free_strings(&pending);
 	}
 
 	/* Этап 1 (S7): единый pump. События диспетчится по реестру в очереди
@@ -2545,8 +2627,10 @@ struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
 		window->sdl_queue_oom = false;
 		window->raw_event_oom = true;
 	}
-	for (size_t i = 0; i < window->sdl_queue_count; i++)
+	for (size_t i = 0; i < window->sdl_queue_count; i++) {
 		forma_platform_frame_process_event(window, &window->sdl_queue[i], window_id);
+		forma_platform_sdl_event_free_strings(&window->sdl_queue[i]);
+	}
 	window->sdl_queue_count = 0;
 
 	/* 2.0: программный запрос закрытия (forma_window_request_close) — после
@@ -2651,6 +2735,7 @@ bool forma_platform_wait_event(FormaPlatformWindow *window, uint32_t timeout_ms)
 				return true;
 			}
 			window->pending_event = event;
+			forma_platform_sdl_event_own_strings(&window->pending_event);
 			window->pending_valid = true;
 			return true;
 		}
@@ -2718,69 +2803,6 @@ void forma_platform_lock_release(FormaPlatformLock *lock) {
 	if (lock) SDL_UnlockMutex(lock->mutex);
 }
 
-/* Диагностика: per-thread слот. Windows — FLS (деструктор срабатывает на
- * любом потоке процесса); POSIX — pthread-key. Слот кодируется как index+1,
- * чтобы 0 оставался маркером ошибки (FlsAlloc может вернуть индекс 0). */
-#if defined(_WIN32)
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-
-FormaPlatformTlsSlot forma_platform_tls_alloc(FormaPlatformTlsDtor dtor) {
-	DWORD index = FlsAlloc((PFLS_CALLBACK_FUNCTION)dtor);
-	if (index == FLS_OUT_OF_INDEXES) return 0;
-	return (FormaPlatformTlsSlot)index + 1;
-}
-
-void *forma_platform_tls_get(FormaPlatformTlsSlot slot) {
-	if (!slot) return NULL;
-	return FlsGetValue((DWORD)(slot - 1));
-}
-
-bool forma_platform_tls_set(FormaPlatformTlsSlot slot, void *value) {
-	if (!slot) return false;
-	return FlsSetValue((DWORD)(slot - 1), value) != 0;
-}
-#else
-#include <pthread.h>
-
-/* MEM-10: массив слотов замороженной ёмкости — роста нет, поэтому get/set
- * читают tls_keys без mutex: запись в элемент происходит до release-
- * публикации tls_key_count, читатель после acquire видит и индекс, и
- * содержимое. Прежняя схема (realloc под tls_mutex, чтение без блокировки)
- * была формальной data race при появлении второго слота. */
-#define FORMA_PLATFORM_TLS_MAX 64
-static pthread_mutex_t tls_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_key_t tls_keys[FORMA_PLATFORM_TLS_MAX];
-static _Atomic size_t tls_key_count;
-
-FormaPlatformTlsSlot forma_platform_tls_alloc(FormaPlatformTlsDtor dtor) {
-	pthread_mutex_lock(&tls_mutex);
-	size_t index = atomic_load_explicit(&tls_key_count, memory_order_relaxed);
-	if (index >= FORMA_PLATFORM_TLS_MAX) {
-		pthread_mutex_unlock(&tls_mutex);
-		return 0;
-	}
-	if (pthread_key_create(&tls_keys[index], dtor) != 0) {
-		pthread_mutex_unlock(&tls_mutex);
-		return 0;
-	}
-	atomic_store_explicit(&tls_key_count, index + 1, memory_order_release);
-	pthread_mutex_unlock(&tls_mutex);
-	return index + 1;
-}
-
-void *forma_platform_tls_get(FormaPlatformTlsSlot slot) {
-	if (!slot || slot > atomic_load_explicit(&tls_key_count, memory_order_acquire)) return NULL;
-	return pthread_getspecific(tls_keys[slot - 1]);
-}
-
-bool forma_platform_tls_set(FormaPlatformTlsSlot slot, void *value) {
-	if (!slot || slot > atomic_load_explicit(&tls_key_count, memory_order_acquire)) return false;
-	return pthread_setspecific(tls_keys[slot - 1], value) == 0;
-}
-#endif
-
 /* Тестовый шов GFX-04: вызывается в frame_end после всех пассов, но до
  * SDL_GL_SwapWindow (контекст активен) - позволяет читать содержимое
  * представленного кадра детерминированно. NULL - вызова нет. */
@@ -2802,6 +2824,21 @@ void forma_platform_frame_end(FormaPlatformWindow *window) {
 	}
 	window->context_lost_reported = false;
 
+	/* RD-08 (§5.2 п.1 + §5.6): целевой кадровый буфер. Основной путь
+	 * (sRGB backbuffer) — no-op; фоллбек — ленивое создание линейного
+	 * RGBA16F FBO и бинд: весь кадр (UI, blur, shape) живёт в линейном
+	 * premul-домене, encode — на frame_target_end. Отказ ёмкости — кадр
+	 * пропускается (транзитный OOM — следующим успешным кадром).
+	 * Q1: прозрачное окно всегда идёт через линейный FBO; представление —
+	 * sRGB-доменный premul на финальном blit. */
+	nk_sdl3_device_set_transparent_present(window->nksdl, window->transparent_active);
+	if (!nk_sdl3_device_frame_target_begin(window->nksdl)) return;
+	if (!nk_sdl3_device_srgb_pipeline(window->nksdl) && !window->pipeline_fallback_reported) {
+		window->pipeline_fallback_reported = true;
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_INFO, FORMA_DIAG_CAT_RENDER,
+			FORMA_DIAG_REASON_PIPELINE_LINEAR_FALLBACK, 0, 0);
+	}
+
 	/* GFX-04: кадр стартует с определённой базы. Без glClear незакрытая
 	 * геометрия пиксели сохраняет из прошлых кадров: прозрачные окна
 	 * конвергируют alpha к 1 (blending копит остаток), первое содержимое
@@ -2810,7 +2847,8 @@ void forma_platform_frame_end(FormaPlatformWindow *window) {
 	 * непрозрачные - black alpha=1 (тот же цвет, что даёт пустой
 	 * свежесозданный swapchain, - визуально стабильно на первом кадре).
 	 * Scissor на входе неизвестен (state-chain между пассами) - глушится
-	 * явно, nk_sdl3_render и shape-пасс ставят свои состояния сами. */
+	 * явно, nk_sdl3_render и shape-пасс ставят свои состояния сами.
+	 * encode(0)=0, поэтому clear-цвет одинаков в обоих доменах. */
 	glDisable(GL_SCISSOR_TEST);
 	if (window->transparent_active)
 		glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
@@ -2854,6 +2892,9 @@ void forma_platform_frame_end(FormaPlatformWindow *window) {
 				forma_platform_shape_radius_px(window, px_w, px_h));
 		}
 	}
+	/* RD-08 (§5.6): фоллбек — encode-blit 16F → backbuffer (после shape-
+	 * пасса, до pre_swap hook); основной путь — no-op. */
+	nk_sdl3_device_frame_target_end(window->nksdl);
 	if (forma_platform_test_pre_swap_hook)
 		forma_platform_test_pre_swap_hook(window);
 	SDL_GL_SwapWindow(window->handle);
@@ -2974,8 +3015,8 @@ char *forma_platform_clipboard_get_text(void) { return SDL_GetClipboardText(); }
 
 bool forma_platform_clipboard_has_text(void) { return SDL_HasClipboardText(); }
 
-bool forma_platform_clipboard_set_data(FormaClipboardDataCallback callback,
-	FormaClipboardCleanupCallback cleanup, void *userdata,
+bool forma_platform_clipboard_set_data(FormaClipboardDataFn callback,
+	FormaClipboardCleanupFn cleanup, void *userdata,
 	const char *const *mime_types, size_t mime_type_count) {
 	if (!callback || !mime_types || !mime_type_count) return false;
 	return SDL_SetClipboardData(callback, cleanup, userdata, mime_types, mime_type_count);
@@ -3151,7 +3192,9 @@ FormaPlatformTray *forma_platform_tray_create(FormaPlatformWindow *window,
 	for (size_t i = 0; i < entry_count; i++) {
 		const FormaTrayEntryConfig *entry = &entries[i];
 		SDL_TrayEntryFlags flags;
-		const char *label = entry->label;
+		const char *label = entry->label.value;
+		bool disabled = forma_bool_is_set(entry->disabled) && entry->disabled.value;
+		bool checked = forma_bool_is_set(entry->checked) && entry->checked.value;
 		switch (entry->type) {
 			case FORMA_TRAY_BUTTON: flags = SDL_TRAYENTRY_BUTTON; break;
 			case FORMA_TRAY_CHECKBOX: flags = SDL_TRAYENTRY_CHECKBOX; break;
@@ -3160,8 +3203,8 @@ FormaPlatformTray *forma_platform_tray_create(FormaPlatformWindow *window,
 				forma_platform_tray_destroy(tray);
 				return NULL;
 		}
-		if (label && entry->disabled) flags |= SDL_TRAYENTRY_DISABLED;
-		if (entry->type == FORMA_TRAY_CHECKBOX && entry->checked) flags |= SDL_TRAYENTRY_CHECKED;
+		if (label && disabled) flags |= SDL_TRAYENTRY_DISABLED;
+		if (entry->type == FORMA_TRAY_CHECKBOX && checked) flags |= SDL_TRAYENTRY_CHECKED;
 
 		SDL_TrayEntry *sdl_entry = SDL_InsertTrayEntryAt(menu, -1, label, flags);
 		if (!sdl_entry) {

@@ -95,7 +95,7 @@ static int run_frame(int markers, int foreign, size_t *recognized, nk_handle *se
 		if (getenv("EFFECT_MARKERS_DEBUG"))
 			fprintf(stderr, "cmd[%d] elems=%u userdata=%p\n", idx++, cmd->elem_count, cmd->userdata.ptr);
 		bool marker = forma_nuklear_effect_bridge_recognize(cmd);
-		if (forma_nuklear_effect_bridge_draw(NULL, cmd, 0.0f, 0.0f, 100, 100)) return 17;
+		if (forma_nuklear_effect_bridge_draw(NULL, cmd, 0.0f, 0.0f, 100, 100, false)) return 17;
 		if (marker) {
 			if (found < seen_cap) seen[found] = cmd->userdata;
 			found++;
@@ -170,7 +170,8 @@ static int test_input_validation(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_effect_markers(int argc, char **argv) {
+    (void)argc; (void)argv;
 	dummy_font.width = dummy_font_width;
 	dummy_font.height = 18.0f;
 	if (!nk_init_default(&ctx, &dummy_font)) return 2;

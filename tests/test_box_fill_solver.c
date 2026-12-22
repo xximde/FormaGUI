@@ -15,7 +15,7 @@
 
 static FormaWindow *solver_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -26,19 +26,19 @@ static FormaWindow *solver_window(const char *title) {
 	return window;
 }
 
-static FormaWidget *solver_root(FormaWindow *window, FormaBoxDirection direction) {
+static FormaWidget *solver_root(FormaWindow *window, FormaDirection direction) {
 	return forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(direction),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = direction,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
 
 static FormaWidget *solver_label(FormaWindow *window, FormaSize main_size, float min_metric, float max_metric, bool constrained) {
 	return forma_label_create(window, forma_label_config(
-		.text = "x", .width = main_size, .height = forma_size_fixed(20.0f),
-		.min_width = constrained ? forma_metric(min_metric) : (FormaMetric){0},
-		.max_width = constrained ? forma_metric(max_metric) : (FormaMetric){0}
+		.text = forma_string("x"), .size.width = main_size, .size.height = forma_size_fixed(20.0f),
+		.constraints.min_width = constrained ? forma_metric(min_metric) : (FormaMetric){0},
+		.constraints.max_width = constrained ? forma_metric(max_metric) : (FormaMetric){0}
 	));
 }
 
@@ -75,9 +75,9 @@ static float solver_root_height(const FormaWindow *window) {
 static int test_single_fill_exact(void) {
 	FormaWindow *window = solver_window("P03 single fill");
 	if (!window) return 1;
-	FormaWidget *root = solver_root(window, FORMA_BOX_HORIZONTAL);
+	FormaWidget *root = solver_root(window, FORMA_DIRECTION_HORIZONTAL);
 	FormaWidget *fixed = forma_label_create(window, forma_label_config(
-		.text = "x", .width = forma_size_fixed(100.0f), .height = forma_size_fixed(20.0f)));
+		.text = forma_string("x"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(20.0f)));
 	FormaWidget *fill = solver_label(window, forma_size_fill(), 0.0f, 0.0f, false);
 	if (!root || !fixed || !fill || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, fixed) || !forma_widget_add(root, fill)) {
@@ -100,7 +100,7 @@ static int test_single_fill_exact(void) {
 static int test_single_fill_boundaries(void) {
 	FormaWindow *window = solver_window("P03 single fill bounds");
 	if (!window) return 1;
-	FormaWidget *root = solver_root(window, FORMA_BOX_HORIZONTAL);
+	FormaWidget *root = solver_root(window, FORMA_DIRECTION_HORIZONTAL);
 	FormaWidget *capped = solver_label(window, forma_size_fill(), 0.0f, 300.0f, true);
 	if (!capped) { forma_window_destroy(window); return 2; }
 	if (!forma_window_set_root(window, root) || !forma_widget_add(root, capped)) {
@@ -119,11 +119,11 @@ static int test_single_fill_boundaries(void) {
 	/* Переполнение MIN_FLOOR не видно в region-ширине (clip), но
 	 * scrollable-Box записывает полный rect в content extent. */
 	FormaWidget *floored = forma_label_create(window, forma_label_config(
-		.text = "x", .width = forma_size_fill(), .height = forma_size_fixed(20.0f),
-		.min_width = forma_metric(w + 50.0f)));
+		.text = forma_string("x"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f),
+		.constraints.min_width = forma_metric(w + 50.0f)));
 	FormaWidget *root2 = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)));
 	if (!floored || !root2 || !forma_window_set_root(window, root2) || !forma_widget_add(root2, floored)) {
@@ -141,9 +141,9 @@ static int test_single_fill_boundaries(void) {
 
 	(void)forma_window_set_root(window, NULL);
 	FormaWidget *equal = forma_label_create(window, forma_label_config(
-		.text = "x", .width = forma_size_fill(), .height = forma_size_fixed(20.0f),
-		.min_width = forma_metric(w)));
-	FormaWidget *root3 = solver_root(window, FORMA_BOX_HORIZONTAL);
+		.text = forma_string("x"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f),
+		.constraints.min_width = forma_metric(w)));
+	FormaWidget *root3 = solver_root(window, FORMA_DIRECTION_HORIZONTAL);
 	if (!equal || !root3 || !forma_window_set_root(window, root3) || !forma_widget_add(root3, equal)) {
 		forma_window_destroy(window);
 		return 2;
@@ -166,7 +166,7 @@ static int test_weighted_unconstrained_vs_bisection(void) {
 	float expected[4];
 	FormaWindow *window = solver_window("P03 weighted fill");
 	if (!window) return 1;
-	FormaWidget *root = solver_root(window, FORMA_BOX_HORIZONTAL);
+	FormaWidget *root = solver_root(window, FORMA_DIRECTION_HORIZONTAL);
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 	for (size_t i = 0; i < 4; i++) {
 		FormaWidget *child = solver_label(window, forma_size_fill(), 0.0f, 0.0f, false);
@@ -198,7 +198,7 @@ static int test_weighted_unconstrained_vs_bisection(void) {
 	/* Тот же сценарий с min=0.001 у всех: fill_constrained -> бисекция. */
 	window = solver_window("P03 weighted bisected");
 	if (!window) return 1;
-	root = solver_root(window, FORMA_BOX_HORIZONTAL);
+	root = solver_root(window, FORMA_DIRECTION_HORIZONTAL);
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 	for (size_t i = 0; i < 4; i++) {
 		/* min=0.001 заставляет fill_constrained -> бисекция; большой конечный
@@ -224,10 +224,10 @@ static int test_weighted_unconstrained_vs_bisection(void) {
 static int test_mixed_constrained_level(void) {
 	FormaWindow *window = solver_window("P03 mixed constrained");
 	if (!window) return 1;
-	FormaWidget *root = solver_root(window, FORMA_BOX_HORIZONTAL);
+	FormaWidget *root = solver_root(window, FORMA_DIRECTION_HORIZONTAL);
 	FormaWidget *pinned = forma_label_create(window, forma_label_config(
-		.text = "x", .width = forma_size_fill(), .height = forma_size_fixed(20.0f),
-		.min_width = forma_metric(400.0f)));
+		.text = forma_string("x"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f),
+		.constraints.min_width = forma_metric(400.0f)));
 	FormaWidget *free_a = solver_label(window, forma_size_fill(), 0.0f, 0.0f, false);
 	FormaWidget *free_b = solver_label(window, forma_size_fill(), 0.0f, 0.0f, false);
 	if (!root || !pinned || !free_a || !free_b || !forma_window_set_root(window, root) ||
@@ -251,11 +251,11 @@ static int test_mixed_constrained_level(void) {
 static int test_vertical_weighted(void) {
 	FormaWindow *window = solver_window("P03 vertical weighted");
 	if (!window) return 1;
-	FormaWidget *root = solver_root(window, FORMA_BOX_VERTICAL);
+	FormaWidget *root = solver_root(window, FORMA_DIRECTION_VERTICAL);
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 	for (size_t i = 0; i < 2; i++) {
 		FormaWidget *child = forma_label_create(window, forma_label_config(
-			.text = "x", .width = forma_size_fixed(20.0f), .height = forma_size_fill()));
+			.text = forma_string("x"), .size.width = forma_size_fixed(20.0f), .size.height = forma_size_fill()));
 		if (!child || !forma_widget_set_weight(child, i == 0 ? 1.0f : 3.0f) || !forma_widget_add(root, child)) {
 			forma_window_destroy(window);
 			return 2;
@@ -276,7 +276,8 @@ static int test_vertical_weighted(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_box_fill_solver(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int rc = test_single_fill_exact();
 	if (rc) { fprintf(stderr, "test_single_fill_exact FAIL %d\n", rc); return rc; }
 	rc = test_single_fill_boundaries();

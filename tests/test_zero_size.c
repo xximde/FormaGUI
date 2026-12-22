@@ -15,7 +15,7 @@ static void on_input_change(FormaWidget *widget, void *userdata) { (void)widget;
 static void on_slider_change(FormaWidget *widget, float value, void *userdata) { (void)widget; (void)userdata; (void)value; g_slider_changes++; }
 
 static FormaWindow *forma_test_window(const char *title) {
-	FormaWindow *window = forma_window_create(forma_window_config(.title = title, .width = 800, .height = 600));
+	FormaWindow *window = forma_window_create(forma_window_config(.title = forma_string(title), .width = 800, .height = 600));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (!font || !forma_window_set_font(window, font)) {
@@ -27,7 +27,7 @@ static FormaWindow *forma_test_window(const char *title) {
 
 static FormaWidget *forma_test_root(FormaWindow *window) {
 	return forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 }
@@ -51,18 +51,18 @@ static int test_fill_zero_height_in_auto_box(void) {
 	if (!window) return 10;
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *column = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *above = forma_button_create(window, forma_button_config(
-		.text = "ABOVE", .width = forma_size_fill(), .height = forma_size_fixed(40.0f),
+		.text = forma_string("ABOVE"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
 		.on_click = on_button_click
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "FILL", .width = forma_size_fill(), .height = forma_size_fill()
+		.text = forma_string("FILL"), .size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	FormaWidget *below = forma_button_create(window, forma_button_config(
-		.text = "BELOW", .width = forma_size_fill(), .height = forma_size_fixed(40.0f),
+		.text = forma_string("BELOW"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
 		.on_click = on_button_click
 	));
 	if (!root || !column || !above || !label || !below ||
@@ -109,19 +109,19 @@ static int test_zero_width_label(void) {
 	if (!window) return 20;
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *row = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *left = forma_button_create(window, forma_button_config(
-		.text = "L", .width = forma_size_fixed(400.0f), .height = forma_size_fill()
+		.text = forma_string("L"), .size.width = forma_size_fixed(400.0f), .size.height = forma_size_fill()
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "SQUEEZED", .width = forma_size_fill(), .height = forma_size_fill(),
-		.alignment = FORMA_TEXT_ALIGN_RIGHT
+		.text = forma_string("SQUEEZED"), .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_RIGHT
 	));
 	FormaWidget *right = forma_button_create(window, forma_button_config(
-		.text = "R", .width = forma_size_fixed(400.0f), .height = forma_size_fill()
+		.text = forma_string("R"), .size.width = forma_size_fixed(400.0f), .size.height = forma_size_fill()
 	));
 	if (!root || !row || !left || !label || !right ||
 		!forma_window_set_root(window, root) ||
@@ -160,17 +160,17 @@ static int test_zero_positive_zero_transition(void) {
 	if (!window) return 30;
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *column = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(80.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(80.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *above = forma_button_create(window, forma_button_config(
-		.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("A"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "T", .width = forma_size_fill(), .height = forma_size_fill()
+		.text = forma_string("T"), .size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	FormaWidget *below = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("B"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!root || !column || !above || !label || !below ||
 		!forma_window_set_root(window, root) ||
@@ -188,7 +188,7 @@ static int test_zero_positive_zero_transition(void) {
 	}
 
 	/* positive: контейнер выше — FILL получает 120. */
-	if (!forma_box_set(column, forma_box_config(.height = forma_size_fixed(200.0f)))) {
+	if (!forma_box_set(column, forma_box_config(.size.height = forma_size_fixed(200.0f)))) {
 		forma_window_destroy(window);
 		return 33;
 	}
@@ -207,7 +207,7 @@ static int test_zero_positive_zero_transition(void) {
 	}
 
 	/* 0: обратно. */
-	if (!forma_box_set(column, forma_box_config(.height = forma_size_fixed(80.0f)))) {
+	if (!forma_box_set(column, forma_box_config(.size.height = forma_size_fixed(80.0f)))) {
 		forma_window_destroy(window);
 		return 35;
 	}
@@ -240,45 +240,45 @@ static int test_zero_interactive_column(void) {
 	if (!window) return 40;
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *column = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fill(), .height = forma_size_fixed(0.0f),
+		.text = forma_string("B"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f),
 		.on_click = on_button_click
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.placeholder = "PLACEHOLDER", .width = forma_size_fill(), .height = forma_size_fixed(0.0f),
+		.placeholder = forma_string("PLACEHOLDER"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f),
 		.on_change = on_input_change
 	));
 	const char *items[] = {"one", "two"};
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
 		.values = forma_spinner_values(items, 2),
-		.width = forma_size_fill(), .height = forma_size_fixed(0.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f)
 	));
 	FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(
-		.checked = forma_bool(true), .width = forma_size_fill(), .height = forma_size_fixed(0.0f),
+		.checked = forma_bool(true), .size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f),
 		.on_change = on_checkbox_change
 	));
 	FormaWidget *switcher = forma_switch_create(window, forma_switch_config(
-		.checked = forma_bool(false), .width = forma_size_fill(), .height = forma_size_fixed(0.0f)
+		.checked = forma_bool(false), .size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f)
 	));
 	FormaWidget *slider = forma_slider_create(window, forma_slider_config(
 		.min = forma_float(0.0f), .max = forma_float(10.0f), .value = forma_float(5.0f),
-		.width = forma_size_fill(), .height = forma_size_fixed(0.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f),
 		.on_change = on_slider_change
 	));
 	FormaWidget *progress = forma_progress_create(window, forma_progress_config(
-		.value = forma_float(0.5f), .width = forma_size_fill(), .height = forma_size_fixed(0.0f)
+		.value = forma_float(0.5f), .size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f)
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "L", .width = forma_size_fill(), .height = forma_size_fixed(0.0f)
+		.text = forma_string("L"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f)
 	));
 	FormaWidget *separator = forma_separator_create(window, forma_separator_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(0.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f)
 	));
 	FormaWidget *healthy = forma_button_create(window, forma_button_config(
-		.text = "OK", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("OK"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!root || !column || !button || !input || !spinner || !checkbox || !switcher ||
 		!slider || !progress || !label || !separator || !healthy ||
@@ -323,24 +323,24 @@ static int test_zero_interactive_row(void) {
 	if (!window) return 50;
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *row = forma_box_create(window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fixed(0.0f), .height = forma_size_fill()
+		.text = forma_string("B"), .size.width = forma_size_fixed(0.0f), .size.height = forma_size_fill()
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.placeholder = "PH", .width = forma_size_fixed(0.0f), .height = forma_size_fill()
+		.placeholder = forma_string("PH"), .size.width = forma_size_fixed(0.0f), .size.height = forma_size_fill()
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = "L", .width = forma_size_fixed(0.0f), .height = forma_size_fill()
+		.text = forma_string("L"), .size.width = forma_size_fixed(0.0f), .size.height = forma_size_fill()
 	));
 	FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(
-		.width = forma_size_fixed(0.0f), .height = forma_size_fill()
+		.size.width = forma_size_fixed(0.0f), .size.height = forma_size_fill()
 	));
 	FormaWidget *healthy = forma_button_create(window, forma_button_config(
-		.text = "OK", .width = forma_size_fixed(100.0f), .height = forma_size_fill()
+		.text = forma_string("OK"), .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fill()
 	));
 	if (!root || !row || !button || !input || !label || !checkbox || !healthy ||
 		!forma_window_set_root(window, root) || !forma_widget_add(root, row) ||
@@ -380,18 +380,18 @@ static int test_nested_zero_containers(void) {
 	if (!window) return 60;
 	FormaWidget *root = forma_test_root(window);
 	FormaWidget *outer = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(0.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *inner = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(0.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *buried = forma_button_create(window, forma_button_config(
-		.text = "X", .width = forma_size_fixed(50.0f), .height = forma_size_fixed(10.0f)
+		.text = forma_string("X"), .size.width = forma_size_fixed(50.0f), .size.height = forma_size_fixed(10.0f)
 	));
 	FormaWidget *after = forma_button_create(window, forma_button_config(
-		.text = "AFTER", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("AFTER"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!root || !outer || !inner || !buried || !after ||
 		!forma_window_set_root(window, root) ||
@@ -420,7 +420,8 @@ static int test_nested_zero_containers(void) {
 	return ok ? 0 : 63;
 }
 
-int main(void) {
+int forma_test_entry_test_zero_size(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int result = test_fill_zero_height_in_auto_box();
 	if (result) return result;
 	result = test_zero_width_label();

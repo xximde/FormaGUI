@@ -314,7 +314,8 @@ static int test_invalid_arguments(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_idmap(int argc, char **argv) {
+    (void)argc; (void)argv;
 	struct { const char *name; int (*fn)(void); } tests[] = {
 		{"basic put/get/remove", test_basic_flow},
 		{"hash collisions", test_hash_collisions},

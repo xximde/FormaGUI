@@ -17,7 +17,7 @@
 #define FORMA_SEPARATOR_DEFAULT_THICKNESS 1.0f
 #define FORMA_SEPARATOR_DEFAULT_DASH_LENGTH 6.0f
 #define FORMA_SEPARATOR_DEFAULT_GAP_LENGTH 4.0f
-#define FORMA_SEPARATOR_DEFAULT_COLOR forma_rgba(255, 255, 255, 24)
+#define FORMA_SEPARATOR_DEFAULT_COLOR forma_color_rgba(255, 255, 255, 24)
 
 typedef struct {
 	FormaWidget widget;
@@ -152,21 +152,16 @@ static const FormaWidgetClass forma_separator_class = {
 FormaWidget *forma_separator_create(FormaWindow *window, const FormaSeparatorConfig *config) {
 	FORMA_THREAD_REJECT(NULL);
 	if (!window) return NULL;
-	if (config && config->name && !forma_widget_name_valid(config->name)) return NULL;
+	if (config && config->name.set && config->name.value && !forma_widget_name_valid(config->name.value)) return NULL;
 
 	FormaSeparatorConfig initial = {0};
 	if (config) initial = *config;
 
-	if (!forma_optional_size_valid(initial.width) || !forma_optional_size_valid(initial.height)) return NULL;
+	if (!forma_optional_size_valid(initial.size.width) || !forma_optional_size_valid(initial.size.height)) return NULL;
 	if (!forma_metric_nonnegative_valid(initial.thickness) || !forma_metric_positive_valid(initial.dash_length) || !forma_metric_nonnegative_valid(initial.gap_length)) return NULL;
 	if (!forma_separator_style_valid(initial.style) || !forma_separator_orientation_valid(initial.orientation)) return NULL;
 
-	FormaConstraints constraints = {
-		.min_width = initial.min_width,
-		.max_width = initial.max_width,
-		.min_height = initial.min_height,
-		.max_height = initial.max_height
-	};
+	FormaConstraints constraints = initial.constraints;
 	if (!forma_widget_constraints_state_valid(constraints)) return NULL;
 
 	FormaSeparator *separator = calloc(1, sizeof(*separator));
@@ -183,13 +178,13 @@ FormaWidget *forma_separator_create(FormaWindow *window, const FormaSeparatorCon
 	separator->style = initial.style != FORMA_SEPARATOR_STYLE_UNSET ? initial.style : FORMA_SEPARATOR_STYLE_SOLID;
 	separator->orientation = initial.orientation != FORMA_SEPARATOR_ORIENTATION_UNSET ? initial.orientation : FORMA_SEPARATOR_HORIZONTAL;
 
-	if (!forma_widget_set_layout(&separator->widget, (FormaLayout){.width = forma_widget_resolve_size(initial.width), .height = forma_widget_resolve_size(initial.height)})) {
+	if (!forma_widget_set_dimensions(&separator->widget, (FormaDimensions){.width = forma_widget_resolve_size(initial.size.width), .height = forma_widget_resolve_size(initial.size.height)})) {
 		forma_widget_destroy_unchecked(&separator->widget);
 		return NULL;
 	}
 
 	forma_widget_constraints_apply(&separator->widget, &constraints);
-	if (config && !forma_widget_name_register(&separator->widget, config->name)) {
+	if (config && config->name.set && config->name.value && !forma_widget_name_register(&separator->widget, config->name.value)) {
 		forma_widget_destroy_unchecked(&separator->widget);
 		return NULL;
 	}
@@ -201,24 +196,19 @@ bool forma_separator_set(FormaWidget *widget, const FormaSeparatorConfig *config
 	FormaSeparator *separator = forma_separator_from_widget(widget);
 	if (!separator || !config) return false;
 
-	if (!forma_optional_size_valid(config->width) || !forma_optional_size_valid(config->height)) return false;
+	if (!forma_optional_size_valid(config->size.width) || !forma_optional_size_valid(config->size.height)) return false;
 	if (!forma_metric_nonnegative_valid(config->thickness) || !forma_metric_positive_valid(config->dash_length) || !forma_metric_nonnegative_valid(config->gap_length)) return false;
 	if (!forma_separator_style_valid(config->style) || !forma_separator_orientation_valid(config->orientation)) return false;
 
-	FormaConstraints constraints = {
-		.min_width = config->min_width,
-		.max_width = config->max_width,
-		.min_height = config->min_height,
-		.max_height = config->max_height
-	};
+	FormaConstraints constraints = config->constraints;
 	if (!forma_widget_constraints_valid(widget, &constraints)) return false;
 
 	char *staged_name = NULL;
-	if (config->name && !forma_widget_name_stage(widget, config->name, &staged_name)) return false;
+	if (config->name.set && config->name.value && !forma_widget_name_stage(widget, config->name.value, &staged_name)) return false;
 
-	FormaLayout layout = separator->widget.layout;
-	if (forma_size_is_set(config->width)) layout.width = config->width;
-	if (forma_size_is_set(config->height)) layout.height = config->height;
+	FormaDimensions dimensions = separator->widget.dimensions;
+	if (forma_size_is_set(config->size.width)) dimensions.width = config->size.width;
+	if (forma_size_is_set(config->size.height)) dimensions.height = config->size.height;
 
 	FormaColor color = separator->color;
 	float thickness = separator->thickness;
@@ -234,7 +224,7 @@ bool forma_separator_set(FormaWidget *widget, const FormaSeparatorConfig *config
 	if (config->style != FORMA_SEPARATOR_STYLE_UNSET) style = config->style;
 	if (config->orientation != FORMA_SEPARATOR_ORIENTATION_UNSET) orientation = config->orientation;
 
-	separator->widget.layout = layout;
+	separator->widget.dimensions = dimensions;
 	separator->color = color;
 	separator->thickness = thickness;
 	separator->dash_length = dash_length;
@@ -253,19 +243,15 @@ bool forma_separator_get(const FormaWidget *widget, FormaSeparatorConfig *config
 	if (!separator || !config) return false;
 
 	*config = (FormaSeparatorConfig){
-		.width = separator->widget.layout.width,
-		.height = separator->widget.layout.height,
-		.min_width = separator->widget.min_width,
-		.max_width = separator->widget.max_width,
-		.min_height = separator->widget.min_height,
-		.max_height = separator->widget.max_height,
+		.size = separator->widget.dimensions,
+		.constraints = forma_widget_stored_constraints(&separator->widget),
 		.color = separator->color,
 		.thickness = forma_metric(separator->thickness),
 		.dash_length = forma_metric(separator->dash_length),
 		.gap_length = forma_metric(separator->gap_length),
 		.style = separator->style,
 		.orientation = separator->orientation,
-		.name = separator->widget.name
+		.name = forma_string(separator->widget.name)
 	};
 	return true;
 }

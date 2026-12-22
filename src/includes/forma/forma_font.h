@@ -12,6 +12,27 @@ typedef struct FormaWindow FormaWindow;
 typedef struct FormaFont FormaFont;
 
 /*
+ * Каноническая ссылка на font для optional-свойств (tooltip, декларативные
+ * узлы). Unset — не менять / использовать default font Window;
+ * forma_font_ref(NULL) — явный сброс на default font.
+ */
+typedef struct FormaFontRef {
+	FormaFont *value;
+	bool set;
+} FormaFontRef;
+
+static inline FormaFontRef forma_font_ref(FormaFont *font) {
+	FormaFontRef ref;
+	ref.value = font;
+	ref.set = true;
+	return ref;
+}
+
+static inline bool forma_font_ref_is_set(FormaFontRef ref) {
+	return ref.set;
+}
+
+/*
  * Набор глифов, запекаемых в atlas для конкретного font.
  * TEXT-набор не включает icon ranges: текстовый font не платит за них.
  * ICONS включает текстовые диапазоны плюс диапазоны icon-font.
@@ -80,13 +101,19 @@ typedef enum FormaFontRange {
 	FORMA_FONT_RANGE_MULTILINGUAL = FORMA_FONT_RANGE_EUROPEAN | FORMA_FONT_RANGE_CYRILLIC_EXTENDED | FORMA_FONT_RANGE_HEBREW | FORMA_FONT_RANGE_ARABIC | FORMA_FONT_RANGE_CJK
 } FormaFontRange;
 
+/*
+ * Битовая маска покрытия в forma_font_load_ranges/forma_font_set_ranges и
+ * FormaFontDesc.ranges; элементы — FormaFontRange.
+ */
+typedef unsigned FormaFontRangeMask;
+
 /* Font принадлежит Window. size задаётся в логических GUI pixels. */
 /* Эквивалентно forma_font_load_glyphs(..., FORMA_FONT_GLYPHS_TEXT). */
 FORMA_API FormaFont *forma_font_load(FormaWindow *window, const char *path, float size);
 /* Load с явным выбором glyph-набора. Возвращает NULL при ошибке. */
 FORMA_API FormaFont *forma_font_load_glyphs(FormaWindow *window, const char *path, float size, FormaFontGlyphs glyphs);
-/* Load с покрытием по маске FormaFontRange. Возвращает NULL при ошибке. */
-FORMA_API FormaFont *forma_font_load_ranges(FormaWindow *window, const char *path, float size, unsigned ranges);
+/* Load с покрытием по маске FormaFontRangeMask. Возвращает NULL при ошибке. */
+FORMA_API FormaFont *forma_font_load_ranges(FormaWindow *window, const char *path, float size, FormaFontRangeMask ranges);
 /* Load с пользовательским набором span'ов (копируется). Возвращает NULL при ошибке. */
 FORMA_API FormaFont *forma_font_load_spans(FormaWindow *window, const char *path, float size, const FormaFontRangeSpan *spans, size_t count);
 /* Удаляет font: ссылки (окно, виджеты, кэш вариантов) снимаются немедленно,
@@ -113,8 +140,8 @@ FORMA_API bool forma_font_destroy(FormaFont *font);
  * только по явному вызову (никогда — по кадру).
  */
 FORMA_API bool forma_font_set_size(FormaFont *font, float size);
-/* Смена покрытия по маске FormaFontRange с теми же гарантиями, что forma_font_set_size. */
-FORMA_API bool forma_font_set_ranges(FormaFont *font, unsigned ranges);
+/* Смена покрытия по маске FormaFontRangeMask с теми же гарантиями, что forma_font_set_size. */
+FORMA_API bool forma_font_set_ranges(FormaFont *font, FormaFontRangeMask ranges);
 /* Смена покрытия пользовательскими span'ами (копируются) с теми же гарантиями. */
 FORMA_API bool forma_font_set_spans(FormaFont *font, const FormaFontRangeSpan *spans, size_t count);
 
@@ -127,7 +154,7 @@ typedef struct FormaFontDesc {
 	const char *path;
 	float size;
 	FormaFontGlyphs glyphs;
-	unsigned ranges;
+	FormaFontRangeMask ranges;
 	const FormaFontRangeSpan *spans;
 	size_t span_count;
 } FormaFontDesc;

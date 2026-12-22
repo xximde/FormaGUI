@@ -87,13 +87,13 @@ int main(int argc, char **argv) {
 	}
 
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "diag bench", .width = 320, .height = 240
+		.title = forma_string("diag bench"), .width = 320, .height = 240
 	));
 	if (!window) { fprintf(stderr, "window create failed\n"); return 2; }
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
 	if (!font || !forma_window_set_font(window, font)) { fprintf(stderr, "font failed\n"); return 2; }
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(window, root)) { fprintf(stderr, "root failed\n"); return 2; }
 	forma_window_render(window);
@@ -139,7 +139,7 @@ int main(int argc, char **argv) {
 	forma_diag_set_level(FORMA_DIAG_ERRORS);
 	BENCH("widget create+add+delete ERRORS", n_slow / 10, {
 		FormaWidget *box = forma_box_create(window, forma_box_config(
-			.width = forma_size_fixed(8.0f), .height = forma_size_fixed(8.0f)));
+			.size.width = forma_size_fixed(8.0f), .size.height = forma_size_fixed(8.0f)));
 		if (box) {
 			forma_widget_add(root, box);
 			forma_widget_delete(box);

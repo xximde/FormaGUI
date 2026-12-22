@@ -46,11 +46,11 @@ static void counters_reset(void) {
 
 static FormaWidget *test_scene(void) {
 	g_window = forma_window_create(forma_window_config(
-		.title = "recycler self destroy", .width = 400, .height = 300
+		.title = forma_string("recycler self destroy"), .width = 400, .height = 300
 	));
 	if (!g_window) return NULL;
 	FormaWidget *root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(g_window, root)) return NULL;
 	return root;
@@ -58,8 +58,8 @@ static FormaWidget *test_scene(void) {
 
 static FormaWidget *make_recycler(FormaRecyclerHeightFn height_fn, void *height_userdata) {
 	FormaWidget *rec = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fill(),
-		.height = forma_size_fill()
+		.size.width = forma_size_fill(),
+		.size.height = forma_size_fill()
 	));
 	if (!rec) return NULL;
 	if (height_fn && !forma_recycler_set(rec, forma_recycler_config(
@@ -101,7 +101,7 @@ static FormaWidget *tpl_create(unsigned template_id, void *userdata) {
 	(void)template_id;
 	(void)userdata;
 	return forma_button_create(g_window, forma_button_config(
-		.text = "", .width = forma_size_fill(), .height = forma_size_fixed(20.0f)
+		.text = forma_string(""), .size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f)
 	));
 }
 
@@ -282,7 +282,8 @@ static int test_out_of_tree_destroy_deferred(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_recycler_self_destroy(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_height_fn_destroy_in_set_count())) return code;
 	if ((code = test_height_fn_widget_delete_in_set_count())) return code;

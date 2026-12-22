@@ -24,35 +24,36 @@
 
 static FormaWidget *text_panel(FormaWindow *window, FormaWidget **out_button) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box || !forma_window_set_root(window, box)) return NULL;
 	FormaWidget *btn = forma_button_create(window, forma_button_config(
-		.text = "S", .width = forma_size_fixed(80.0f), .height = forma_size_fixed(24.0f)));
+		.text = forma_string("S"), .size.width = forma_size_fixed(80.0f), .size.height = forma_size_fixed(24.0f)));
 	if (!btn || !forma_widget_add(box, btn)) return NULL;
 	if (out_button) *out_button = btn;
 	return box;
 }
 
-int main(void) {
+int forma_test_entry_test_core_floatwin_seam(int argc, char **argv) {
+    (void)argc; (void)argv;
 	/* --- 1: guard без runtime ---------------------------------------------- */
 	CHECK(forma_floatwin_create(NULL,
-		forma_floatwin_config(.window = {.width = 100, .height = 80, .title = "g"})) == NULL);
+		forma_floatwin_config(.window = {.width = 100, .height = 80, .title = forma_string("g")})) == NULL);
 
 	/* --- 2: root + 2 спутника; guards; владение; get_owner; гейты ---------- */
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "seam-root"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("seam-root")));
 	CHECK(root != NULL);
 	CHECK(forma_floatwin_create(root, NULL) == NULL);
 	FormaWindow *sat1 = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "seam-a"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("seam-a")}));
 	CHECK(sat1 != NULL);
 	FormaWindow *sat2 = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "seam-b"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("seam-b")}));
 	CHECK(sat2 != NULL);
 	CHECK(forma_floatwin_create(root, NULL) == NULL);
 	CHECK(forma_floatwin_create(sat1,
-		forma_floatwin_config(.window = {.width = 100, .height = 80, .title = "g"})) == NULL);
+		forma_floatwin_config(.window = {.width = 100, .height = 80, .title = forma_string("g")})) == NULL);
 	FormaDiagError diag;
 	CHECK(forma_diag_error_last(&diag));
 	CHECK(diag.record.reason == FORMA_DIAG_REASON_INVALID_ARG &&
@@ -189,10 +190,10 @@ int main(void) {
 
 	/* --- 11: повторный runtime после shutdown ------------------------------- */
 	FormaWindow *root2 = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "seam-root2"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("seam-root2")));
 	CHECK(root2 != NULL);
 	FormaWindow *sat3 = forma_floatwin_create(root2,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "seam-c"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("seam-c")}));
 	CHECK(sat3 != NULL);
 	CHECK(text_panel(root2, NULL) != NULL);
 	CHECK(text_panel(sat3, NULL) != NULL);

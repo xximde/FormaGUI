@@ -25,24 +25,25 @@ static bool fail_make_current(void) { return true; }
 
 static FormaWidget *panel(FormaWindow *window, const char *text) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = text, .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string(text), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	if (box && label) forma_widget_add(box, label);
 	return box;
 }
 
-int main(void) {
+int forma_test_entry_test_platform_gfx03_degraded(int argc, char **argv) {
+    (void)argc; (void)argv;
 	/* --- 1: root + 2 спутника; 3 устройства в группе ------------------------ */
 	FormaWindow *root = forma_window_create(forma_window_config(
-		.width = 320, .height = 240, .title = "gfx03-root"));
+		.width = 320, .height = 240, .title = forma_string("gfx03-root")));
 	CHECK(root != NULL);
 	FormaWindow *sat1 = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "gfx03-a"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("gfx03-a")}));
 	CHECK(sat1 != NULL);
 	FormaWindow *sat2 = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "gfx03-b"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("gfx03-b")}));
 	CHECK(sat2 != NULL);
 	FormaWidget *root_box = panel(root, "R");
 	FormaWidget *sat1_box = panel(sat1, "A");
@@ -69,7 +70,7 @@ int main(void) {
 	FormaImage *img = forma_image_load(sat2, "demos/assets/studio_image.png");
 	CHECK(img != NULL);
 	FormaWidget *imgw = forma_image_create(root, forma_image_config(
-		.source = img, .width = forma_size_fixed(64.0f), .height = forma_size_fixed(64.0f)));
+		.source = img, .size.width = forma_size_fixed(64.0f), .size.height = forma_size_fixed(64.0f)));
 	CHECK(imgw != NULL);
 	CHECK(forma_widget_add(root_box, imgw));
 	forma_window_render(root);
@@ -100,11 +101,11 @@ int main(void) {
 	/* --- 6: отказной cold-create + восстановление ---------------------------- */
 	forma_platform_make_context_fail_hook = fail_make_current;
 	CHECK(forma_window_create(forma_window_config(
-		.width = 320, .height = 240, .title = "gfx03-cold")) == NULL);
+		.width = 320, .height = 240, .title = forma_string("gfx03-cold"))) == NULL);
 	forma_platform_make_context_fail_hook = NULL;
 	CHECK(!forma_runtime_is_active());
 	FormaWindow *root2 = forma_window_create(forma_window_config(
-		.width = 320, .height = 240, .title = "gfx03-reborn"));
+		.width = 320, .height = 240, .title = forma_string("gfx03-reborn")));
 	CHECK(root2 != NULL);
 	CHECK(panel(root2, "R2") != NULL);
 	forma_window_render(root2);

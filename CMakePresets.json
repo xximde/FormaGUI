@@ -93,6 +93,21 @@
             }
         },
         {
+            "name": "linux-clang-release",
+            "displayName": "Linux Clang — Release (рычаги D/E гейтятся конфигурацией Release)",
+            "inherits": "base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG",
+                "CMAKE_C_COMPILER": "clang"
+            }
+        },
+        {
             "name": "linux-clang-sanitize",
             "displayName": "Linux Clang — Debug + ASan/UBSan (LSan входит в ASan runtime)",
             "inherits": "base",
@@ -116,6 +131,7 @@
         { "name": "linux-debug", "configurePreset": "linux-debug" },
         { "name": "linux-release", "configurePreset": "linux-release" },
         { "name": "linux-clang", "configurePreset": "linux-clang" },
+        { "name": "linux-clang-release", "configurePreset": "linux-clang-release" },
         { "name": "linux-clang-sanitize", "configurePreset": "linux-clang-sanitize" }
     ],
     "testPresets": [
@@ -147,6 +163,11 @@
         {
             "name": "linux-clang",
             "configurePreset": "linux-clang",
+            "output": { "outputOnFailure": true }
+        },
+        {
+            "name": "linux-clang-release",
+            "configurePreset": "linux-clang-release",
             "output": { "outputOnFailure": true }
         },
         {

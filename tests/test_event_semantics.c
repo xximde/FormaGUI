@@ -122,7 +122,7 @@ static void forma_test_push_wheel(float y) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -136,13 +136,13 @@ static FormaWindow *forma_test_window(const char *title) {
 /* Стакан виджетов высотой 60: row0 y 0..60, row1 y 60..120. */
 static FormaWidget *forma_test_rows(FormaWindow *window, FormaWidget **rows, int count) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	for (int i = 0; i < count; i++) {
 		rows[i] = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 		));
 		if (!rows[i] || !forma_widget_add(root, rows[i])) return NULL;
 	}
@@ -271,7 +271,7 @@ static int test_prevent_down_blocks_toggle_arm(void) {
 
 	/* Checkbox ниже кнопок: y 120..160. */
 	FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *root = forma_window_get_root(window);
 	if (!checkbox || !root || !forma_widget_add(root, checkbox)) { forma_window_destroy(window); return 22; }
@@ -320,7 +320,7 @@ static int test_prevent_up_blocks_toggle_activation(void) {
 	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 31; }
 
 	FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *root = forma_window_get_root(window);
 	if (!checkbox || !root || !forma_widget_add(root, checkbox)) { forma_window_destroy(window); return 32; }
@@ -369,7 +369,7 @@ static int test_prevent_down_blocks_slider_drag(void) {
 	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 41; }
 
 	FormaWidget *slider = forma_slider_create(window, forma_slider_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f),
 		.min = forma_float(0.0f), .max = forma_float(100.0f), .value = forma_float(50.0f)
 	));
 	FormaWidget *root = forma_window_get_root(window);
@@ -428,12 +428,12 @@ static bool forma_test_wheel_scene(WheelScene *scene, const char *title) {
 	scene->window = forma_test_window(title);
 	if (!scene->window) return false;
 	scene->root = forma_box_create(scene->window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	scene->scroller = forma_box_create(scene->window, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(SCROLLER_H),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(SCROLLER_H),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
@@ -442,7 +442,7 @@ static bool forma_test_wheel_scene(WheelScene *scene, const char *title) {
 		!forma_widget_add(scene->root, scene->scroller)) return false;
 	for (int i = 0; i < 4; i++) {
 		scene->rows[i] = forma_button_create(scene->window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(ROW_H)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(ROW_H)
 		));
 		if (!scene->rows[i] || !forma_widget_add(scene->scroller, scene->rows[i])) return false;
 	}
@@ -597,7 +597,8 @@ static int test_tab_prevent_cancels(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_event_semantics(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_handled_vs_prevent_delivery())) { fprintf(stderr, "test_handled_vs_prevent_delivery: FAIL %d\n", code); return code; }
 	if ((code = test_prevent_down_blocks_button_click())) { fprintf(stderr, "test_prevent_down_blocks_button_click: FAIL %d\n", code); return code; }

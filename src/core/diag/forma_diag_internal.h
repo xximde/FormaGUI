@@ -16,8 +16,8 @@
  *    detached overflow stack / очереди копий / dedup-таблицы НЕТ;
  *  - корреляция — op_id (атомарный счётчик) + parent_op_id в записи;
  *  - per-thread состояние — полная копия последней ERROR-записи (48B) +
- *    ambient-пара (op, parent): Windows — FLS (без emutls), POSIX —
- *    _Thread_local; всего ~80B на поток.
+ *    ambient-пара (op, parent): единый SDL_TLS-слот на всех платформах
+ *    (A1, dtor-реестр адаптера); всего ~80B на поток.
  *
  * Lifecycle: journal живёт от forma_runtime_start до forma_runtime_stop
  * (см. forma.c). Отказ инициализации (OOM ring/lock) НЕ фатален: runtime
@@ -143,25 +143,21 @@ void forma_diag_op_ctx_restore(FormaDiagOpCtx ctx);
 uint64_t forma_diag_op_begin(void);
 
 /*
- * Test seam: подмена аллокации per-thread TLS-слота для сценария отказа
- * FLS/pthread-key в тестах. NULL — обычный forma_platform_tls_alloc; вне
- * тестов не устанавливается. Задействован Windows-веткой (POSIX использует
- * _Thread_local без аллокации, шов инертен). Отказ FLS-ключа latch'ится
- * внутри одной генерации runtime (без syscall-шторма на каждый вызов) и
- * сбрасывается при следующей runtime_init — повторная попытка возможна
- * после restart. Сценарий отказа должен идти последним в процессе.
+ * Test seam (Q3, 2026-12-17): отказ claim'а per-thread состояния диагностики
+ * для заданного потока (идентификатор SDL-платформы). NULL — обычный
+ * протокол; вне тестов не устанавливается. Хук проверяется только при
+ * открытии нового слота статической таблицы (claim или steal): уже занятые
+ * слоты не затрагиваются, поэтому деградация строго локальна для
+ * «нового» потока. Отказ — та же деградация, что у прежнего OOM-сценария:
+ * состояние NULL, error_last/error_clear недоступны, ambient не
+ * разрешается, записи в кольцо продолжают писаться; снятие шва
+ * восстанавливает состояние при следующем обращении потока.
+ * Прежние швы forma_diag_tls_alloc_hook/forma_diag_state_alloc_hook
+ * удалены вместе с динамической аллокацией TLS-состояния (Q3): статическая
+ * таблица слотов не аллокирует, а отказ SDL_TLS невозможен — сценарий
+ * отказа покрыт этим швом на новой механике.
  */
-extern FormaPlatformTlsSlot (*forma_diag_tls_alloc_hook)(FormaPlatformTlsDtor dtor);
-
-/*
- * Test seam: подмена аллокации per-thread состояния диагностики (сценарий
- * «независимый OOM одного worker»). NULL — обычный calloc(1, sizeof); хук
- * возвращает calloc-совместимый блок или NULL (OOM-инъекция). Задействован
- * Windows-веткой; POSIX использует _Thread_local без аллокации, шов инертен.
- * Локальный отказ не latch'ится: следующее обращение потока повторяет
- * попытку, остальные потоки не затронуты.
- */
-extern void *(*forma_diag_state_alloc_hook)(size_t size);
+extern bool (*forma_diag_tls_claim_fail_hook)(uint64_t thread_id);
 
 /*
  * Test seam (API2-12): подмена аллокации кольца журнала (runtime_init_cap и

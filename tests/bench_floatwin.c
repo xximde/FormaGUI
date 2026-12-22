@@ -63,11 +63,11 @@ static size_t rss_kb(void) {
 
 static FormaWidget *mini_tree(FormaWindow *window) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box || !forma_window_set_root(window, box)) return NULL;
 	FormaWidget *btn = forma_button_create(window, forma_button_config(
-		.text = "S", .width = forma_size_fixed(80.0f), .height = forma_size_fixed(24.0f)));
+		.text = forma_string("S"), .size.width = forma_size_fixed(80.0f), .size.height = forma_size_fixed(24.0f)));
 	if (!btn || !forma_widget_add(box, btn)) return NULL;
 	return box;
 }
@@ -75,14 +75,14 @@ static FormaWidget *mini_tree(FormaWindow *window) {
 /* AUD-04: прокручиваемое содержимое — box со scrollable и переполнением. */
 static FormaWidget *scroll_tree(FormaWindow *window) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.scrollable = forma_bool(true),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(4.0f)));
 	if (!box || !forma_window_set_root(window, box)) return NULL;
 	for (int i = 0; i < 8; i++) {
 		FormaWidget *lbl = forma_label_create(window, forma_label_config(
-			.text = "scroll item", .width = forma_size_fill(),
-			.height = forma_size_fixed(40.0f)));
+			.text = forma_string("scroll item"), .size.width = forma_size_fill(),
+			.size.height = forma_size_fixed(40.0f)));
 		if (!lbl || !forma_widget_add(box, lbl)) return NULL;
 	}
 	return box;
@@ -247,7 +247,7 @@ int main(void) {
 	printf("%s", "N       create             active                   dirty             hidden           RSS\n");
 
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "bench-fw"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("bench-fw")));
 	if (!root) return 1;
 	/* WGL default swap interval = 1: bench измеряет стоимость CPU-конвейера
 	 * библиотеки, а не каденцию дисплея (root present иначе ждёт ~10 мс). */
@@ -269,7 +269,7 @@ int main(void) {
 			char title[32];
 			snprintf(title, sizeof(title), "bench-fw-%d", i);
 			FormaWindow *sat = forma_floatwin_create(root,
-				forma_floatwin_config(.window = {.width = 160, .height = 120, .title = title}));
+				forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string(title)}));
 			if (!sat) return 1;
 			if (!mini_tree(sat)) return 1;
 			forma_window_show(sat);
@@ -316,7 +316,7 @@ int main(void) {
 		char title[32];
 		snprintf(title, sizeof(title), "bench-fw-m%d", i);
 		FormaWindow *sat = forma_floatwin_create(root,
-			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = title}));
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string(title)}));
 		if (!sat) return 1;
 		if (!(i == 0 ? scroll_tree(sat) : mini_tree(sat))) return 1;
 		if (!forma_floatwin_set_position(sat, forma_pos_px(30.0f + 30.0f * (float)i),

@@ -114,7 +114,7 @@ static void forma_test_push_button(int button, bool down, float x, float y, int 
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -128,13 +128,13 @@ static FormaWindow *forma_test_window(const char *title) {
 /* Стакан кнопок: row_i занимает y (i*60)..((i+1)*60). */
 static FormaWidget *forma_test_rows(FormaWindow *window, FormaWidget **rows, int count) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	for (int i = 0; i < count; i++) {
 		rows[i] = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 		));
 		if (!rows[i] || !forma_widget_add(root, rows[i])) return NULL;
 	}
@@ -429,12 +429,12 @@ static int test_same_frame_checkbox(void) {
 	FormaWindow *window = forma_test_window("FormaGUI same-frame checkbox");
 	if (!window) return 70;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 71; }
 	FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(60.0f)
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(60.0f)
 	));
 	if (!checkbox || !forma_widget_add(root, checkbox)) { forma_window_destroy(window); return 72; }
 
@@ -469,14 +469,14 @@ static int test_same_frame_spinner_popup(void) {
 	FormaWindow *window = forma_test_window("FormaGUI same-frame spinner");
 	if (!window) return 80;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 81; }
 	static const char *items[2] = {"a", "b"};
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
 		.values = forma_spinner_values(items, 2),
-		.width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 	));
 	if (!spinner || !forma_widget_add(root, spinner)) { forma_window_destroy(window); return 82; }
 
@@ -519,7 +519,8 @@ static int test_same_frame_spinner_popup(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_event_lifetime(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_drag_cancel_no_resume())) { fprintf(stderr, "test_drag_cancel_no_resume: FAIL %d\n", code); return code; }
 	printf("OK B1: disabled owner cancels drag, no resume before new DOWN\n");

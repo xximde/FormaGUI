@@ -29,11 +29,34 @@ NK_API void nk_sdl3_share_group_release_heap(struct nk_sdl3_share_group *group);
 
 /* Создаёт устройство backend (Nuklear context + GL renderer) для window в
  * share-group. Группа обязательна (NULL — отказ); устройство регистрируется
- * потребителем группы. Возвращает устройство или NULL (partial-init пути
- * чистятся сами). После nk_sdl3_shutdown(dev) указатель устройства
- * недействителен. */
+ * потребителем группы. force_linear_fallback форсирует фоллбек цветового
+ * pipeline §5.6 (тестовый шов; production передаёт false — режим выбирает
+ * зонд). Возвращает устройство или NULL (partial-init пути чистятся сами).
+ * После nk_sdl3_shutdown(dev) указатель устройства недействителен. */
 NK_API struct nk_sdl3_device *nk_sdl3_init(SDL_Window *win,
-                                           struct nk_sdl3_share_group *group);
+                                           struct nk_sdl3_share_group *group,
+                                           bool force_linear_fallback);
+/* R03 RD-08: режим цветового pipeline устройства (true — основной sRGB-путь
+ * §5.1, false — фоллбек §5.6). Определяется зондом при device_create и
+ * постоянен на жизнь контекста. */
+NK_API bool nk_sdl3_device_srgb_pipeline(const struct nk_sdl3_device *dev);
+/* R03 RD-08 §5.6: привязывает кадровую цель кадра. Основной путь — no-op
+ * (кадровый буфер 0 уже является sRGB-кодирующей целью). Фоллбек — лениво
+ * растит линейный RGBA16F FBO и привязывает его; glClear платформы после
+ * этого попадает в FBO. Вызывается платформой в начале кадра (при текущем
+ * контексте окна) до clear; false — кадр не строить (нет цели). */
+NK_API bool nk_sdl3_device_frame_target_begin(struct nk_sdl3_device *dev);
+/* Q1: режим представления прозрачного окна (linear-premul контент →
+ * sRGB-доменный premul на финальном blit). Вызывается платформой до
+ * frame_target_begin каждый кадр; непрозрачные окна — false (путь не меняется). */
+NK_API void nk_sdl3_device_set_transparent_present(struct nk_sdl3_device *dev, bool on);
+/* R03 RD-08 §5.6: финал кадра. Основной путь — no-op. Фоллбек — encode-blit
+ * содержимого линейного FBO в кадровый буфер 0 (piecewise-энкод в шейдере,
+ * NEAREST, без blend/scissor) и перепривязка 0. Прозрачное представление —
+ * blit sRGB-доменного premul (GL_FRAMEBUFFER_SRGB выключен на время записи).
+ * Вызывается платформой после shape-пасса и до тестовых pre-swap швов и
+ * представления. */
+NK_API void nk_sdl3_device_frame_target_end(struct nk_sdl3_device *dev);
 NK_API struct nk_context *nk_sdl3_context(struct nk_sdl3_device *dev);
 NK_API bool nk_sdl3_font_stash_begin(struct nk_sdl3_device *dev, struct nk_font_atlas **atlas);
 NK_API bool nk_sdl3_font_stash_end(struct nk_sdl3_device *dev);
@@ -79,6 +102,27 @@ NK_API void nk_sdl3_set_buffer_caps(struct nk_sdl3_device *dev, nk_size max_vert
 NK_API void nk_sdl3_render_fail_info(const struct nk_sdl3_device *dev,
                                      unsigned *convert_result, int *alloc_cause);
 
+/*
+ * Q8: внутренние переносимые счётчики кадра. gpu_frame_ns — GPU-время
+ * последнего ЗАВЕРШЁННОГО кадра (GL_TIME_ELAPSED, ping-pong запросы,
+ * результат читается только в nk_sdl3_device_stats_get — блокирующее
+ * чтение внутри измеряемого цикла ограничило бы глубину конвейера
+ * CPU-GPU и изменило бы семантику CPU frame-time, что недопустимо при
+ * сравнении с базой Q5). draw_calls/upload_bytes/vertices накапливаются
+ * с начала текущего кадра; читать их следует после завершения кадра,
+ * вне измеряемого цикла. Все поля nk_size; недоступная метрика = 0.
+ * Определение в API-секции: потребители объявляют экземпляр под геттер.
+ */
+struct nk_sdl3_stats {
+    nk_size gpu_frame_ns;
+    nk_size draw_calls;
+    nk_size upload_bytes;
+    nk_size vertices;
+};
+
+NK_API void nk_sdl3_device_stats_get(struct nk_sdl3_device *dev,
+                                     struct nk_sdl3_stats *out);
+
 /* GFX-13 (тестовый шов): подмена malloc для аллокаций трёх буферов вывода
  * (cmds/vertices/elements). NULL — обычный malloc. Возврат NULL из хука —
  * моделирование host OOM. Вне тестов не устанавливается. */
@@ -94,7 +138,9 @@ NK_API void nk_sdl3_device_unregister_group(void *device);
  * ним). device_release_heap_begin hook (heap-only counterpart) вызывается;
  * GL-coupled device_destroy_begin НЕ вызывается. */
 NK_API void nk_sdl3_device_release_heap(struct nk_sdl3_device *dev);
-NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev);
+/* RD-08 §5.2: true — основной sRGB-путь (зонд+enable); false — форс фоллбека
+ * §5.6 (тестовый шов; в production передаётся false). */
+NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_fallback);
 NK_API void nk_sdl3_handle_grab(struct nk_sdl3_device *dev);
 NK_API void nk_sdl3_set_ui_scale(struct nk_sdl3_device *dev, float scale);
 /* Этап 7 (per-surface DPI): включает приватные атласные слоты устройства.
@@ -136,7 +182,9 @@ extern int nk_sdl3_text_subpixel_x;
  *     обычного рендера; возврат true означает «команда перехвачена», бэкенд
  *     пропускает её обычный путь и сдвигает index offset;
  *   - regular_draw_begin: перед каждым обычным draw (после command_intercept
- *     с false) и один раз после draw-цикла (перед восстановлением GL-состояния);
+ *     с false), перед каждым сбросом аналитического батча (RD-13: flush —
+ *     тоже draw бэкенда, T4-семантика poison-cleanup обязана покрывать его)
+ *     и один раз после draw-цикла (перед восстановлением GL-состояния);
  *   - frame_end: в точке очистки кадра (в т.ч. при отказе nk_convert);
  *   - device_destroy_begin: в начале удаления GL-устройства, до разрушения
  *     шейдеров/буферов.
@@ -146,9 +194,15 @@ extern int nk_sdl3_text_subpixel_x;
  */
 struct nk_sdl3_hooks {
     void *userdata;
+    /* R03 RD-08: srgb_backbuffer — режим цветового pipeline устройства
+     * (основной §5.1 либо фоллбек §5.6). Определяет домен содержимого
+     * кадрового буфера в момент вызова: sRGB-кодированные байты либо
+     * линейный premul float — эффекты-перехватчики обязаны копировать и
+     * интерпретировать регион в правильном домене. */
     bool (*command_intercept)(void *userdata, const struct nk_draw_command *cmd,
                               float scale_x, float scale_y,
-                              int framebuffer_w, int framebuffer_h);
+                              int framebuffer_w, int framebuffer_h,
+                              bool srgb_backbuffer);
     void (*regular_draw_begin)(void *userdata);
     void (*frame_end)(void *userdata);
     void (*device_destroy_begin)(void *userdata);
@@ -263,11 +317,13 @@ struct nk_sdl3_publish {
     GLsync fence;                /* fence последней публикации */
 };
 
-/* Формат вершины, генерируемой Nuklear. */
+/* Формат вершины, генерируемой Nuklear.
+ * Q2: цвет — линейный float RGBA (R32G32B32A32_FLOAT), 32 байта на вершину;
+ * шейдер декодирования sRGB больше не выполняет. */
 struct nk_sdl3_vertex {
     float position[2];
     float uv[2];
-    nk_byte col[4];
+    float col[4];
 };
 
 /*
@@ -365,6 +421,54 @@ struct nk_sdl3_device {
     } buf_cmd, buf_vtx, buf_elem;
     unsigned fail_convert;
     int fail_cause;
+
+    /* R03 RD-08 (этап 5): единый линейный цветовой pipeline.
+     * srgb_backbuffer — результат эмпирического зонда: фрагментные записи в
+     * кадровый буфер кодируются (pixfmt sRGB-capable, SDL_GL_FRAMEBUFFER_SRGB_CAPABLE=1
+     * запрошен платформой при создании окна; WGL/GLX могут промолчать, поэтому
+     * свойство проверяется той же операцией, которой живёт pipeline).
+     * true  — основной путь §5.1: GL_FRAMEBUFFER_SRGB включён на всё время
+     *         контекста, blend исполняется в линейном свете, encode — HW.
+     * false — фоллбек §5.6: кадр рендерится в линейный RGBA16F FBO (linear
+     *         premul), финальный encode-blit в backbuffer (+~22µs/кадр);
+     *         GL_FRAMEBUFFER_SRGB выключен (кодирует blit-шейдер). */
+    bool srgb_backbuffer;
+    /* Q1 (2026-12-17): прозрачное представление. Когда окно композитится
+     * DWM'ом (SDL_WINDOW_TRANSPARENT), кадр всегда идёт через линейный
+     * RGBA16F FBO (premul-linear), а финальный blit выдаёт sRGB-доменный
+     * premul: rgb = encode(P.rgb/P.a)·P.a, a = P.a — с принудительно
+     * выключенным GL_FRAMEBUFFER_SRGB на время записи (ручной энкод).
+     * Непрозрачные окна не получают лишнего прохода. */
+    bool transparent_present;
+    GLuint linear_fbo, linear_tex, blit_prog, blit_vert, blit_frag, blit_vao;
+    GLuint blit2_prog, blit2_vert, blit2_frag;
+    int linear_capacity_w, linear_capacity_h;
+
+    /* R03 RD-12/13: аналитический side-car путь. Программа рисует
+     * скруглённые rect'ы/кольца/круги из инстанс-payload'а (64 Б/примитив,
+     * слой координат draw list + ortho основного пути). shape_scratch —
+     * heap-скретч батча между сбросами (16 float на примитив);
+     * освобождается в device_destroy/release_heap (GFX-03-инвариант). */
+    GLuint shape_prog, shape_vert, shape_frag;
+    GLint shape_uniform_proj;
+    GLuint shape_vao, shape_vbo, shape_inst_vbo;
+    GLfloat *shape_scratch;
+    int shape_scratch_floats;
+
+    /* Q8: тайм-кверы GPU-времени кадра (GL_TIME_ELAPSED, core GL 3.3).
+     * ping-pong: кадр N открывает queries[frame%2], результат queries[1-N%2]
+     * (предыдущий кадр) читается в stats_get. stats_query_active гарантирует
+     * симметрию begin/end на всех путях выхода nk_sdl3_render (включая
+     * goto cleanup при отказе конвертации — частичный кадр закрывается,
+     * но результат отбраковывается при снапшоте). Создание неудачей
+     * устройства не считается: метрики просто недоступны (stats_enabled
+     * = false, stats_get возвращает нули). */
+    bool stats_enabled;
+    bool stats_query_active;
+    int stats_frame_parity;
+    GLuint stats_queries[2];
+    bool stats_ever_started;
+    struct nk_sdl3_stats stats_live;
 };
 
 /*
@@ -492,10 +596,49 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     if (dev->vbo) glDeleteBuffers(1, &dev->vbo);
     if (dev->ebo) glDeleteBuffers(1, &dev->ebo);
     if (dev->vao) glDeleteVertexArrays(1, &dev->vao);
+    /* R03 RD-08 §5.6: ресурсы фоллбека цветового pipeline. */
+    if (dev->linear_fbo) glDeleteFramebuffers(1, &dev->linear_fbo);
+    if (dev->linear_tex) glDeleteTextures(1, &dev->linear_tex);
+    if (dev->blit_prog && dev->blit_vert) glDetachShader(dev->blit_prog, dev->blit_vert);
+    if (dev->blit_prog && dev->blit_frag) glDetachShader(dev->blit_prog, dev->blit_frag);
+    if (dev->blit_vert) glDeleteShader(dev->blit_vert);
+    if (dev->blit_frag) glDeleteShader(dev->blit_frag);
+    if (dev->blit_prog) glDeleteProgram(dev->blit_prog);
+    if (dev->blit_vao) glDeleteVertexArrays(1, &dev->blit_vao);
+    /* Q1: программа прозрачного представления (VAO общий с blit_prog). */
+    if (dev->blit2_prog && dev->blit2_vert) glDetachShader(dev->blit2_prog, dev->blit2_vert);
+    if (dev->blit2_prog && dev->blit2_frag) glDetachShader(dev->blit2_prog, dev->blit2_frag);
+    if (dev->blit2_vert) glDeleteShader(dev->blit2_vert);
+    if (dev->blit2_frag) glDeleteShader(dev->blit2_frag);
+    if (dev->blit2_prog) glDeleteProgram(dev->blit2_prog);
+    /* R03 RD-12/13: ресурсы аналитического side-car пути. */
+    if (dev->shape_prog && dev->shape_vert) glDetachShader(dev->shape_prog, dev->shape_vert);
+    if (dev->shape_prog && dev->shape_frag) glDetachShader(dev->shape_prog, dev->shape_frag);
+    if (dev->shape_vert) glDeleteShader(dev->shape_vert);
+    if (dev->shape_frag) glDeleteShader(dev->shape_frag);
+    if (dev->shape_prog) glDeleteProgram(dev->shape_prog);
+    if (dev->shape_vbo) glDeleteBuffers(1, &dev->shape_vbo);
+    if (dev->shape_inst_vbo) glDeleteBuffers(1, &dev->shape_inst_vbo);
+    if (dev->shape_vao) glDeleteVertexArrays(1, &dev->shape_vao);
+    free(dev->shape_scratch);
+    dev->shape_scratch = NULL;
+    dev->shape_scratch_floats = 0;
     if (dev->frame_fence) {
         glDeleteSync(dev->frame_fence);
         dev->frame_fence = 0;
     }
+    /* Q8: тайм-кверы умирают с устройством (контекстные объекты). */
+    if (dev->stats_queries[0] || dev->stats_queries[1]) {
+        glDeleteQueries(2, dev->stats_queries);
+        dev->stats_queries[0] = dev->stats_queries[1] = 0;
+    }
+    dev->stats_enabled = false;
+    dev->stats_query_active = false;
+    dev->stats_ever_started = false;
+    dev->stats_live.gpu_frame_ns = 0;
+    dev->stats_live.draw_calls = 0;
+    dev->stats_live.upload_bytes = 0;
+    dev->stats_live.vertices = 0;
     /* Этап 7: приватные атласные слоты device-owned, освобождаются вместе
      * с GL-ресурсами устройства (слоты группы живут до share_group_destroy). */
     for (int i = 0; i < 2; i++)
@@ -519,6 +662,13 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     dev->prog = dev->vert_shdr = dev->frag_shdr = 0;
     dev->attrib_pos = dev->attrib_uv = dev->attrib_col = 0;
     dev->uniform_tex = dev->uniform_proj = 0;
+    dev->linear_fbo = dev->linear_tex = 0;
+    dev->blit_prog = dev->blit_vert = dev->blit_frag = dev->blit_vao = 0;
+    dev->blit2_prog = dev->blit2_vert = dev->blit2_frag = 0;
+    dev->linear_capacity_w = dev->linear_capacity_h = 0;
+    dev->shape_prog = dev->shape_vert = dev->shape_frag = 0;
+    dev->shape_uniform_proj = 0;
+    dev->shape_vao = dev->shape_vbo = dev->shape_inst_vbo = 0;
 }
 
 /* Создаёт shader program и OpenGL buffers. */
@@ -577,7 +727,95 @@ static void nk_sdl3_buffer_init_capped(struct nk_sdl3_device *dev, struct nk_buf
 	nk_buffer_init(b, &alloc, NK_BUFFER_DEFAULT_INITIAL_SIZE);
 }
 
-NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev) {
+/* R03 RD-08: эмпирический зонд sRGB-кодирования кадрового буфера. Запрос
+ * SDL_GL_FRAMEBUFFER_SRGB_CAPABLE не гарантирует соблюдения драйвером (и
+ * WGL, и GLX вправе промолчать), поэтому свойство проверяется той же
+ * операцией, которой живёт pipeline: фрагментная запись 0.25 серого при
+ * включённом GL_FRAMEBUFFER_SRGB читается обратно. Кодирующий кадровый
+ * буфер даёт encode(0.25) ≈ 137, сырой — 64. Ошибка зонда в любую сторону
+ * уводит pipeline в корректный фоллбек §5.6 — безопасное направление.
+ * Вызывается из nk_sdl3_device_create при свежесозданном контексте; по
+ * результату устанавливает GL_FRAMEBUFFER_SRGB на всё время контекста. */
+NK_INTERN bool nk_sdl3_probe_srgb_backbuffer(void) {
+    static const GLchar *vs =
+        NK_SHADER_VERSION
+        "void main(){ vec2 p=vec2((gl_VertexID & 1), (gl_VertexID >> 1));"
+        "gl_Position=vec4(p*2.0-1.0,0.0,1.0); }\n";
+    static const GLchar *fs =
+        NK_SHADER_VERSION
+        "out vec4 o; void main(){ o=vec4(0.25,0.25,0.25,1.0); }\n";
+
+    GLint old_program = 0, old_vao = 0;
+    GLint old_viewport[4] = {0,0,0,0}, old_scissor_box[4] = {0,0,0,0};
+    GLboolean old_scissor = glIsEnabled(GL_SCISSOR_TEST);
+    GLboolean old_blend = glIsEnabled(GL_BLEND);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &old_program);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &old_vao);
+    glGetIntegerv(GL_VIEWPORT, old_viewport);
+    glGetIntegerv(GL_SCISSOR_BOX, old_scissor_box);
+
+    GLuint vert = glCreateShader(GL_VERTEX_SHADER);
+    GLuint frag = vert ? glCreateShader(GL_FRAGMENT_SHADER) : 0;
+    GLuint prog = frag ? glCreateProgram() : 0;
+    bool result = false;
+    if (prog) {
+        GLint draw_fb = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fb);
+        /* Зонд измеряет именно кадровый буфер (свойство pixfmt, а не
+         * attachment'ов FBO); привязка не по умолчанию — свойство не
+         * определимо, консервативный фоллбек. */
+        if (draw_fb == 0) {
+            glShaderSource(vert, 1, &vs, NULL);
+            glShaderSource(frag, 1, &fs, NULL);
+            glCompileShader(vert);
+            glCompileShader(frag);
+            glAttachShader(prog, vert);
+            glAttachShader(prog, frag);
+            glLinkProgram(prog);
+            GLint ok = GL_FALSE;
+            glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+            if (ok == GL_TRUE) {
+                GLuint vao = 0;
+                glGenVertexArrays(1, &vao);
+                if (vao) {
+                    glDisable(GL_SCISSOR_TEST);
+                    glDisable(GL_BLEND);
+                    glViewport(0, 0, 1, 1);
+                    glUseProgram(prog);
+                    glBindVertexArray(vao);
+                    glEnable(GL_FRAMEBUFFER_SRGB);
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                    GLubyte px[4];
+                    glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+                    result = px[0] > 100; /* encode(0.25)≈137 против сырых 64 */
+                    glBindVertexArray(old_vao);
+                    glDeleteVertexArrays(1, &vao);
+                }
+            }
+        }
+        glDetachShader(prog, vert);
+        glDetachShader(prog, frag);
+    }
+    if (vert) glDeleteShader(vert);
+    if (frag) glDeleteShader(frag);
+    if (prog) glDeleteProgram(prog);
+    while (glGetError() != GL_NO_ERROR) {} /* зонд не оставляет ошибок кадру */
+
+    glUseProgram((GLuint)old_program);
+    glBindVertexArray((GLuint)old_vao);
+    glViewport(old_viewport[0], old_viewport[1], old_viewport[2], old_viewport[3]);
+    glScissor(old_scissor_box[0], old_scissor_box[1], old_scissor_box[2], old_scissor_box[3]);
+    if (old_blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (old_scissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+    /* Итог pipeline: энкод включён только на кодирующем кадровом буфере.
+     * В фоллбеке §5.6 кодирование выполняет encode-blit, включение должно
+     * быть выключено (иначе запись уже закодированных байтов задвоила бы
+     * гамму на sRGB-capable pixfmt при форс-тесте шва). */
+    if (result) glEnable(GL_FRAMEBUFFER_SRGB); else glDisable(GL_FRAMEBUFFER_SRGB);
+    return result;
+}
+
+NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_fallback) {
     static const GLchar *vertex_shader =
         NK_SHADER_VERSION
         "uniform mat4 ProjMtx;\n"
@@ -587,6 +825,9 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev) {
         "out vec2 Frag_UV;\n"
         "out vec4 Frag_Color;\n"
         "void main() {\n"
+        /* Q2: вершина несёт линейный RGB float (R32G32B32A32_FLOAT, 32 байта);
+         * декодирование sRGB выполнил writer (nk_srgb_decode_f, двойная
+         * точность RD-06) — шейдер передаёт цвет как есть. Альфа линейна. */
         "   Frag_UV = TexCoord;\n"
         "   Frag_Color = Color;\n"
         "   gl_Position = ProjMtx * vec4(Position.xy, 0, 1);\n"
@@ -598,7 +839,17 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev) {
         "in vec4 Frag_Color;\n"
         "out vec4 Out_Color;\n"
         "void main(){\n"
-        "   Out_Color = Frag_Color * texture(Texture, Frag_UV.st);\n"
+        /* RD-08 §5.2 п.3: премультипликация в шейдере — выход linear
+         * premultiplied, без u8-premul квантования. Атлас R8: swizzle
+         * (1,1,1,R) — RGB белый, alpha coverage (линейная величина,
+         * декодированию не подлежит). Изображения SRGB8_ALPHA8: RGB
+         * декодирован HW на сэмплинге, цвет виджета работает тонированием
+         * в линейном свете (§5.4). Blend — GL_ONE, GL_ONE_MINUS_SRC_ALPHA
+         * (over-оператор в premul-домене; blend исполняется в линейном
+         * свете кодирующего кадрового буфера). */
+        "   vec4 tex = texture(Texture, Frag_UV.st);\n"
+        "   float alpha = Frag_Color.a * tex.a;\n"
+        "   Out_Color = vec4(Frag_Color.rgb * tex.rgb * alpha, alpha);\n"
         "}\n";
 
     GLint status;
@@ -664,10 +915,145 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev) {
     glEnableVertexAttribArray((GLuint)dev->attrib_col);
     glVertexAttribPointer((GLuint)dev->attrib_pos, 2, GL_FLOAT, GL_FALSE, vs, (void*)vp);
     glVertexAttribPointer((GLuint)dev->attrib_uv, 2, GL_FLOAT, GL_FALSE, vs, (void*)vt);
-    glVertexAttribPointer((GLuint)dev->attrib_col, 4, GL_UNSIGNED_BYTE, GL_TRUE, vs, (void*)vc);
+    /* Q2: цветовой атрибут — R32G32B32A32_FLOAT (16 байт), без normalized. */
+    glVertexAttribPointer((GLuint)dev->attrib_col, 4, GL_FLOAT, GL_FALSE, vs, (void*)vc);
 
     glBindVertexArray((GLuint)previous_vao);
     glBindBuffer(GL_ARRAY_BUFFER, (GLuint)previous_array_buffer);
+
+    /* R03 RD-12/13: программа аналитического side-car пути. Координаты
+     * инстансов — draw list (логические px), проекция и blend — те же, что у
+     * основного пути; coverage повторяет AA-механику тесса (полный цвет на
+     * границе, линейная 1-лог.px рампа наружу). */
+    {
+        static const GLchar *shape_vertex_shader =
+            NK_SHADER_VERSION
+            "layout(location = 0) in vec2 a_uv;\n"
+            "layout(location = 1) in vec4 a_rect;\n"
+            "layout(location = 2) in vec4 a_radii;\n"
+            "layout(location = 3) in vec4 a_color;\n"
+            "layout(location = 4) in vec4 a_params;\n"
+            "uniform mat4 ProjMtx;\n"
+            "out vec2 v_local;\n"
+            "out vec4 v_color;\n"
+            "out vec4 v_geom;\n"
+            "out float v_op;\n"
+            "void main(){\n"
+            /* Квад расширяется на половину толщины кольца + 1 лог.px:
+             * AA-фринж и band кольца обязаны попасть в растр. */
+            "   float pad = max(1.0, a_params.y * 0.5 + 1.0);\n"
+            "   vec2 center = a_rect.xy + a_rect.zw * 0.5;\n"
+            "   vec2 pos = a_rect.xy - vec2(pad) + a_uv * (a_rect.zw + vec2(pad * 2.0));\n"
+            "   v_local = pos - center;\n"
+            /* Q2: инстанс несёт линейный RGB float — decode перенесён в writer. */
+            "   v_color = a_color;\n"
+            "   v_geom = vec4(a_rect.zw * 0.5, a_radii.x, a_params.y);\n"
+            "   v_op = a_params.x;\n"
+            "   gl_Position = ProjMtx * vec4(pos, 0.0, 1.0);\n"
+            "}\n";
+        static const GLchar *shape_fragment_shader =
+            NK_SHADER_VERSION
+            "in vec2 v_local;\n"
+            "in vec4 v_color;\n"
+            "in vec4 v_geom;\n"
+            "in float v_op;\n"
+            "out vec4 Out_Color;\n"
+            /* RD-08 §5.2 п.3: премультипликация в линейном свете, blend
+             * GL_ONE/GL_ONE_MINUS_SRC_ALPHA (задан кадровой настройкой).
+             * Формулы покрытия: fill — clamp(1-d,0,1), кольцо —
+             * clamp(t/2+1-|d|,0,1); при d=0 полное покрытие, совпадает с
+             * полным альфа граничной вершины тесса. Радиус равномерный
+             * (форк округляет все четыре угла одинаково). */
+            "float sd_round_box(vec2 p, vec2 b, float r){\n"
+            "   vec2 q = abs(p) - b + r;\n"
+            "   return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;\n"
+            "}\n"
+            "void main(){\n"
+            "   float cov = 0.0;\n"
+            "   int op = int(v_op + 0.5);\n"
+            "   if (op == 1) {\n"
+            "       cov = clamp(1.0 - sd_round_box(v_local, v_geom.xy, v_geom.z), 0.0, 1.0);\n"
+            "   } else if (op == 2) {\n"
+            "       cov = clamp(v_geom.w * 0.5 + 1.0 - abs(sd_round_box(v_local, v_geom.xy, v_geom.z)), 0.0, 1.0);\n"
+            "   } else if (op == 3) {\n"
+            "       cov = clamp(1.0 - (length(v_local) - v_geom.z), 0.0, 1.0);\n"
+            "   } else if (op == 4) {\n"
+            "       cov = clamp(v_geom.w * 0.5 + 1.0 - abs(length(v_local) - v_geom.z), 0.0, 1.0);\n"
+            "   }\n"
+            "   Out_Color = vec4(v_color.rgb * v_color.a * cov, v_color.a * cov);\n"
+            "}\n";
+        static const GLfloat shape_quad[8] = {
+            0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f
+        };
+
+        dev->shape_prog = glCreateProgram();
+        if (!dev->shape_prog) goto fail;
+        dev->shape_vert = glCreateShader(GL_VERTEX_SHADER);
+        dev->shape_frag = glCreateShader(GL_FRAGMENT_SHADER);
+        if (!dev->shape_vert || !dev->shape_frag) goto fail;
+        glShaderSource(dev->shape_vert, 1, &shape_vertex_shader, NULL);
+        glCompileShader(dev->shape_vert);
+        glGetShaderiv(dev->shape_vert, GL_COMPILE_STATUS, &status);
+        if (status != GL_TRUE) goto fail;
+        glShaderSource(dev->shape_frag, 1, &shape_fragment_shader, NULL);
+        glCompileShader(dev->shape_frag);
+        glGetShaderiv(dev->shape_frag, GL_COMPILE_STATUS, &status);
+        if (status != GL_TRUE) goto fail;
+        glAttachShader(dev->shape_prog, dev->shape_vert);
+        glAttachShader(dev->shape_prog, dev->shape_frag);
+        glLinkProgram(dev->shape_prog);
+        glGetProgramiv(dev->shape_prog, GL_LINK_STATUS, &status);
+        if (status != GL_TRUE) goto fail;
+        dev->shape_uniform_proj = glGetUniformLocation(dev->shape_prog, "ProjMtx");
+        if (dev->shape_uniform_proj < 0) goto fail;
+
+        glGenBuffers(1, &dev->shape_vbo);
+        glGenBuffers(1, &dev->shape_inst_vbo);
+        glGenVertexArrays(1, &dev->shape_vao);
+        if (!dev->shape_vbo || !dev->shape_inst_vbo || !dev->shape_vao) goto fail;
+
+        glBindVertexArray(dev->shape_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, dev->shape_vbo);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(shape_quad), shape_quad, GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
+        /* Инстанс-payload 64 Б: rect/radii/color/params по 16 Б. */
+        glBindBuffer(GL_ARRAY_BUFFER, dev->shape_inst_vbo);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 64, (void *)0);
+        glVertexAttribDivisor(1, 1);
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, 64, (void *)16);
+        glVertexAttribDivisor(2, 1);
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 64, (void *)32);
+        glVertexAttribDivisor(3, 1);
+        glEnableVertexAttribArray(4);
+        glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, 64, (void *)48);
+        glVertexAttribDivisor(4, 1);
+
+        glBindVertexArray((GLuint)previous_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, (GLuint)previous_array_buffer);
+    }
+
+    /* R03 RD-08 §5.2: выбор режима цветового pipeline. Зонд запускается на
+     * текущем контексте устройства (свежесозданном, кадровый буфер 0);
+     * неудача зонда (отказ компиляции/линковки) уводит в фоллбек §5.6 —
+     * безопасное направление. */
+    dev->srgb_backbuffer = force_linear_fallback ? false : nk_sdl3_probe_srgb_backbuffer();
+
+    /* Q8: парные тайм-кверы. Отказ создания (NULL-имя) не валидный сбой
+     * устройства — метрики недоступны (stats_enabled=false), кадр рисуется. */
+    glGenQueries(2, dev->stats_queries);
+    dev->stats_enabled = dev->stats_queries[0] != 0 && dev->stats_queries[1] != 0;
+    if (!dev->stats_enabled) dev->stats_queries[0] = dev->stats_queries[1] = 0;
+    dev->stats_query_active = false;
+    dev->stats_ever_started = false;
+    dev->stats_frame_parity = 0;
+    dev->stats_live.gpu_frame_ns = 0;
+    dev->stats_live.draw_calls = 0;
+    dev->stats_live.upload_bytes = 0;
+    dev->stats_live.vertices = 0;
     return true;
 
 fail:
@@ -737,6 +1123,29 @@ NK_INTERN void nk_sdl3_font_slot_clear(struct nk_sdl3_font_slot *slot) {
  * GFX-13: false = кадр не эмитирован целиком (см. декларацию); буферы после
  * отказа сохраняют согласованное состояние (очистка в clear-ветке штатная),
  * следующий кадр повторяет конвертацию с нуля — восстановление прозрачно. */
+/* R03 RD-13: сброс накопленного shape-батча в поток. Инстансы лежат в
+ * shape_scratch (16 float/примитив = 64 Б); батч рисуется одним
+ * glDrawArraysInstanced с scissor'ом батча, затем основное состояние
+ * (program/VAO/ARRAY_BUFFER) возвращается — регулярный путь привязывает их
+ * один раз до цикла и не ожидает подмены между draw. */
+NK_INTERN void nk_sdl3_shape_flush(struct nk_sdl3_device *dev, GLfloat (*ortho)[4],
+                                   int count, int left, int top, int right, int bottom,
+                                   int display_height) {
+    if (!count) return;
+    glUseProgram(dev->shape_prog);
+    glUniformMatrix4fv(dev->shape_uniform_proj, 1, GL_FALSE, &ortho[0][0]);
+    glBindVertexArray(dev->shape_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, dev->shape_inst_vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)count * 64),
+        dev->shape_scratch, GL_STREAM_DRAW);
+    glScissor(left, display_height - bottom, right - left, bottom - top);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)count);
+    dev->stats_live.draw_calls++;
+    glUseProgram(dev->prog);
+    glBindVertexArray(dev->vao);
+    glBindBuffer(GL_ARRAY_BUFFER, dev->vbo);
+}
+
 NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA) {
     int width, height, display_width, display_height;
     float logical_width, logical_height;
@@ -765,6 +1174,21 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
     if (!SDL_GetWindowSize(dev->win, &width, &height)) goto clear;
     if (!SDL_GetWindowSizeInPixels(dev->win, &display_width, &display_height)) goto clear;
     if (width <= 0 || height <= 0 || display_width <= 0 || display_height <= 0) goto clear;
+
+    /* Q8: счётчики кадра с нуля; GPU-время — тайм-квера на всю GPU-часть
+     * кадра (begin после ранних выходов, end симметричен в cleanup).
+     * Сбор результата в кадре НЕ выполняется: блокирующее чтение ограничило
+     * бы конвейер и нарушило равные условия измерения Q5. */
+    dev->stats_live.draw_calls = 0;
+    dev->stats_live.upload_bytes = 0;
+    dev->stats_live.vertices = 0;
+    dev->stats_live.gpu_frame_ns = 0;
+    if (dev->stats_enabled) {
+        dev->stats_frame_parity ^= 1;
+        glBeginQuery(GL_TIME_ELAPSED, dev->stats_queries[dev->stats_frame_parity]);
+        dev->stats_query_active = true;
+        dev->stats_ever_started = true;
+    }
 
     logical_width = (float)width / dev->ui_scale;
     logical_height = (float)height / dev->ui_scale;
@@ -822,11 +1246,14 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
     glViewport(0, 0, display_width, display_height);
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
-    /* A11: RGB-факторы прежние, alpha-канал кадрового буфера копится как
-     * у straight-alpha composite (ONE, ONE_MINUS_SRC_ALPHA); glBlendFunc
-     * здесь портил dst_a на (src_a*src_a + (1-src_a)*dst_a) и весь кадр
-     * уходил с искажённым alpha при полупрозрачном UI. */
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    /* RD-08 (§5.2 п.3): premul over-оператор в линейном свете. Шейдер
+     * выдаёт linear premul (rgb*=alpha), поэтому rgb-факторы GL_ONE,
+     * GL_ONE_MINUS_SRC_ALPHA; alpha-канал кадрового буфера копится как у
+     * straight-alpha composite (ONE, ONE_MINUS_SRC_ALPHA). Запись в
+     * sRGB-кадровый буфер кодируется HW (GL_FRAMEBUFFER_SRGB); в
+     * фоллбеке — encode-blit'ом в frame_target_end. Прежние SRC_ALPHA
+     * факторы давали двойное умножение на alpha (rgb уже premul). */
+    glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_CULL_FACE);
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_SCISSOR_TEST);
@@ -839,11 +1266,22 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
     size_t offset = 0;
     nk_flags convert_result;
 
+    /* RD-13: накапливаемый side-car батч. Инстансы копятся в скретче в
+     * порядке команд (семантика потока) и сбрасываются единым
+     * instanced-draw: при смене scissor, перед любым регулярным draw
+     * (blur читает кадровый буфер) и в конце кадра. */
+    int shape_count = 0, shape_sl = 0, shape_st = 0, shape_sr = 0, shape_sb = 0;
+
     struct nk_convert_config config;
     static const struct nk_draw_vertex_layout_element vertex_layout[] = {
         { NK_VERTEX_POSITION, NK_FORMAT_FLOAT, NK_OFFSETOF(struct nk_sdl3_vertex, position) },
         { NK_VERTEX_TEXCOORD, NK_FORMAT_FLOAT, NK_OFFSETOF(struct nk_sdl3_vertex, uv) },
-        { NK_VERTEX_COLOR, NK_FORMAT_R8G8B8A8, NK_OFFSETOF(struct nk_sdl3_vertex, col) },
+        /* Q2: R32G32B32A32_FLOAT — линейный RGBA float без квантования;
+         * лейаут распознаётся nk_draw_vertex_layout_is_fast как B03
+         * fast-vertex (специализированная запись вершин без обхода лейаута).
+         * Общий путь (nk_draw_vertex_color) и fast-путь дают побитово
+         * одинаковые вершины: один и тот же nk_rgba_f + memcpy. */
+        { NK_VERTEX_COLOR, NK_FORMAT_R32G32B32A32_FLOAT, NK_OFFSETOF(struct nk_sdl3_vertex, col) },
         { NK_VERTEX_LAYOUT_END }
     };
 
@@ -873,6 +1311,18 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
      * (draw-путь snap'ит только вертикаль); флаг задает vqlab. */
     config.pixel_round = (nk_sdl3_text_subpixel_x ? -1.0f : 1.0f)
         * (float)logical_width / (float)display_width;
+    /* R03 RD-12/13: аналитический side-car путь включён по умолчанию (утверж-
+     * дённый план Фазы 3). Тестовые сборки получают A/B-ручку по образцу
+     * FORMA_TEST_WINDOWS_HIDDEN: FORMA_TEST_SHAPE_ANALYTIC=0 возвращает
+     * прежнюю тесс-развёртку для diff-протокола. Production env не читает. */
+    #ifdef FORMA_TEST_WINDOWS_HIDDEN
+    {
+        const char *shape_ab = getenv("FORMA_TEST_SHAPE_ANALYTIC");
+        config.shape_analytic = !(shape_ab && shape_ab[0] == '0');
+    }
+    #else
+    config.shape_analytic = 1;
+    #endif
 
     nk_buffer_clear(&dev->vertices);
     nk_buffer_clear(&dev->elements);
@@ -884,6 +1334,8 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
         dev->fail_convert = (unsigned)convert_result;
         goto cleanup;
     }
+    /* Q8: счётчик вершин кадра (32-байтовый R32G32B32A32_FLOAT лейаут). */
+    dev->stats_live.vertices = dev->vertices.allocated / sizeof(struct nk_sdl3_vertex);
 
     glBindVertexArray(dev->vao);
     glBindBuffer(GL_ARRAY_BUFFER, dev->vbo);
@@ -896,12 +1348,95 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
      * кадрами после роста) - лишний перенос всей ёмкости в GPU каждый кадр. */
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)dev->vertices.allocated, nk_buffer_memory(&dev->vertices), GL_STREAM_DRAW);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)dev->elements.allocated, nk_buffer_memory(&dev->elements), GL_STREAM_DRAW);
+    /* Q8: объём загрузки кадра в GPU (обе половины конвертации). */
+    dev->stats_live.upload_bytes = (nk_size)dev->vertices.allocated + (nk_size)dev->elements.allocated;
 
     nk_draw_foreach(cmd, &dev->ctx, &dev->cmds) {
+        if (cmd->shape_opcode) {
+            float x0f = cmd->clip_rect.x * scale.x;
+            float y0f = cmd->clip_rect.y * scale.y;
+            float x1f = (cmd->clip_rect.x + cmd->clip_rect.w) * scale.x;
+            float y1f = (cmd->clip_rect.y + cmd->clip_rect.h) * scale.y;
+
+            /* H02: та же сатурация координат, что и у регулярного пути. */
+            int left = nk_sdl3_coord_narrow(floorf(x0f));
+            int top = nk_sdl3_coord_narrow(floorf(y0f));
+            int right = nk_sdl3_coord_narrow(ceilf(x1f));
+            int bottom = nk_sdl3_coord_narrow(ceilf(y1f));
+            if (left < 0) left = 0;
+            if (top < 0) top = 0;
+            if (right > display_width) right = display_width;
+            if (bottom > display_height) bottom = display_height;
+            if (right <= left || bottom <= top) continue;
+
+            if (shape_count && (left != shape_sl || top != shape_st ||
+                                right != shape_sr || bottom != shape_sb)) {
+                if (dev->hooks.regular_draw_begin)
+                    dev->hooks.regular_draw_begin(dev->hooks.userdata);
+                nk_sdl3_shape_flush(dev, ortho, shape_count, shape_sl, shape_st,
+                                    shape_sr, shape_sb, display_height);
+                shape_count = 0;
+            }
+            /* 16 float на примитив; рост без «утечки» инстансов батча. */
+            if ((shape_count + 1) * 16 > dev->shape_scratch_floats) {
+                int cap = dev->shape_scratch_floats ? dev->shape_scratch_floats : 256;
+                GLfloat *grown;
+                while (cap < (shape_count + 1) * 16) cap *= 2;
+                grown = (GLfloat *)realloc(dev->shape_scratch,
+                    (size_t)cap * sizeof(GLfloat));
+                if (!grown) {
+                    /* GFX-13/Q8: кадр не представляется (fence остаётся от
+                     * последнего полного), причина фиксируется — fail_cause
+                     * = 2 поднимается вызывающим до RENDER_BUFFER_OOM. */
+                    if (!dev->fail_convert) { dev->fail_convert = 1u; dev->fail_cause = 2; }
+                    goto cleanup;
+                }
+                dev->shape_scratch = grown;
+                dev->shape_scratch_floats = cap;
+            }
+            {
+                GLfloat *inst = dev->shape_scratch + (size_t)shape_count * 16;
+                inst[0] = cmd->shape_rect.x;
+                inst[1] = cmd->shape_rect.y;
+                inst[2] = cmd->shape_rect.w;
+                inst[3] = cmd->shape_rect.h;
+                inst[4] = cmd->shape_radii[0];
+                inst[5] = cmd->shape_radii[1];
+                inst[6] = cmd->shape_radii[2];
+                inst[7] = cmd->shape_radii[3];
+                /* Q2: shape_color — линейный float, прямая запись без /255. */
+                inst[8] = cmd->shape_color.r;
+                inst[9] = cmd->shape_color.g;
+                inst[10] = cmd->shape_color.b;
+                inst[11] = cmd->shape_color.a;
+                inst[12] = (GLfloat)cmd->shape_opcode;
+                inst[13] = cmd->shape_params[0];
+                inst[14] = 0.0f;
+                inst[15] = 0.0f;
+            }
+            if (!shape_count) {
+                shape_sl = left; shape_st = top; shape_sr = right; shape_sb = bottom;
+            }
+            shape_count++;
+            continue;
+        }
+
         if (!cmd->elem_count) continue;
+        /* RD-13: батч сбрасывается до перехвата эффектов — blur обязан
+         * читать кадровый буфер, уже содержащий аналитические примитивы
+         * в порядке потока. regular_draw_begin (run_end) здесь idempotent-
+         * но: серия ещё не открыта. */
+        if (shape_count) {
+            if (dev->hooks.regular_draw_begin)
+                dev->hooks.regular_draw_begin(dev->hooks.userdata);
+            nk_sdl3_shape_flush(dev, ortho, shape_count, shape_sl, shape_st,
+                                shape_sr, shape_sb, display_height);
+            shape_count = 0;
+        }
         if (dev->hooks.command_intercept &&
             dev->hooks.command_intercept(dev->hooks.userdata, cmd, scale.x, scale.y,
-                                        display_width, display_height)) {
+                                        display_width, display_height,
+                                        dev->srgb_backbuffer)) {
             offset += (size_t)cmd->elem_count * sizeof(nk_draw_index);
             continue;
         }
@@ -936,7 +1471,17 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
         glBindTexture(GL_TEXTURE_2D, (GLuint)cmd->texture.id);
         glScissor(left, display_height - bottom, right - left, bottom - top);
         glDrawElements(GL_TRIANGLES, (GLsizei)cmd->elem_count, sizeof(nk_draw_index) == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, (const void *)(uintptr_t)offset);
+        dev->stats_live.draw_calls++;
         offset += (size_t)cmd->elem_count * sizeof(nk_draw_index);
+    }
+
+    /* RD-13: батч, замкнувший кадр, сбрасывается последним draw. */
+    if (shape_count) {
+        if (dev->hooks.regular_draw_begin)
+            dev->hooks.regular_draw_begin(dev->hooks.userdata);
+        nk_sdl3_shape_flush(dev, ortho, shape_count, shape_sl, shape_st,
+                            shape_sr, shape_sb, display_height);
+        shape_count = 0;
     }
 
     /* B2: кадр может закончиться серией эффектов - закрыть её до cleanup. */
@@ -953,6 +1498,13 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
     glFlush();
 
 cleanup:
+    /* Q8: симметричное закрытие тайм-кверы на всех путях (включая отказ
+     * конвертации — частичный кадр закрывается, результат остаётся
+     * доступным, но вершины/upload счётчики частичны по определению). */
+    if (dev->stats_query_active) {
+        glEndQuery(GL_TIME_ELAPSED);
+        dev->stats_query_active = false;
+    }
     glUseProgram((GLuint)old_program);
     glBindVertexArray((GLuint)old_vao);
     glBindBuffer(GL_ARRAY_BUFFER, (GLuint)old_array_buffer);
@@ -977,6 +1529,31 @@ clear:
     nk_buffer_clear(&dev->vertices);
     nk_buffer_clear(&dev->elements);
     return dev->fail_convert == 0u;
+}
+
+/* Q8: единственная точка сбора GPU-времени кадра. gpu_frame_ns — результат
+ * GL_TIME_ELAPSED последней ЗАКРЫТОЙ тайм-кверы (вне активной кверы это
+ * завершённый предыдущий кадр; чтение блокирующее и потому допустимо
+ * только вне измеряемого цикла). Счётчики — накопление текущего кадра
+ * (после завершения кадра = полные значения кадра). Недоступные метрики
+ * (кверы не созданы / кадра ещё не было) возвращают 0. */
+NK_API void nk_sdl3_device_stats_get(struct nk_sdl3_device *dev,
+                                     struct nk_sdl3_stats *out) {
+    if (!out) return;
+    out->gpu_frame_ns = 0;
+    out->draw_calls = 0;
+    out->upload_bytes = 0;
+    out->vertices = 0;
+    if (!dev) return;
+    *out = dev->stats_live;
+    if (dev->stats_enabled && dev->stats_ever_started) {
+        int query = dev->stats_query_active
+            ? (dev->stats_frame_parity ^ 1) /* предыдущий закрытый кадр */
+            : dev->stats_frame_parity;      /* последний закрытый кадр */
+        GLuint64 ns = 0;
+        glGetQueryObjectui64v(dev->stats_queries[query], GL_QUERY_RESULT, &ns);
+        out->gpu_frame_ns = (nk_size)ns;
+    }
 }
 
 /* GFX-13: см. декларацию. ctx->cap — единственный источник предела:
@@ -1136,7 +1713,8 @@ NK_API int nk_sdl3_group_consumer_count(const struct nk_sdl3_share_group *group)
 
 /* Создаёт Nuklear context и renderer backend. Share group обязательна:
  * устройство регистрируется в ней для протокола публикации атласа. */
-NK_API struct nk_sdl3_device *nk_sdl3_init(SDL_Window *win, struct nk_sdl3_share_group *group) {
+NK_API struct nk_sdl3_device *nk_sdl3_init(SDL_Window *win, struct nk_sdl3_share_group *group,
+                                           bool force_linear_fallback) {
     if (!win || !group) return NULL;
 
     struct nk_sdl3_device *dev = calloc(1, sizeof(*dev));
@@ -1150,7 +1728,7 @@ NK_API struct nk_sdl3_device *nk_sdl3_init(SDL_Window *win, struct nk_sdl3_share
     dev->ctx.clip.paste = nk_sdl3_clipboard_paste;
     dev->ctx.clip.userdata = nk_handle_ptr(0);
 
-    if (!nk_sdl3_device_create(dev)) goto fail_context;
+    if (!nk_sdl3_device_create(dev, force_linear_fallback)) goto fail_context;
     if (!SDL_StartTextInput(dev->win)) goto fail_device;
     if (!nk_sdl3_group_register(group, dev)) goto fail_device;
     return dev;
@@ -1163,6 +1741,252 @@ fail_context:
 fail:
     free(dev);
     return NULL;
+}
+
+/* R03 RD-08: режим цветового pipeline устройства. */
+NK_API bool nk_sdl3_device_srgb_pipeline(const struct nk_sdl3_device *dev) {
+    return dev ? dev->srgb_backbuffer : false;
+}
+
+/* Q1: программа прозрачного представления. Источник — linear premul (16F);
+ * выход — sRGB-доменный premul: rgb = encode(P.rgb/P.a)·P.a, a = P.a
+ * (композитор применяет непрозрачность фона к sRGB-закодированному
+ * straight-цвету — проверено Run-1 на DWM). VS общий с encode-blit
+ * (gl_VertexID-квад без атрибутов), VAO общий. */
+NK_INTERN bool nk_sdl3_transparent_blit_create(struct nk_sdl3_device *dev) {
+    static const GLchar *vs =
+        NK_SHADER_VERSION
+        "out vec2 uv;\n"
+        "void main(){ vec2 p=vec2((gl_VertexID & 1), (gl_VertexID >> 1));"
+        "uv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }\n";
+    static const GLchar *fs =
+        NK_SHADER_VERSION
+        "in vec2 uv; out vec4 color; uniform sampler2D source;\n"
+        "float forma_srgb_encode(float c){\n"
+        "   return c <= 0.0031308f ? c * 12.92f\n"
+        "                           : 1.055f * pow(c, 1.0f / 2.4f) - 0.055f;\n"
+        "}\n"
+        "void main(){\n"
+        "   vec4 p = texture(source, uv);\n"
+        "   float a = clamp(p.a, 0.0, 1.0);\n"
+        "   vec3 straight = (a > 0.0) ? p.rgb / a : vec3(0.0);\n"
+        "   straight = clamp(straight, 0.0, 1.0);\n"
+        "   vec3 enc = vec3(forma_srgb_encode(straight.r),"
+        "forma_srgb_encode(straight.g), forma_srgb_encode(straight.b));\n"
+        "   color = vec4(enc * a, a);\n"
+        "}\n";
+    GLuint vert = glCreateShader(GL_VERTEX_SHADER);
+    GLuint frag = vert ? glCreateShader(GL_FRAGMENT_SHADER) : 0;
+    GLuint prog = frag ? glCreateProgram() : 0;
+    bool ok = prog != 0;
+    if (ok) {
+        GLint status = GL_FALSE;
+        glShaderSource(vert, 1, &vs, NULL);
+        glShaderSource(frag, 1, &fs, NULL);
+        glCompileShader(vert);
+        glCompileShader(frag);
+        glAttachShader(prog, vert);
+        glAttachShader(prog, frag);
+        glLinkProgram(prog);
+        glGetProgramiv(prog, GL_LINK_STATUS, &status);
+        ok = status == GL_TRUE;
+    }
+    if (ok) {
+        dev->blit2_prog = prog;
+        dev->blit2_vert = vert;
+        dev->blit2_frag = frag;
+        glUseProgram(prog);
+        glUniform1i(glGetUniformLocation(prog, "source"), 0);
+        glUseProgram(0);
+    } else {
+        if (vert) glDeleteShader(vert);
+        if (frag) glDeleteShader(frag);
+        if (prog) glDeleteProgram(prog);
+    }
+    return ok;
+}
+
+/* Растит линейный RGBA16F FBO фоллбека §5.6 (grow-only, как у Gaussian-
+ * ёмкости: перевыделение только при первом превышении). Заодно лениво
+ * создаёт программу encode-blit. Все объекты — на текущем контексте
+ * устройства; отказ сохраняет предыдущие валидные ресурсы. */
+NK_INTERN bool nk_sdl3_linear_capacity(struct nk_sdl3_device *dev, int width, int height) {
+    /* Q1: прозрачное представление живёт на этом же FBO-пути и лениво
+     * поднимает свою программу при первом прозрачном кадре. */
+    if (dev->transparent_present && !dev->blit2_prog) {
+        if (!nk_sdl3_transparent_blit_create(dev)) return false;
+    }
+    if (!dev->blit_prog) {
+        static const GLchar *vs =
+            NK_SHADER_VERSION
+            "out vec2 uv;\n"
+            "void main(){ vec2 p=vec2((gl_VertexID & 1), (gl_VertexID >> 1));"
+            "uv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }\n";
+        static const GLchar *fs =
+            NK_SHADER_VERSION
+            "in vec2 uv; out vec4 color; uniform sampler2D source;\n"
+            /* RD-02: точный кусочный энкод. Источник — linear premul (16F);
+             * кадровый буфер в фоллбеке не sRGB-capable, поэтому записанные
+             * байты остаются закодированными (GL_FRAMEBUFFER_SRGB выключен
+             * зондом). */
+            "float forma_srgb_encode(float c){\n"
+            "   return c <= 0.0031308f ? c * 12.92f\n"
+            "                           : 1.055f * pow(c, 1.0f / 2.4f) - 0.055f;\n"
+            "}\n"
+            "void main(){ vec4 v=texture(source,uv);\n"
+            "color=vec4(forma_srgb_encode(v.r),forma_srgb_encode(v.g),"
+            "forma_srgb_encode(v.b),v.a); }\n";
+        GLuint vert = glCreateShader(GL_VERTEX_SHADER);
+        GLuint frag = vert ? glCreateShader(GL_FRAGMENT_SHADER) : 0;
+        GLuint prog = frag ? glCreateProgram() : 0;
+        bool ok = prog != 0;
+        if (ok) {
+            glShaderSource(vert, 1, &vs, NULL);
+            glShaderSource(frag, 1, &fs, NULL);
+            glCompileShader(vert);
+            glCompileShader(frag);
+            glAttachShader(prog, vert);
+            glAttachShader(prog, frag);
+            glLinkProgram(prog);
+            GLint status = GL_FALSE;
+            glGetProgramiv(prog, GL_LINK_STATUS, &status);
+            ok = status == GL_TRUE;
+        }
+        if (ok) {
+            GLuint vao = 0;
+            glGenVertexArrays(1, &vao);
+            ok = vao != 0;
+            if (ok) {
+                dev->blit_prog = prog;
+                dev->blit_vert = vert;
+                dev->blit_frag = frag;
+                dev->blit_vao = vao;
+                glUseProgram(prog);
+                glUniform1i(glGetUniformLocation(prog, "source"), 0);
+                glUseProgram(0);
+            }
+        }
+        if (!ok) {
+            if (vert) glDeleteShader(vert);
+            if (frag) glDeleteShader(frag);
+            if (prog) glDeleteProgram(prog);
+            return false;
+        }
+    }
+    if (width <= dev->linear_capacity_w && height <= dev->linear_capacity_h) return true;
+    GLint maximum = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
+    if (width > maximum || height > maximum) return false;
+    int w = dev->linear_capacity_w > width ? dev->linear_capacity_w : width;
+    int h = dev->linear_capacity_h > height ? dev->linear_capacity_h : height;
+    GLuint texture = 0, fbo = 0;
+    glGenTextures(1, &texture);
+    if (!texture) return false;
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    while (glGetError() != GL_NO_ERROR) {}
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
+    if (glGetError() != GL_NO_ERROR) { glDeleteTextures(1, &texture); return false; }
+    glGenFramebuffers(1, &fbo);
+    if (!fbo) { glDeleteTextures(1, &texture); return false; }
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!complete) {
+        glDeleteFramebuffers(1, &fbo);
+        glDeleteTextures(1, &texture);
+        return false;
+    }
+    if (dev->linear_tex) glDeleteTextures(1, &dev->linear_tex);
+    if (dev->linear_fbo) glDeleteFramebuffers(1, &dev->linear_fbo);
+    dev->linear_tex = texture;
+    dev->linear_fbo = fbo;
+    dev->linear_capacity_w = w;
+    dev->linear_capacity_h = h;
+    return true;
+}
+
+/* R03 RD-08 §5.6 + Q1: привязка кадровой цели. Основной путь — no-op:
+ * кадровый буфер 0 кодирующий, платформа чистит и рисует прямо в него (как
+ * до миграции). Фоллбек — FBO 16F; кадр целиком (UI, blur, shape-маска)
+ * живёт в линейном premul-домене до encode-blit. Прозрачное окно всегда
+ * идёт через FBO 16F, даже на основном пути: представление — sRGB-доменный
+ * premul (frame_target_end), домен backbuffer-энкода для него не годится. */
+NK_API bool nk_sdl3_device_frame_target_begin(struct nk_sdl3_device *dev) {
+    if (!dev) return false;
+    if (dev->srgb_backbuffer && !dev->transparent_present) return true;
+    int width = 0, height = 0;
+    if (!SDL_GetWindowSizeInPixels(dev->win, &width, &height) ||
+        width <= 0 || height <= 0) return false;
+    if (!nk_sdl3_linear_capacity(dev, width, height)) return false;
+    glBindFramebuffer(GL_FRAMEBUFFER, dev->linear_fbo);
+    return true;
+}
+
+/* Q1: режим представления прозрачного окна. Вызывается платформой до
+ * frame_target_begin (per-frame, значение — window->transparent_active). */
+NK_API void nk_sdl3_device_set_transparent_present(struct nk_sdl3_device *dev, bool on) {
+    if (dev) dev->transparent_present = on;
+}
+
+/* R03 RD-08 §5.6 + Q1: финал кадра. Фоллбек — encode-blit в кадровый буфер 0
+ * и перепривязка 0 (порядок состояния платформенного frame_end между кадрами
+ * сохраняется: после возврата всегда привязан 0). Основной путь — no-op.
+ * Прозрачное представление — blit sRGB-доменного premul с ручным энкодом:
+ * GL_FRAMEBUFFER_SRGB на время записи выключен и возвращён в прежнее
+ * состояние после (на основном пути он включён; в фоллбеке уже выключен). */
+NK_API void nk_sdl3_device_frame_target_end(struct nk_sdl3_device *dev) {
+    if (!dev || !dev->linear_fbo) return;
+    if (dev->srgb_backbuffer && !dev->transparent_present) return;
+    int width = 0, height = 0;
+    if (!SDL_GetWindowSizeInPixels(dev->win, &width, &height) ||
+        width <= 0 || height <= 0) return;
+
+    GLint old_program = 0, old_vao = 0, old_active_texture = 0, old_texture = 0;
+    GLint old_viewport[4], old_scissor_box[4];
+    GLboolean old_blend = glIsEnabled(GL_BLEND);
+    GLboolean old_scissor = glIsEnabled(GL_SCISSOR_TEST);
+    GLboolean old_srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &old_program);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &old_vao);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &old_active_texture);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture);
+    glGetIntegerv(GL_VIEWPORT, old_viewport);
+    glGetIntegerv(GL_SCISSOR_BOX, old_scissor_box);
+
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width, height);
+    if (dev->transparent_present && dev->blit2_prog) {
+        /* Q1: encode в шейдере — HW-энкод на записи должен быть выключен
+         * (на sRGB-capable backbuffer он включён основным путём). */
+        glDisable(GL_FRAMEBUFFER_SRGB);
+        glUseProgram(dev->blit2_prog);
+        glBindVertexArray(dev->blit_vao);
+        glBindTexture(GL_TEXTURE_2D, dev->linear_tex);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        if (old_srgb) glEnable(GL_FRAMEBUFFER_SRGB); else glDisable(GL_FRAMEBUFFER_SRGB);
+    } else {
+        glUseProgram(dev->blit_prog);
+        glBindVertexArray(dev->blit_vao);
+        glBindTexture(GL_TEXTURE_2D, dev->linear_tex);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    glBindTexture(GL_TEXTURE_2D, (GLuint)old_texture);
+    glActiveTexture((GLenum)old_active_texture);
+    glUseProgram((GLuint)old_program);
+    glBindVertexArray((GLuint)old_vao);
+    glViewport(old_viewport[0], old_viewport[1], old_viewport[2], old_viewport[3]);
+    glScissor(old_scissor_box[0], old_scissor_box[1], old_scissor_box[2], old_scissor_box[3]);
+    if (old_blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (old_scissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
 }
 
 /* Nuklear context устройства (живёт внутри устройства, адрес стабилен). */
@@ -1398,6 +2222,21 @@ NK_API bool nk_sdl3_font_atlas_size(struct nk_sdl3_device *dev, int *width, int 
 NK_API void nk_sdl3_handle_grab(struct nk_sdl3_device *dev) {
     struct nk_context *ctx = &dev->ctx;
 
+    /* Тестовая сборка: SDL_SetWindowRelativeMouseMode захватывает
+     * ФИЗИЧЕСКИЙ курсор ОС (и у скрытого окна теста), а warp при ungrab
+     * двигает реальный курсор — в батарее это перехват мыши у оператора.
+     * Grab-семантика Nuklear внутри контекста сохраняется (pin pos при
+     * dragged), глобальные побочные эффекты SDL подавляются. Injection
+     * событий не зависит от relative mode, ветвлений на него в бэкенде
+     * нет. Production env не читает. */
+    #ifdef FORMA_TEST_WINDOWS_HIDDEN
+    if (ctx->input.mouse.grabbed) {
+        ctx->input.mouse.pos.x = ctx->input.mouse.prev.x;
+        ctx->input.mouse.pos.y = ctx->input.mouse.prev.y;
+    }
+    return;
+    #endif
+
     if (ctx->input.mouse.grab) {
         SDL_SetWindowRelativeMouseMode(dev->win, true);
     } else if (ctx->input.mouse.ungrab) {
@@ -1431,7 +2270,9 @@ NK_INTERN void nk_sdl3_release_input(struct nk_sdl3_device *dev, struct nk_conte
     ctx->input.mouse.grab = 0;
     ctx->input.mouse.grabbed = 0;
     ctx->input.mouse.ungrab = 0;
+    #ifndef FORMA_TEST_WINDOWS_HIDDEN
     SDL_SetWindowRelativeMouseMode(dev->win, false);
+    #endif
 }
 
 /*
@@ -1722,6 +2563,9 @@ NK_API void nk_sdl3_device_release_heap(struct nk_sdl3_device *dev) {
             nk_font_atlas_clear(&dev->private_fonts[i].atlas);
     dev->private_active_slot = -1;
     dev->private_staging_slot = -1;
+    free(dev->shape_scratch);
+    dev->shape_scratch = NULL;
+    dev->shape_scratch_floats = 0;
     nk_free(&dev->ctx);
     nk_sdl3_group_unregister(dev);
     nk_buffer_free(&dev->cmds);

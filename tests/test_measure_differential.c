@@ -55,7 +55,7 @@ typedef struct {
 
 static FormaWindow *diff_window(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "measure differential", .width = 800, .height = 600));
+		.title = forma_string("measure differential"), .width = 800, .height = 600));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 16.0f);
 	if (!font || !forma_window_set_font(window, font)) {
@@ -85,15 +85,15 @@ static void diff_frame_end(FormaWindow *window) {
 static FormaWidget *diff_row(Tree *t, FormaWidget *parent, size_t i) {
 	char text[160];
 	FormaWidget *row = forma_box_create(t->window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_auto(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL));
 	snprintf(text, sizeof(text),
 		"row %zu long wrap text that should break across several lines "
 		"when constrained to three hundred pixels wide box %zu", i, i);
 	FormaWidget *wrap = forma_label_create(t->window, forma_label_config(
-		.text = text, .overflow = FORMA_TEXT_OVERFLOW_WRAP));
+		.text = forma_string(text), .overflow = FORMA_TEXT_OVERFLOW_WRAP));
 	snprintf(text, sizeof(text), "row %zu short", i);
-	FormaWidget *short_label = forma_label_create(t->window, forma_label_config(.text = text));
+	FormaWidget *short_label = forma_label_create(t->window, forma_label_config(.text = forma_string(text)));
 	if (!row || !wrap || !short_label ||
 		!forma_widget_add(parent, row) ||
 		!forma_widget_add(row, wrap) || !forma_widget_add(row, short_label)) return NULL;
@@ -107,8 +107,8 @@ static Tree tree_make(FormaWindow *window, size_t n, bool detached_last) {
 	t.rows = calloc(n, sizeof(FormaWidget *));
 	t.labels = calloc(n, sizeof(FormaWidget *));
 	t.root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL));
 	if (!t.rows || !t.labels || !t.root || !forma_window_set_root(window, t.root)) {
 		free(t.rows); free(t.labels);
 		t.rows = NULL;
@@ -234,7 +234,7 @@ static void scenario_text(void) {
 	char text[64];
 	for (size_t i = 0; i < n; i++) {
 		snprintf(text, sizeof(text), "row %zu REPLACED much longer text line", i);
-		forma_label_set(t.labels[i], forma_label_config(.text = text));
+		forma_label_set(t.labels[i], forma_label_config(.text = forma_string(text)));
 	}
 	Sizes after = frame_cached(&t, nk, 800.0f);
 	tree_destroy(&t);
@@ -245,7 +245,7 @@ static void scenario_text(void) {
 	Tree ref = tree_make(ref_window, n, false);
 	for (size_t i = 0; i < n; i++) {
 		snprintf(text, sizeof(text), "row %zu REPLACED much longer text line", i);
-		forma_label_set(ref.labels[i], forma_label_config(.text = text));
+		forma_label_set(ref.labels[i], forma_label_config(.text = forma_string(text)));
 	}
 	Sizes expect = frame_reference(&ref, 800.0f);
 	CHECK(sizes_equal(&after, &expect, "text"), "text mutate: cached != reference");
@@ -268,7 +268,7 @@ static void scenario_layout(void) {
 	Sizes warm = frame_cached(&t, nk, 800.0f);
 	sizes_free(&warm);
 	for (size_t i = 0; i < n; i += 3)
-		forma_widget_set_layout(t.rows[i], (FormaLayout){
+		forma_widget_set_dimensions(t.rows[i], (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fixed(40.0f)});
 	Sizes after = frame_cached(&t, nk, 800.0f);
 	tree_destroy(&t);
@@ -278,7 +278,7 @@ static void scenario_layout(void) {
 	if (!ref_window) { CHECK(false, "ref window"); sizes_free(&after); return; }
 	Tree ref = tree_make(ref_window, n, false);
 	for (size_t i = 0; i < n; i += 3)
-		forma_widget_set_layout(ref.rows[i], (FormaLayout){
+		forma_widget_set_dimensions(ref.rows[i], (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fixed(40.0f)});
 	Sizes expect = frame_reference(&ref, 800.0f);
 	CHECK(sizes_equal(&after, &expect, "layout"), "layout mutate: cached != reference");
@@ -300,11 +300,11 @@ static void scenario_reparent(void) {
 	Tree t = tree_make(window, n, false);
 	if (!t.rows) { CHECK(false, "tree build"); diff_frame_end(window); return; }
 	FormaWidget *narrow = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(300.0f), .height = forma_size_auto(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+		.size.width = forma_size_fixed(300.0f), .size.height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL));
 	FormaWidget *wide = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(700.0f), .height = forma_size_auto(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+		.size.width = forma_size_fixed(700.0f), .size.height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL));
 	CHECK(narrow && wide && forma_widget_add(t.root, narrow) &&
 		forma_widget_add(t.root, wide), "containers");
 	for (size_t i = 0; i < n; i++)
@@ -321,11 +321,11 @@ static void scenario_reparent(void) {
 	if (!ref_window) { CHECK(false, "ref window"); sizes_free(&after); return; }
 	Tree ref = tree_make(ref_window, n, false);
 	FormaWidget *rnarrow = forma_box_create(ref_window, forma_box_config(
-		.width = forma_size_fixed(300.0f), .height = forma_size_auto(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+		.size.width = forma_size_fixed(300.0f), .size.height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL));
 	FormaWidget *rwide = forma_box_create(ref_window, forma_box_config(
-		.width = forma_size_fixed(700.0f), .height = forma_size_auto(),
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL)));
+		.size.width = forma_size_fixed(700.0f), .size.height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL));
 	CHECK(rnarrow && rwide && forma_widget_add(ref.root, rnarrow) &&
 		forma_widget_add(ref.root, rwide), "ref containers");
 	for (size_t i = 0; i < n; i++)
@@ -529,7 +529,8 @@ static void scenario_steady(void) {
 	tests_run++;
 }
 
-int main(void) {
+int forma_test_entry_test_measure_differential(int argc, char **argv) {
+    (void)argc; (void)argv;
 	printf("measure differential: config build\n");
 	scenario_steady();
 	scenario_text();

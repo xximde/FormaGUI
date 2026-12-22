@@ -79,14 +79,15 @@ static const FormaRawEvent *last_button(const FormaPlatformWindow *w) {
 	return NULL;
 }
 
-int main(void) {
+int forma_test_entry_test_platform_evt_mouse_routing(int argc, char **argv) {
+    (void)argc; (void)argv;
 	CHECK(forma_platform_runtime_start());
 
 	FormaPlatformWindow *wa = forma_platform_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "evt-a"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("evt-a")));
 	CHECK(wa != NULL);
 	FormaPlatformWindow *wb = forma_platform_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "evt-b"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("evt-b")));
 	CHECK(wb != NULL);
 
 	struct nk_context *ca = forma_platform_frame_begin(wa);

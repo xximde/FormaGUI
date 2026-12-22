@@ -46,7 +46,7 @@ static void forma_test_push_button(int button, bool down, float x, float y) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -68,12 +68,12 @@ static int test_ui_floatwin_create(void) {
 	err.error = FORMA_UI_ERR_THREAD;
 	FormaWindow *sat = forma_ui_floatwin(window, forma_floatwin_config(
 			.window = {.width = 240, .height = 120}),
-		FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.direction = FORMA_DIRECTION_VERTICAL,
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-			.children = FUI_CHILDREN(
-				FUI_LABEL(.text = "Sat", .name = "sat_label", .out = &label))),
+			FuiChildren(
+				FuiLabel(.text = forma_string("Sat"), .name = forma_string("sat_label"), .out = &label))),
 		&err);
 	CHECK(sat != NULL && forma_ui_ok(err));
 	CHECK(label != NULL);
@@ -101,11 +101,11 @@ static int test_ui_floatwin_null_args(void) {
 			.window = {.width = 100, .height = 100}),
 		NULL, &err);
 	CHECK(sat == NULL && err.error == FORMA_UI_ERR_NULL);
-	sat = forma_ui_floatwin(window, NULL, FUI_LABEL(.text = "x"), &err);
+	sat = forma_ui_floatwin(window, NULL, FuiLabel(.text = forma_string("x")), &err);
 	CHECK(sat == NULL && err.error == FORMA_UI_ERR_NULL);
 	sat = forma_ui_floatwin(NULL, forma_floatwin_config(
 			.window = {.width = 100, .height = 100}),
-		FUI_LABEL(.text = "x"), &err);
+		FuiLabel(.text = forma_string("x")), &err);
 	CHECK(sat == NULL && err.error == FORMA_UI_ERR_NULL);
 	CHECK(window->floatwins_head == NULL);
 	CHECK(window->tree.count == 0);
@@ -123,7 +123,7 @@ static int test_ui_floatwin_root_kind(void) {
 	FormaUIResult err;
 	FormaWindow *sat = forma_ui_floatwin(window, forma_floatwin_config(
 			.window = {.width = 100, .height = 100}),
-		FUI_LABEL(.text = "x"), &err);
+		FuiLabel(.text = forma_string("x")), &err);
 	CHECK(sat == NULL);
 	CHECK(err.error == FORMA_UI_ERR_ROOT_KIND && err.kind == FORMA_UI_LABEL);
 	CHECK(window->floatwins_head == NULL);
@@ -142,11 +142,11 @@ static int test_ui_floatwin_titlebar(void) {
 	FormaUIResult err;
 	FormaWindow *sat = forma_ui_floatwin(window, forma_floatwin_config(
 			.window = {.width = 100, .height = 100}),
-		FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.meta_titlebar_self = true,
-			.children = FUI_CHILDREN(
-				FUI_BOX(.meta_titlebar_self = true))),
+		FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.meta_titlebar_self = forma_bool(true),
+			FuiChildren(
+				FuiBox(.meta_titlebar_self = forma_bool(true)))),
 		&err);
 	CHECK(sat == NULL);
 	CHECK(err.error == FORMA_UI_ERR_META);
@@ -167,13 +167,13 @@ static int test_ui_floatwin_rollback(void) {
 	FormaUIResult err;
 	FormaWindow *sat = forma_ui_floatwin(window, forma_floatwin_config(
 			.window = {.width = 240, .height = 120}),
-		FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.direction = FORMA_DIRECTION_VERTICAL,
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-			.children = FUI_CHILDREN(
-				FUI_LABEL(.text = "ok"),
-				FUI_BUTTON(.text = "x", .name = "Bad Name", .out = &out))),
+			FuiChildren(
+				FuiLabel(.text = forma_string("ok")),
+				FuiButton(.text = forma_string("x"), .name = forma_string("Bad Name"), .out = &out))),
 		&err);
 	CHECK(sat == NULL);
 	CHECK(err.error == FORMA_UI_ERR_CREATE && err.kind == FORMA_UI_BUTTON);
@@ -186,13 +186,13 @@ static int test_ui_floatwin_rollback(void) {
 	FormaWidget *label = NULL;
 	sat = forma_ui_floatwin(window, forma_floatwin_config(
 			.window = {.width = 240, .height = 120}),
-		FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+		FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.direction = FORMA_DIRECTION_VERTICAL,
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-			.children = FUI_CHILDREN(
-				FUI_LABEL(.text = "ok", .out = &label),
-				FUI_BUTTON(.text = "x", .name = "ok_button"))),
+			FuiChildren(
+				FuiLabel(.text = forma_string("ok"), .out = &label),
+				FuiButton(.text = forma_string("x"), .name = forma_string("ok_button")))),
 		&err);
 	CHECK(sat != NULL && forma_ui_ok(err) && label != NULL);
 	CHECK(sat->tree.count == 3);
@@ -217,11 +217,11 @@ static void forma_test_floatwin_click(FormaWidget *widget, void *userdata) {
 	(void)userdata;
 	g_cb_floatwin = forma_ui_floatwin(widget->window, forma_floatwin_config(
 			.window = {.width = 160, .height = 80}),
-		FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+		FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-			.children = FUI_CHILDREN(
-				FUI_LABEL(.text = "late"))),
+			FuiChildren(
+				FuiLabel(.text = forma_string("late")))),
 		&g_cb_err);
 }
 
@@ -229,14 +229,14 @@ static int test_ui_floatwin_dispatch(void) {
 	FormaWindow *window = forma_test_window("ui floatwin dispatch");
 	CHECK(window != NULL);
 
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.direction = FORMA_DIRECTION_VERTICAL,
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-			.children = FUI_CHILDREN(
-				FUI_BUTTON(
-					.text = "make", .height = forma_size_fixed(40.0f),
-					.name = "make_button",
+			FuiChildren(
+				FuiButton(
+					.text = forma_string("make"), .size.height = forma_size_fixed(40.0f),
+					.name = forma_string("make_button"),
 					.on_click = forma_test_floatwin_click))));
 	CHECK(forma_ui_ok(result));
 
@@ -265,23 +265,23 @@ static int test_ui_floatwin_destroy_root(void) {
 	FormaWindow *window = forma_test_window("ui floatwin destroy root");
 	CHECK(window != NULL);
 
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
-			.children = FUI_CHILDREN(
-				FUI_BUTTON(.text = "x", .height = forma_size_fixed(40.0f)))));
+			FuiChildren(
+				FuiButton(.text = forma_string("x"), .size.height = forma_size_fixed(40.0f)))));
 	CHECK(forma_ui_ok(result));
 
 	FormaUIResult err;
 	FormaWindow *sat1 = forma_ui_floatwin(window, forma_floatwin_config(
 			.window = {.width = 120, .height = 60}),
-		FUI_BOX(.width = forma_size_fill(), .height = forma_size_fill(),
+		FuiBox(.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)),
 		&err);
 	CHECK(sat1 != NULL && forma_ui_ok(err));
 	FormaWindow *sat2 = forma_ui_floatwin(window, forma_floatwin_config(
 			.window = {.width = 120, .height = 60}),
-		FUI_BOX(.width = forma_size_fill(), .height = forma_size_fill(),
+		FuiBox(.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)),
 		&err);
 	CHECK(sat2 != NULL && forma_ui_ok(err));
@@ -293,7 +293,8 @@ static int test_ui_floatwin_destroy_root(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_ui_floatwin(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int rc = test_ui_floatwin_create();
 	if (!rc) rc = test_ui_floatwin_null_args();
 	if (!rc) rc = test_ui_floatwin_root_kind();

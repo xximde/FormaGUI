@@ -185,6 +185,13 @@ bool forma_platform_font_set(
  */
 const struct nk_font *forma_platform_font_nuklear(const FormaPlatformFont *font);
 
+/*
+ * Q8: устройство backend окна (struct nk_sdl3_device*) для чтения
+ * переносимых счётчиков кадра nk_sdl3_device_stats_get в замерах (vqlab).
+ * NULL - окно или устройство не созданы.
+ */
+void *forma_platform_nk_device(const FormaPlatformWindow *window);
+
 #ifdef FORMA_TEST_WINDOWS_HIDDEN
 /*
  * P3 §1: переопределение oversample запекания шрифтов для лабораторных A/B
@@ -258,23 +265,6 @@ FormaPlatformLock *forma_platform_lock_create(void);
 void forma_platform_lock_destroy(FormaPlatformLock *lock);
 void forma_platform_lock_acquire(FormaPlatformLock *lock);
 void forma_platform_lock_release(FormaPlatformLock *lock);
-
-/*
- * Диагностика: per-thread слот с деструктором. На Windows это FLS
- * (деструктор вызывается и на не-SDL потоках; _Thread_local на MinGW
- * раскрывается в emutls, где контракт очистки не реализуем), на POSIX —
- * pthread-key. Слот глобален по процессу; value устанавливается отдельно
- * на каждом потоке. Пары free у alloc нет: слоты не освобождаются до конца
- * процесса, поэтому аллокация годится только для инициализационных слотов
- * (созданных один раз и живых вечно). Количество ограничено платформой
- * (Windows FLS: ≈4088; POSIX: 64), аллокация возвращает 0 только при
- * исчерпании/ошибке.
- */
-typedef void (*FormaPlatformTlsDtor)(void *value);
-typedef uintptr_t FormaPlatformTlsSlot; /* 0 — ошибка аллокации */
-FormaPlatformTlsSlot forma_platform_tls_alloc(FormaPlatformTlsDtor dtor);
-void *forma_platform_tls_get(FormaPlatformTlsSlot slot);
-bool forma_platform_tls_set(FormaPlatformTlsSlot slot, void *value);
 
 /*
  * Загружает image resource и создаёт backend texture.
@@ -533,8 +523,8 @@ bool forma_platform_open_url(const char *url);
 bool forma_platform_clipboard_set_text(const char *text);
 char *forma_platform_clipboard_get_text(void);
 bool forma_platform_clipboard_has_text(void);
-bool forma_platform_clipboard_set_data(FormaClipboardDataCallback callback,
-	FormaClipboardCleanupCallback cleanup, void *userdata,
+bool forma_platform_clipboard_set_data(FormaClipboardDataFn callback,
+	FormaClipboardCleanupFn cleanup, void *userdata,
 	const char *const *mime_types, size_t mime_type_count);
 bool forma_platform_clipboard_clear_data(void);
 void *forma_platform_clipboard_get_data(const char *mime_type, size_t *size);

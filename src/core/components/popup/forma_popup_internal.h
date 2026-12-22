@@ -39,9 +39,9 @@ struct FormaPopup {
 	bool bounds_set;
 
 	FormaColor background;
-	float radius;
+	float rounding;
 	bool background_set;
-	bool radius_set;
+	bool rounding_set;
 
 	bool modal;
 	bool close_on_outside_click;

@@ -7,7 +7,6 @@
 #include <stdio.h>
 
 #include "nuklear_config.h"
-#define NK_IMPLEMENTATION
 #include <nuklear/nuklear.h>
 
 #define FONT_PATH "fonts/cascadia.ttf"

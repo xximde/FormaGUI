@@ -67,7 +67,7 @@ static void forma_test_push_key(SDL_Keycode code, SDL_Keymod mod, bool down, boo
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -87,12 +87,12 @@ static bool forma_test_near(float value, float expected) {
 /* Основное дерево: full-width кнопка высотой 60 в top-left. */
 static FormaWidget *forma_test_main_tree(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "main", .width = forma_size_fill(), .height = forma_size_fixed(60.0f),
+		.text = forma_string("main"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
 		.on_click = forma_test_click_cb, .userdata = &g_main_clicks
 	));
 	if (!button || !forma_widget_add(root, button)) return NULL;
@@ -104,7 +104,7 @@ static FormaWidget *forma_test_popup_button(FormaWindow *window, FormaPopup *pop
 	FormaWidget *host = forma_popup_get_content(popup);
 	if (!host || !window) return NULL;
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "item", .width = forma_size_fixed(width), .height = forma_size_fixed(height),
+		.text = forma_string("item"), .size.width = forma_size_fixed(width), .size.height = forma_size_fixed(height),
 		.on_click = forma_test_click_cb, .userdata = counter
 	));
 	if (!button || !forma_widget_add(host, button)) return NULL;
@@ -121,7 +121,7 @@ static int test_popup_clickability(void) {
 	if (!forma_test_main_tree(window)) return 2;
 	forma_window_render(window);
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_outside_click = true));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_outside_click = forma_bool(true)));
 	if (!popup) return 3;
 	FormaWidget *item = forma_test_popup_button(window, popup, &g_popup_clicks, 200.0f, 60.0f);
 	if (!item) return 4;
@@ -176,7 +176,7 @@ static int test_popup_escape(void) {
 	if (!forma_test_main_tree(window)) return 2;
 	forma_window_render(window);
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = true));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = forma_bool(true)));
 	if (!popup) return 3;
 	if (!forma_test_popup_button(window, popup, &g_popup_clicks, 200.0f, 60.0f)) return 4;
 	if (!forma_popup_set_bounds(popup, 100.0f, 100.0f, 200.0f, 120.0f)) return 5;
@@ -189,7 +189,7 @@ static int test_popup_escape(void) {
 	if (forma_popup_is_open(popup)) return 7;
 
 	/* та же панель без опции: Escape не закрывает */
-	FormaPopup *plain = forma_popup_create(window, forma_popup_config(.close_on_escape = false));
+	FormaPopup *plain = forma_popup_create(window, forma_popup_config(.close_on_escape = forma_bool(false)));
 	if (!plain || !forma_test_popup_button(window, plain, &g_popup_clicks, 200.0f, 60.0f)) return 8;
 	if (!forma_popup_set_bounds(plain, 100.0f, 100.0f, 200.0f, 120.0f)) return 9;
 	if (!forma_popup_open(plain)) return 10;
@@ -233,7 +233,7 @@ static int test_popup_escape_delivery(void) {
 
 	g_escape_sub_downs = g_escape_sub_ups = g_escape_down_prevented = g_escape_up_prevented = 0;
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = true));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = forma_bool(true)));
 	if (!popup) return 5;
 	if (!forma_test_popup_button(window, popup, &g_popup_clicks, 200.0f, 60.0f)) return 6;
 	if (!forma_popup_set_bounds(popup, 100.0f, 100.0f, 200.0f, 120.0f)) return 7;
@@ -282,7 +282,7 @@ static int test_popup_anchor(void) {
 	FormaWidget *anchor = forma_tree_widget(tree, forma_tree_first_child(tree, root_node));
 	if (!anchor) return 3;
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_outside_click = false));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_outside_click = forma_bool(false)));
 	if (!popup) return 4;
 	FormaWidget *item = forma_test_popup_button(window, popup, &g_popup_clicks, 200.0f, 60.0f);
 	if (!item) return 5;
@@ -316,13 +316,13 @@ static int test_popup_anchor_destroy_recover(void) {
 	FormaWindow *window = forma_test_window("popup anchor recover");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *anchor_a = forma_button_create(window, forma_button_config(
-		.text = "A", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)));
+		.text = forma_string("A"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)));
 	FormaWidget *anchor_b = forma_button_create(window, forma_button_config(
-		.text = "B", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)));
+		.text = forma_string("B"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)));
 	if (!anchor_a || !anchor_b ||
 		!forma_widget_add(root, anchor_a) || !forma_widget_add(root, anchor_b)) return 3;
 	forma_window_render(window);
@@ -387,7 +387,7 @@ static int test_dialog_modality(void) {
 
 	/* main Input с фокусом поверх кнопки: модальность сбрасывает фокус */
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fixed(300.0f), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fixed(300.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *root = forma_window_get_root(window);
 	if (!input || !forma_widget_add(root, input)) return 3;
@@ -397,12 +397,12 @@ static int test_dialog_modality(void) {
 	if (forma_window_get_focused(window) != input) return 5;
 
 	FormaPopup *dialog = forma_popup_create(window, forma_popup_config(
-		.modal = true, .close_on_escape = true
+		.modal = forma_bool(true), .close_on_escape = forma_bool(true)
 	));
 	if (!dialog) return 6;
 	FormaWidget *host = forma_popup_get_content(dialog);
 	FormaWidget *item = forma_button_create(window, forma_button_config(
-		.text = "ok", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(40.0f),
+		.text = forma_string("ok"), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(40.0f),
 		.on_click = forma_test_click_cb, .userdata = &g_dialog_clicks
 	));
 	if (!item || !forma_widget_add(host, item)) return 7;
@@ -471,7 +471,7 @@ static int test_popup_open_at(void) {
 	if (!forma_test_main_tree(window)) return 2;
 	forma_window_render(window);
 
-	FormaPopup *menu = forma_popup_create(window, forma_popup_config(.close_on_outside_click = true));
+	FormaPopup *menu = forma_popup_create(window, forma_popup_config(.close_on_outside_click = forma_bool(true)));
 	if (!menu) return 3;
 	if (!forma_test_popup_button(window, menu, &g_popup_clicks, 180.0f, 40.0f)) return 4;
 	if (!forma_popup_set_bounds(menu, 0.0f, 0.0f, 180.0f, 120.0f)) return 5;
@@ -502,7 +502,7 @@ static int test_popup_lifecycle(void) {
 	if (!forma_test_main_tree(window)) return 2;
 	forma_window_render(window);
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_outside_click = false));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_outside_click = forma_bool(false)));
 	if (!popup) return 3;
 	FormaWidget *item = forma_test_popup_button(window, popup, &g_popup_clicks, 200.0f, 60.0f);
 	if (!item) return 4;
@@ -567,23 +567,23 @@ static int test_popup_anchor_from_click(void) {
 	FormaWindow *window = forma_test_window("popup anchored click");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	/* Box вертикальный центрирует: fixed 200x34 -> (300,0,200,34). */
 	AnchoredCtx ctx;
 	ctx.opener = forma_button_create(window, forma_button_config(
-		.text = "open", .width = forma_size_fixed(200.0f), .height = forma_size_fixed(34.0f),
+		.text = forma_string("open"), .size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(34.0f),
 		.on_click = anchored_open_cb, .userdata = &ctx));
 	if (!ctx.opener || !forma_widget_add(root, ctx.opener)) return 3;
 	ctx.popup = forma_popup_create(window, forma_popup_config(
-		.close_on_outside_click = true, .close_on_escape = true));
+		.close_on_outside_click = forma_bool(true), .close_on_escape = forma_bool(true)));
 	if (!ctx.popup) return 4;
 	/* FILL-ширина: bounds не зависят от cross-alignment Box'а. */
 	FormaWidget *item = forma_button_create(window, forma_button_config(
-		.text = "item", .on_click = forma_test_click_cb, .userdata = &g_popup_clicks));
+		.text = forma_string("item"), .on_click = forma_test_click_cb, .userdata = &g_popup_clicks));
 	if (!item || !forma_widget_add(forma_popup_get_content(ctx.popup), item)) return 5;
-	if (!forma_widget_set_layout(item, (FormaLayout){
+	if (!forma_widget_set_dimensions(item, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(30.0f)})) return 5;
 
 	forma_window_render(window);
@@ -672,25 +672,25 @@ static int test_popup_context_menu(void) {
 	FormaWindow *window = forma_test_window("popup context menu");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *canvas = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	if (!canvas || !forma_widget_add(root, canvas)) return 3;
 	/* Как в демо: подписанный canvas полностью накрыт label. */
 	FormaWidget *cover = forma_label_create(window, forma_label_config(
-		.text = "right-click here", .width = forma_size_fill(),
-		.height = forma_size_fill()));
+		.text = forma_string("right-click here"), .size.width = forma_size_fill(),
+		.size.height = forma_size_fill()));
 	if (!cover || !forma_widget_add(canvas, cover)) return 3;
 
 	FormaPopup *menu = forma_popup_create(window, forma_popup_config(
-		.close_on_outside_click = true, .close_on_escape = true));
+		.close_on_outside_click = forma_bool(true), .close_on_escape = forma_bool(true)));
 	if (!menu) return 4;
 	FormaWidget *item = forma_button_create(window, forma_button_config(
-		.text = "open", .on_click = forma_test_click_cb, .userdata = &g_popup_clicks));
+		.text = forma_string("open"), .on_click = forma_test_click_cb, .userdata = &g_popup_clicks));
 	if (!item || !forma_widget_add(forma_popup_get_content(menu), item)) return 5;
-	if (!forma_widget_set_layout(item, (FormaLayout){
+	if (!forma_widget_set_dimensions(item, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(30.0f)})) return 5;
 	/* Размер меню задаётся заранее (контракт open_at); x/y даёт курсор. */
 	if (!forma_popup_set_bounds(menu, 0.0f, 0.0f, 160.0f, 110.0f)) return 6;
@@ -784,22 +784,22 @@ static int test_popup_anchor_resize(void) {
 	if (!window) return 1;
 	/* Горизонтальный Box: FILL-спейсер выталкивает opener к правому краю. */
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *spacer = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	if (!spacer || !forma_widget_add(root, spacer)) return 3;
 	FormaWidget *opener = forma_button_create(window, forma_button_config(
-		.text = "open", .width = forma_size_fixed(200.0f), .height = forma_size_fixed(34.0f)));
+		.text = forma_string("open"), .size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(34.0f)));
 	if (!opener || !forma_widget_add(root, opener)) return 4;
 	/* FILL-высота: y anchor детерминирован (Box центрирует fixed-высоту). */
-	if (!forma_widget_set_layout(opener, (FormaLayout){
+	if (!forma_widget_set_dimensions(opener, (FormaDimensions){
 		.width = forma_size_fixed(200.0f), .height = forma_size_fill()})) return 4;
 
 	FormaPopup *popup = forma_popup_create(window, forma_popup_config(
-		.close_on_outside_click = false));
+		.close_on_outside_click = forma_bool(false)));
 	if (!popup) return 5;
 	(void)forma_test_popup_button(window, popup, &g_popup_clicks, 120.0f, 30.0f);
 	if (!forma_popup_set_anchor(popup, opener)) return 6;
@@ -843,23 +843,23 @@ static int test_popup_anchor_scroll_out(void) {
 	FormaWindow *window = forma_test_window("popup anchor scroll out");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(100.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(100.0f),
 		.scrollable = forma_bool(true),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!scroller || !forma_widget_add(root, scroller)) return 3;
 	FormaWidget *rows[4];
 	for (int i = 0; i < 4; i++) {
 		rows[i] = forma_button_create(window, forma_button_config(
-			.text = "row", .width = forma_size_fixed(150.0f), .height = forma_size_fixed(60.0f)));
+			.text = forma_string("row"), .size.width = forma_size_fixed(150.0f), .size.height = forma_size_fixed(60.0f)));
 		if (!rows[i] || !forma_widget_add(scroller, rows[i])) return 4;
 	}
 
 	FormaPopup *popup = forma_popup_create(window, forma_popup_config(
-		.close_on_outside_click = false));
+		.close_on_outside_click = forma_bool(false)));
 	if (!popup) return 5;
 	(void)forma_test_popup_button(window, popup, &g_popup_clicks, 120.0f, 30.0f);
 	if (!forma_popup_set_anchor(popup, rows[0])) return 6;
@@ -902,24 +902,24 @@ static int test_popup_beyond_parent_clip(void) {
 	FormaWindow *window = forma_test_window("popup beyond clip");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(100.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(100.0f),
 		.scrollable = forma_bool(true),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!scroller || !forma_widget_add(root, scroller)) return 3;
 	FormaWidget *anchor = forma_button_create(window, forma_button_config(
-		.text = "anchor", .width = forma_size_fixed(150.0f), .height = forma_size_fixed(30.0f)));
+		.text = forma_string("anchor"), .size.width = forma_size_fixed(150.0f), .size.height = forma_size_fixed(30.0f)));
 	if (!anchor || !forma_widget_add(scroller, anchor)) return 4;
 
 	FormaPopup *popup = forma_popup_create(window, forma_popup_config(
-		.close_on_outside_click = false));
+		.close_on_outside_click = forma_bool(false)));
 	if (!popup) return 5;
 	FormaWidget *item = forma_test_popup_button(window, popup, &g_popup_clicks, 40.0f, 40.0f);
 	if (!item) return 6;
-	if (!forma_widget_set_layout(item, (FormaLayout){
+	if (!forma_widget_set_dimensions(item, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)})) return 7;
 	if (!forma_popup_set_anchor(popup, anchor)) return 8;
 	if (!forma_popup_set_bounds(popup, 0.0f, 30.0f, 320.0f, 140.0f)) return 9;
@@ -965,21 +965,21 @@ static int test_popup_area_corners(void) {
 	FormaWindow *window = forma_test_window("popup area corners");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.justify = FORMA_JUSTIFY_CENTER,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	/* Canvas 400x300 в центре окна: justify center даёт (200,150). */
 	FormaWidget *canvas = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(300.0f)));
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(300.0f)));
 	if (!canvas || !forma_widget_add(root, canvas)) return 3;
 	FormaWidget *cover = forma_label_create(window, forma_label_config(
-		.text = "right-click here", .width = forma_size_fill(),
-		.height = forma_size_fill()));
+		.text = forma_string("right-click here"), .size.width = forma_size_fill(),
+		.size.height = forma_size_fill()));
 	if (!cover || !forma_widget_add(canvas, cover)) return 3;
 
 	FormaPopup *menu = forma_popup_create(window, forma_popup_config(
-		.close_on_outside_click = true, .close_on_escape = true));
+		.close_on_outside_click = forma_bool(true), .close_on_escape = forma_bool(true)));
 	if (!menu) return 4;
 	(void)forma_test_popup_button(window, menu, &g_popup_clicks, 150.0f, 30.0f);
 	if (!forma_popup_set_bounds(menu, 0.0f, 0.0f, 160.0f, 110.0f)) return 5;
@@ -1048,20 +1048,20 @@ static int test_popup_area_size_clamp_scroll(void) {
 	FormaWindow *window = forma_test_window("popup area clamp scroll");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.justify = FORMA_JUSTIFY_CENTER,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *canvas = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(300.0f)));
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(300.0f)));
 	if (!canvas || !forma_widget_add(root, canvas)) return 3;
 	FormaWidget *cover = forma_label_create(window, forma_label_config(
-		.text = "right-click here", .width = forma_size_fill(),
-		.height = forma_size_fill()));
+		.text = forma_string("right-click here"), .size.width = forma_size_fill(),
+		.size.height = forma_size_fill()));
 	if (!cover || !forma_widget_add(canvas, cover)) return 3;
 
 	FormaPopup *menu = forma_popup_create(window, forma_popup_config(
-		.close_on_outside_click = true));
+		.close_on_outside_click = forma_bool(true)));
 	if (!menu) return 4;
 	FormaWidget *items[10];
 	for (int i = 0; i < 10; i++) {
@@ -1132,20 +1132,20 @@ static int test_popup_area_resize(void) {
 	FormaWindow *window = forma_test_window("popup area resize");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.justify = FORMA_JUSTIFY_CENTER,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *canvas = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(300.0f)));
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(300.0f)));
 	if (!canvas || !forma_widget_add(root, canvas)) return 3;
 	FormaWidget *cover = forma_label_create(window, forma_label_config(
-		.text = "right-click here", .width = forma_size_fill(),
-		.height = forma_size_fill()));
+		.text = forma_string("right-click here"), .size.width = forma_size_fill(),
+		.size.height = forma_size_fill()));
 	if (!cover || !forma_widget_add(canvas, cover)) return 3;
 
 	FormaPopup *menu = forma_popup_create(window, forma_popup_config(
-		.close_on_outside_click = true));
+		.close_on_outside_click = forma_bool(true)));
 	if (!menu) return 4;
 	(void)forma_test_popup_button(window, menu, &g_popup_clicks, 150.0f, 30.0f);
 	if (!forma_popup_set_bounds(menu, 0.0f, 0.0f, 160.0f, 110.0f)) return 5;
@@ -1200,25 +1200,25 @@ static int test_popup_area_anchored(void) {
 	FormaWindow *window = forma_test_window("popup area anchored");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.justify = FORMA_JUSTIFY_CENTER,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *canvas = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(400.0f), .height = forma_size_fixed(300.0f)));
+		.size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(300.0f)));
 	if (!canvas || !forma_widget_add(root, canvas)) return 3;
 	FormaWidget *opener_top = forma_button_create(window, forma_button_config(
-		.text = "top", .width = forma_size_fixed(200.0f), .height = forma_size_fixed(34.0f)));
+		.text = forma_string("top"), .size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(34.0f)));
 	if (!opener_top || !forma_widget_add(canvas, opener_top)) return 4;
 	FormaWidget *spacer = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	if (!spacer || !forma_widget_add(canvas, spacer)) return 5;
 	FormaWidget *opener_bottom = forma_button_create(window, forma_button_config(
-		.text = "bottom", .width = forma_size_fixed(200.0f), .height = forma_size_fixed(34.0f)));
+		.text = forma_string("bottom"), .size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(34.0f)));
 	if (!opener_bottom || !forma_widget_add(canvas, opener_bottom)) return 6;
 
 	FormaPopup *popup = forma_popup_create(window, forma_popup_config(
-		.close_on_outside_click = false));
+		.close_on_outside_click = forma_bool(false)));
 	if (!popup) return 7;
 	(void)forma_test_popup_button(window, popup, &g_popup_clicks, 190.0f, 30.0f);
 	if (!forma_popup_set_placement_area(popup, canvas)) return 8;
@@ -1280,23 +1280,23 @@ static int test_popup_area_scroll_out(void) {
 	FormaWindow *window = forma_test_window("popup area scroll out");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) return 2;
 	FormaWidget *scroller = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(100.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(100.0f),
 		.scrollable = forma_bool(true),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!scroller || !forma_widget_add(root, scroller)) return 3;
 	FormaWidget *rows[4];
 	for (int i = 0; i < 4; i++) {
 		rows[i] = forma_button_create(window, forma_button_config(
-			.text = "row", .width = forma_size_fixed(150.0f), .height = forma_size_fixed(60.0f)));
+			.text = forma_string("row"), .size.width = forma_size_fixed(150.0f), .size.height = forma_size_fixed(60.0f)));
 		if (!rows[i] || !forma_widget_add(scroller, rows[i])) return 4;
 	}
 
 	FormaPopup *popup = forma_popup_create(window, forma_popup_config(
-		.close_on_outside_click = false));
+		.close_on_outside_click = forma_bool(false)));
 	if (!popup) return 5;
 	(void)forma_test_popup_button(window, popup, &g_popup_clicks, 140.0f, 30.0f);
 	if (!forma_popup_set_anchor(popup, rows[0])) return 6;
@@ -1375,7 +1375,7 @@ static int test_popup_content_deleted_before_open(void) {
 	if (!forma_test_main_tree(window)) return 2;
 	forma_window_render(window);
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_outside_click = false));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_outside_click = forma_bool(false)));
 	if (!popup) return 3;
 	if (!forma_popup_set_bounds(popup, 100.0f, 100.0f, 200.0f, 120.0f)) return 4;
 	FormaWidget *host = forma_popup_get_content(popup);
@@ -1401,16 +1401,16 @@ static int test_popup_destroy_from_content_click(void) {
 	if (!forma_test_main_tree(window)) return 2;
 	forma_window_render(window);
 
-	FormaPopup *victim = forma_popup_create(window, forma_popup_config(.close_on_outside_click = false));
+	FormaPopup *victim = forma_popup_create(window, forma_popup_config(.close_on_outside_click = forma_bool(false)));
 	if (!victim) return 3;
 	if (!forma_popup_set_bounds(victim, 100.0f, 300.0f, 200.0f, 120.0f)) return 4;
 	if (!forma_test_popup_button(window, victim, &g_popup_clicks, 120.0f, 40.0f)) return 5;
 
-	FormaPopup *killer = forma_popup_create(window, forma_popup_config(.close_on_outside_click = false));
+	FormaPopup *killer = forma_popup_create(window, forma_popup_config(.close_on_outside_click = forma_bool(false)));
 	if (!killer) return 6;
 	if (!forma_popup_set_bounds(killer, 100.0f, 100.0f, 200.0f, 120.0f)) return 7;
 	FormaWidget *killer_button = forma_button_create(window, forma_button_config(
-		.text = "kill", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(40.0f),
+		.text = forma_string("kill"), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(40.0f),
 		.on_click = forma_test_destroy_popup_cb));
 	if (!killer_button) return 8;
 	FormaWidget *killer_host = forma_popup_get_content(killer);
@@ -1439,7 +1439,8 @@ static int test_popup_destroy_from_content_click(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_popup(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_popup_clickability())) { fprintf(stderr, "test_popup_clickability: FAIL %d\n", code); return code; }
 	printf("OK popup open, content clickable, outside block, outside-click close\n");

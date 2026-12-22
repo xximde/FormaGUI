@@ -117,7 +117,11 @@ static void reference_add_text(struct nk_draw_list *list, const struct nk_user_f
 	glyph_len = nk_utf_decode(text, &unicode, len);
 	if (!glyph_len) return;
 
-	fg.a = (nk_byte)((float)fg.a * list->config.global_alpha);
+	/* Q2: альфа линейна (nk_rgba хранит a/255 без гаммы); множитель
+	 * применяется в float-домене, encode в вершинном писателе RGBA32 =
+	 * (v*255+0.5). Прежнее усечение (nk_byte)(a*alpha) - атавизм
+	 * до-Q2 байтового домена: при a=128/255, alpha=0.5 давал 0 вместо 64. */
+	fg.a = fg.a * list->config.global_alpha;
 	while (text_len < len && glyph_len) {
 		float gx, gy, gh, gw;
 		float char_width = 0;

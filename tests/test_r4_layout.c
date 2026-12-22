@@ -1,6 +1,6 @@
 /*
  * R4 (аудит 2026-12-04): layout/виджетные контракты, скролл-бар-защёлка,
- * экранный менеджер, tooltip-шрифты и FUI-гигиена.
+ * экранный менеджер, tooltip-шрифты и Fui-гигиена.
  *
  *  - K3/LAY-15/LAY-16: forma_pixel_snap_edge — единое контрактное
  *    квантование границ (round-half-away, replica nk_draw_list_snap_rect_edges).
@@ -79,11 +79,11 @@ static void push_button_up(float x, float y) {
 
 static FormaWidget *open_window(const char *title, int w, int h) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = w, .height = h));
+		.title = forma_string(title), .width = w, .height = h));
 	if (!window) return NULL;
 	g_window = window;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!root || !forma_window_set_root(window, root)) {
 		forma_window_destroy(window);
@@ -122,21 +122,21 @@ static void test_percent_domain(void) {
 	if (!root) return;
 
 	FormaWidget *bad = forma_label_create(g_window, forma_label_config(
-		.text = "x", .width = forma_size_percent(1001.0f)));
+		.text = forma_string("x"), .size.width = forma_size_percent(1001.0f)));
 	CHECK(bad == NULL, "percent 1001 rejected");
 
 	FormaWidget *huge = forma_label_create(g_window, forma_label_config(
-		.text = "x", .height = forma_size_percent(1.0e9f)));
+		.text = forma_string("x"), .size.height = forma_size_percent(1.0e9f)));
 	CHECK(huge == NULL, "percent 1e9 rejected");
 
 	FormaWidget *edge = forma_label_create(g_window, forma_label_config(
-		.text = "x", .width = forma_size_percent(1000.0f), .height = forma_size_percent(0.0f)));
+		.text = forma_string("x"), .size.width = forma_size_percent(1000.0f), .size.height = forma_size_percent(0.0f)));
 	CHECK(edge != NULL, "percent 1000/0 accepted");
 	if (edge) CHECK(forma_widget_add(root, edge), "percent edge add");
 
 	/* Негативный PERCENT тоже вне домена. */
 	FormaWidget *neg = forma_label_create(g_window, forma_label_config(
-		.text = "x", .width = forma_size_percent(-5.0f)));
+		.text = forma_string("x"), .size.width = forma_size_percent(-5.0f)));
 	CHECK(neg == NULL, "percent -5 rejected");
 
 	/* FIXED намеренно не ограничен: домен-гейт — разрешение слота (LAY-42). */
@@ -199,9 +199,9 @@ static void test_unsafe_slot(void) {
 	if (!root) return;
 
 	FormaWidget *tall = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(70000.0f)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(70000.0f)));
 	FormaWidget *after = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(20.0f)));
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(20.0f)));
 	CHECK(tall && after && forma_widget_add(root, tall) && forma_widget_add(root, after),
 		"unsafe children add");
 	forma_window_render(g_window);
@@ -231,7 +231,7 @@ static void test_dead_bar_click(void) {
 	if (!root) return;
 
 	FormaWidget *box = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.scrollable = forma_bool(true)));
 	FormaWidget *button = NULL;
 	FormaWidget *rows[20];
@@ -241,12 +241,12 @@ static void test_dead_bar_click(void) {
 		/* Жёстко высокий контент: полоса включается в первом кадре. */
 		for (int i = 0; i < 20; i++) {
 			FormaWidget *row = forma_box_create(g_window, forma_box_config(
-				.width = forma_size_fill(), .height = forma_size_fixed(40.0f)));
+				.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)));
 			if (!row || !forma_widget_add(box, row)) break;
 			rows[row_n++] = row;
 		}
 		button = forma_button_create(g_window, forma_button_config(
-			.text = "X", .width = forma_size_fill(), .height = forma_size_fixed(30.0f)));
+			.text = forma_string("X"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f)));
 		CHECK(button && forma_widget_add(box, button), "deadbar button add");
 		if (button) {
 			FormaSubscription sub = forma_widget_on(button, FORMA_EVENT_MOUSE_DOWN, on_mouse_down, NULL);
@@ -303,9 +303,9 @@ static void test_screen_switch(void) {
 	if (!manager) { forma_window_destroy(g_window); g_window = NULL; return; }
 
 	FormaWidget *A = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	FormaWidget *B = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(A && B && forma_widget_add(root, A) && forma_widget_add(root, B), "screens A/B add");
 	CHECK(forma_screen_manager_register(manager, "A", A), "register A");
 	CHECK(forma_screen_manager_register(manager, "B", B), "register B");
@@ -335,11 +335,11 @@ static void test_screen_switch(void) {
 	/* LAY-30 (same_parent): невалидный parent первого entry пропускается,
 	 * сравнение идёт по всем валидным. */
 	FormaWidget *X = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	FormaWidget *Y = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	FormaWidget *Z = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(X && Y && Z, "extra boxes");
 	CHECK(forma_widget_add(root, X) && forma_widget_add(root, Y), "extra boxes add");
 	CHECK(forma_screen_manager_register(manager, "X", X), "register X");
@@ -352,7 +352,7 @@ static void test_screen_switch(void) {
 	FormaNodeIndex node_x = forma_tree_find(tree, forma_object_id(&X->object));
 	if (node_x != FORMA_NODE_INVALID) (void)forma_tree_detach(tree, node_x);
 	FormaWidget *W = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(W && forma_widget_add(root, W), "W under root");
 	CHECK(forma_screen_manager_register(manager, "W", W), "invalid-entry skip");
 
@@ -372,15 +372,15 @@ static void test_tooltip_font(void) {
 	FormaTooltipStyle style;
 	memset(&style, 0, sizeof(style));
 	if (own) {
-		style.font = own;
+		style.font = forma_font_ref(own);
 		CHECK(forma_window_set_tooltip_style(g_window, &style), "own font accepted");
 	}
 
 	FormaWindow *other = forma_window_create(forma_window_config(
-		.title = "r4 foreign", .width = 200, .height = 200));
+		.title = forma_string("r4 foreign"), .width = 200, .height = 200));
 	if (other) {
 		FormaFont *foreign = forma_font_load(other, "fonts/sharetech.otf", 16.0f);
-		style.font = foreign;
+		style.font = forma_font_ref(foreign);
 		CHECK(foreign != NULL, "foreign font load");
 		if (foreign)
 			CHECK(!forma_window_set_tooltip_style(g_window, &style), "foreign group rejected");
@@ -392,7 +392,7 @@ static void test_tooltip_font(void) {
 	CHECK(sat != NULL, "satellite create");
 	if (sat && own) {
 		CHECK(forma_window_font_cross_group_allowed(sat, own), "predicate allows root font");
-		style.font = own;
+		style.font = forma_font_ref(own);
 		CHECK(forma_window_set_tooltip_style(sat, &style), "satellite accepts root font");
 		forma_window_destroy(sat);
 	}
@@ -410,18 +410,18 @@ static FormaUIResult inner_build_component(FormaWidget *parent, void *userdata) 
 	(void)userdata;
 	FormaWindow *window = (FormaWindow *)parent->window;
 	g_inner_build_calls++;
-	FormaUIResult inner = forma_ui_build(window, FUI_BOX(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+	FormaUIResult inner = forma_ui_build(window, FuiBox(
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	g_inner_build_error = inner.error;
-	return forma_ui_add(parent, FUI_LABEL(.text = "inner"));
+	return forma_ui_add(parent, FuiLabel(.text = forma_string("inner")));
 }
 
 static FormaUIResult add_inside_component(FormaWidget *parent, void *userdata) {
 	(void)userdata;
 	FormaWindow *window = (FormaWindow *)parent->window;
 	g_inner_build_calls++;
-	FormaUIResult inner = forma_ui_build(window, FUI_BOX(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+	FormaUIResult inner = forma_ui_build(window, FuiBox(
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	g_inner_build_error = inner.error;
 	return forma_ui_success();
 }
@@ -434,9 +434,9 @@ static void test_fui_reentrancy(void) {
 	/* Внешняя build-сессия: component-колбэк видит ui_build_depth != 0. */
 	FormaUIComponent comp1 = { .build = inner_build_component };
 	g_inner_build_calls = 0;
-	FormaUIResult r1 = forma_ui_build(g_window, FUI_BOX(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.children = FUI_CHILDREN(FUI_COMPONENT(&comp1))));
+	FormaUIResult r1 = forma_ui_build(g_window, FuiBox(
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		FuiChildren(FuiComponent(&comp1))));
 	CHECK(forma_ui_ok(r1), "outer build with component ok");
 	CHECK(g_inner_build_calls == 1, "component ran");
 	CHECK(g_inner_build_error == FORMA_UI_ERR_ROOT_INSTALL, "nested build rejected in build session");
@@ -453,17 +453,17 @@ static void test_fui_reentrancy(void) {
 		FormaUIComponent comp2 = { .build = add_inside_component };
 		g_inner_build_calls = 0;
 		g_inner_build_error = FORMA_UI_OK;
-		FormaUIResult r2 = forma_ui_add(root2, FUI_BOX(
-			.width = forma_size_fill(), .height = forma_size_fixed(10.0f),
-			.children = FUI_CHILDREN(FUI_COMPONENT(&comp2))));
+		FormaUIResult r2 = forma_ui_add(root2, FuiBox(
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(10.0f),
+			FuiChildren(FuiComponent(&comp2))));
 		CHECK(forma_ui_ok(r2), "add with component ok");
 		CHECK(g_inner_build_calls == 1, "component ran in add session");
 		CHECK(g_inner_build_error == FORMA_UI_ERR_ROOT_INSTALL, "nested build rejected in add session");
 		CHECK(g_window->ui_build_depth == 0, "add session depth released");
 
 		/* FUI-16: .children у leaf kind — отказ на самом узле. */
-		FormaUIResult r3 = forma_ui_add(root2, FUI_LABEL(
-			.text = "leaf", .children = FUI_CHILDREN(FUI_LABEL(.text = "child"))));
+		FormaUIResult r3 = forma_ui_add(root2, FuiLabel(
+			.text = forma_string("leaf"), FuiChildren(FuiLabel(.text = forma_string("child")))));
 		CHECK(!forma_ui_ok(r3), "leaf children rejected");
 		CHECK(r3.error == FORMA_UI_ERR_ADD, "leaf failure code ERR_ADD");
 		CHECK(r3.kind == FORMA_UI_LABEL, "leaf failure kind");
@@ -480,7 +480,7 @@ static void test_fui_reentrancy(void) {
 static FormaWidget *ratchet_create(unsigned template_id, void *userdata) {
 	(void)template_id; (void)userdata;
 	return forma_box_create(g_window, forma_box_config(
-		.width = forma_size_auto(), .height = forma_size_fixed(30.0f)));
+		.size.width = forma_size_auto(), .size.height = forma_size_fixed(30.0f)));
 }
 
 static void ratchet_bind(FormaWidget *item, uint64_t index, void *userdata) {
@@ -492,7 +492,7 @@ static void test_recycler_ratchet(void) {
 	CHECK(root != NULL, "ratchet window");
 	if (!root) return;
 	FormaWidget *rec = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.scrollable = forma_bool(true), .default_item_height = forma_metric(30.0f)));
 	CHECK(rec && forma_widget_add(root, rec), "ratchet recycler add");
 	if (!rec) { forma_window_destroy(g_window); g_window = NULL; return; }
@@ -507,7 +507,7 @@ static void test_recycler_ratchet(void) {
 		FormaRecyclerInstance *in = &rc->instances[i];
 		if (!in->attached || !in->root) continue;
 		any_bound = true;
-		if (!(in->lay_mask & 1u) || in->root->layout.width.mode != FORMA_SIZE_FILL)
+		if (!(in->lay_mask & 1u) || in->root->dimensions.width.mode != FORMA_SIZE_FILL)
 			all_applied = false;
 	}
 	CHECK(any_bound, "ratchet instances bound");
@@ -522,7 +522,7 @@ static void test_recycler_ratchet(void) {
 		if (in->attached) { restored = false; continue; }
 		pooled++;
 		if (in->lay_mask & 1u) restored = false;
-		if (in->root && in->root->layout.width.mode != FORMA_SIZE_AUTO) restored = false;
+		if (in->root && in->root->dimensions.width.mode != FORMA_SIZE_AUTO) restored = false;
 	}
 	CHECK(pooled > 0, "ratchet instances pooled");
 	CHECK(restored, "ratchet restored AUTO after unbind");
@@ -531,7 +531,8 @@ static void test_recycler_ratchet(void) {
 	g_window = NULL;
 }
 
-int main(void) {
+int forma_test_entry_test_r4_layout(int argc, char **argv) {
+    (void)argc; (void)argv;
 	if (!SDL_Init(SDL_INIT_VIDEO)) {
 		printf("r4-layout: SDL init FAIL\n");
 		return 99;

@@ -119,7 +119,7 @@ static FormaWidget *tpl_create(unsigned template_id, void *userdata) {
 	if (template_id == TID_A) g_create_calls_a++;
 	else g_create_calls_b++;
 	FormaWidget *button = forma_button_create(g_scene.window, forma_button_config(
-		.text = "", .width = forma_size_fill(), .height = forma_size_fixed(0.0f)
+		.text = forma_string(""), .size.width = forma_size_fill(), .size.height = forma_size_fixed(0.0f)
 	));
 	if (button) track_add(button, template_id);
 	return button;
@@ -129,7 +129,7 @@ static void tpl_bind(FormaWidget *item, uint64_t index, void *userdata) {
 	unsigned template_id = (unsigned)(uintptr_t)userdata;
 	char text[32];
 	snprintf(text, sizeof(text), "t%u#%llu", template_id, (unsigned long long)index);
-	forma_button_set(item, forma_button_config(.text = text));
+	forma_button_set(item, forma_button_config(.text = forma_string(text)));
 	Tracked *t = track_of(item);
 	if (t) {
 		t->index = index;
@@ -229,7 +229,7 @@ static unsigned template_of(uint64_t index) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = (int)WINDOW_W, .height = (int)WINDOW_H
+		.title = forma_string(title), .width = (int)WINDOW_W, .height = (int)WINDOW_H
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -260,7 +260,7 @@ static bool scene_init(Scene *s, const char *title) {
 	g_scene = *s;
 
 	s->root = forma_box_create(s->window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!s->root || !forma_window_set_root(s->window, s->root)) return false;
@@ -394,7 +394,7 @@ static int verify_state(Scene *s, const double *prefix, uint64_t count, double o
 		if (!forma_button_get(t->root, &config)) return 8;
 		char expected[32];
 		snprintf(expected, sizeof(expected), "t%u#%llu", t->template_id, (unsigned long long)index);
-		if (!config.text || strcmp(config.text, expected) != 0) return 9;
+		if (!config.text.value || strcmp(config.text.value, expected) != 0) return 9;
 
 		double expected_y = prefix[index] - offset;
 		if (expected_y >= -1.0 && expected_y <= 30000.0) {
@@ -435,7 +435,7 @@ static int test_zero_and_one_record(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler zero one")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
 	if (!forma_recycler_set_count(s.recycler, 0)) return 4;
@@ -482,7 +482,7 @@ static int test_uniform_100_wheel(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler uniform 100")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -551,7 +551,7 @@ static int test_varying_heights(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler varying")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_varying
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -604,7 +604,7 @@ static int test_large_counts(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler large counts")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -722,7 +722,7 @@ static int test_large_offset_height_precision(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler large offset")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_24
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -739,14 +739,14 @@ static int test_large_offset_height_precision(void) {
 
 	Tracked *t = track_bound(idx);
 	if (!t) return 6;
-	if (t->root->layout.height.mode != FORMA_SIZE_FIXED ||
-		t->root->layout.height.value != 24.0f) return 7;
+	if (t->root->dimensions.height.mode != FORMA_SIZE_FIXED ||
+		t->root->dimensions.height.value != 24.0f) return 7;
 
 	/* Повторный кадр через reposition-путь (refresh после префикса). */
 	forma_window_render(s.window);
 	t = track_bound(idx);
-	if (!t || t->root->layout.height.mode != FORMA_SIZE_FIXED ||
-		t->root->layout.height.value != 24.0f) return 8;
+	if (!t || t->root->dimensions.height.mode != FORMA_SIZE_FIXED ||
+		t->root->dimensions.height.value != 24.0f) return 8;
 
 	/* Позиция в viewport: строка видима (bounds в пределах окна). */
 	FormaRect bounds;
@@ -763,7 +763,7 @@ static int test_fast_scroll_reuse(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler fast scroll")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -805,7 +805,7 @@ static int test_template_reuse(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler templates")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform,
 		.template_fn = template_parity
 	})) return 2;
@@ -862,7 +862,7 @@ static int test_insert_remove(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler insert remove")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -904,7 +904,7 @@ static int test_insert_remove(void) {
 		return 41;
 	}
 	FormaButtonConfig config;
-	if (!forma_button_get(at_two->root, &config) || !config.text || strcmp(config.text, "t1#2") != 0) {
+	if (!forma_button_get(at_two->root, &config) || !config.text.value || strcmp(config.text.value, "t1#2") != 0) {
 		free(prefix);
 		return 42;
 	}
@@ -968,9 +968,9 @@ static int test_instance_limit(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler instance limit")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform,
-		.max_instances = 8
+		.max_instances = forma_count(8)
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
 	if (!forma_recycler_set_count(s.recycler, 100)) return 4;
@@ -1054,7 +1054,7 @@ static int test_subscription_cleanup(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler subscriptions")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 
@@ -1126,7 +1126,7 @@ static int test_scroll_to(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler scroll to")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -1177,7 +1177,7 @@ static int test_scroll_to(void) {
 	/* pending до присоединения к дереву: применяется при первом traversal */
 	if (!scene_init(&s, "recycler scroll to pending")) return 40;
 	s.recycler = forma_recycler_create(s.window, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	});
 	if (!s.recycler) return 41;
@@ -1200,7 +1200,7 @@ static int test_window_resize(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler resize")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -1260,7 +1260,7 @@ static int test_destroy_lifecycle(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler destroy")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -1280,7 +1280,7 @@ static int test_destroy_lifecycle(void) {
 	/* unattached recycler уничтожается без traversal */
 	if (!scene_init(&s, "recycler destroy unattached")) return 10;
 	s.recycler = forma_recycler_create(s.window, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	});
 	if (!s.recycler) return 11;
 	if (!forma_recycler_destroy(s.recycler)) return 12;
@@ -1289,7 +1289,7 @@ static int test_destroy_lifecycle(void) {
 	/* recycler как root окна */
 	if (!scene_init(&s, "recycler destroy root")) return 20;
 	s.recycler = forma_recycler_create(s.window, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	});
 	if (!s.recycler || !add_standard_templates(s.recycler)) return 21;
@@ -1310,7 +1310,7 @@ static int test_user_delete_instance(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler user delete")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -1347,7 +1347,7 @@ static int test_overscan(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler overscan")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform,
 		.overscan = forma_metric(0.0f)
 	})) return 2;
@@ -1405,7 +1405,7 @@ static int test_unbind_deletes_root(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler unbind delete")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 
@@ -1474,7 +1474,7 @@ static int test_reentrant_mutation_rejected(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler reentry")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 
@@ -1518,7 +1518,7 @@ static int test_attach_failure_discards(void) {
 	Scene s;
 	if (!scene_init(&s, "recycler attach fail")) return 1;
 	if (!scene_add_recycler(&s, &(FormaRecyclerConfig){
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = height_uniform
 	})) return 2;
 	if (!add_standard_templates(s.recycler)) return 3;
@@ -1560,7 +1560,8 @@ static int test_attach_failure_discards(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_recycler(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_zero_and_one_record())) { fprintf(stderr, "test_zero_and_one_record: FAIL %d\n", code); return code; }
 	printf("OK zero and one record\n");

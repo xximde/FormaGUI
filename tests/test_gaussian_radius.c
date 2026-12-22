@@ -26,7 +26,8 @@ static int expect_radius(float logical, float scale, int expected, const char *w
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_gaussian_radius(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code = 0;
 
 	/* Весь валидный логический диапазон на реалистичных масштабах дисплея

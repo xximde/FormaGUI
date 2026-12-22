@@ -43,7 +43,7 @@ static void post_task(FormaWindow *window, void *userdata) { (void)window; atomi
 /* Все проверки wrong-thread отклонения. Возвращаемый код — номер упавшей
  * проверки; 0 — все отклонены корректно. */
 static int worker_reject_active(void) {
-	FormaLabelConfig cfg = {.text = (const char *)0x1};
+	FormaLabelConfig cfg = {.text = forma_string((const char *)0x1)};
 
 	CHECKW(forma_window_is_open(g_window) == false, 1, "is_open wrong thread");
 	CHECKW(forma_window_get_root(g_window) == NULL, 2, "get_root wrong thread");
@@ -55,15 +55,15 @@ static int worker_reject_active(void) {
 	CHECKW(forma_window_get_focused(g_window) == NULL, 8, "get_focused wrong thread");
 
 	CHECKW(forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)
+		.size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f)
 	)) == NULL, 9, "box_create wrong thread");
 
-	CHECKW(forma_label_set(g_label, forma_label_config(.text = "hijacked")) == false, 10, "label_set wrong thread");
+	CHECKW(forma_label_set(g_label, forma_label_config(.text = forma_string("hijacked"))) == false, 10, "label_set wrong thread");
 	CHECKW(forma_label_get(g_label, &cfg) == false, 11, "label_get wrong thread");
-	CHECKW(cfg.text == (const char *)0x1, 12, "out config modified on wrong thread");
+	CHECKW(cfg.text.value == (const char *)0x1 && cfg.text.set, 12, "out config modified on wrong thread");
 
 	CHECKW(forma_widget_get_name(g_label) == NULL, 13, "get_name wrong thread");
-	FormaLayout layout = forma_widget_get_layout(g_label);
+	FormaDimensions layout = forma_widget_get_dimensions(g_label);
 	/* Задокументированный default — auto/auto, как у NULL-widget. */
 	CHECKW(forma_size_is_set(layout.width) == true && layout.width.mode == FORMA_SIZE_AUTO &&
 		forma_size_is_set(layout.height) == true && layout.height.mode == FORMA_SIZE_AUTO,
@@ -86,14 +86,14 @@ static int worker_reject_active(void) {
 
 	CHECKW(forma_screen_manager_create(g_window) == NULL, 27, "screen_manager_create wrong thread");
 
-	FormaUIResult built = forma_ui_build(g_window, FUI_BOX(
-		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)
+	FormaUIResult built = forma_ui_build(g_window, FuiBox(
+		.size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f)
 	));
 	CHECKW(built.error == FORMA_UI_ERR_THREAD, 28, "ui_build wrong thread error code");
-	FormaUIResult added = forma_ui_add(g_root, FUI_LABEL(.text = "x"));
+	FormaUIResult added = forma_ui_add(g_root, FuiLabel(.text = forma_string("x")));
 	CHECKW(added.error == FORMA_UI_ERR_THREAD, 29, "ui_add wrong thread error code");
 	FormaUIResult popup_err = {0};
-	CHECKW(forma_ui_popup(g_window, NULL, FUI_LABEL(.text = "x"), &popup_err) == NULL,
+	CHECKW(forma_ui_popup(g_window, NULL, FuiLabel(.text = forma_string("x")), &popup_err) == NULL,
 		30, "ui_popup wrong thread");
 	/* Чужой поток не разыменовывает пользовательские указатели: out_error
 	 * остаётся нетронутым (Astra finding 6). */
@@ -126,7 +126,7 @@ static int worker_reject_idle(void *unused) {
 	(void)unused;
 	/* Runtime idle: guard срабатывает до разыменования висячего указателя. */
 	CHECKW(forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fixed(10.0f), .height = forma_size_fixed(10.0f)
+		.size.width = forma_size_fixed(10.0f), .size.height = forma_size_fixed(10.0f)
 	)) == NULL, 1, "box_create on idle runtime");
 	CHECKW(forma_window_is_open(g_window) == false, 2, "is_open on idle runtime");
 	CHECKW(forma_version() == g_version_owner, 3, "version on idle runtime");
@@ -140,19 +140,19 @@ static int worker_entry_active(void *unused) {
 
 static int scene(void) {
 	g_window = forma_window_create(forma_window_config(
-		.title = "guards", .width = 320, .height = 240
+		.title = forma_string("guards"), .width = 320, .height = 240
 	));
 	CHECK(g_window != NULL, 1, "window create");
 	CHECK(forma_version() != 0, 2, "version");
 	g_version_owner = forma_version();
 
 	g_root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	CHECK(g_root != NULL, 3, "root box");
 	CHECK(forma_window_set_root(g_window, g_root), 4, "set root");
 
-	g_label = forma_label_create(g_window, forma_label_config(.text = "original"));
+	g_label = forma_label_create(g_window, forma_label_config(.text = forma_string("original")));
 	CHECK(g_label != NULL, 5, "label create");
 	CHECK(forma_widget_add(g_root, g_label), 6, "attach label");
 	CHECK(forma_widget_set_name(g_label, "guarded_label"), 7, "set name");
@@ -171,7 +171,8 @@ static int scene(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_api_thread_guards(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = scene())) return code;
 
@@ -192,7 +193,7 @@ int main(void) {
 	CHECK(name != NULL && strcmp(name, "guarded_label") == 0, 5, "label name changed");
 	FormaLabelConfig cfg = {0};
 	CHECK(forma_label_get(g_label, &cfg), 6, "label_get on owner");
-	CHECK(cfg.text != NULL && strcmp(cfg.text, "original") == 0, 7, "label text changed");
+	CHECK(cfg.text.value != NULL && strcmp(cfg.text.value, "original") == 0, 7, "label text changed");
 	CHECK(forma_widget_off(g_label, g_label_sub), 8, "subscription missing on owner");
 	CHECK(forma_popup_is_open(g_popup) == false, 9, "popup state changed");
 	CHECK(forma_window_get_font(g_window) == g_font, 10, "window font changed");

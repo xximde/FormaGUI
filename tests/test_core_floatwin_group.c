@@ -81,14 +81,14 @@ static FormaWindow *g_r_window;
 static FormaWidget *rtpl_create(unsigned template_id, void *userdata) {
 	(void)template_id; (void)userdata;
 	return forma_button_create(g_r_window, forma_button_config(
-		.text = "", .width = forma_size_fill(), .height = forma_size_fixed(24.0f)));
+		.text = forma_string(""), .size.width = forma_size_fill(), .size.height = forma_size_fixed(24.0f)));
 }
 
 static void rtpl_bind(FormaWidget *item, uint64_t index, void *userdata) {
 	(void)userdata;
 	char text[32];
 	snprintf(text, sizeof(text), "r%llu", (unsigned long long)index);
-	forma_button_set(item, forma_button_config(.text = text));
+	forma_button_set(item, forma_button_config(.text = forma_string(text)));
 }
 
 static int g_bind_destroy_calls;
@@ -103,7 +103,7 @@ static int g_mut_cb_calls;
 static void cb_mutate_sat(FormaEvent *event, void *userdata) {
 	(void)event; (void)userdata;
 	g_mut_cb_calls++;
-	if (g_mut_label) forma_label_set(g_mut_label, forma_label_config(.text = "M-cb"));
+	if (g_mut_label) forma_label_set(g_mut_label, forma_label_config(.text = forma_string("M-cb")));
 }
 
 static void push_focus(bool gained) {
@@ -173,11 +173,11 @@ static void click_count_cb(FormaWidget *widget, void *userdata) {
 
 static FormaWidget *panel(FormaWindow *window, const char *text) {
 	FormaWidget *box = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!box || !forma_window_set_root(window, box)) return NULL;
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = text, .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string(text), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	if (!label || !forma_widget_add(box, label)) return NULL;
 	return box;
 }
@@ -214,19 +214,20 @@ static int native_windows(void) {
 	sl = sat->layout_frame; \
 } while (0)
 
-int main(void) {
+int forma_test_entry_test_core_floatwin_group(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 	/* --- 1: root + спутник, контент, начальный каскад ----------------------- */
 	forma_platform_fonts_build_hook = hook_count;
 	FormaWindow *root = forma_window_create(
-		forma_window_config(.width = 320, .height = 240, .title = "group-root"));
+		forma_window_config(.width = 320, .height = 240, .title = forma_string("group-root")));
 	CHECK(root != NULL);
 	/* hide→show: канонический переход, приводящий нативный флаг
 	 * instrumented-поверхности в соответствие видимому ledger. */
 	forma_window_hide(root);
 	forma_window_show(root);
 	FormaWindow *sat = forma_floatwin_create(root,
-		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-sat"}));
+		forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("group-sat")}));
 	CHECK(sat != NULL);
 	CHECK(forma_floatwin_get_owner(sat) == root && forma_floatwin_get_owner(root) == NULL);
 	CHECK(sat->frame_cycle == UINT64_MAX);
@@ -263,7 +264,7 @@ int main(void) {
 		CHECK(sat->layout_frame == sat_lf + 1);
 		/* Мутация спутника между кадрами открывает traversal без invalidate. */
 		FormaWidget *extra = forma_label_create(sat, forma_label_config(
-			.text = "X", .width = forma_size_auto(), .height = forma_size_auto()));
+			.text = forma_string("X"), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 		CHECK(extra != NULL);
 		forma_widget_add(forma_window_get_root(sat), extra);
 		forma_window_render(root);
@@ -272,7 +273,7 @@ int main(void) {
 		/* Свежесозданный спутник: прямой render до первого render(root)
 		 * исполняет upcoming-цикл; каскад кадр не повторяет. */
 		FormaWindow *fresh = forma_floatwin_create(root,
-			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-fw"}));
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("group-fw")}));
 		CHECK(fresh != NULL);
 		CHECK(panel(fresh, "F") != NULL);
 		forma_window_show(fresh);
@@ -344,7 +345,7 @@ int main(void) {
 	{
 		FormaWidget *sroot = forma_window_get_root(sat);
 		FormaWidget *geo = forma_label_create(sat, forma_label_config(
-			.text = "G", .width = forma_size_auto(), .height = forma_size_auto()));
+			.text = forma_string("G"), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 		CHECK(geo != NULL);
 		CHECK(forma_widget_add(sroot, geo));
 		forma_window_render(root);
@@ -378,7 +379,7 @@ int main(void) {
 		/* Root: пробуждение wait_event после set_position (визуально кадр
 		 * шёл раньше, но ждущий проспал изменение). */
 		FormaWidget *rgeo = forma_label_create(root, forma_label_config(
-			.text = "R", .width = forma_size_auto(), .height = forma_size_auto()));
+			.text = forma_string("R"), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 		CHECK(rgeo != NULL);
 		CHECK(forma_widget_add(forma_window_get_root(root), rgeo));
 		forma_window_render(root);
@@ -456,25 +457,25 @@ int main(void) {
 
 		/* 6.1 config-сеттер: текст label (measure_cache_touch). */
 		FormaWidget *lbl = forma_label_create(sat, forma_label_config(
-			.text = "M", .width = forma_size_auto(), .height = forma_size_auto()));
+			.text = forma_string("M"), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 		CHECK(lbl != NULL);
 		CHECK(forma_widget_add(sat_root, lbl));
 		MUTATION_OPENS();
 		GATE_KEEP();
 		g_mut_label = lbl;
-		CHECK(forma_label_set(lbl, forma_label_config(.text = "M2")));
+		CHECK(forma_label_set(lbl, forma_label_config(.text = forma_string("M2"))));
 		MUTATION_OPENS();
 		GATE_KEEP();
 
 		/* 6.2 фон и радиус (setters touch). */
-		CHECK(forma_widget_set_background(sat_root, forma_rgb(24, 28, 34)));
-		CHECK(forma_widget_set_radius(sat_root, 4.0f));
+		CHECK(forma_widget_set_background(sat_root, forma_color_rgb(24, 28, 34)));
+		CHECK(forma_widget_set_rounding(sat_root, 4.0f));
 		MUTATION_OPENS();
 		GATE_KEEP();
 
 		/* 6.3 топология: add, detach, attach, destroy (tree hooks). */
 		FormaWidget *tmp = forma_label_create(sat, forma_label_config(
-			.text = "T", .width = forma_size_auto(), .height = forma_size_auto()));
+			.text = forma_string("T"), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 		CHECK(tmp != NULL);
 		CHECK(forma_widget_add(sat_root, tmp));
 		MUTATION_OPENS();
@@ -489,12 +490,12 @@ int main(void) {
 
 		/* 6.4 ScreenManager: register, switch, destroy — visibility-мутации. */
 		FormaWidget *container = forma_box_create(sat, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 		FormaWidget *scr_a = forma_box_create(sat, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill()));
+			.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 		FormaWidget *scr_b = forma_box_create(sat, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill()));
+			.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 		CHECK(container != NULL && scr_a != NULL && scr_b != NULL);
 		CHECK(forma_widget_add(sat_root, container));
 		CHECK(forma_widget_add(container, scr_a) && forma_widget_add(container, scr_b));
@@ -532,7 +533,7 @@ int main(void) {
 		 * датасет-мутаторы не трогают measure-кэш, обязаны метить окно. */
 		g_r_window = sat;
 		FormaWidget *rec = forma_recycler_create(sat, forma_recycler_config(
-			.width = forma_size_fill(), .height = forma_size_fixed(60.0f)));
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)));
 		CHECK(rec != NULL);
 		CHECK(forma_widget_add(sat_root, rec));
 		FormaRecyclerTemplate rt = {
@@ -591,7 +592,7 @@ int main(void) {
 	/* --- 7: destroy из callback и post --------------------------------------- */
 	{
 		FormaWindow *sat2 = forma_floatwin_create(root,
-			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-s2"}));
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("group-s2")}));
 		CHECK(sat2 != NULL);
 		CHECK(panel(sat2, "S2") != NULL);
 		forma_window_show(sat2);
@@ -643,10 +644,10 @@ int main(void) {
 		/* (а) задача спутника уничтожает root во время drain спутника:
 		 * кадр root уже закрыт, но sat->task_drain_depth != 0 — отложение. */
 		FormaWindow *rA = forma_window_create(
-			forma_window_config(.width = 320, .height = 240, .title = "group-A"));
+			forma_window_config(.width = 320, .height = 240, .title = forma_string("group-A")));
 		CHECK(rA != NULL);
 		FormaWindow *sA = forma_floatwin_create(rA,
-			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-a1"}));
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("group-a1")}));
 		CHECK(sA != NULL);
 		CHECK(panel(rA, "RA") != NULL && panel(sA, "SA") != NULL);
 		forma_window_show(sA);
@@ -669,12 +670,12 @@ int main(void) {
 		 * (б) callback в кадре спутника уничтожает root: render_depth
 		 * спутника != 0 — отложение по контуру группы. */
 		FormaWindow *rB = forma_window_create(
-			forma_window_config(.width = 320, .height = 240, .title = "group-B"));
+			forma_window_config(.width = 320, .height = 240, .title = forma_string("group-B")));
 		CHECK(rB != NULL);
 		FormaWindow *sB1 = forma_floatwin_create(rB,
-			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-b1"}));
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("group-b1")}));
 		FormaWindow *sB2 = forma_floatwin_create(rB,
-			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-b2"}));
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("group-b2")}));
 		CHECK(sB1 != NULL && sB2 != NULL);
 		CHECK(panel(rB, "RB") != NULL && panel(sB1, "SB1") != NULL && panel(sB2, "SB2") != NULL);
 		forma_window_show(sB1);
@@ -706,17 +707,17 @@ int main(void) {
 		/* (г) bind рециклера в спутнике уничтожает root во время traversal:
 		 * render_depth спутника != 0 — отложение, повторный destroy освобождает. */
 		FormaWindow *rC = forma_window_create(
-			forma_window_config(.width = 320, .height = 240, .title = "group-C"));
+			forma_window_config(.width = 320, .height = 240, .title = forma_string("group-C")));
 		CHECK(rC != NULL);
 		FormaWindow *sC = forma_floatwin_create(rC,
-			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-c1"}));
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("group-c1")}));
 		CHECK(sC != NULL);
 		FormaWidget *cRoot = panel(rC, "RC");
 		FormaWidget *sRoot = panel(sC, "SC");
 		CHECK(cRoot != NULL && sRoot != NULL);
 		g_r_window = sC;
 		FormaWidget *rec = forma_recycler_create(sC, forma_recycler_config(
-			.width = forma_size_fill(), .height = forma_size_fixed(60.0f)));
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)));
 		CHECK(rec != NULL);
 		CHECK(forma_widget_add(sRoot, rec));
 		FormaRecyclerTemplate rt = {
@@ -745,23 +746,23 @@ int main(void) {
 	 * root-гейт усваивает марку, спутник засыпает без контрольного кадра. */
 	{
 		FormaWindow *rP = forma_window_create(
-			forma_window_config(.width = 320, .height = 240, .title = "p12-root"));
+			forma_window_config(.width = 320, .height = 240, .title = forma_string("p12-root")));
 		CHECK(rP != NULL);
 		FormaWindow *sP = forma_floatwin_create(rP,
-			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "p12-sat"}));
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("p12-sat")}));
 		FormaWindow *sQ = forma_floatwin_create(rP,
-			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "p12-btn"}));
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("p12-btn")}));
 		CHECK(sP != NULL && sQ != NULL);
 		CHECK(panel(rP, "RP") != NULL && panel(sP, "SP") != NULL);
 		FormaWidget *qRoot = forma_box_create(sQ, forma_box_config(
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.padding = forma_padding(0.0f), .spacing = forma_spacing(4.0f)));
 		CHECK(qRoot != NULL && forma_window_set_root(sQ, qRoot));
 		FormaWidget *labelQ = forma_label_create(sQ, forma_label_config(
-			.text = "Q", .width = forma_size_auto(), .height = forma_size_auto()));
+			.text = forma_string("Q"), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 		CHECK(labelQ != NULL && forma_widget_add(qRoot, labelQ));
 		FormaWidget *btnQ = forma_button_create(sQ, forma_button_config(
-			.text = "p12", .width = forma_size_fixed(120.0f), .height = forma_size_fixed(32.0f),
+			.text = forma_string("p12"), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(32.0f),
 			.on_click = click_count_cb));
 		CHECK(btnQ != NULL && forma_widget_add(qRoot, btnQ));
 		forma_window_show(sP);
@@ -824,10 +825,10 @@ int main(void) {
 	/* --- 8: повторный runtime после shutdown ---------------------------------- */
 	{
 		FormaWindow *root2 = forma_window_create(
-			forma_window_config(.width = 320, .height = 240, .title = "group-root2"));
+			forma_window_config(.width = 320, .height = 240, .title = forma_string("group-root2")));
 		CHECK(root2 != NULL);
 		FormaWindow *sat3 = forma_floatwin_create(root2,
-			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = "group-s3"}));
+			forma_floatwin_config(.window = {.width = 160, .height = 120, .title = forma_string("group-s3")}));
 		CHECK(sat3 != NULL);
 		CHECK(panel(root2, "R") != NULL && panel(sat3, "S") != NULL);
 		forma_window_show(sat3);

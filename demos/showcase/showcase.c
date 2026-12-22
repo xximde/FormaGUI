@@ -22,18 +22,18 @@
 
 /* ---------- палитра ---------- */
 
-#define C_WINDOW   forma_rgb(24, 26, 32)
-#define C_PANEL    forma_rgb(36, 40, 50)
-#define C_PANEL2   forma_rgb(46, 51, 63)
-#define C_SIDEBAR  forma_rgb(30, 33, 41)
-#define C_ACCENT   forma_rgb(72, 132, 224)
-#define C_ACCENT_D forma_rgb(48, 96, 168)
-#define C_TEXT     forma_rgb(224, 228, 236)
-#define C_MUT      forma_rgb(150, 156, 170)
-#define C_GREEN    forma_rgb(88, 178, 116)
-#define C_ORANGE   forma_rgb(228, 150, 74)
-#define C_PURPLE   forma_rgb(150, 110, 222)
-#define C_TEAL     forma_rgb(64, 172, 168)
+#define C_WINDOW   forma_color_rgb(24, 26, 32)
+#define C_PANEL    forma_color_rgb(36, 40, 50)
+#define C_PANEL2   forma_color_rgb(46, 51, 63)
+#define C_SIDEBAR  forma_color_rgb(30, 33, 41)
+#define C_ACCENT   forma_color_rgb(72, 132, 224)
+#define C_ACCENT_D forma_color_rgb(48, 96, 168)
+#define C_TEXT     forma_color_rgb(224, 228, 236)
+#define C_MUT      forma_color_rgb(150, 156, 170)
+#define C_GREEN    forma_color_rgb(88, 178, 116)
+#define C_ORANGE   forma_color_rgb(228, 150, 74)
+#define C_PURPLE   forma_color_rgb(150, 110, 222)
+#define C_TEAL     forma_color_rgb(64, 172, 168)
 
 /* ---------- глобальное состояние ---------- */
 
@@ -63,7 +63,7 @@ static void statusf(const char *fmt, ...)
 	vsnprintf(g_status_buf, sizeof g_status_buf, fmt, ap);
 	va_end(ap);
 	if (g_status)
-		forma_label_set(g_status, forma_label_config(.text = g_status_buf));
+		forma_label_set(g_status, forma_label_config(.text = forma_string(g_status_buf)));
 }
 
 /* ---------- pending-очередь мутаций (применяется после render) ---------- */
@@ -88,7 +88,7 @@ static void apply_pending(void);
 static FormaWidget *ui_label(FormaWidget *parent, const char *text, FormaColor color)
 {
 	FormaWidget *l = forma_label_create(g_win, forma_label_config(
-		.text = text, .text_color = color));
+		.text = forma_string(text), .text_color = color));
 	forma_widget_add(parent, l);
 	return l;
 }
@@ -97,20 +97,20 @@ static FormaWidget *ui_button(FormaWidget *parent, const char *text,
 	FormaButtonClickFn cb, void *ud)
 {
 	FormaWidget *b = forma_button_create(g_win, forma_button_config(
-		.text = text, .on_click = cb, .userdata = ud,
+		.text = forma_string(text), .on_click = cb, .userdata = ud,
 		.background = C_PANEL2, .text_color = C_TEXT,
-		.height = forma_size_fixed(30.0f),
-		.padding_x = forma_metric(12.0f),
-		.radius = forma_metric(4.0f)));
+		.size.height = forma_size_fixed(30.0f),
+		.padding = forma_padding_xy(12.0f, 0.0f),
+		.rounding = forma_rounding(4.0f)));
 	forma_widget_add(parent, b);
 	return b;
 }
 
-static FormaWidget *ui_box(FormaWidget *parent, FormaBoxDirection dir, float spacing)
+static FormaWidget *ui_box(FormaWidget *parent, FormaDirection dir, float spacing)
 {
 	FormaWidget *b = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(dir),
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.direction = dir,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.spacing = forma_spacing(spacing)));
 	forma_widget_add(parent, b);
 	return b;
@@ -119,8 +119,8 @@ static FormaWidget *ui_box(FormaWidget *parent, FormaBoxDirection dir, float spa
 static void ui_spacer(FormaWidget *parent)
 {
 	FormaWidget *s = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill()));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill()));
 	forma_widget_add(parent, s);
 }
 
@@ -136,8 +136,8 @@ static void switch_screen(int id)
 	g_current = id;
 	for (int i = 0; i < SCREEN_COUNT; i++)
 		forma_button_set(g_nav[i], forma_button_config(
-			.background = (i == id) ? C_ACCENT_D : forma_rgba(0, 0, 0, 0)));
-	forma_label_set(g_title_screen, forma_label_config(.text = SCREEN_NAMES[id]));
+			.background = (i == id) ? C_ACCENT_D : forma_color_rgba(0, 0, 0, 0)));
+	forma_label_set(g_title_screen, forma_label_config(.text = forma_string(SCREEN_NAMES[id])));
 	statusf("%s", SCREEN_NAMES[id]);
 }
 
@@ -151,8 +151,8 @@ static void nav_cb(FormaWidget *w, void *ud)
 static FormaWidget *new_screen(bool scrollable)
 {
 	FormaWidget *p = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(12.0f), .spacing = forma_spacing(10.0f),
 		.scrollable = forma_bool(scrollable)));
 	forma_widget_add(g_host, p);
@@ -192,7 +192,7 @@ static void justify_cb(FormaWidget *w, void *ud)
 	(void)w;
 	int j = (int)(intptr_t)ud;
 	forma_box_set(g_stage, forma_box_config(
-		.justify = forma_box_justify((FormaBoxJustify)j)));
+		.justify = (FormaJustify)j));
 	statusf("stage justify = %s", JUSTIFY_NAMES[j]);
 }
 
@@ -200,11 +200,10 @@ static void dir_cb(FormaWidget *w, void *ud)
 {
 	(void)w; (void)ud;
 	g_dir_vertical = !g_dir_vertical;
-	forma_box_set(g_stage, forma_box_config(.direction = forma_box_direction(
-		g_dir_vertical ? FORMA_BOX_VERTICAL : FORMA_BOX_HORIZONTAL)));
+	forma_box_set(g_stage, forma_box_config(.direction = g_dir_vertical ? FORMA_DIRECTION_VERTICAL : FORMA_DIRECTION_HORIZONTAL));
 	snprintf(g_dir_buf, sizeof g_dir_buf, "direction: %s",
 		g_dir_vertical ? "VERTICAL" : "HORIZONTAL");
-	forma_button_set(g_dir_btn, forma_button_config(.text = g_dir_buf));
+	forma_button_set(g_dir_btn, forma_button_config(.text = forma_string(g_dir_buf)));
 	statusf("stage %s", g_dir_buf);
 }
 
@@ -221,7 +220,7 @@ static void spacing_cb(FormaWidget *w, float v, void *ud)
 	(void)w; (void)ud;
 	forma_box_set(g_stage, forma_box_config(.spacing = forma_spacing(v)));
 	snprintf(g_sp_buf, sizeof g_sp_buf, "spacing: %.0f", v);
-	forma_label_set(g_sp_lbl, forma_label_config(.text = g_sp_buf));
+	forma_label_set(g_sp_lbl, forma_label_config(.text = forma_string(g_sp_buf)));
 }
 
 static void padding_cb(FormaWidget *w, float v, void *ud)
@@ -229,7 +228,7 @@ static void padding_cb(FormaWidget *w, float v, void *ud)
 	(void)w; (void)ud;
 	forma_box_set(g_stage, forma_box_config(.padding = forma_padding(v)));
 	snprintf(g_pd_buf, sizeof g_pd_buf, "padding: %.0f", v);
-	forma_label_set(g_pd_lbl, forma_label_config(.text = g_pd_buf));
+	forma_label_set(g_pd_lbl, forma_label_config(.text = forma_string(g_pd_buf)));
 }
 
 static void fp_select(int i)
@@ -237,7 +236,7 @@ static void fp_select(int i)
 	if (g_fp_sel >= 0)
 		forma_widget_set_background(g_fp[g_fp_sel].w, g_fp[g_fp_sel].base);
 	g_fp_sel = i;
-	forma_widget_set_background(g_fp[i].w, forma_rgb(120, 164, 240));
+	forma_widget_set_background(g_fp[i].w, forma_color_rgb(120, 164, 240));
 	statusf("float panel '%s' selected — drag it, click = to front", g_fp[i].name);
 }
 
@@ -288,8 +287,8 @@ static void build_layout_screen(void)
 	ui_label(p, "Box: direction, justify, FILL weights, spacing/padding, percent size", C_MUT);
 
 	/* строка управления 1: направление + justify */
-	FormaWidget *row1 = ui_box(p, FORMA_BOX_HORIZONTAL, 6.0f);
-	forma_widget_set_layout(row1, (FormaLayout){
+	FormaWidget *row1 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 6.0f);
+	forma_widget_set_dimensions(row1, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(32.0f)});
 	snprintf(g_dir_buf, sizeof g_dir_buf, "direction: VERTICAL");
 	g_dir_btn = ui_button(row1, g_dir_buf, dir_cb, NULL);
@@ -297,14 +296,14 @@ static void build_layout_screen(void)
 		ui_button(row1, JUSTIFY_NAMES[j], justify_cb, (void *)(intptr_t)j);
 
 	/* строка управления 2: spacing/padding слайдеры + weights */
-	FormaWidget *row2 = ui_box(p, FORMA_BOX_HORIZONTAL, 10.0f);
-	forma_widget_set_layout(row2, (FormaLayout){
+	FormaWidget *row2 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 10.0f);
+	forma_widget_set_dimensions(row2, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(32.0f)});
 	ui_label(row2, "spacing", C_MUT);
 	FormaWidget *s1 = forma_slider_create(g_win, forma_slider_config(
 		.min = forma_float(0.0f), .max = forma_float(24.0f),
 		.value = forma_float(8.0f), .step = forma_float(1.0f),
-		.width = forma_size_fixed(130.0f), .height = forma_size_fixed(26.0f),
+		.size.width = forma_size_fixed(130.0f), .size.height = forma_size_fixed(26.0f),
 		.on_change = spacing_cb));
 	forma_widget_add(row2, s1);
 	snprintf(g_sp_buf, sizeof g_sp_buf, "spacing: %.0f", 8.0f);
@@ -313,7 +312,7 @@ static void build_layout_screen(void)
 	FormaWidget *s2 = forma_slider_create(g_win, forma_slider_config(
 		.min = forma_float(0.0f), .max = forma_float(24.0f),
 		.value = forma_float(10.0f), .step = forma_float(1.0f),
-		.width = forma_size_fixed(130.0f), .height = forma_size_fixed(26.0f),
+		.size.width = forma_size_fixed(130.0f), .size.height = forma_size_fixed(26.0f),
 		.on_change = padding_cb));
 	forma_widget_add(row2, s2);
 	snprintf(g_pd_buf, sizeof g_pd_buf, "padding: %.0f", 10.0f);
@@ -323,29 +322,29 @@ static void build_layout_screen(void)
 	/* сцена Box: дети FIXED / FILL(+weight) / FIXED во вложенном Box (внешний
 	 * отступ) / PERCENT */
 	g_stage = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(180.0f),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(180.0f),
 		.spacing = forma_spacing(8.0f), .padding = forma_padding(10.0f),
-		.background = C_PANEL, .radius = forma_metric(6.0f)));
+		.background = C_PANEL, .rounding = forma_rounding(6.0f)));
 	forma_widget_add(p, g_stage);
 
 	FormaWidget *c1 = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fixed(70.0f), .height = forma_size_fixed(26.0f),
-		.background = C_ACCENT, .radius = forma_metric(4.0f)));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fixed(70.0f), .size.height = forma_size_fixed(26.0f),
+		.background = C_ACCENT, .rounding = forma_rounding(4.0f)));
 	forma_widget_add(g_stage, c1);
 
 	g_stage_c2 = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(26.0f),
-		.background = C_GREEN, .radius = forma_metric(4.0f)));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(26.0f),
+		.background = C_GREEN, .rounding = forma_rounding(4.0f)));
 	forma_widget_add(g_stage, g_stage_c2);
 	forma_widget_set_weight(g_stage_c2, 2.0f);
 
 	FormaWidget *c3 = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(26.0f),
-		.background = C_TEAL, .radius = forma_metric(4.0f)));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(26.0f),
+		.background = C_TEAL, .rounding = forma_rounding(4.0f)));
 	forma_widget_add(g_stage, c3);
 
 	/* Внешний отступ — вложенный Box с padding. */
@@ -353,23 +352,23 @@ static void build_layout_screen(void)
 		.padding = forma_padding(8.0f)));
 	forma_widget_add(g_stage, c4wrap);
 	FormaWidget *c4 = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fixed(90.0f), .height = forma_size_fixed(26.0f),
-		.background = C_ORANGE, .radius = forma_metric(4.0f)));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fixed(90.0f), .size.height = forma_size_fixed(26.0f),
+		.background = C_ORANGE, .rounding = forma_rounding(4.0f)));
 	forma_widget_add(c4wrap, c4);
 
 	FormaWidget *c5 = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_percent(0.4f), .height = forma_size_fixed(26.0f),
-		.background = C_PURPLE, .radius = forma_metric(4.0f)));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_percent(0.4f), .size.height = forma_size_fixed(26.0f),
+		.background = C_PURPLE, .rounding = forma_rounding(4.0f)));
 	forma_widget_add(g_stage, c5);
 
 	/* FloatLayout: draggable-панели + z-order */
 	ui_label(p, "FloatLayout: px anchors, drag, z-order (click panel = to front)", C_MUT);
 	g_float_stage = forma_float_create(g_win, forma_float_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(160.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(160.0f),
 		.padding = forma_padding(8.0f),
-		.background = C_PANEL, .radius = forma_metric(6.0f)));
+		.background = C_PANEL, .rounding = forma_rounding(6.0f)));
 	forma_widget_add(p, g_float_stage);
 
 	const FPanel defs[3] = {
@@ -380,13 +379,13 @@ static void build_layout_screen(void)
 	for (int i = 0; i < 3; i++) {
 		g_fp[i] = defs[i];
 		FormaWidget *panel = forma_box_create(g_win, forma_box_config(
-			.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-			.width = forma_size_fixed(120.0f), .height = forma_size_fixed(62.0f),
-			.background = g_fp[i].base, .radius = forma_metric(8.0f)));
+			.direction = FORMA_DIRECTION_VERTICAL,
+			.size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(62.0f),
+			.background = g_fp[i].base, .rounding = forma_rounding(8.0f)));
 		FormaWidget *lbl = forma_label_create(g_win, forma_label_config(
-			.text = g_fp[i].name, .width = forma_size_fill(),
-			.alignment = FORMA_TEXT_ALIGN_CENTER,
-			.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+			.text = forma_string(g_fp[i].name), .size.width = forma_size_fill(),
+			.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_CENTER,
+			.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 		forma_widget_add(panel, lbl);
 		forma_widget_add(g_float_stage, panel);
 		forma_widget_set_position(panel, forma_pos_px(g_fp[i].x), forma_pos_px(g_fp[i].y));
@@ -396,8 +395,8 @@ static void build_layout_screen(void)
 		g_fp[i].w = panel;
 	}
 
-	FormaWidget *zrow = ui_box(p, FORMA_BOX_HORIZONTAL, 6.0f);
-	forma_widget_set_layout(zrow, (FormaLayout){
+	FormaWidget *zrow = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 6.0f);
+	forma_widget_set_dimensions(zrow, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(32.0f)});
 	ui_label(zrow, "z-order:", C_MUT);
 	ui_button(zrow, "to front", fp_reorder_cb, (void *)(intptr_t)FORMA_WIDGET_REORDER_TO_FRONT);
@@ -407,60 +406,60 @@ static void build_layout_screen(void)
 
 	/* вложенные контейнеры + clipping + scroll */
 	ui_label(p, "Nested containers, clipping and scroll (wheel over the left list)", C_MUT);
-	FormaWidget *nrow = ui_box(p, FORMA_BOX_HORIZONTAL, 10.0f);
-	forma_widget_set_layout(nrow, (FormaLayout){
+	FormaWidget *nrow = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 10.0f);
+	forma_widget_set_dimensions(nrow, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(150.0f)});
 
 	FormaWidget *sc = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(8.0f), .spacing = forma_spacing(6.0f),
 		.scrollable = forma_bool(true),
-		.background = forma_rgb(28, 31, 39), .radius = forma_metric(6.0f)));
+		.background = forma_color_rgb(28, 31, 39), .rounding = forma_rounding(6.0f)));
 	forma_widget_add(nrow, sc);
 	for (int i = 0; i < 14; i++) {
 		char buf[48];
 		snprintf(buf, sizeof buf, "scroll row %d", i);
 		FormaWidget *l = forma_label_create(g_win, forma_label_config(
-			.text = buf, .width = forma_size_fill(),
-			.height = forma_size_fixed(22.0f),
+			.text = forma_string(buf), .size.width = forma_size_fill(),
+			.size.height = forma_size_fixed(22.0f),
 			.background = (i & 1) ? C_PANEL2 : C_PANEL,
-			.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE,
-			.padding_x = forma_metric(8.0f)));
+			.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER,
+			.padding = forma_padding_xy(8.0f, 0.0f)));
 		forma_widget_add(sc, l);
 	}
 
 	FormaWidget *nest = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fixed(320.0f), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fixed(320.0f), .size.height = forma_size_fill(),
 		.padding = forma_padding(8.0f), .spacing = forma_spacing(6.0f),
-		.background = C_PANEL, .radius = forma_metric(6.0f)));
+		.background = C_PANEL, .rounding = forma_rounding(6.0f)));
 	forma_widget_add(nrow, nest);
 	ui_label(nest, "3 levels deep", C_MUT);
-	FormaWidget *n1 = ui_box(nest, FORMA_BOX_HORIZONTAL, 6.0f);
-	forma_widget_set_layout(n1, (FormaLayout){
+	FormaWidget *n1 = ui_box(nest, FORMA_DIRECTION_HORIZONTAL, 6.0f);
+	forma_widget_set_dimensions(n1, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(36.0f)});
 	FormaWidget *n1a = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.background = C_ACCENT_D, .radius = forma_metric(4.0f)));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.background = C_ACCENT_D, .rounding = forma_rounding(4.0f)));
 	forma_widget_add(n1, n1a);
 	FormaWidget *n1b = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.background = C_GREEN, .radius = forma_metric(4.0f)));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.background = C_GREEN, .rounding = forma_rounding(4.0f)));
 	forma_widget_add(n1, n1b);
 	FormaWidget *n2 = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_SPACE_EVENLY),
-		.background = C_PANEL2, .radius = forma_metric(4.0f)));
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.justify = FORMA_JUSTIFY_SPACE_EVENLY,
+		.background = C_PANEL2, .rounding = forma_rounding(4.0f)));
 	forma_widget_add(nest, n2);
 	for (int i = 0; i < 3; i++) {
 		char buf[32];
 		snprintf(buf, sizeof buf, "evenly %d", i);
 		FormaWidget *l = forma_label_create(g_win, forma_label_config(
-			.text = buf, .alignment = FORMA_TEXT_ALIGN_CENTER));
+			.text = forma_string(buf), .horizontal_alignment = FORMA_HORIZONTAL_ALIGN_CENTER));
 		forma_widget_add(n2, l);
 	}
 }
@@ -499,62 +498,62 @@ static void w_btn_cb(FormaWidget *w, void *ud)
 	(void)w; (void)ud;
 	g_btn_clicks++;
 	snprintf(g_w_btn_buf, sizeof g_w_btn_buf, "button clicked %d time(s)", g_btn_clicks);
-	forma_label_set(g_w_btn_lbl, forma_label_config(.text = g_w_btn_buf));
+	forma_label_set(g_w_btn_lbl, forma_label_config(.text = forma_string(g_w_btn_buf)));
 }
 
 static void w_in_change(FormaWidget *w, void *ud)
 {
 	(void)ud;
 	FormaInputConfig cfg;
-	if (!forma_input_get(w, &cfg) || !cfg.text)
+	if (!forma_input_get(w, &cfg) || !cfg.text.value)
 		return;
 	snprintf(g_w_in_buf, sizeof g_w_in_buf, "single-line: '%.80s' (%zu bytes)",
-		cfg.text, strlen(cfg.text));
-	forma_label_set(g_w_in_lbl, forma_label_config(.text = g_w_in_buf));
+		cfg.text.value, strlen(cfg.text.value));
+	forma_label_set(g_w_in_lbl, forma_label_config(.text = forma_string(g_w_in_buf)));
 }
 
 static void w_in_submit(FormaWidget *w, void *ud)
 {
 	(void)ud;
 	FormaInputConfig cfg;
-	if (forma_input_get(w, &cfg) && cfg.text)
-		statusf("on_submit: '%.80s'", cfg.text);
+	if (forma_input_get(w, &cfg) && cfg.text.value)
+		statusf("on_submit: '%.80s'", cfg.text.value);
 }
 
 static void w_ml_change(FormaWidget *w, void *ud)
 {
 	(void)ud;
 	FormaInputConfig cfg;
-	if (!forma_input_get(w, &cfg) || !cfg.text)
+	if (!forma_input_get(w, &cfg) || !cfg.text.value)
 		return;
 	size_t lines = 1;
-	for (const char *s = cfg.text; *s; s++)
+	for (const char *s = cfg.text.value; *s; s++)
 		if (*s == '\n')
 			lines++;
 	snprintf(g_w_ml_buf, sizeof g_w_ml_buf, "multiline: %zu bytes, %zu line(s)",
-		strlen(cfg.text), lines);
-	forma_label_set(g_w_ml_lbl, forma_label_config(.text = g_w_ml_buf));
+		strlen(cfg.text.value), lines);
+	forma_label_set(g_w_ml_lbl, forma_label_config(.text = forma_string(g_w_ml_buf)));
 }
 
 static void w_cb_change(FormaWidget *w, bool checked, void *ud)
 {
 	(void)w; (void)ud;
 	snprintf(g_w_cb_buf, sizeof g_w_cb_buf, "checkbox: %s", checked ? "on" : "off");
-	forma_label_set(g_w_cb_lbl, forma_label_config(.text = g_w_cb_buf));
+	forma_label_set(g_w_cb_lbl, forma_label_config(.text = forma_string(g_w_cb_buf)));
 }
 
 static void w_sw_change(FormaWidget *w, bool checked, void *ud)
 {
 	(void)w; (void)ud;
 	snprintf(g_w_sw_buf, sizeof g_w_sw_buf, "switch: %s", checked ? "on" : "off");
-	forma_label_set(g_w_sw_lbl, forma_label_config(.text = g_w_sw_buf));
+	forma_label_set(g_w_sw_lbl, forma_label_config(.text = forma_string(g_w_sw_buf)));
 }
 
 static void w_sl_change(FormaWidget *w, float v, void *ud)
 {
 	(void)w; (void)ud;
 	snprintf(g_w_sl_buf, sizeof g_w_sl_buf, "slider: %.0f", v);
-	forma_label_set(g_w_sl_lbl, forma_label_config(.text = g_w_sl_buf));
+	forma_label_set(g_w_sl_lbl, forma_label_config(.text = forma_string(g_w_sl_buf)));
 	forma_progress_set(g_w_progress, forma_progress_config(.value = forma_float(v)));
 }
 
@@ -563,7 +562,7 @@ static void w_spn_cb(FormaWidget *w, size_t index, const char *value, void *ud)
 	(void)w; (void)ud;
 	snprintf(g_w_spn_buf, sizeof g_w_spn_buf, "spinner: %s (index %zu)",
 		value ? value : "?", index);
-	forma_label_set(g_w_spn_lbl, forma_label_config(.text = g_w_spn_buf));
+	forma_label_set(g_w_spn_lbl, forma_label_config(.text = forma_string(g_w_spn_buf)));
 }
 
 static void w_caret_cb(FormaWidget *w, void *ud)
@@ -577,7 +576,7 @@ static void w_caret_cb(FormaWidget *w, void *ud)
 		return;
 	snprintf(g_w_caret_buf, sizeof g_w_caret_buf,
 		"caret: %s (applies to both inputs)", name);
-	forma_label_set(g_w_caret_lbl, forma_label_config(.text = g_w_caret_buf));
+	forma_label_set(g_w_caret_lbl, forma_label_config(.text = forma_string(g_w_caret_buf)));
 	statusf("caret style: %s — click into an input to see the cursor", name);
 }
 
@@ -587,26 +586,26 @@ static void build_widgets_screen(void)
 	g_screens[SCREEN_WIDGETS] = p;
 
 	/* Button */
-	FormaWidget *r1 = ui_box(p, FORMA_BOX_HORIZONTAL, 10.0f);
+	FormaWidget *r1 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 10.0f);
 	ui_button(r1, "click me", w_btn_cb, NULL);
 	snprintf(g_w_btn_buf, sizeof g_w_btn_buf, "button clicked 0 time(s)");
 	g_w_btn_lbl = ui_label(r1, g_w_btn_buf, C_MUT);
 
 	/* Label WRAP */
 	FormaWidget *wrap = forma_label_create(g_win, forma_label_config(
-		.text = "Label with FORMA_TEXT_OVERFLOW_WRAP: long text flows onto the "
+		.text = forma_string("Label with FORMA_TEXT_OVERFLOW_WRAP: long text flows onto the "
 			"next line instead of being clipped. The quick brown fox jumps over "
-			"the lazy dog, again and again, to demonstrate multi-line wrapping.",
-		.width = forma_size_fixed(620.0f),
+			"the lazy dog, again and again, to demonstrate multi-line wrapping."),
+		.size.width = forma_size_fixed(620.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP,
 		.background = C_PANEL,
-		.padding_x = forma_metric(8.0f), .padding_y = forma_metric(8.0f)));
+		.padding = forma_padding_xy(8.0f, 8.0f)));
 	forma_widget_add(p, wrap);
 
 	/* Caret style toggle: LINE — тонкая вертикальная линия (по умолчанию),
 	 * BLOCK — полноширинный курсор. Меняет только визуал; редактирование
 	 * одинаково в обоих режимах. */
-	FormaWidget *r2 = ui_box(p, FORMA_BOX_HORIZONTAL, 10.0f);
+	FormaWidget *r2 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 10.0f);
 	ui_label(r2, "caret style:", C_MUT);
 	ui_button(r2, "LINE", w_caret_cb, (void *)(intptr_t)0);
 	ui_button(r2, "BLOCK", w_caret_cb, (void *)(intptr_t)1);
@@ -615,10 +614,10 @@ static void build_widgets_screen(void)
 	g_w_caret_lbl = ui_label(r2, g_w_caret_buf, C_TEXT);
 
 	/* Input single-line */
-	FormaWidget *r3 = ui_box(p, FORMA_BOX_HORIZONTAL, 10.0f);
+	FormaWidget *r3 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 10.0f);
 	FormaWidget *in = forma_input_create(g_win, forma_input_config(
-		.placeholder = "type here, Enter submits",
-		.width = forma_size_fixed(280.0f), .height = forma_size_fixed(30.0f),
+		.placeholder = forma_string("type here, Enter submits"),
+		.size.width = forma_size_fixed(280.0f), .size.height = forma_size_fixed(30.0f),
 		.on_change = w_in_change, .on_submit = w_in_submit));
 	forma_widget_add(r3, in);
 	g_w_in = in;
@@ -628,8 +627,8 @@ static void build_widgets_screen(void)
 	/* Input multiline — prefilled above the visible height, so the unified
 	 * vertical scrollbar (hover the right edge) is visible immediately. */
 	FormaWidget *ml = forma_input_create(g_win, forma_input_config(
-		.text = g_w_ml_prefill,
-		.width = forma_size_fixed(620.0f), .height = forma_size_fixed(90.0f),
+		.text = forma_string(g_w_ml_prefill),
+		.size.width = forma_size_fixed(620.0f), .size.height = forma_size_fixed(90.0f),
 		.multiline = forma_bool(true), .on_change = w_ml_change));
 	forma_widget_add(p, ml);
 	g_w_ml = ml;
@@ -637,7 +636,7 @@ static void build_widgets_screen(void)
 	w_ml_change(ml, NULL);
 
 	/* Checkbox + Switch */
-	FormaWidget *r5 = ui_box(p, FORMA_BOX_HORIZONTAL, 16.0f);
+	FormaWidget *r5 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 16.0f);
 	FormaWidget *cb = forma_checkbox_create(g_win, forma_checkbox_config(
 		.checked = forma_bool(true), .on_change = w_cb_change));
 	forma_widget_add(r5, cb);
@@ -650,11 +649,11 @@ static void build_widgets_screen(void)
 	g_w_sw_lbl = ui_label(r5, g_w_sw_buf, C_TEXT);
 
 	/* Slider + ProgressBar */
-	FormaWidget *r6 = ui_box(p, FORMA_BOX_HORIZONTAL, 10.0f);
+	FormaWidget *r6 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 10.0f);
 	FormaWidget *sl = forma_slider_create(g_win, forma_slider_config(
 		.min = forma_float(0.0f), .max = forma_float(100.0f),
 		.value = forma_float(25.0f), .step = forma_float(1.0f),
-		.width = forma_size_fixed(260.0f), .height = forma_size_fixed(28.0f),
+		.size.width = forma_size_fixed(260.0f), .size.height = forma_size_fixed(28.0f),
 		.on_change = w_sl_change));
 	forma_widget_add(r6, sl);
 	snprintf(g_w_sl_buf, sizeof g_w_sl_buf, "slider: 25");
@@ -662,17 +661,17 @@ static void build_widgets_screen(void)
 	g_w_progress = forma_progress_create(g_win, forma_progress_config(
 		.min = forma_float(0.0f), .max = forma_float(100.0f),
 		.value = forma_float(25.0f),
-		.width = forma_size_fixed(220.0f), .height = forma_size_fixed(14.0f),
-		.track_height = forma_metric(10.0f), .radius = forma_metric(4.0f)));
+		.size.width = forma_size_fixed(220.0f), .size.height = forma_size_fixed(14.0f),
+		.track_height = forma_metric(10.0f), .rounding = forma_rounding(4.0f)));
 	forma_widget_add(r6, g_w_progress);
 	ui_label(r6, "progress follows the slider", C_MUT);
 
 	/* Spinner */
-	FormaWidget *r7 = ui_box(p, FORMA_BOX_HORIZONTAL, 10.0f);
+	FormaWidget *r7 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 10.0f);
 	FormaWidget *spn = forma_spinner_create(g_win, forma_spinner_config(
 		.values = forma_spinner_values(SPIN_ITEMS, 4),
 		.selected = forma_spinner_selection(0),
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(30.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(30.0f),
 		.on_select = w_spn_cb));
 	forma_widget_add(r7, spn);
 	snprintf(g_w_spn_buf, sizeof g_w_spn_buf, "spinner: Alpha (index 0)");
@@ -680,12 +679,12 @@ static void build_widgets_screen(void)
 
 	/* Image */
 	if (g_img) {
-		FormaWidget *r8 = ui_box(p, FORMA_BOX_HORIZONTAL, 12.0f);
+		FormaWidget *r8 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 12.0f);
 		FormaWidget *im = forma_image_create(g_win, forma_image_config(
-			.source = g_img, .width = forma_size_fixed(180.0f),
-			.height = forma_size_fixed(120.0f), .fit = FORMA_IMAGE_FIT_CONTAIN));
+			.source = g_img, .size.width = forma_size_fixed(180.0f),
+			.size.height = forma_size_fixed(120.0f), .fit = FORMA_IMAGE_FIT_CONTAIN));
 		forma_widget_set_background(im, C_PANEL);
-		forma_widget_set_radius(im, 6.0f);
+		forma_widget_set_rounding(im, 6.0f);
 		forma_widget_add(r8, im);
 		char buf[96];
 		snprintf(buf, sizeof buf, "demos/assets/studio_image.png (%d x %d px, FIT_CONTAIN)",
@@ -740,37 +739,37 @@ static FormaWidget *rec_create(unsigned tid, void *ud)
 	FormaWidget *root = NULL, *a = NULL, *b = NULL;
 	if (tid == 1) {
 		root = forma_label_create(g_win, forma_label_config(
-			.text = "", .padding_x = forma_metric(10.0f),
-			.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+			.text = forma_string(""), .padding = forma_padding_xy(10.0f, 0.0f),
+			.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	} else if (tid == 2) {
 		root = forma_box_create(g_win, forma_box_config(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+			.direction = FORMA_DIRECTION_HORIZONTAL,
 			.padding = forma_padding(5.0f), .spacing = forma_spacing(8.0f)));
 		a = forma_label_create(g_win, forma_label_config(
-			.text = "", .vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+			.text = forma_string(""), .vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 		forma_widget_add(root, a);
-		forma_widget_set_layout(a, (FormaLayout){
+		forma_widget_set_dimensions(a, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fill()});
 		b = forma_button_create(g_win, forma_button_config(
-			.text = "action", .background = C_ACCENT_D, .text_color = C_TEXT,
-			.height = forma_size_fixed(22.0f), .padding_x = forma_metric(10.0f),
-			.radius = forma_metric(4.0f)));
+			.text = forma_string("action"), .background = C_ACCENT_D, .text_color = C_TEXT,
+			.size.height = forma_size_fixed(22.0f), .padding = forma_padding_xy(10.0f, 0.0f),
+			.rounding = forma_rounding(4.0f)));
 		forma_widget_add(root, b);
 	} else if (tid == 3) {
 		root = forma_box_create(g_win, forma_box_config(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+			.direction = FORMA_DIRECTION_HORIZONTAL,
 			.padding = forma_padding(8.0f), .spacing = forma_spacing(10.0f),
 			.background = C_ACCENT_D));
 		a = forma_label_create(g_win, forma_label_config(
-			.text = "", .vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+			.text = forma_string(""), .vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 		forma_widget_set_font(a, g_font18);
 		forma_widget_add(root, a);
-		forma_widget_set_layout(a, (FormaLayout){
+		forma_widget_set_dimensions(a, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fill()});
 		b = forma_box_create(g_win, forma_box_config(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-			.width = forma_size_fixed(60.0f), .height = forma_size_fixed(5.0f),
-			.background = C_ACCENT, .radius = forma_metric(2.0f)));
+			.direction = FORMA_DIRECTION_HORIZONTAL,
+			.size.width = forma_size_fixed(60.0f), .size.height = forma_size_fixed(5.0f),
+			.background = C_ACCENT, .rounding = forma_rounding(2.0f)));
 		forma_widget_add(root, b);
 	}
 	if (!root)
@@ -805,7 +804,7 @@ static void rec_bind(FormaWidget *item, uint64_t index, void *ud)
 		snprintf(g_bind_buf, sizeof g_bind_buf, "row #%llu   (id %llu)",
 			(unsigned long long)index, (unsigned long long)r->id);
 		forma_label_set(item, forma_label_config(
-			.text = g_bind_buf, .text_color = C_TEXT,
+			.text = forma_string(g_bind_buf), .text_color = C_TEXT,
 			.background = (index & 1) ? C_PANEL : C_PANEL2));
 	} else if (r->variant == 2) {
 		TplSlot *s = tpl_lookup(item);
@@ -813,7 +812,7 @@ static void rec_bind(FormaWidget *item, uint64_t index, void *ud)
 		snprintf(g_bind_buf, sizeof g_bind_buf, "row #%llu · composite (id %llu)",
 			(unsigned long long)index, (unsigned long long)r->id);
 		forma_label_set(s->a, forma_label_config(
-			.text = g_bind_buf, .text_color = C_TEXT));
+			.text = forma_string(g_bind_buf), .text_color = C_TEXT));
 		forma_box_set(item, forma_box_config(
 			.background = (index & 1) ? C_PANEL : C_PANEL2));
 		/* индекс записи передаётся кнопке при каждом bind */
@@ -823,7 +822,7 @@ static void rec_bind(FormaWidget *item, uint64_t index, void *ud)
 		if (!s) return;
 		snprintf(g_bind_buf, sizeof g_bind_buf, "SECTION %llu", (unsigned long long)r->id);
 		forma_label_set(s->a, forma_label_config(
-			.text = g_bind_buf, .text_color = C_TEXT));
+			.text = forma_string(g_bind_buf), .text_color = C_TEXT));
 		forma_box_set(item, forma_box_config(.background = C_ACCENT_D));
 	}
 }
@@ -931,11 +930,11 @@ static void update_rec_metrics(void)
 		"logical records: %llu   ·   physical instances created (total): %llu",
 		(unsigned long long)forma_recycler_get_count(g_recycler),
 		(unsigned long long)g_st_creates);
-	forma_label_set(g_rm1, forma_label_config(.text = g_rm_buf1, .text_color = C_TEXT));
+	forma_label_set(g_rm1, forma_label_config(.text = forma_string(g_rm_buf1), .text_color = C_TEXT));
 	snprintf(g_rm_buf2, sizeof g_rm_buf2,
 		"binds last frame: %llu   ·   unbinds last frame: %llu   —   rebinds without new creates = reuse",
 		(unsigned long long)g_st_binds, (unsigned long long)g_st_unbinds);
-	forma_label_set(g_rm2, forma_label_config(.text = g_rm_buf2, .text_color = C_MUT));
+	forma_label_set(g_rm2, forma_label_config(.text = forma_string(g_rm_buf2), .text_color = C_MUT));
 }
 
 static void build_recycler_screen(void)
@@ -948,8 +947,8 @@ static void build_recycler_screen(void)
 	ui_label(p, "metrics come from public create/bind/unbind callbacks; the visible "
 		"range is not exposed by the public API — watch binds/unbinds while scrolling", C_MUT);
 
-	FormaWidget *r1 = ui_box(p, FORMA_BOX_HORIZONTAL, 6.0f);
-	forma_widget_set_layout(r1, (FormaLayout){
+	FormaWidget *r1 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 6.0f);
+	forma_widget_set_dimensions(r1, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(32.0f)});
 	ui_button(r1, "to top", rec_jump_cb, (void *)(intptr_t)0);
 	ui_button(r1, "to middle", rec_jump_cb, (void *)(intptr_t)1);
@@ -958,8 +957,8 @@ static void build_recycler_screen(void)
 	ui_button(r1, "insert @ 0", rec_edit_cb, (void *)(intptr_t)0);
 	ui_button(r1, "insert @ mid", rec_edit_cb, (void *)(intptr_t)1);
 
-	FormaWidget *r2 = ui_box(p, FORMA_BOX_HORIZONTAL, 6.0f);
-	forma_widget_set_layout(r2, (FormaLayout){
+	FormaWidget *r2 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 6.0f);
+	forma_widget_set_dimensions(r2, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(32.0f)});
 	ui_button(r2, "remove @ 0", rec_edit_cb, (void *)(intptr_t)2);
 	ui_button(r2, "remove @ mid", rec_edit_cb, (void *)(intptr_t)3);
@@ -968,12 +967,12 @@ static void build_recycler_screen(void)
 		"hover-reveal and draggable", C_MUT);
 
 	g_recycler = forma_recycler_create(g_win, &(FormaRecyclerConfig){
-		.name = "recycler",
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.name = forma_string("recycler"),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.height_fn = rec_height,
 		.template_fn = rec_template,
-		.max_instances = 64,
-		.background = forma_rgb(28, 31, 39), .radius = forma_metric(6.0f)});
+		.max_instances = forma_count(64),
+		.background = forma_color_rgb(28, 31, 39), .rounding = forma_rounding(6.0f)});
 	forma_widget_add(p, g_recycler);
 
 	static const FormaRecyclerTemplate tpl[3] = {
@@ -1074,8 +1073,8 @@ static void build_popup_screen(void)
 
 	ui_label(p, "One popup mechanism covers panels, anchored popups, modal dialogs and context menus", C_MUT);
 
-	FormaWidget *r1 = ui_box(p, FORMA_BOX_HORIZONTAL, 8.0f);
-	forma_widget_set_layout(r1, (FormaLayout){
+	FormaWidget *r1 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 8.0f);
+	forma_widget_set_dimensions(r1, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(34.0f)});
 	ui_button(r1, "simple popup", pp_open_simple_cb, NULL);
 	g_pp_anchor_btn = ui_button(r1, "anchored popup", pp_open_anchored_cb, NULL);
@@ -1085,15 +1084,15 @@ static void build_popup_screen(void)
 
 	ui_label(p, "context menu canvas", C_MUT);
 	FormaWidget *canvas = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(260.0f),
-		.background = forma_rgb(28, 31, 39), .radius = forma_metric(8.0f)));
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(260.0f),
+		.background = forma_color_rgb(28, 31, 39), .rounding = forma_rounding(8.0f)));
 	forma_widget_add(p, canvas);
 	FormaWidget *cl = forma_label_create(g_win, forma_label_config(
-		.text = "right-click here — the menu stays inside this canvas (try all four corners)",
-		.width = forma_size_fill(),
-		.height = forma_size_fill(), .alignment = FORMA_TEXT_ALIGN_CENTER,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE,
+		.text = forma_string("right-click here — the menu stays inside this canvas (try all four corners)"),
+		.size.width = forma_size_fill(),
+		.size.height = forma_size_fill(), .horizontal_alignment = FORMA_HORIZONTAL_ALIGN_CENTER,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER,
 		.text_color = C_MUT));
 	forma_widget_add(canvas, cl);
 	/* Label FILLxFILL накрывает весь canvas и регистрирует свой hit-регион
@@ -1111,106 +1110,105 @@ static void build_popup_screen(void)
 static void build_popups(void)
 {
 	g_pp_simple = forma_popup_create(g_win, forma_popup_config(
-		.close_on_outside_click = true, .close_on_escape = true,
-		.background = forma_rgb(40, 44, 54), .radius = forma_metric(8.0f)));
+		.close_on_outside_click = forma_bool(true), .close_on_escape = forma_bool(true),
+		.background = forma_color_rgb(40, 44, 54), .rounding = forma_rounding(8.0f)));
 	if (g_pp_simple) {
 		FormaWidget *c = forma_popup_get_content(g_pp_simple);
 		FormaWidget *l = forma_label_create(g_win, forma_label_config(
-			.text = "Simple popup. Close: outside click, Escape or the button.",
-			.padding_x = forma_metric(12.0f), .padding_y = forma_metric(10.0f),
+			.text = forma_string("Simple popup. Close: outside click, Escape or the button."),
+			.padding = forma_padding_xy(12.0f, 10.0f),
 			.text_color = C_TEXT));
 		forma_widget_add(c, l);
 		FormaWidget *b = forma_button_create(g_win, forma_button_config(
-			.text = "close", .background = C_PANEL2, .text_color = C_TEXT,
-			.radius = forma_metric(4.0f),
+			.text = forma_string("close"), .background = C_PANEL2, .text_color = C_TEXT,
+			.rounding = forma_rounding(4.0f),
 			.on_click = pp_close_btn_cb, .userdata = g_pp_simple));
 		/* Внешний отступ — вложенный Box с padding. */
 		FormaWidget *wrap = forma_box_create(g_win, forma_box_config(
 			.padding = forma_padding(10.0f)));
 		forma_widget_add(c, wrap);
-		forma_widget_set_layout(wrap, (FormaLayout){
+		forma_widget_set_dimensions(wrap, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fixed(50.0f)});
-		forma_widget_set_layout(b, (FormaLayout){
+		forma_widget_set_dimensions(b, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fixed(30.0f)});
 		forma_widget_add(wrap, b);
 	}
 
 	g_pp_anchored = forma_popup_create(g_win, forma_popup_config(
-		.close_on_outside_click = true, .close_on_escape = true,
-		.background = forma_rgb(40, 44, 54), .radius = forma_metric(8.0f)));
+		.close_on_outside_click = forma_bool(true), .close_on_escape = forma_bool(true),
+		.background = forma_color_rgb(40, 44, 54), .rounding = forma_rounding(8.0f)));
 	if (g_pp_anchored) {
 		FormaWidget *c = forma_popup_get_content(g_pp_anchored);
 		FormaWidget *l = forma_label_create(g_win, forma_label_config(
-			.text = "Anchored popup: x/y offsets are measured from the opener "
-				"button bounds; the panel follows it on resize.",
-			.padding_x = forma_metric(12.0f), .padding_y = forma_metric(10.0f),
+			.text = forma_string("Anchored popup: x/y offsets are measured from the opener "
+				"button bounds; the panel follows it on resize."),
+			.padding = forma_padding_xy(12.0f, 10.0f),
 			.overflow = FORMA_TEXT_OVERFLOW_WRAP, .text_color = C_TEXT));
 		forma_widget_add(c, l);
 		FormaWidget *b = forma_button_create(g_win, forma_button_config(
-			.text = "close", .background = C_PANEL2, .text_color = C_TEXT,
-			.radius = forma_metric(4.0f),
+			.text = forma_string("close"), .background = C_PANEL2, .text_color = C_TEXT,
+			.rounding = forma_rounding(4.0f),
 			.on_click = pp_close_btn_cb, .userdata = g_pp_anchored));
 		FormaWidget *wrap = forma_box_create(g_win, forma_box_config(
 			.padding = forma_padding(10.0f)));
 		forma_widget_add(c, wrap);
-		forma_widget_set_layout(wrap, (FormaLayout){
+		forma_widget_set_dimensions(wrap, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fixed(50.0f)});
-		forma_widget_set_layout(b, (FormaLayout){
+		forma_widget_set_dimensions(b, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fixed(30.0f)});
 		forma_widget_add(wrap, b);
 	}
 
 	g_pp_modal = forma_popup_create(g_win, forma_popup_config(
-		.modal = true, .close_on_escape = true,
-		.background = forma_rgb(42, 47, 58), .radius = forma_metric(10.0f)));
+		.modal = forma_bool(true), .close_on_escape = forma_bool(true),
+		.background = forma_color_rgb(42, 47, 58), .rounding = forma_rounding(10.0f)));
 	if (g_pp_modal) {
 		FormaWidget *c = forma_popup_get_content(g_pp_modal);
 		FormaWidget *t = forma_label_create(g_win, forma_label_config(
-			.text = "Modal dialog", .padding_x = forma_metric(12.0f),
-			.padding_y = forma_metric(8.0f), .text_color = C_TEXT));
+			.text = forma_string("Modal dialog"), .padding = forma_padding_xy(12.0f, 8.0f), .text_color = C_TEXT));
 		forma_widget_set_font(t, g_font18);
 		forma_widget_add(c, t);
 		FormaWidget *l = forma_label_create(g_win, forma_label_config(
-			.text = "Pointer and keyboard input outside this panel is blocked "
-				"while the dialog is open. Try clicking the sidebar.",
-			.padding_x = forma_metric(12.0f), .padding_y = forma_metric(4.0f),
+			.text = forma_string("Pointer and keyboard input outside this panel is blocked "
+				"while the dialog is open. Try clicking the sidebar."),
+			.padding = forma_padding_xy(12.0f, 4.0f),
 			.overflow = FORMA_TEXT_OVERFLOW_WRAP, .text_color = C_MUT));
 		forma_widget_add(c, l);
 		FormaWidget *row = forma_box_create(g_win, forma_box_config(
-			.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+			.direction = FORMA_DIRECTION_HORIZONTAL,
 			.spacing = forma_spacing(8.0f)));
 		forma_widget_add(c, row);
-		forma_widget_set_layout(row, (FormaLayout){
+		forma_widget_set_dimensions(row, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fixed(34.0f)});
 		FormaWidget *ok = forma_button_create(g_win, forma_button_config(
-			.text = "OK", .background = C_ACCENT_D, .text_color = C_TEXT,
-			.radius = forma_metric(4.0f),
+			.text = forma_string("OK"), .background = C_ACCENT_D, .text_color = C_TEXT,
+			.rounding = forma_rounding(4.0f),
 			.on_click = pp_dialog_btn_cb, .userdata = (void *)1));
 		FormaWidget *okwrap = forma_box_create(g_win, forma_box_config(
 			.padding = forma_padding(10.0f)));
 		forma_widget_add(row, okwrap);
-		forma_widget_set_layout(okwrap, (FormaLayout){
+		forma_widget_set_dimensions(okwrap, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fill()});
-		forma_widget_set_layout(ok, (FormaLayout){
+		forma_widget_set_dimensions(ok, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fill()});
 		forma_widget_add(okwrap, ok);
 		FormaWidget *cancel = forma_button_create(g_win, forma_button_config(
-			.text = "Cancel", .background = C_PANEL2, .text_color = C_TEXT,
-			.radius = forma_metric(4.0f),
+			.text = forma_string("Cancel"), .background = C_PANEL2, .text_color = C_TEXT,
+			.rounding = forma_rounding(4.0f),
 			.on_click = pp_dialog_btn_cb, .userdata = NULL));
 		FormaWidget *cancelwrap = forma_box_create(g_win, forma_box_config(
 			.padding = forma_padding(10.0f)));
 		forma_widget_add(row, cancelwrap);
-		forma_widget_set_layout(cancelwrap, (FormaLayout){
+		forma_widget_set_dimensions(cancelwrap, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fill()});
-		forma_widget_set_layout(cancel, (FormaLayout){
+		forma_widget_set_dimensions(cancel, (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fill()});
 		forma_widget_add(cancelwrap, cancel);
 	}
 
 	g_pp_menu = forma_popup_create(g_win, forma_popup_config(
-		.close_on_outside_click = true, .close_on_escape = true,
-		.background = forma_rgb(40, 44, 54), .radius = forma_metric(6.0f)));
+		.close_on_outside_click = forma_bool(true), .close_on_escape = forma_bool(true),
+		.background = forma_color_rgb(40, 44, 54), .rounding = forma_rounding(6.0f)));
 	if (g_pp_menu) {
 		/* open_at требует предварительных bounds (размер меню); x/y задаёт
 		 * сам open_at по курсору. */
@@ -1219,17 +1217,17 @@ static void build_popups(void)
 		static const char *const items[] = { "open", "duplicate", "delete" };
 		for (int i = 0; i < 3; i++) {
 			FormaWidget *b = forma_button_create(g_win, forma_button_config(
-				.text = items[i], .background = forma_rgba(0, 0, 0, 0),
-				.text_color = C_TEXT, .alignment = FORMA_BUTTON_ALIGN_LEFT,
-				.height = forma_size_fixed(30.0f),
-				.padding_x = forma_metric(14.0f),
+				.text = forma_string(items[i]), .background = forma_color_rgba(0, 0, 0, 0),
+				.text_color = C_TEXT, .horizontal_alignment = FORMA_HORIZONTAL_ALIGN_LEFT,
+				.size.height = forma_size_fixed(30.0f),
+				.padding = forma_padding_xy(14.0f, 0.0f),
 				.on_click = pp_menu_item_cb, .userdata = (void *)items[i]));
 			FormaWidget *wrap = forma_box_create(g_win, forma_box_config(
 				.padding = forma_padding(3.0f)));
 			forma_widget_add(c, wrap);
-			forma_widget_set_layout(wrap, (FormaLayout){
+			forma_widget_set_dimensions(wrap, (FormaDimensions){
 				.width = forma_size_fill(), .height = forma_size_fixed(36.0f)});
-			forma_widget_set_layout(b, (FormaLayout){
+			forma_widget_set_dimensions(b, (FormaDimensions){
 				.width = forma_size_fill(), .height = forma_size_fixed(30.0f)});
 			forma_widget_add(wrap, b);
 		}
@@ -1279,7 +1277,7 @@ static void ti_update_info(void)
 		return;
 	if (g_ti_sel < 0 || !g_ti[g_ti_sel].in_use) {
 		forma_label_set(g_ti_info, forma_label_config(
-			.text = "no selection — click an item"));
+			.text = forma_string("no selection — click an item")));
 		return;
 	}
 	TItem *t = &g_ti[g_ti_sel];
@@ -1315,7 +1313,7 @@ static void ti_update_info(void)
 			"item %d · parent: Box %s · position %d/%d · clicks %d · %s",
 			t->seq, t->box == 0 ? "A" : "B", before + 1, total, t->clicks,
 			t->visible ? "visible" : "hidden");
-	forma_label_set(g_ti_info, forma_label_config(.text = g_ti_buf));
+	forma_label_set(g_ti_info, forma_label_config(.text = forma_string(g_ti_buf)));
 }
 
 static void ti_op_cb(FormaWidget *w, void *ud)
@@ -1355,9 +1353,9 @@ static void tree_add(int box)
 	char buf[32];
 	snprintf(buf, sizeof buf, "item %d", ++g_ti_seq);
 	FormaWidget *b = forma_button_create(g_win, forma_button_config(
-		.text = buf, .background = C_PANEL2, .text_color = C_TEXT,
-		.alignment = FORMA_BUTTON_ALIGN_LEFT, .padding_x = forma_metric(10.0f),
-		.radius = forma_metric(4.0f),
+		.text = forma_string(buf), .background = C_PANEL2, .text_color = C_TEXT,
+		.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_LEFT, .padding = forma_padding_xy(10.0f, 0.0f),
+		.rounding = forma_rounding(4.0f),
 		.on_click = ti_click_cb, .userdata = (void *)(intptr_t)slot));
 	if (g_ti_sel >= 0 && g_ti[g_ti_sel].in_use)
 		forma_widget_set_background(g_ti[g_ti_sel].w, C_PANEL2);
@@ -1445,8 +1443,8 @@ static void build_tree_screen(void)
 
 	ui_label(p, "Dynamic composition: add/delete/reparent/reorder/hide — mutations apply after the frame (op queue)", C_MUT);
 
-	FormaWidget *r1 = ui_box(p, FORMA_BOX_HORIZONTAL, 6.0f);
-	forma_widget_set_layout(r1, (FormaLayout){
+	FormaWidget *r1 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 6.0f);
+	forma_widget_set_dimensions(r1, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(32.0f)});
 	ui_button(r1, "+ Box A", ti_op_cb, (void *)(intptr_t)TOP_ADD_A);
 	ui_button(r1, "+ Box B", ti_op_cb, (void *)(intptr_t)TOP_ADD_B);
@@ -1454,8 +1452,8 @@ static void build_tree_screen(void)
 	ui_button(r1, "show/hide", ti_op_cb, (void *)(intptr_t)TOP_TOGGLE);
 	ui_button(r1, "reparent", ti_op_cb, (void *)(intptr_t)TOP_REPARENT);
 
-	FormaWidget *r2 = ui_box(p, FORMA_BOX_HORIZONTAL, 6.0f);
-	forma_widget_set_layout(r2, (FormaLayout){
+	FormaWidget *r2 = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 6.0f);
+	forma_widget_set_dimensions(r2, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fixed(32.0f)});
 	ui_button(r2, "to front", ti_reorder_cb, (void *)(intptr_t)FORMA_WIDGET_REORDER_TO_FRONT);
 	ui_button(r2, "to back", ti_reorder_cb, (void *)(intptr_t)FORMA_WIDGET_REORDER_TO_BACK);
@@ -1463,29 +1461,29 @@ static void build_tree_screen(void)
 	ui_button(r2, "backward", ti_reorder_cb, (void *)(intptr_t)FORMA_WIDGET_REORDER_BACKWARD);
 
 	g_ti_info = forma_label_create(g_win, forma_label_config(
-		.text = "no selection — click an item", .width = forma_size_fill(),
+		.text = forma_string("no selection — click an item"), .size.width = forma_size_fill(),
 		.text_color = C_MUT, .background = C_PANEL,
-		.padding_x = forma_metric(8.0f), .padding_y = forma_metric(6.0f),
-		.radius = forma_metric(4.0f)));
+		.padding = forma_padding_xy(8.0f, 6.0f),
+		.rounding = forma_rounding(4.0f)));
 	forma_widget_add(p, g_ti_info);
 
-	FormaWidget *row = ui_box(p, FORMA_BOX_HORIZONTAL, 10.0f);
-	forma_widget_set_layout(row, (FormaLayout){
+	FormaWidget *row = ui_box(p, FORMA_DIRECTION_HORIZONTAL, 10.0f);
+	forma_widget_set_dimensions(row, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_fill()});
 
 	g_box_a = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(8.0f), .spacing = forma_spacing(6.0f),
-		.background = C_PANEL, .radius = forma_metric(6.0f)));
+		.background = C_PANEL, .rounding = forma_rounding(6.0f)));
 	forma_widget_add(row, g_box_a);
 	ui_label(g_box_a, "Box A", C_ACCENT);
 
 	g_box_b = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(8.0f), .spacing = forma_spacing(6.0f),
-		.background = forma_rgb(32, 36, 45), .radius = forma_metric(6.0f)));
+		.background = forma_color_rgb(32, 36, 45), .rounding = forma_rounding(6.0f)));
 	forma_widget_add(row, g_box_b);
 	ui_label(g_box_b, "Box B", C_ORANGE);
 
@@ -1504,80 +1502,80 @@ static void win_resized_cb(FormaEvent *ev, void *ud)
 	(void)ud;
 	snprintf(g_size_buf, sizeof g_size_buf, "%d x %d",
 		(int)ev->as.window_resized.width, (int)ev->as.window_resized.height);
-	forma_label_set(g_size_label, forma_label_config(.text = g_size_buf));
+	forma_label_set(g_size_label, forma_label_config(.text = forma_string(g_size_buf)));
 }
 
 static void build_shell(void)
 {
 	FormaWidget *root = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.background = C_WINDOW));
 	forma_window_set_root(g_win, root);
 
 	/* title bar */
 	FormaWidget *title = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(46.0f),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(46.0f),
 		.padding = forma_padding(10.0f), .spacing = forma_spacing(10.0f),
 		.background = C_SIDEBAR));
 	forma_widget_add(root, title);
 	FormaWidget *t1 = forma_label_create(g_win, forma_label_config(
-		.text = "FormaGUI Showcase", .text_color = C_TEXT,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.text = forma_string("FormaGUI Showcase"), .text_color = C_TEXT,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	forma_widget_set_font(t1, g_font18);
 	forma_widget_add(title, t1);
 	FormaWidget *t2 = forma_label_create(g_win, forma_label_config(
-		.text = "0.9.2 layout · 0.9.3 widgets & recycler",
+		.text = forma_string("0.9.2 layout · 0.9.3 widgets & recycler"),
 		.text_color = C_MUT,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	forma_widget_add(title, t2);
 	ui_spacer(title);
 	g_title_screen = forma_label_create(g_win, forma_label_config(
-		.text = "", .text_color = C_ACCENT,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.text = forma_string(""), .text_color = C_ACCENT,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	forma_widget_set_font(g_title_screen, g_font18);
 	forma_widget_add(title, g_title_screen);
 
 	/* content: sidebar + экраны */
 	FormaWidget *content = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	forma_widget_add(root, content);
 
 	FormaWidget *side = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fixed(190.0f), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fixed(190.0f), .size.height = forma_size_fill(),
 		.padding = forma_padding(10.0f), .spacing = forma_spacing(6.0f),
 		.background = C_SIDEBAR));
 	forma_widget_add(content, side);
 	ui_label(side, "SCREENS", C_MUT);
 	for (int i = 0; i < SCREEN_COUNT; i++) {
 		g_nav[i] = ui_button(side, SCREEN_NAMES[i], nav_cb, (void *)(intptr_t)i);
-		forma_widget_set_layout(g_nav[i], (FormaLayout){
+		forma_widget_set_dimensions(g_nav[i], (FormaDimensions){
 			.width = forma_size_fill(), .height = forma_size_fixed(34.0f)});
 	}
 
 	g_host = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	forma_widget_add(content, g_host);
 
 	/* status bar */
 	FormaWidget *sb = forma_box_create(g_win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
-		.width = forma_size_fill(), .height = forma_size_fixed(28.0f),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(28.0f),
 		.padding = forma_padding(6.0f), .spacing = forma_spacing(12.0f),
 		.background = C_SIDEBAR));
 	forma_widget_add(root, sb);
 	g_status = forma_label_create(g_win, forma_label_config(
-		.text = "ready", .width = forma_size_fill(), .text_color = C_MUT,
+		.text = forma_string("ready"), .size.width = forma_size_fill(), .text_color = C_MUT,
 		.overflow = FORMA_TEXT_OVERFLOW_ELLIPSIS,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	forma_widget_add(sb, g_status);
 	g_size_label = forma_label_create(g_win, forma_label_config(
-		.text = "", .text_color = C_MUT,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.text = forma_string(""), .text_color = C_MUT,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	forma_widget_add(sb, g_size_label);
 }
 
@@ -1593,10 +1591,10 @@ static const char *demo_path(const char *rel, char *buf, size_t cap) {
 int main(void)
 {
 	g_win = forma_window_create(forma_window_config(
-		.title = "FormaGUI Showcase — 0.9.2 / 0.9.3",
+		.title = forma_string("FormaGUI Showcase — 0.9.2 / 0.9.3"),
 		.width = 1200, .height = 780,
 		.min_width = 960, .min_height = 620,
-		.resizable = true, .root_color = C_WINDOW));
+		.resizable = forma_bool(true), .root_color = C_WINDOW));
 	if (!g_win)
 		return 1;
 

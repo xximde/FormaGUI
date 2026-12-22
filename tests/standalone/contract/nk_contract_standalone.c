@@ -55,10 +55,11 @@ static ContractState g_state;
  * returning false lets the backend render it normally. */
 static bool cb_intercept(void *ud, const struct nk_draw_command *cmd,
                          float scale_x, float scale_y,
-                         int framebuffer_w, int framebuffer_h) {
+                         int framebuffer_w, int framebuffer_h,
+                         bool srgb_backbuffer) {
     ContractState *st = (ContractState *)ud;
     (void)cmd; (void)scale_x; (void)scale_y;
-    (void)framebuffer_w; (void)framebuffer_h;
+    (void)framebuffer_w; (void)framebuffer_h; (void)srgb_backbuffer;
     st->intercept_calls++;
     st->userdata_seen = ud;
     if (st->log_n < CONTRACT_LOG_CAP) st->log[st->log_n++] = 'c';
@@ -165,7 +166,7 @@ int main(int argc, char **argv) {
     SDL_Window *win = make_window(&gl_ctx);
     struct nk_sdl3_share_group *group = nk_sdl3_share_group_create();
     CK(group != NULL);
-    struct nk_sdl3_device *dev = nk_sdl3_init(win, group);
+    struct nk_sdl3_device *dev = nk_sdl3_init(win, group, false);
     CK(dev != NULL);
     struct nk_context *ctx = nk_sdl3_context(dev);
     CK(ctx != NULL);
@@ -185,8 +186,11 @@ int main(int argc, char **argv) {
     printf("ok T1 no-hooks render (%d stream commands)\n", stream_cmds);
 
     /* T2/T3: hooks fire per frame with userdata and correct order.
-     * Every draw command passes through command_intercept (returns false
-     * here), so each yields (c r); the loop-end r and frame_end f follow.
+     * Every regular draw command passes through command_intercept (returns
+     * false here), so each yields a (c r) pair; analytic batch flushes
+     * (RD-13) and the loop-end close each fire a bare 'r' — the hook also
+     * precedes those draws so poison-cleanup (T4) covers the whole pipeline.
+     * Invariant: regular_begin_calls == intercept_calls + (bare 'r' count).
      * The stream-command count is a pre-convert count and does NOT map 1:1
      * onto draw commands — only sanity (positive) is asserted for it. */
     memset(&g_state, 0, sizeof(g_state));
@@ -204,11 +208,18 @@ int main(int argc, char **argv) {
     SDL_GL_SwapWindow(win);
     CK(glGetError() == GL_NO_ERROR);
     CK(g_state.intercept_calls > 0);
-    CK(g_state.regular_begin_calls == g_state.intercept_calls + 1);
-    CK(g_state.frame_end_calls == 1);
-    CK(g_state.userdata_seen == &g_state);
-    CK(g_state.log[0] == 'c');
-    CK(log_ends_with("rrf", 3));
+    {
+        int bare_rs = 0;
+        for (int i = 0; i < g_state.log_n; i++)
+            if (g_state.log[i] == 'r' && (i == 0 || g_state.log[i - 1] != 'c'))
+                bare_rs++;
+        CK(bare_rs >= 1); /* loop-end 'r' closes the frame */
+        CK(g_state.regular_begin_calls == g_state.intercept_calls + bare_rs);
+        CK(g_state.frame_end_calls == 1);
+        CK(g_state.userdata_seen == &g_state);
+        CK(g_state.log[0] == 'c');
+        CK(log_ends_with("rrf", 3));
+    }
     printf("ok T2/T3 hooks order+userdata (%d intercepts)\n",
            g_state.intercept_calls);
 
@@ -253,7 +264,7 @@ int main(int argc, char **argv) {
     CK(g_state.destroy_begin_calls == 1);
     CK(g_state.userdata_seen == &g_state);
 
-    dev = nk_sdl3_init(win, group);
+    dev = nk_sdl3_init(win, group, false);
     CK(dev != NULL);
     ctx = nk_sdl3_context(dev);
     CK(ctx != NULL);

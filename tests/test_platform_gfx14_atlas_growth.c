@@ -42,15 +42,16 @@ static int rebuild_atlas(FormaPlatformWindow *platform, float size, int *aw, int
 	return forma_platform_font_atlas_size(platform, aw, ah);
 }
 
-int main(void) {
+int forma_test_entry_test_platform_gfx14_atlas_growth(int argc, char **argv) {
+    (void)argc; (void)argv;
 	setvbuf(stdout, NULL, _IONBF, 0);
 	SDL_setenv_unsafe("FORMA_UI_SCALE", "1.0", 1);
 
 	FormaWindow *root = forma_window_create(forma_window_config(
-		.width = 320, .height = 240, .title = "gfx14 growth"));
+		.width = 320, .height = 240, .title = forma_string("gfx14 growth")));
 	CHECK(root != NULL);
 	FormaWidget *box = forma_box_create(root, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 	CHECK(box != NULL);
 	CHECK(forma_window_set_root(root, box));
 
@@ -64,7 +65,7 @@ int main(void) {
 
 	/* Кадры с печатным виджетом на новом поколении (атлас живёт в группе). */
 	FormaWidget *label = forma_label_create(root, forma_label_config(
-		.text = "M", .width = forma_size_auto(), .height = forma_size_auto()));
+		.text = forma_string("M"), .size.width = forma_size_auto(), .size.height = forma_size_auto()));
 	CHECK(label != NULL);
 	CHECK(forma_widget_add(box, label));
 	forma_window_show(root);

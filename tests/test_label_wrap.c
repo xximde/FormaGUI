@@ -22,7 +22,7 @@
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -46,7 +46,7 @@ static bool forma_test_bounds(FormaWidget *widget, FormaRect *out) {
 /* Корневой вертикальный Box без padding/spacing. */
 static FormaWidget *forma_test_vroot(FormaWindow *window) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
@@ -67,12 +67,11 @@ static int test_wrap_auto_height(void) {
 	if (!root) return 2;
 
 	FormaWidget *single = forma_label_create(window, forma_label_config(
-		.text = "one", .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f)
-	));
+		.text = forma_string("one"), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f)));
 	FormaWidget *wrapped = forma_label_create(window, forma_label_config(
-		.text = g_long_text, .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string(g_long_text), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	if (!single || !wrapped || !forma_widget_add(root, single) ||
@@ -98,8 +97,8 @@ static int test_wrap_auto_height(void) {
 	 * измерение зависит от доступной ширины. Сравниваем с меткой в узком
 	 * FIXED-слоте: высота больше, чем у FILL-метки на 800px. */
 	FormaWidget *narrow = forma_label_create(window, forma_label_config(
-		.text = g_long_text, .width = forma_size_fixed(150.0f), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string(g_long_text), .size.width = forma_size_fixed(150.0f), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	if (!narrow || !forma_widget_add(root, narrow)) { forma_window_destroy(window); return 8; }
@@ -121,20 +120,20 @@ static int test_wrap_newlines(void) {
 	if (!root) return 21;
 
 	FormaWidget *single = forma_label_create(window, forma_label_config(
-		.text = "a", .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string("a"), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	/* "a\nb\nc": три строки, включая пустой сегмент между \n\n. */
 	FormaWidget *multi = forma_label_create(window, forma_label_config(
-		.text = "a\nb\nc", .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string("a\nb\nc"), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	/* "a\n\nb": a, пустая строка, b — тоже три. */
 	FormaWidget *blank = forma_label_create(window, forma_label_config(
-		.text = "a\n\nb", .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string("a\n\nb"), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	if (!single || !multi || !blank || !forma_widget_add(root, single) ||
@@ -154,9 +153,8 @@ static int test_wrap_newlines(void) {
 
 	/* CLIP-метка с тем же '\n'-текстом остаётся однострочной. */
 	FormaWidget *clip = forma_label_create(window, forma_label_config(
-		.text = "a\nb\nc", .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f)
-	));
+		.text = forma_string("a\nb\nc"), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f)));
 	if (!clip || !forma_widget_add(root, clip)) { forma_window_destroy(window); return 26; }
 	forma_window_render(window);
 	FormaRect rc;
@@ -177,18 +175,17 @@ static int test_nested_box_auto_height(void) {
 
 	/* Вложенный Box: FIXED ширина 200, AUTO высота; WRAP-метка внутри. */
 	FormaWidget *nested = forma_box_create(window, forma_box_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_auto(),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = g_long_text, .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string(g_long_text), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	FormaWidget *tail = forma_label_create(window, forma_label_config(
-		.text = "tail", .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f)
-	));
+		.text = forma_string("tail"), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f)));
 	if (!nested || !label || !tail || !forma_widget_add(root, nested) ||
 		!forma_widget_add(nested, label) || !forma_widget_add(root, tail)) {
 		forma_window_destroy(window);
@@ -220,18 +217,17 @@ static int test_float_auto_height(void) {
 	if (!root) return 61;
 
 	FormaWidget *floating = forma_float_create(window, forma_float_config(
-		.width = forma_size_fixed(250.0f), .height = forma_size_auto(),
+		.size.width = forma_size_fixed(250.0f), .size.height = forma_size_auto(),
 		.padding = forma_padding(0.0f)
 	));
 	FormaWidget *label = forma_label_create(window, forma_label_config(
-		.text = g_long_text, .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string(g_long_text), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	FormaWidget *tail = forma_label_create(window, forma_label_config(
-		.text = "tail", .width = forma_size_fill(), .height = forma_size_auto(),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f)
-	));
+		.text = forma_string("tail"), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.padding = forma_padding_xy(0.0f, 0.0f)));
 	if (!floating || !label || !tail || !forma_widget_add(root, floating) ||
 		!forma_widget_add(floating, label) || !forma_widget_add(root, tail)) {
 		forma_window_destroy(window);
@@ -261,15 +257,15 @@ static int test_wrap_constraints(void) {
 	if (!root) return 81;
 
 	FormaWidget *capped = forma_label_create(window, forma_label_config(
-		.text = g_long_text, .width = forma_size_fill(), .height = forma_size_auto(),
-		.min_height = forma_metric(0.0f), .max_height = forma_metric(20.0f),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string(g_long_text), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.constraints.min_height = forma_metric(0.0f), .constraints.max_height = forma_metric(20.0f),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	FormaWidget *floored = forma_label_create(window, forma_label_config(
-		.text = "tiny", .width = forma_size_fill(), .height = forma_size_auto(),
-		.min_height = forma_metric(90.0f),
-		.padding_x = forma_metric(0.0f), .padding_y = forma_metric(0.0f),
+		.text = forma_string("tiny"), .size.width = forma_size_fill(), .size.height = forma_size_auto(),
+		.constraints.min_height = forma_metric(90.0f),
+		.padding = forma_padding_xy(0.0f, 0.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP
 	));
 	if (!capped || !floored || !forma_widget_add(root, capped) ||
@@ -289,7 +285,8 @@ static int test_wrap_constraints(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_label_wrap(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_wrap_auto_height())) { fprintf(stderr, "test_wrap_auto_height: FAIL %d\n", code); return code; }
 	if ((code = test_wrap_newlines())) { fprintf(stderr, "test_wrap_newlines: FAIL %d\n", code); return code; }

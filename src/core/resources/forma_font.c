@@ -464,7 +464,7 @@ bool forma_font_destroy(FormaFont *font) {
 	 * виджетами. Снимается только поле font: остальные свойства (размер,
 	 * отступы, радиус, max_width, delay, цвета) и их set-флаги остаются
 	 * заданными, а эффективный шрифт панели деградирует к window->font. */
-	if (window->tooltip_style.font == font) window->tooltip_style.font = NULL;
+	if (window->tooltip_style.font.value == font) window->tooltip_style.font = forma_font_ref(NULL);
 	for (FormaWidget *widget = window->widgets_head; widget; widget = widget->owner_next) {
 		if (widget->font == font) widget->font = NULL;
 	}
@@ -472,7 +472,7 @@ bool forma_font_destroy(FormaFont *font) {
 	 * ссылки спутников на удаляемый шрифт снимаются вместе с собственными. */
 	for (FormaWindow *sat = window->floatwins_head; sat; sat = sat->floatwin_next) {
 		if (sat->font == font) sat->font = NULL;
-		if (sat->tooltip_style.font == font) sat->tooltip_style.font = NULL;
+		if (sat->tooltip_style.font.value == font) sat->tooltip_style.font = forma_font_ref(NULL);
 		for (FormaWidget *widget = sat->widgets_head; widget; widget = widget->owner_next) {
 			if (widget->font == font) widget->font = NULL;
 		}

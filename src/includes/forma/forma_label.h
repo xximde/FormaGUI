@@ -12,20 +12,6 @@ FORMA_EXTERN_C_BEGIN
 typedef struct FormaWindow FormaWindow;
 typedef struct FormaWidget FormaWidget;
 
-typedef enum {
-	FORMA_TEXT_ALIGN_UNSET,
-	FORMA_TEXT_ALIGN_LEFT,
-	FORMA_TEXT_ALIGN_CENTER,
-	FORMA_TEXT_ALIGN_RIGHT
-} FormaTextAlign;
-
-typedef enum {
-	FORMA_TEXT_VERTICAL_ALIGN_UNSET,
-	FORMA_TEXT_VERTICAL_ALIGN_TOP,
-	FORMA_TEXT_VERTICAL_ALIGN_MIDDLE,
-	FORMA_TEXT_VERTICAL_ALIGN_BOTTOM
-} FormaTextVerticalAlign;
-
 typedef struct {
 	/* D13 (SONUS): служебный член макроса forma_label_config. Макрос
 	 * всегда инициализирует его первым, поэтому вызов без аргументов
@@ -34,26 +20,35 @@ typedef struct {
 	 * членов. Не предназначен для прямого использования. */
 	bool forma_reserved;
 
-	const char *text;
+	/* Отображаемый текст (копируется виджетом). Unset — пустой текст
+	 * (create) / не менять (set). */
+	FormaString text;
 
-	FormaSize width;
-	FormaSize height;
+	/*
+	 * Размеры по осям (агрегатная designated-инициализация:
+	 * .size = { .width = forma_size_fill(), .height = ... } либо
+	 * .size.width = ...). Unset-ось — AUTO / не менять (set).
+	 */
+	FormaDimensions size;
 
 	/* Ограничения итогового размера (unset — не задано). */
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaConstraints constraints;
 
 	FormaColor background;
 	FormaColor text_color;
 
-	FormaMetric padding_x;
-	FormaMetric padding_y;
-	FormaMetric radius;
+	/*
+	 * Отступы содержимого от краёв виджета по сторонам (px). Фабрики:
+	 * forma_padding — все стороны, forma_padding_xy — left/right = x,
+	 * top/bottom = y, forma_padding_trbl(top, right, bottom, left).
+	 * Unset — не менять (set) / нулевые (create).
+	 */
+	FormaPadding padding;
 
-	FormaTextAlign alignment;
-	FormaTextVerticalAlign vertical_alignment;
+	FormaRounding rounding;
+
+	FormaHorizontalAlign horizontal_alignment;
+	FormaVerticalAlign vertical_alignment;
 	FormaTextOverflow overflow;
 	FormaEffects effects;
 
@@ -61,11 +56,11 @@ typedef struct {
 	 * Пользовательское имя: непустая строка из ASCII строчных букв,
 	 * цифр и '_' (^[a-z0-9_]+$), уникальная в пределах Window.
 	 *
-	 * NULL — не менять имя (set) / не назначать имя (create).
+	 * Unset — не менять имя (set) / не назначать имя (create).
 	 * Имя также доступно через forma_widget_set_name()/get_name(),
 	 * поиск по нему — forma_window_find_widget().
 	 */
-	const char *name;
+	FormaString name;
 } FormaLabelConfig;
 
 #ifdef __cplusplus

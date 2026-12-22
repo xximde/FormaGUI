@@ -54,7 +54,7 @@ static bool raw_setup(RawEnv *env, SDL_Window *window, const VqlabArgs *args,
         fprintf(stderr, "share group create failed\n");
         return false;
     }
-    env->nksdl = nk_sdl3_init(window, env->group);
+    env->nksdl = nk_sdl3_init(window, env->group, false);
     if (!env->nksdl) {
         fprintf(stderr, "nk_sdl3_init failed\n");
         return false;
@@ -107,11 +107,26 @@ static void raw_pump(RawEnv *env) {
     nk_input_end(env->ctx);
 }
 
+/* RD-08: glClearColor задаёт ЛИНЕЙНЫЙ цвет; сцена выбирает байты
+ * представления (bg как u8), поэтому в clear передаётся decode(bg) —
+ * encode на записи (HW в sRGB-FBO либо encode-blit фоллбека) возвращает
+ * исходные байты. */
+static float raw_srgb_decode(float c) {
+    return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+}
+
 static void raw_frame_begin(RawEnv *env, float bg_r, float bg_g, float bg_b) {
     struct nk_context *ctx = env->ctx;
     nk_clear(ctx);
+    /* RD-08 §5.6: целевой кадровый буфер — основной путь no-op, фоллбек
+     * биндит линейный 16F FBO (весь кадр в линейном premul-домене). */
+    if (!nk_sdl3_device_frame_target_begin(env->nksdl)) {
+        fprintf(stderr, "frame target begin failed\n");
+        exit(2);
+    }
     if (nk_begin(ctx, "raw", nk_rect(0, 0, (float)env->width, (float)env->height), 0)) {
-        glClearColor(bg_r / 255.0f, bg_g / 255.0f, bg_b / 255.0f, 1.0f);
+        glClearColor(raw_srgb_decode(bg_r / 255.0f), raw_srgb_decode(bg_g / 255.0f),
+                     raw_srgb_decode(bg_b / 255.0f), 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     }
 }
@@ -126,6 +141,9 @@ static void raw_frame_end(RawEnv *env) {
         fprintf(stderr, "nk_sdl3_render failed: convert=%u cause=%d\n", res, cause);
         exit(2);
     }
+    /* RD-08 §5.6: фоллбек — encode-blit в backbuffer до захвата; основной
+     * путь no-op. Capture читает backbuffer до SwapWindow. */
+    nk_sdl3_device_frame_target_end(env->nksdl);
     /* No swap here: capture reads the back buffer before presentation. */
 }
 

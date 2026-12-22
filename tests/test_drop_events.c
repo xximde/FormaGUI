@@ -51,7 +51,7 @@ static void forma_test_push_drop(SDL_EventType type, const char *data,
 
 static int test_drop_delivery(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI drop", .width = 320, .height = 240
+		.title = forma_string("FormaGUI drop"), .width = 320, .height = 240
 	));
 	if (!window) return 1;
 
@@ -110,7 +110,7 @@ static int test_drop_delivery(void) {
 
 static int test_drop_foreign_window_filtered(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI drop foreign", .width = 320, .height = 240
+		.title = forma_string("FormaGUI drop foreign"), .width = 320, .height = 240
 	));
 	if (!window) return 1;
 
@@ -130,7 +130,7 @@ static int test_drop_foreign_window_filtered(void) {
 
 static int test_drop_unsubscribed_no_crash(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI drop silent", .width = 320, .height = 240
+		.title = forma_string("FormaGUI drop silent"), .width = 320, .height = 240
 	));
 	if (!window) return 1;
 
@@ -145,12 +145,12 @@ static int test_drop_unsubscribed_no_crash(void) {
 
 static int test_drop_widget_level_rejected(void) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = "FormaGUI drop levels", .width = 320, .height = 240
+		.title = forma_string("FormaGUI drop levels"), .width = 320, .height = 240
 	));
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 	forma_window_render(window);
@@ -163,7 +163,8 @@ static int test_drop_widget_level_rejected(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_drop_events(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_drop_delivery())) { fprintf(stderr, "test_drop_delivery: FAIL %d\n", code); return code; }
 	if ((code = test_drop_foreign_window_filtered())) { fprintf(stderr, "test_drop_foreign_window_filtered: FAIL %d\n", code); return code; }

@@ -44,3 +44,55 @@ forma_ui_floatwin	guard через forma_ui_thread_reject() — одна UI_ERR_
 # --- Чистые env-запросы без runtime-состояния (API-53, docs forma_system.h).
 forma_app_dir	absolute exe-dir, any-thread safe by design (API-53)
 forma_user_dir	то же для папок пользователя (API-53, docs forma_system.h:66)
+
+# --- R03 цветовой API (forma_color.h): чистая математика без аллокаций,
+# без скрытого состояния, детерминирована (контракт заголовка) — any-thread
+# by design; guard был бы ложным ограничением реентерабельных функций.
+# (static inline-хелперы FORMA_API-декларацией не являются и не сканируются.)
+forma_color_linear_rgb	чистый конструктор (NaN-фильтр); any-thread
+forma_color_linear_rgba	чистый конструктор (NaN-фильтр); any-thread
+forma_color_rgb	чистый decode sRGB; any-thread
+forma_color_rgba	чистый decode sRGB; any-thread
+forma_color_rgbf	чистый decode sRGB; any-thread
+forma_color_rgbaf	чистый decode sRGB; any-thread
+forma_color_hex	чистый строковый парсер без аллокаций; any-thread
+forma_color_format_hex	чистое форматирование в буфер пользователя; any-thread
+forma_color_hsl	чистая математика; any-thread
+forma_color_hsla	чистая математика; any-thread
+forma_color_hsv	чистая математика; any-thread
+forma_color_hsva	чистая математика; any-thread
+forma_color_hwb	чистая математика; any-thread
+forma_color_hwba	чистая математика; any-thread
+forma_color_xyz	чистая математика; any-thread
+forma_color_lab	чистая математика; any-thread
+forma_color_lch	чистая математика; any-thread
+forma_color_oklab	чистая математика; any-thread
+forma_color_oklch	чистая математика; any-thread
+forma_color_display_p3	чистая математика; any-thread
+forma_color_display_p3a	чистая математика; any-thread
+forma_color_to_linear	чистая декомпозиция; any-thread
+forma_color_to_xyz	чистая декомпозиция; any-thread
+forma_color_to_lab	чистая декомпозиция; any-thread
+forma_color_to_lch	чистая декомпозиция; any-thread
+forma_color_to_oklab	чистая декомпозиция; any-thread
+forma_color_to_oklch	чистая декомпозиция; any-thread
+forma_color_to_hsl	чистая декомпозиция; any-thread
+forma_color_to_hsv	чистая декомпозиция; any-thread
+forma_color_to_hwb	чистая декомпозиция; any-thread
+forma_color_to_display_p3	чистая декомпозиция; any-thread
+forma_color_mix	чистая интерполяция; any-thread
+forma_color_lighten	чистая операция; any-thread
+forma_color_darken	чистая операция; any-thread
+forma_color_saturate	чистая операция; any-thread
+forma_color_hue_rotate	чистая операция; any-thread
+forma_color_invert	чистая операция; any-thread
+forma_color_grayscale	чистая операция; any-thread
+forma_color_complementary	чистая операция; any-thread
+forma_color_over	чистая композиция; any-thread
+forma_color_luminance	чистая метрика; any-thread
+forma_color_contrast	чистая метрика; any-thread
+forma_color_distance	чистая метрика; any-thread
+forma_color_delta_e2000	чистая метрика; any-thread
+forma_color_close	чистое сравнение; any-thread
+forma_color_in_srgb	чистый предикат; any-thread
+forma_color_clip_srgb	чистый гамут-маппинг; any-thread

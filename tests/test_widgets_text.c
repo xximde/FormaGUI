@@ -44,7 +44,7 @@ static void forma_test_push_tap(SDL_Keycode code, SDL_Keymod mod) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -57,8 +57,8 @@ static FormaWindow *forma_test_window(const char *title) {
 
 static bool forma_test_text_of(FormaWidget *input, const char **out) {
 	FormaInputConfig cfg;
-	if (!forma_input_get(input, &cfg) || !cfg.text) return false;
-	*out = cfg.text;
+	if (!forma_input_get(input, &cfg) || !cfg.text.value) return false;
+	*out = cfg.text.value;
 	return true;
 }
 
@@ -76,19 +76,19 @@ static int test_multiline_enter_newline(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fixed(300.0f),
-		.height = forma_size_fixed(120.0f),
+		.size.width = forma_size_fixed(300.0f),
+		.size.height = forma_size_fixed(120.0f),
 		.multiline = forma_bool(true)
 	));
 	FormaWidget *single = forma_input_create(window, forma_input_config(
-		.width = forma_size_fixed(300.0f),
-		.height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fixed(300.0f),
+		.size.height = forma_size_fixed(40.0f)
 	));
 	if (!input || !single || !forma_widget_add(root, input) || !forma_widget_add(root, single)) { forma_window_destroy(window); return 2; }
 
@@ -138,21 +138,21 @@ static int test_multiline_measure(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
 	/* Две '\n'-строки: auto-высота ~ 2 ряда. Сосед-однострочник — 1 ряд. */
 	FormaWidget *ml = forma_input_create(window, forma_input_config(
-		.width = forma_size_fixed(200.0f),
+		.size.width = forma_size_fixed(200.0f),
 		.multiline = forma_bool(true),
-		.text = "line one\nline two"
+		.text = forma_string("line one\nline two")
 	));
 	FormaWidget *sl = forma_input_create(window, forma_input_config(
-		.width = forma_size_fixed(200.0f),
-		.text = "line one line two"
+		.size.width = forma_size_fixed(200.0f),
+		.text = forma_string("line one line two")
 	));
 	if (!ml || !sl || !forma_widget_add(root, ml) || !forma_widget_add(root, sl)) { forma_window_destroy(window); return 3; }
 
@@ -173,14 +173,14 @@ static int test_multiline_utf8(void) {
 	if (!window) return 1;
 
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fixed(300.0f),
-		.height = forma_size_fixed(120.0f),
+		.size.width = forma_size_fixed(300.0f),
+		.size.height = forma_size_fixed(120.0f),
 		.multiline = forma_bool(true),
-		.text = "мир\nтруд"
+		.text = forma_string("мир\nтруд")
 	));
 	if (!input) { forma_window_destroy(window); return 2; }
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root) || !forma_widget_add(root, input)) { forma_window_destroy(window); return 2; }
@@ -247,7 +247,7 @@ static int test_label_wrap(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
@@ -255,15 +255,15 @@ static int test_label_wrap(void) {
 	/* Узкий (120) высокий (200) label: длинный текст обязан разойтись
 	 * на несколько строк. */
 	FormaWidget *wrap = forma_label_create(window, forma_label_config(
-		.width = forma_size_fixed(120.0f),
-		.height = forma_size_fixed(200.0f),
+		.size.width = forma_size_fixed(120.0f),
+		.size.height = forma_size_fixed(200.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP,
-		.text = "the quick brown fox jumps over the lazy dog"
+		.text = forma_string("the quick brown fox jumps over the lazy dog")
 	));
 	FormaWidget *clip = forma_label_create(window, forma_label_config(
-		.width = forma_size_fixed(120.0f),
-		.height = forma_size_fixed(200.0f),
-		.text = "the quick brown fox jumps over the lazy dog"
+		.size.width = forma_size_fixed(120.0f),
+		.size.height = forma_size_fixed(200.0f),
+		.text = forma_string("the quick brown fox jumps over the lazy dog")
 	));
 	if (!wrap || !clip || !forma_widget_add(root, wrap) || !forma_widget_add(root, clip)) { forma_window_destroy(window); return 3; }
 
@@ -295,18 +295,18 @@ static int test_label_wrap_alignment(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 2; }
 
 	/* Высота 24 вмещает ровно одну строку (font 18): вторая не рисуется. */
 	FormaWidget *small = forma_label_create(window, forma_label_config(
-		.width = forma_size_fixed(120.0f),
-		.height = forma_size_fixed(24.0f),
+		.size.width = forma_size_fixed(120.0f),
+		.size.height = forma_size_fixed(24.0f),
 		.overflow = FORMA_TEXT_OVERFLOW_WRAP,
-		.alignment = FORMA_TEXT_ALIGN_CENTER,
-		.text = "aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp"
+		.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_CENTER,
+		.text = forma_string("aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp")
 	));
 	if (!small || !forma_widget_add(root, small)) { forma_window_destroy(window); return 3; }
 
@@ -320,7 +320,8 @@ static int test_label_wrap_alignment(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_widgets_text(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_multiline_enter_newline())) { fprintf(stderr, "test_multiline_enter_newline: FAIL %d\n", code); return code; }
 	if ((code = test_multiline_measure())) { fprintf(stderr, "test_multiline_measure: FAIL %d\n", code); return code; }

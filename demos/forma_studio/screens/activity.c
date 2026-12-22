@@ -47,7 +47,7 @@ static FormaWidget *row_create(unsigned template_id, void *userdata)
 {
 	(void)template_id; (void)userdata;
 	return forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL),
+		.direction = FORMA_DIRECTION_HORIZONTAL,
 		.spacing = forma_spacing(10.0f),
 		.padding = forma_padding(6.0f)));
 }
@@ -64,11 +64,11 @@ static void row_fill(FormaWidget *root, unsigned template_id, void *userdata)
 	slot->root = root;
 
 	slot->chip = forma_label_create(g_app.win, forma_label_config(
-		.text = "-", .text_color = fs_theme()->text_dim,
-		.alignment = FORMA_TEXT_ALIGN_CENTER,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE,
-		.padding_x = forma_metric(8.0f), .padding_y = forma_metric(3.0f),
-		.radius = forma_metric(6.0f)));
+		.text = forma_string("-"), .text_color = fs_theme()->text_dim,
+		.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_CENTER,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER,
+		.padding = forma_padding_xy(8.0f, 3.0f),
+		.rounding = forma_rounding(6.0f)));
 	if (slot->chip) {
 		forma_widget_set_font(slot->chip, g_app.font_body);
 		forma_widget_set_position(slot->chip, forma_pos_px(0.0f), forma_pos_center(0.5f));
@@ -76,23 +76,23 @@ static void row_fill(FormaWidget *root, unsigned template_id, void *userdata)
 	}
 
 	slot->msg = forma_label_create(g_app.win, forma_label_config(
-		.text = "", .text_color = fs_theme()->text,
-		.width = forma_size_fill(),
+		.text = forma_string(""), .text_color = fs_theme()->text,
+		.size.width = forma_size_fill(),
 		.overflow = FORMA_TEXT_OVERFLOW_ELLIPSIS,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	if (slot->msg) forma_widget_add(root, slot->msg);
 
 	slot->src = forma_label_create(g_app.win, forma_label_config(
-		.text = "", .text_color = fs_theme()->text_faint,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.text = forma_string(""), .text_color = fs_theme()->text_faint,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	if (slot->src) {
 		forma_widget_set_font(slot->src, g_app.font_body);
 		forma_widget_add(root, slot->src);
 	}
 
 	slot->ago = forma_label_create(g_app.win, forma_label_config(
-		.text = "", .text_color = fs_theme()->text_faint,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.text = forma_string(""), .text_color = fs_theme()->text_faint,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	if (slot->ago) {
 		forma_widget_set_font(slot->ago, g_app.font_body);
 		forma_widget_add(root, slot->ago);
@@ -111,16 +111,16 @@ static void row_bind(FormaWidget *root, uint64_t index, void *userdata)
 	fs_severity_colors(e->severity, &bg, &fg);
 	if (slot->chip)
 		forma_label_set(slot->chip, forma_label_config(
-			.text = FS_SEVERITY_NAMES[e->severity], .text_color = fg, .background = bg));
+			.text = forma_string(FS_SEVERITY_NAMES[e->severity]), .text_color = fg, .background = bg));
 	if (slot->msg)
 		forma_label_set(slot->msg, forma_label_config(
-			.text = e->message, .text_color = t->text));
+			.text = forma_string(e->message), .text_color = t->text));
 	if (slot->src)
 		forma_label_set(slot->src, forma_label_config(
-			.text = e->source, .text_color = t->text_faint));
+			.text = forma_string(e->source), .text_color = t->text_faint));
 	if (slot->ago)
 		forma_label_set(slot->ago, forma_label_config(
-			.text = fs_time_ago(e->at), .text_color = t->text_faint));
+			.text = forma_string(fs_time_ago(e->at)), .text_color = t->text_faint));
 }
 
 static void row_unbind(FormaWidget *root, uint64_t index, void *userdata)
@@ -193,7 +193,7 @@ void fs_activity_refresh(void)
 
 	snprintf(s.count_buf, sizeof s.count_buf, "entries: %d of %d",
 		s.map_count, act->count);
-	forma_label_set(s.count_cap, forma_label_config(.text = s.count_buf));
+	forma_label_set(s.count_cap, forma_label_config(.text = forma_string(s.count_buf)));
 	if (s.map_count == 0) {
 		if (forma_widget_is_detached(s.empty_label))
 			forma_widget_attach(s.empty_label);
@@ -212,12 +212,12 @@ FormaWidget *fs_activity_build(FormaWidget *host)
 	float r = fs_corner();
 
 	s.root = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(16.0f), .spacing = forma_spacing(12.0f)));
 	if (!s.root || !forma_widget_add(host, s.root)) return NULL;
 
-	FormaWidget *head = fs_box(s.root, FORMA_BOX_HORIZONTAL, 10.0f);
+	FormaWidget *head = fs_box(s.root, FORMA_DIRECTION_HORIZONTAL, 10.0f);
 	s.head_title = fs_heading(head, "Activity");
 	s.count_cap = fs_caption(head, "");
 	fs_spacer(head);
@@ -225,16 +225,16 @@ FormaWidget *fs_activity_build(FormaWidget *host)
 		.values = forma_spinner_values(SEV_ITEMS, 5),
 		.selected = forma_spinner_selection(0),
 		.background = t->input_bg, .text_color = t->text,
-		.border_color = t->border_soft, .indicator_color = t->text_faint,
-		.popup_background = t->card_alt, .popup_border_color = t->border,
+		.border.color = t->border_soft, .indicator_color = t->text_faint,
+		.popup_background = t->card_alt, .popup_border.color = t->border,
 		.item_text_color = t->text_dim,
 		.item_hover_background = fs_alpha(t->text, 16),
 		.item_hover_text_color = t->text,
 		.selected_item_background = t->accent_deep,
 		.selected_item_text_color = t->text_bright,
-		.item_height = forma_metric(26.0f), .max_visible_items = 5,
-		.radius = forma_metric(r), .width = forma_size_fixed(180.0f),
-		.height = forma_size_fixed(32.0f), .padding_x = forma_metric(10.0f),
+		.item_height = forma_metric(26.0f), .max_visible_items = forma_count(5),
+		.rounding = forma_rounding(r), .size.width = forma_size_fixed(180.0f),
+		.size.height = forma_size_fixed(32.0f), .padding = forma_padding_xy(10.0f, 0.0f),
 		.on_select = sev_selected));
 	if (!s.filter_spinner || !forma_widget_add(head, s.filter_spinner)) return NULL;
 	s.sample_btn = fs_button(head, "Sample event", sample_cb, NULL);
@@ -242,22 +242,22 @@ FormaWidget *fs_activity_build(FormaWidget *host)
 
 	/* список */
 	s.list_card = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.spacing = forma_spacing(8.0f)));
 	if (!s.list_card || !forma_widget_add(s.root, s.list_card)) return NULL;
 
 	s.empty_label = forma_label_create(g_app.win, forma_label_config(
-		.text = "Journal is empty - generate a sample event or interact with screens",
+		.text = forma_string("Journal is empty - generate a sample event or interact with screens"),
 		.text_color = t->text_faint,
-		.alignment = FORMA_TEXT_ALIGN_CENTER, .padding_y = forma_metric(10.0f)));
+		.horizontal_alignment = FORMA_HORIZONTAL_ALIGN_CENTER, .padding = forma_padding_xy(0.0f, 10.0f)));
 	if (!s.empty_label || !forma_widget_add(s.list_card, s.empty_label)) return NULL;
 
 	s.recycler = forma_recycler_create(g_app.win, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.default_item_height = forma_metric(48.0f),
-		.background = t->panel, .radius = forma_metric(r + 2.0f),
-		.max_instances = 96));
+		.background = t->panel, .rounding = forma_rounding(r + 2.0f),
+		.max_instances = forma_count(96)));
 	if (!s.recycler || !forma_widget_add(s.list_card, s.recycler)) return NULL;
 
 	FormaRecyclerTemplate tpl = {
@@ -284,13 +284,13 @@ void fs_activity_apply_theme(void)
 	forma_box_set(s.root, forma_box_config(.padding = forma_padding(16.0f)));
 	forma_label_set(s.head_title, forma_label_config(.text_color = t->text_bright));
 	forma_recycler_set(s.recycler, forma_recycler_config(
-		.background = t->panel, .radius = forma_metric(r + 2.0f)));
+		.background = t->panel, .rounding = forma_rounding(r + 2.0f)));
 	forma_label_set(s.empty_label, forma_label_config(.text_color = t->text_faint));
 	forma_label_set(s.count_cap, forma_label_config(.text_color = t->text_faint));
 	forma_spinner_set(s.filter_spinner, forma_spinner_config(
 		.background = t->input_bg, .text_color = t->text,
-		.border_color = t->border_soft, .indicator_color = t->text_faint,
-		.popup_background = t->card_alt, .popup_border_color = t->border,
+		.border.color = t->border_soft, .indicator_color = t->text_faint,
+		.popup_background = t->card_alt, .popup_border.color = t->border,
 		.item_text_color = t->text_dim,
 		.item_hover_background = fs_alpha(t->text, 16),
 		.item_hover_text_color = t->text,

@@ -53,7 +53,7 @@ static void forma_test_tap(SDL_Keycode code) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -77,11 +77,11 @@ static int test_slider_keyboard(void) {
 	FormaWindow *window = forma_test_window("slider keys");
 	if (!window) return 1;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *slider = forma_slider_create(window, forma_slider_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(30.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
 		.min = forma_float(0.0f), .max = forma_float(100.0f),
 		.value = forma_float(50.0f), .step = forma_float(10.0f)
 	));
@@ -172,11 +172,11 @@ static int test_tab_reaches_spinner(void) {
 	FormaWindow *window = forma_test_window("spinner tab");
 	if (!window) return 20;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *spinner = forma_spinner_create(window, forma_spinner_config(
-		.width = forma_size_fixed(200.0f), .height = forma_size_fixed(40.0f),
+		.size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(40.0f),
 		.values = forma_spinner_values(g_spinner_values, 3)
 	));
 	if (!root || !spinner || !forma_window_set_root(window, root) ||
@@ -216,11 +216,11 @@ static int test_button_activation_after_widgets(void) {
 	FormaWindow *window = forma_test_window("button keys");
 	if (!window) return 30;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "go", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("go"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!root || !button || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, button)) { forma_window_destroy(window); return 31; }
@@ -252,18 +252,18 @@ static int test_multiline_tab_policy(void) {
 	FormaWindow *window = forma_test_window("multiline tab");
 	if (!window) return 40;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *multiline = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(80.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(80.0f),
 		.multiline = forma_bool(true)
 	));
 	FormaWidget *single = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "next", .width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.text = forma_string("next"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!root || !multiline || !single || !button || !forma_window_set_root(window, root) ||
 		!forma_widget_add(root, multiline) || !forma_widget_add(root, single) ||
@@ -292,7 +292,8 @@ static int test_multiline_tab_policy(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_keyboard_widgets(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_slider_keyboard())) { fprintf(stderr, "test_slider_keyboard: FAIL %d\n", code); return code; }
 	if ((code = test_tab_reaches_spinner())) { fprintf(stderr, "test_tab_reaches_spinner: FAIL %d\n", code); return code; }

@@ -64,7 +64,7 @@ static void forma_test_push_text(const char *text) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = (int)WINDOW_W, .height = (int)WINDOW_H
+		.title = forma_string(title), .width = (int)WINDOW_W, .height = (int)WINDOW_H
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -166,12 +166,12 @@ static int test_wheel_scrolls_edit(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fixed(INPUT_W), .height = forma_size_fixed(INPUT_H),
-		.multiline = forma_bool(true), .text = make_text()
+		.size.width = forma_size_fixed(INPUT_W), .size.height = forma_size_fixed(INPUT_H),
+		.multiline = forma_bool(true), .text = forma_string(make_text())
 	));
 	if (!root || !input || !forma_window_set_root(window, root) || !forma_widget_add(root, input)) {
 		forma_window_destroy(window);
@@ -221,13 +221,13 @@ static int test_no_double_wheel(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f),
 		.scrollable = forma_bool(true)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fixed(INPUT_W), .height = forma_size_fixed(INPUT_H),
-		.multiline = forma_bool(true), .text = make_text()
+		.size.width = forma_size_fixed(INPUT_W), .size.height = forma_size_fixed(INPUT_H),
+		.multiline = forma_bool(true), .text = forma_string(make_text())
 	));
 	if (!root || !input || !forma_window_set_root(window, root) || !forma_widget_add(root, input)) {
 		forma_window_destroy(window);
@@ -237,7 +237,7 @@ static int test_no_double_wheel(void) {
 		char label_text[32];
 		snprintf(label_text, sizeof(label_text), "row %d", i);
 		FormaWidget *label = forma_label_create(window, forma_label_config(
-			.width = forma_size_fill(), .height = forma_size_fixed(30.0f), .text = label_text
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f), .text = forma_string(label_text)
 		));
 		if (!label || !forma_widget_add(root, label)) { forma_window_destroy(window); return 3; }
 	}
@@ -278,12 +278,12 @@ static int test_hidden_without_overflow(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fixed(INPUT_W), .height = forma_size_fixed(INPUT_H),
-		.multiline = forma_bool(true), .text = "a\nb"
+		.size.width = forma_size_fixed(INPUT_W), .size.height = forma_size_fixed(INPUT_H),
+		.multiline = forma_bool(true), .text = forma_string("a\nb")
 	));
 	if (!root || !input || !forma_window_set_root(window, root) || !forma_widget_add(root, input)) {
 		forma_window_destroy(window);
@@ -320,11 +320,11 @@ static int test_caret_autoscroll(void) {
 	if (!window) return 1;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fixed(INPUT_W), .height = forma_size_fixed(INPUT_H),
+		.size.width = forma_size_fixed(INPUT_W), .size.height = forma_size_fixed(INPUT_H),
 		.multiline = forma_bool(true)
 	));
 	if (!root || !input || !forma_window_set_root(window, root) || !forma_widget_add(root, input)) {
@@ -359,7 +359,8 @@ static int test_caret_autoscroll(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_multiline_scrollbar(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_theme_sync())) { fprintf(stderr, "test_theme_sync: FAIL %d\n", code); return code; }
 	if ((code = test_wheel_scrolls_edit())) { fprintf(stderr, "test_wheel_scrolls_edit: FAIL %d\n", code); return code; }

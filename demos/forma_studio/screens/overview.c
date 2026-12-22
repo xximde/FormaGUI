@@ -97,31 +97,31 @@ static void build_metric_card(FormaWidget *parent, int idx, const char *name, in
 	FsMetricCard *m = &s.metrics[idx];
 	m->base_load = base;
 	m->card = fs_card(parent, 14.0f, fs_corner() + 2.0f);
-	forma_widget_set_layout(m->card, (FormaLayout){
+	forma_widget_set_dimensions(m->card, (FormaDimensions){
 		.width = forma_size_fill(), .height = forma_size_auto()});
 	forma_widget_set_weight(m->card, 1.0f);
 
-	FormaWidget *row = fs_box(m->card, FORMA_BOX_HORIZONTAL, 6.0f);
+	FormaWidget *row = fs_box(m->card, FORMA_DIRECTION_HORIZONTAL, 6.0f);
 	m->name = fs_caption(row, name);
 	fs_spacer(row);
-	m->delta = fs_chip(row, "+0%", forma_rgba(0, 0, 0, 0), fs_theme()->ok);
+	m->delta = fs_chip(row, "+0%", forma_color_rgba(0, 0, 0, 0), fs_theme()->ok);
 
 	m->value = forma_label_create(g_app.win, forma_label_config(
-		.text = "0", .text_color = fs_theme()->text_bright));
+		.text = forma_string("0"), .text_color = fs_theme()->text_bright));
 	forma_widget_set_font(m->value, g_app.font_hero);
 	forma_widget_add(m->card, m->value);
 
-	FormaWidget *bar_row = fs_box(m->card, FORMA_BOX_HORIZONTAL, 8.0f);
+	FormaWidget *bar_row = fs_box(m->card, FORMA_DIRECTION_HORIZONTAL, 8.0f);
 	m->bar = forma_progress_create(g_app.win, forma_progress_config(
 		.min = forma_float(0.0f), .max = forma_float(100.0f),
 		.value = forma_float((float)base),
 		.background = fs_theme()->inset, .fill_color = fs_theme()->accent,
-		.track_height = forma_metric(6.0f), .radius = forma_metric(3.0f),
-		.width = forma_size_fill(), .height = forma_size_fixed(6.0f)));
+		.track_height = forma_metric(6.0f), .rounding = forma_rounding(3.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(6.0f)));
 	forma_widget_add(bar_row, m->bar);
 
 	s.loads[idx] = (float)base;	snprintf(s.value_bufs[idx], sizeof s.value_bufs[idx], "%d", base);
-	forma_label_set(m->value, forma_label_config(.text = s.value_bufs[idx]));
+	forma_label_set(m->value, forma_label_config(.text = forma_string(s.value_bufs[idx])));
 }
 
 FormaWidget *fs_overview_build(FormaWidget *host)
@@ -129,17 +129,17 @@ FormaWidget *fs_overview_build(FormaWidget *host)
 	memset(&s, 0, sizeof s);
 
 	s.root = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(16.0f), .spacing = forma_spacing(14.0f)));
 	if (!s.root || !forma_widget_add(host, s.root)) return NULL;
 
 	/* заголовок + quick actions */
-	FormaWidget *head = fs_box(s.root, FORMA_BOX_HORIZONTAL, 10.0f);
+	FormaWidget *head = fs_box(s.root, FORMA_DIRECTION_HORIZONTAL, 10.0f);
 	s.head_title = fs_heading(head, "Overview");
 	FormaWidget *head_col = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_auto(), .height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_auto(), .size.height = forma_size_auto(),
 		.spacing = forma_spacing(1.0f)));
 	forma_widget_add(head, head_col);
 	s.head_sub = fs_caption(head_col, "live snapshot of the synthetic estate");
@@ -151,98 +151,98 @@ FormaWidget *fs_overview_build(FormaWidget *host)
 
 	/* hero: баннер-изображение + строка действий */
 	s.hero = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.spacing = forma_spacing(0.0f),
-		.background = fs_theme()->card, .radius = forma_metric(fs_corner() + 4.0f),
+		.background = fs_theme()->card, .rounding = forma_rounding(fs_corner() + 4.0f),
 		.effects = forma_effects(forma_effect_gauss_backdrop(forma_metric(18.0f)))));
 	if (!s.hero || !forma_widget_add(s.root, s.hero)) return NULL;
 
 	char hero_path[1024];
 	s.hero_image = forma_image_create(g_app.win, forma_image_config(
 		.source = forma_image_load(g_app.win, fs_asset_path("forma_studio/assets/hero_nebula.png", hero_path, sizeof hero_path)),
-		.width = forma_size_fill(), .height = forma_size_fixed(168.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(168.0f),
 		.fit = FORMA_IMAGE_FIT_COVER));
 	if (s.hero_image) forma_widget_add(s.hero, s.hero_image);
 
 	FormaWidget *hero_body = forma_box_create(g_app.win, forma_box_config(
-		.direction = forma_box_direction(FORMA_BOX_VERTICAL),
-		.width = forma_size_fill(), .height = forma_size_auto(),
+		.direction = FORMA_DIRECTION_VERTICAL,
+		.size.width = forma_size_fill(), .size.height = forma_size_auto(),
 		.padding = forma_padding(16.0f), .spacing = forma_spacing(6.0f)));
 	forma_widget_add(s.hero, hero_body);
 
 	s.hero_title = forma_label_create(g_app.win, forma_label_config(
-		.text = "Synthetic control center", .text_color = fs_theme()->text_bright));
+		.text = forma_string("Synthetic control center"), .text_color = fs_theme()->text_bright));
 	forma_widget_set_font(s.hero_title, g_app.font_title);
 	forma_widget_add(hero_body, s.hero_title);
 	s.hero_sub = forma_label_create(g_app.win, forma_label_config(
-		.text = "96 managed records across 4 regions - all state is local and in-memory",
+		.text = forma_string("96 managed records across 4 regions - all state is local and in-memory"),
 		.text_color = fs_theme()->text_dim));
 	forma_widget_add(hero_body, s.hero_sub);
-	s.hero_actions_row = fs_box(hero_body, FORMA_BOX_HORIZONTAL, 8.0f);
+	s.hero_actions_row = fs_box(hero_body, FORMA_DIRECTION_HORIZONTAL, 8.0f);
 	s.btn_open_ws = fs_button(s.hero_actions_row, "Open workspace", act_open_ws, NULL);
 
 	/* метрики */
-	FormaWidget *metrics = fs_box(s.root, FORMA_BOX_HORIZONTAL, 12.0f);
+	FormaWidget *metrics = fs_box(s.root, FORMA_DIRECTION_HORIZONTAL, 12.0f);
 	build_metric_card(metrics, 0, "SERVICES ONLINE", 92);
 	build_metric_card(metrics, 1, "MEAN LOAD", 47);
 	build_metric_card(metrics, 2, "SYNC QUEUE", 8);
 	build_metric_card(metrics, 3, "UPTIME, DAYS", 213);
 
 	/* нижний ряд: activity + workspace status */
-	FormaWidget *bottom = fs_box(s.root, FORMA_BOX_HORIZONTAL, 12.0f);
+	FormaWidget *bottom = fs_box(s.root, FORMA_DIRECTION_HORIZONTAL, 12.0f);
 
 	s.act_card = fs_card(bottom, 14.0f, fs_corner() + 2.0f);
 	forma_widget_set_weight(s.act_card, 2.0f);
-	FormaWidget *act_head = fs_box(s.act_card, FORMA_BOX_HORIZONTAL, 6.0f);
+	FormaWidget *act_head = fs_box(s.act_card, FORMA_DIRECTION_HORIZONTAL, 6.0f);
 	s.act_title = fs_label(act_head, "Recent activity", fs_theme()->text);
 	fs_spacer(act_head);
 	s.journal_cap = fs_caption(act_head, "journal");
 	for (int i = 0; i < 5; i++) {
-		FormaWidget *row = fs_box(s.act_card, FORMA_BOX_HORIZONTAL, 8.0f);
+		FormaWidget *row = fs_box(s.act_card, FORMA_DIRECTION_HORIZONTAL, 8.0f);
 		s.act_rows[i] = row;
-		s.act_chips[i] = fs_chip(row, "-", forma_rgba(0, 0, 0, 0), fs_theme()->text_dim);
+		s.act_chips[i] = fs_chip(row, "-", forma_color_rgba(0, 0, 0, 0), fs_theme()->text_dim);
 		s.act_msgs[i] = forma_label_create(g_app.win, forma_label_config(
-			.text = "-", .text_color = fs_theme()->text_dim,
-			.width = forma_size_fill(),
+			.text = forma_string("-"), .text_color = fs_theme()->text_dim,
+			.size.width = forma_size_fill(),
 			.overflow = FORMA_TEXT_OVERFLOW_ELLIPSIS,
-			.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+			.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 		forma_widget_add(row, s.act_msgs[i]);
 		s.act_agos[i] = forma_label_create(g_app.win, forma_label_config(
-			.text = "-", .text_color = fs_theme()->text_faint,
-			.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+			.text = forma_string("-"), .text_color = fs_theme()->text_faint,
+			.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 		forma_widget_set_font(s.act_agos[i], g_app.font_body);
 		forma_widget_add(row, s.act_agos[i]);
 	}
 
 	s.ws_card = fs_card(bottom, 14.0f, fs_corner() + 2.0f);
 	forma_widget_set_weight(s.ws_card, 1.0f);
-	FormaWidget *ws_head = fs_box(s.ws_card, FORMA_BOX_HORIZONTAL, 6.0f);
+	FormaWidget *ws_head = fs_box(s.ws_card, FORMA_DIRECTION_HORIZONTAL, 6.0f);
 	s.ws_title = fs_label(ws_head, "Estate status", fs_theme()->text);
 	fs_spacer(ws_head);
 	for (int i = 0; i < WS_STATUS_COUNT; i++) {
-		FormaWidget *row = fs_box(s.ws_card, FORMA_BOX_HORIZONTAL, 8.0f);
+		FormaWidget *row = fs_box(s.ws_card, FORMA_DIRECTION_HORIZONTAL, 8.0f);
 		FormaColor bg, fg;
 		fs_status_colors((FsItemStatus)i, &bg, &fg);
 		s.ws_counts[i] = fs_chip(row, FS_STATUS_NAMES[i], bg, fg);
 		s.ws_count_labels[i] = forma_label_create(g_app.win, forma_label_config(
-			.text = "0", .text_color = fs_theme()->text));
+			.text = forma_string("0"), .text_color = fs_theme()->text));
 		forma_widget_set_font(s.ws_count_labels[i], g_app.font_mono);
 		forma_widget_add(row, s.ws_count_labels[i]);
 	}
 	fs_fixed_spacer(s.ws_card, false, 4.0f);
-	FormaWidget *overall_row = fs_box(s.ws_card, FORMA_BOX_HORIZONTAL, 8.0f);
+	FormaWidget *overall_row = fs_box(s.ws_card, FORMA_DIRECTION_HORIZONTAL, 8.0f);
 	s.health_cap = fs_caption(overall_row, "health");
 	s.ws_progress_label = forma_label_create(g_app.win, forma_label_config(
-		.text = "0%", .text_color = fs_theme()->text_dim,
-		.vertical_alignment = FORMA_TEXT_VERTICAL_ALIGN_MIDDLE));
+		.text = forma_string("0%"), .text_color = fs_theme()->text_dim,
+		.vertical_alignment = FORMA_VERTICAL_ALIGN_CENTER));
 	forma_widget_set_font(s.ws_progress_label, g_app.font_mono);
 	forma_widget_add(overall_row, s.ws_progress_label);
 	s.ws_progress = forma_progress_create(g_app.win, forma_progress_config(
 		.min = forma_float(0.0f), .max = forma_float(100.0f), .value = forma_float(0.0f),
 		.background = fs_theme()->inset, .fill_color = fs_theme()->ok,
-		.track_height = forma_metric(8.0f), .radius = forma_metric(4.0f),
-		.width = forma_size_fill(), .height = forma_size_fixed(8.0f)));
+		.track_height = forma_metric(8.0f), .rounding = forma_rounding(4.0f),
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(8.0f)));
 	forma_widget_add(s.ws_card, s.ws_progress);
 
 	fs_overview_tick();
@@ -262,10 +262,10 @@ void fs_overview_tick(void)
 		float load = (float)m->base_load + wave + (float)((i * 37 + (int)(g_app.hero_pulse * 40)) % 7) - 3.0f;
 		s.loads[i] = load;
 		snprintf(s.value_bufs[i], sizeof s.value_bufs[i], "%.0f", load);
-		forma_label_set(m->value, forma_label_config(.text = s.value_bufs[i]));
+		forma_label_set(m->value, forma_label_config(.text = forma_string(s.value_bufs[i])));
 		snprintf(s.delta_bufs[i], sizeof s.delta_bufs[i], "%+.0f%%", load - (float)m->base_load);
 		forma_label_set(m->delta, forma_label_config(
-			.text = s.delta_bufs[i],
+			.text = forma_string(s.delta_bufs[i]),
 			.text_color = load >= (float)m->base_load ? fs_theme()->ok : fs_theme()->warn));
 		forma_progress_set(m->bar, forma_progress_config(.value = forma_float(load)));
 	}
@@ -287,9 +287,9 @@ void fs_overview_tick(void)
 		FormaColor bg, fg;
 		fs_severity_colors(e->severity, &bg, &fg);
 		forma_label_set(s.act_chips[i], forma_label_config(
-			.text = FS_SEVERITY_NAMES[e->severity], .text_color = fg, .background = bg));
-		forma_label_set(s.act_msgs[i], forma_label_config(.text = e->message));
-		forma_label_set(s.act_agos[i], forma_label_config(.text = fs_time_ago(e->at)));
+			.text = forma_string(FS_SEVERITY_NAMES[e->severity]), .text_color = fg, .background = bg));
+		forma_label_set(s.act_msgs[i], forma_label_config(.text = forma_string(e->message)));
+		forma_label_set(s.act_agos[i], forma_label_config(.text = forma_string(fs_time_ago(e->at))));
 	}
 
 	/* статус estate */
@@ -299,13 +299,13 @@ void fs_overview_tick(void)
 	int healthy = counts[WS_HEALTHY];
 	for (int i = 0; i < WS_STATUS_COUNT; i++) {
 		snprintf(s.count_bufs[i], sizeof s.count_bufs[i], "%d", counts[i]);
-		forma_label_set(s.ws_count_labels[i], forma_label_config(.text = s.count_bufs[i]));
+		forma_label_set(s.ws_count_labels[i], forma_label_config(.text = forma_string(s.count_bufs[i])));
 	}
 	float health = g_app.ws.count
 		? 100.0f * (float)(healthy + counts[WS_SYNCING]) / (float)g_app.ws.count
 		: 0.0f;
 	snprintf(s.overall_buf, sizeof s.overall_buf, "%.0f%%", health);
-	forma_label_set(s.ws_progress_label, forma_label_config(.text = s.overall_buf));
+	forma_label_set(s.ws_progress_label, forma_label_config(.text = forma_string(s.overall_buf)));
 	forma_progress_set(s.ws_progress, forma_progress_config(.value = forma_float(health)));
 }
 
@@ -319,7 +319,7 @@ void fs_overview_apply_theme(void)
 
 	forma_box_set(s.root, forma_box_config(.padding = forma_padding(16.0f)));
 	forma_box_set(s.hero, forma_box_config(
-		.background = t->card, .radius = forma_metric(r + 4.0f),
+		.background = t->card, .rounding = forma_rounding(r + 4.0f),
 		.effects = fs_effects_enabled()
 			? forma_effects(forma_effect_gauss_backdrop(forma_metric(18.0f)))
 			: forma_effects_clear()));
@@ -346,14 +346,14 @@ void fs_overview_apply_theme(void)
 	for (int i = 0; i < 4; i++) {
 		FsMetricCard *m = &s.metrics[i];
 		forma_box_set(m->card, forma_box_config(
-			.background = t->card, .radius = forma_metric(r + 2.0f)));
+			.background = t->card, .rounding = forma_rounding(r + 2.0f)));
 		forma_label_set(m->name, forma_label_config(.text_color = t->text_faint));
 		forma_label_set(m->value, forma_label_config(.text_color = t->text_bright));
 		forma_progress_set(m->bar, forma_progress_config(
 			.background = t->inset, .fill_color = t->accent));
 	}
 
-	forma_box_set(s.act_card, forma_box_config(.background = t->card, .radius = forma_metric(r + 2.0f)));
+	forma_box_set(s.act_card, forma_box_config(.background = t->card, .rounding = forma_rounding(r + 2.0f)));
 	forma_label_set(s.act_title, forma_label_config(.text_color = t->text));
 	forma_label_set(s.head_sub, forma_label_config(.text_color = t->text_faint));
 	forma_label_set(s.journal_cap, forma_label_config(.text_color = t->text_faint));
@@ -362,7 +362,7 @@ void fs_overview_apply_theme(void)
 		forma_label_set(s.act_msgs[i], forma_label_config(.text_color = t->text_dim));
 		forma_label_set(s.act_agos[i], forma_label_config(.text_color = t->text_faint));
 	}
-	forma_box_set(s.ws_card, forma_box_config(.background = t->card, .radius = forma_metric(r + 2.0f)));
+	forma_box_set(s.ws_card, forma_box_config(.background = t->card, .rounding = forma_rounding(r + 2.0f)));
 	forma_label_set(s.ws_title, forma_label_config(.text_color = t->text));
 	for (int i = 0; i < WS_STATUS_COUNT; i++) {
 		FormaColor bg, fg;

@@ -16,13 +16,6 @@ typedef struct FormaWidget FormaWidget;
 
 typedef void (*FormaSpinnerSelectFn)(FormaWidget *widget, size_t index, const char *value, void *userdata);
 
-typedef enum {
-	FORMA_SPINNER_ALIGN_UNSET,
-	FORMA_SPINNER_ALIGN_LEFT,
-	FORMA_SPINNER_ALIGN_CENTER,
-	FORMA_SPINNER_ALIGN_RIGHT
-} FormaSpinnerAlign;
-
 typedef struct {
 	const char *const *items;
 	size_t count;
@@ -74,16 +67,20 @@ typedef struct {
 
 	FormaSpinnerValues values;
 	FormaSpinnerSelection selected;
-	const char *placeholder;
 
-	FormaSize width;
-	FormaSize height;
+	/* Текст placeholder (копируется виджетом). Unset — не менять (set) /
+	 * пустой (create). */
+	FormaString placeholder;
+
+	/*
+	 * Размеры по осям (агрегатная designated-инициализация:
+	 * .size = { .width = forma_size_fill(), .height = ... } либо
+	 * .size.width = ...). Unset-ось — AUTO / не менять (set).
+	 */
+	FormaDimensions size;
 
 	/* Ограничения итогового размера (unset — не задано). */
-	FormaMetric min_width;
-	FormaMetric max_width;
-	FormaMetric min_height;
-	FormaMetric max_height;
+	FormaConstraints constraints;
 
 	FormaColor background;
 	FormaColor hover_background;
@@ -93,14 +90,23 @@ typedef struct {
 	FormaColor text_color;
 	FormaColor placeholder_color;
 
-	FormaColor border_color;
+	/*
+	 * Граница поля (FormaBorder: цвет и толщина линии). Поля независимы;
+	 * unset-поле не меняет соответствующую часть (set) / отсутствует (create).
+	 */
+	FormaBorder border;
 
-	FormaMetric border_width;
-	FormaMetric padding_x;
-	FormaMetric padding_y;
-	FormaMetric radius;
+	/*
+	 * Отступы содержимого от краёв виджета по сторонам (px). Фабрики:
+	 * forma_padding — все стороны, forma_padding_xy — left/right = x,
+	 * top/bottom = y, forma_padding_trbl(top, right, bottom, left).
+	 * Unset — не менять (set) / нулевые (create).
+	 */
+	FormaPadding padding;
 
-	FormaSpinnerAlign alignment;
+	FormaRounding rounding;
+
+	FormaHorizontalAlign horizontal_alignment;
 	FormaBool disabled;
 
 	FormaColor indicator_color;
@@ -108,12 +114,21 @@ typedef struct {
 	FormaMetric indicator_spacing;
 
 	FormaColor popup_background;
-	FormaColor popup_border_color;
 
-	FormaMetric popup_border_width;
-	FormaMetric popup_padding;
+	/*
+	 * Граница popup-списка (FormaBorder: цвет и толщина линии). Поля
+	 * независимы; unset-поле не меняет соответствующую часть (set) /
+	 * отсутствует (create).
+	 */
+	FormaBorder popup_border;
+
+	/*
+	 * Отступы содержимого элементов popup от краёв popup по сторонам (px).
+	 * Unset — не менять (set) / нулевые (create).
+	 */
+	FormaPadding popup_padding;
 	FormaMetric popup_offset;
-	FormaMetric popup_radius;
+	FormaRounding popup_rounding;
 
 	FormaColor item_background;
 	FormaColor item_hover_background;
@@ -125,11 +140,21 @@ typedef struct {
 	FormaColor selected_item_text_color;
 
 	FormaMetric item_height;
-	FormaMetric item_padding_x;
-	FormaMetric item_spacing;
-	FormaMetric item_radius;
 
-	size_t max_visible_items;
+	/*
+	 * Отступы текста элемента от краёв элемента по сторонам (px).
+	 * Unset — не менять (set) / нулевые (create).
+	 */
+	FormaPadding item_padding;
+	FormaMetric item_spacing;
+	FormaRounding item_rounding;
+
+	/*
+	 * Максимальное число видимых элементов popup до включения прокрутки.
+	 * Unset — не менять (set) / значение по умолчанию 200 (create).
+	 * forma_count(0) отклоняется валидацией (минимум 1).
+	 */
+	FormaCount max_visible_items;
 
 	FormaSpinnerSelectFn on_select;
 	void *userdata;
@@ -138,11 +163,11 @@ typedef struct {
 	 * Пользовательское имя: непустая строка из ASCII строчных букв,
 	 * цифр и '_' (^[a-z0-9_]+$), уникальная в пределах Window.
 	 *
-	 * NULL — не менять имя (set) / не назначать имя (create).
+	 * Unset — не менять имя (set) / не назначать имя (create).
 	 * Имя также доступно через forma_widget_set_name()/get_name(),
 	 * поиск по нему — forma_window_find_widget().
 	 */
-	const char *name;
+	FormaString name;
 } FormaSpinnerConfig;
 
 #ifdef __cplusplus

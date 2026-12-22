@@ -64,7 +64,7 @@ static bool forma_test_push_focus_lost(void) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -91,20 +91,20 @@ static bool forma_test_scene_open(struct forma_test_scene *scene, const char *ti
 	if (!window) return false;
 
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!root || !forma_window_set_root(window, root)) goto fail;
 	FormaWidget *main_button = forma_button_create(window, forma_button_config(
-		.text = "main", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+		.text = forma_string("main"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 	));
 	if (!main_button || !forma_widget_add(root, main_button)) goto fail;
 	forma_window_render(window);
 
-	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = true));
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(.close_on_escape = forma_bool(true)));
 	if (!popup) goto fail;
 	FormaWidget *host = forma_popup_get_content(popup);
 	FormaWidget *item = forma_button_create(window, forma_button_config(
-		.text = "item", .width = forma_size_fixed(150.0f), .height = forma_size_fixed(40.0f)
+		.text = forma_string("item"), .size.width = forma_size_fixed(150.0f), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!host || !item || !forma_widget_add(host, item)) goto fail;
 	if (!forma_widget_set_tooltip(item, "item hint")) goto fail;
@@ -114,7 +114,7 @@ static bool forma_test_scene_open(struct forma_test_scene *scene, const char *ti
 	if (!forma_popup_is_open(popup)) goto fail;
 
 	FormaTooltipStyle style = {0};
-	style.delay_ms = forma_metric(0.0f);
+	style.delay = forma_duration_ms(0.0f);
 	if (!forma_window_set_tooltip_style(window, &style)) goto fail;
 
 	FormaRect rect;
@@ -221,7 +221,8 @@ static int test_focus_lost_suppress_recover(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_sonus_b5_popup_tooltip(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int failures = 0;
 	int result;
 

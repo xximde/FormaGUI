@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "forma_api.h"
+#include "forma_types.h"
 
 FORMA_EXTERN_C_BEGIN
 
@@ -40,21 +41,22 @@ typedef enum {
 typedef void (*FormaTrayEntryCallbackFn)(FormaTray *tray, uint32_t entry_id,
 	bool checked, void *userdata);
 
-/* Пункт меню. Для BUTTON/CHECKBOX label обязателен (непустая строка);
- * callback и userdata применяются к BUTTON/CHECKBOX (callback == NULL
- * допустим - пункт без действия). Для SEPARATOR остальные поля игнорируются. */
+/* Пункт меню. Для BUTTON/CHECKBOX label обязателен (непустая строка; unset
+ * либо forma_string(NULL) — отказ create); callback и userdata применяются
+ * к BUTTON/CHECKBOX (callback == NULL допустим - пункт без действия).
+ * Для SEPARATOR остальные поля игнорируются. */
 typedef struct {
 	FormaTrayEntryType type;
-	const char *label;
-	bool checked;              /* начальное состояние CHECKBOX */
-	bool disabled;             /* пункт неактивен */
+	FormaString label;
+	FormaBool checked;         /* начальное состояние CHECKBOX; unset — false */
+	FormaBool disabled;        /* пункт неактивен; unset — false */
 	FormaTrayEntryCallbackFn callback;
 	void *userdata;
 } FormaTrayEntryConfig;
 
 /*
- * Конфигурация tray. icon_path - PNG/иное растровое изображение (NULL -
- * платформенная иконка по умолчанию); tooltip - текст при наведении (NULL -
+ * Конфигурация tray. icon_path - PNG/иное растровое изображение (unset -
+ * платформенная иконка по умолчанию); tooltip - текст при наведении (unset -
  * без tooltip; не поддерживается частью платформ). entry_count игнорируется
  * при entries == NULL. Все строки читаются только во время вызова
  * forma_window_tray_create (SDL копирует label/tooltip); config может быть
@@ -67,8 +69,8 @@ typedef struct {
 	 * Не предназначен для прямого использования. */
 	bool forma_reserved;
 
-	const char *icon_path;
-	const char *tooltip;
+	FormaString icon_path;
+	FormaString tooltip;
 	const FormaTrayEntryConfig *entries;
 	size_t entry_count;
 } FormaTrayConfig;

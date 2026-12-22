@@ -51,9 +51,9 @@ static FormaWidget *row_create(unsigned template_id, void *userdata) {
 	g_creates++;
 	if (template_id == TID_FIXED)
 		return forma_box_create(g_window, forma_box_config(
-			.width = forma_size_fixed(100.0f), .height = forma_size_fixed(100.0f)));
+			.size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(100.0f)));
 	return forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()));
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()));
 }
 
 static void row_bind(FormaWidget *item, uint64_t index, void *userdata) {
@@ -72,10 +72,10 @@ static bool add_template(unsigned template_id) {
 	return forma_recycler_add_template(g_recycler, &t);
 }
 
-static FormaWidget *make_scene(float width, float height, FormaBoxDirectionValue direction, bool scrollable) {
+static FormaWidget *make_scene(float width, float height, FormaDirection direction, bool scrollable) {
 	reset_tracking();
 	g_window = forma_window_create(forma_window_config(
-		.title = "recycler box props", .width = (int)(REC_W + 100), .height = (int)(REC_H + 100)));
+		.title = forma_string("recycler box props"), .width = (int)(REC_W + 100), .height = (int)(REC_H + 100)));
 	if (!g_window) return NULL;
 	FormaFont *font = forma_font_load(g_window, "fonts/sharetech.otf", 18.0f);
 	if (!font || !forma_window_set_font(g_window, font)) {
@@ -84,7 +84,7 @@ static FormaWidget *make_scene(float width, float height, FormaBoxDirectionValue
 		return NULL;
 	}
 	g_root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)));
 	if (!g_root || !forma_window_set_root(g_window, g_root)) {
 		forma_window_destroy(g_window);
@@ -92,7 +92,7 @@ static FormaWidget *make_scene(float width, float height, FormaBoxDirectionValue
 		return NULL;
 	}
 	g_recycler = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fixed(width), .height = forma_size_fixed(height),
+		.size.width = forma_size_fixed(width), .size.height = forma_size_fixed(height),
 		.direction = direction, .scrollable = forma_bool(scrollable),
 		.padding = forma_padding(PAD), .spacing = forma_spacing(SPACING),
 		.default_item_height = forma_metric(ROW)));
@@ -129,7 +129,7 @@ static bool row_rect(uint64_t index, FormaRect *out) {
 /* ---------- 1. vertical: равные padding/spacing, первый/последний, без trailing ---------- */
 
 static int test_vertical_padding_spacing(void) {
-	CHECK(make_scene(REC_W, REC_H, forma_box_direction(FORMA_BOX_VERTICAL), false));
+	CHECK(make_scene(REC_W, REC_H, FORMA_DIRECTION_VERTICAL, false));
 	CHECK(add_template(TID_FILL));
 	CHECK(forma_recycler_set_count(g_recycler, 3));
 	forma_window_render(g_window);
@@ -163,7 +163,7 @@ static int test_vertical_padding_spacing(void) {
 /* ---------- 2. horizontal: те же семантики по X ---------- */
 
 static int test_horizontal_padding_spacing(void) {
-	CHECK(make_scene(REC_W, REC_H, forma_box_direction(FORMA_BOX_HORIZONTAL), false));
+	CHECK(make_scene(REC_W, REC_H, FORMA_DIRECTION_HORIZONTAL, false));
 	CHECK(add_template(TID_FILL));
 	CHECK(forma_recycler_set_count(g_recycler, 3));
 	forma_window_render(g_window);
@@ -193,7 +193,7 @@ static int test_horizontal_padding_spacing(void) {
 
 static int test_scroll_both_directions(void) {
 	/* vertical: 20 записей, scroll_max = total - (viewport - 2*PAD). */
-	CHECK(make_scene(REC_W, REC_H, forma_box_direction(FORMA_BOX_VERTICAL), true));
+	CHECK(make_scene(REC_W, REC_H, FORMA_DIRECTION_VERTICAL, true));
 	CHECK(add_template(TID_FILL));
 	CHECK(forma_recycler_set_count(g_recycler, 20));
 	forma_window_render(g_window);
@@ -221,7 +221,7 @@ static int test_scroll_both_directions(void) {
 
 	/* horizontal: 20 записей по X. */
 	scene_destroy();
-	CHECK(make_scene(REC_W, REC_H, forma_box_direction(FORMA_BOX_HORIZONTAL), true));
+	CHECK(make_scene(REC_W, REC_H, FORMA_DIRECTION_HORIZONTAL, true));
 	CHECK(add_template(TID_FILL));
 	CHECK(forma_recycler_set_count(g_recycler, 20));
 	forma_window_render(g_window);
@@ -245,7 +245,7 @@ static int test_scroll_both_directions(void) {
 
 static int test_cross_alignment(void) {
 	/* Строки 100px на поперечной оси контента: правило Box — CENTER. */
-	CHECK(make_scene(REC_W, REC_H, forma_box_direction(FORMA_BOX_VERTICAL), false));
+	CHECK(make_scene(REC_W, REC_H, FORMA_DIRECTION_VERTICAL, false));
 	CHECK(add_template(TID_FIXED));
 	CHECK(forma_recycler_set_count(g_recycler, 2));
 	forma_window_render(g_window);
@@ -268,7 +268,7 @@ static int test_cross_alignment(void) {
 static int test_justify_main_axis(void) {
 	/* LAY-24: justify != START отклоняется set'ом целиком (prefix-геометрия
 	 * Recycler несовместима с распределением остатка); позиция не меняется. */
-	CHECK(make_scene(REC_W, REC_H, forma_box_direction(FORMA_BOX_VERTICAL), false));
+	CHECK(make_scene(REC_W, REC_H, FORMA_DIRECTION_VERTICAL, false));
 	CHECK(add_template(TID_FILL));
 	CHECK(forma_recycler_set_count(g_recycler, 3));
 	forma_window_render(g_window);
@@ -281,21 +281,21 @@ static int test_justify_main_axis(void) {
 	CHECK(fabs(r1.y - (g_rec.y + PAD + STEP)) < EPS);
 
 	CHECK(!forma_recycler_set(g_recycler, forma_recycler_config(
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_CENTER))));
+		.justify = FORMA_JUSTIFY_CENTER)));
 	forma_window_render(g_window);
 	CHECK(recapture_rec());
 	CHECK(row_rect(0, &r0));
 	CHECK(fabs(r0.y - (g_rec.y + PAD)) < EPS); /* отказ Leaves раскладку нетронутой */
 
 	CHECK(!forma_recycler_set(g_recycler, forma_recycler_config(
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_END))));
+		.justify = FORMA_JUSTIFY_END)));
 	forma_window_render(g_window);
 	CHECK(row_rect(0, &r0));
 	CHECK(fabs(r0.y - (g_rec.y + PAD)) < EPS);
 
 	/* Явный START принимается. */
 	CHECK(forma_recycler_set(g_recycler, forma_recycler_config(
-		.justify = forma_box_justify(FORMA_BOX_JUSTIFY_START))));
+		.justify = FORMA_JUSTIFY_START)));
 	forma_window_render(g_window);
 	CHECK(row_rect(0, &r0));
 	CHECK(fabs(r0.y - (g_rec.y + PAD)) < EPS);
@@ -307,7 +307,7 @@ static int test_justify_main_axis(void) {
 /* ---------- 6. смена direction на лету ---------- */
 
 static int test_direction_change(void) {
-	CHECK(make_scene(REC_W, REC_H, forma_box_direction(FORMA_BOX_VERTICAL), false));
+	CHECK(make_scene(REC_W, REC_H, FORMA_DIRECTION_VERTICAL, false));
 	CHECK(add_template(TID_FILL));
 	CHECK(forma_recycler_set_count(g_recycler, 3));
 	forma_window_render(g_window);
@@ -316,7 +316,7 @@ static int test_direction_change(void) {
 	CHECK(fabs(before.height - ROW) < EPS);
 
 	CHECK(forma_recycler_set(g_recycler, forma_recycler_config(
-		.direction = forma_box_direction(FORMA_BOX_HORIZONTAL))));
+		.direction = FORMA_DIRECTION_HORIZONTAL)));
 	forma_window_render(g_window);
 	CHECK(recapture_rec());
 
@@ -345,7 +345,7 @@ static int test_direction_change(void) {
 /* ---------- 7. runtime-изменение layout-свойств (set) ---------- */
 
 static int test_runtime_layout_set(void) {
-	CHECK(make_scene(REC_W, REC_H, forma_box_direction(FORMA_BOX_VERTICAL), true));
+	CHECK(make_scene(REC_W, REC_H, FORMA_DIRECTION_VERTICAL, true));
 	CHECK(add_template(TID_FILL));
 	CHECK(forma_recycler_set_count(g_recycler, 6));
 	forma_window_render(g_window);
@@ -353,7 +353,7 @@ static int test_runtime_layout_set(void) {
 
 	/* Рост viewport: строки дальше видимого диапазона привязываются. */
 	CHECK(forma_recycler_set(g_recycler, forma_recycler_config(
-		.height = forma_size_fixed(REC_H + STEP))));
+		.size.height = forma_size_fixed(REC_H + STEP))));
 	forma_window_render(g_window);
 	CHECK(recapture_rec());
 	FormaRect r5;
@@ -393,16 +393,16 @@ static int test_runtime_layout_set(void) {
 static int test_nested_box(void) {
 	reset_tracking();
 	g_window = forma_window_create(forma_window_config(
-		.title = "recycler nested", .width = (int)(REC_W + 100), .height = (int)(REC_H + 100)));
+		.title = forma_string("recycler nested"), .width = (int)(REC_W + 100), .height = (int)(REC_H + 100)));
 	CHECK(g_window);
 	FormaFont *font = forma_font_load(g_window, "fonts/sharetech.otf", 18.0f);
 	CHECK(font && forma_window_set_font(g_window, font));
 	g_root = forma_box_create(g_window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(10.0f), .spacing = forma_spacing(0.0f)));
 	CHECK(g_root && forma_window_set_root(g_window, g_root));
 	g_recycler = forma_recycler_create(g_window, forma_recycler_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(PAD), .spacing = forma_spacing(SPACING),
 		.default_item_height = forma_metric(ROW)));
 	CHECK(g_recycler && forma_widget_add(g_root, g_recycler));
@@ -425,7 +425,8 @@ static int test_nested_box(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_recycler_box_props(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_vertical_padding_spacing())) { fprintf(stderr, "test_vertical_padding_spacing: FAIL %d\n", code); return code; }
 	printf("OK vertical padding/spacing: exact 5px edges and gaps, first/last positions, no trailing spacing\n");

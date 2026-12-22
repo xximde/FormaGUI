@@ -8,7 +8,7 @@
  *
  * B6: forma_ui_config_present для FORMA_UI_COMPONENT разыменовывает
  * node->component->component->build без проверки component->component:
- * FUI_COMPONENT(NULL) (component-функция не задана) приводит к NULL
+ * FuiComponent(NULL) (component-функция не задана) приводит к NULL
  * dereference. Ожидание: FORMA_UI_ERR_CONFIG_MISSING без краха.
  *
  * B7: forma_ui_validate_titlebar рекурсивно спускается по children до
@@ -21,7 +21,7 @@
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -32,14 +32,14 @@ static FormaWindow *forma_test_window(const char *title) {
 	return window;
 }
 
-/* ---------- B6: FUI_COMPONENT(NULL) ---------- */
+/* ---------- B6: FuiComponent(NULL) ---------- */
 
 static int test_component_null(void) {
 	FormaWindow *window = forma_test_window("B6 component null");
 	if (!window) return 1;
-	FormaUIResult result = forma_ui_build(window, FUI_BOX(
-		.width = forma_size_fill(), .height = forma_size_fill(),
-		.children = FUI_CHILDREN(FUI_COMPONENT(NULL))
+	FormaUIResult result = forma_ui_build(window, FuiBox(
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		FuiChildren(FuiComponent(NULL))
 	));
 	if (result.error != FORMA_UI_ERR_CONFIG_MISSING) {
 		fprintf(stderr, "B6: error %d, expected FORMA_UI_ERR_CONFIG_MISSING\n", (int)result.error);
@@ -61,8 +61,8 @@ static const FormaUINode b7_cyclic_node;
 static const FormaUINode *const b7_cyclic_items[] = {&b7_cyclic_node};
 static const FormaUIChildren b7_cyclic_children = {.items = b7_cyclic_items, .count = 1};
 static const FormaUIBoxNode b7_cyclic_box = {
-	.width = {.mode = FORMA_SIZE_FILL, .set = true},
-	.height = {.mode = FORMA_SIZE_FILL, .set = true},
+	.size.width = {.mode = FORMA_SIZE_FILL, .set = true},
+	.size.height = {.mode = FORMA_SIZE_FILL, .set = true},
 	.children = &b7_cyclic_children
 };
 static const FormaUINode b7_cyclic_node = {.kind = FORMA_UI_BOX, .box = &b7_cyclic_box};
@@ -75,7 +75,7 @@ static int test_cyclic_descriptor(void) {
 	 * оставить окно без корня — до фикса B7 precheck-отказ возвращался
 	 * раньше rollback-ветки и прежний корень выживал. */
 	FormaWidget *prior = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!prior || !forma_window_set_root(window, prior)) { forma_window_destroy(window); return 1; }
 	FormaUIResult result = forma_ui_build(window, &b7_cyclic_node);
@@ -103,7 +103,7 @@ static FormaUIChildren b7_deep_children[69];
 static int test_deep_chain(void) {
 	for (int i = 0; i < 70; i++) {
 		b7_deep_boxes[i] = (FormaUIBoxNode){
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.children = i < 69 ? &b7_deep_children[i] : NULL
 		};
 		b7_deep_nodes[i] = (FormaUINode){.kind = FORMA_UI_BOX, .box = &b7_deep_boxes[i]};
@@ -118,7 +118,7 @@ static int test_deep_chain(void) {
 	/* Тот же контракт отката, что и у циклического preflight: отказ с
 	 * установленным корнем оставляет окно без корня. */
 	FormaWidget *prior = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	if (!prior || !forma_window_set_root(window, prior)) { forma_window_destroy(window); return 1; }
 	FormaUIResult result = forma_ui_build(window, &b7_deep_nodes[0]);
@@ -146,7 +146,7 @@ static FormaUIChildren b7_legal_children[39];
 static int test_legal_nesting(void) {
 	for (int i = 0; i < 40; i++) {
 		b7_legal_boxes[i] = (FormaUIBoxNode){
-			.width = forma_size_fill(), .height = forma_size_fill(),
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 			.children = i < 39 ? &b7_legal_children[i] : NULL
 		};
 		b7_legal_nodes[i] = (FormaUINode){.kind = FORMA_UI_BOX, .box = &b7_legal_boxes[i]};
@@ -169,7 +169,8 @@ static int test_legal_nesting(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_sonus_fui(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int failures = 0;
 	int result;
 

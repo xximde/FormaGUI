@@ -110,7 +110,7 @@ static void forma_test_push_tab(bool shift) {
 
 static FormaWindow *forma_test_window(const char *title) {
 	FormaWindow *window = forma_window_create(forma_window_config(
-		.title = title, .width = 800, .height = 600
+		.title = forma_string(title), .width = 800, .height = 600
 	));
 	if (!window) return NULL;
 	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
@@ -123,13 +123,13 @@ static FormaWindow *forma_test_window(const char *title) {
 
 static FormaWidget *forma_test_rows(FormaWindow *window, FormaWidget **rows, int count) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	for (int i = 0; i < count; i++) {
 		rows[i] = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 		));
 		if (!rows[i] || !forma_widget_add(root, rows[i])) return NULL;
 	}
@@ -139,13 +139,13 @@ static FormaWidget *forma_test_rows(FormaWindow *window, FormaWidget **rows, int
 /* Колонка Input'ов высотой 40: input0 y 0..40, input1 y 40..80. */
 static FormaWidget *forma_test_inputs(FormaWindow *window, FormaWidget **inputs, int count) {
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) return NULL;
 	for (int i = 0; i < count; i++) {
 		inputs[i] = forma_input_create(window, forma_input_config(
-			.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+			.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 		));
 		if (!inputs[i] || !forma_widget_add(root, inputs[i])) return NULL;
 	}
@@ -154,8 +154,8 @@ static FormaWidget *forma_test_inputs(FormaWindow *window, FormaWidget **inputs,
 
 static bool forma_test_input_text(FormaWidget *input, const char **out) {
 	FormaInputConfig cfg;
-	if (!forma_input_get(input, &cfg) || !cfg.text) return false;
-	*out = cfg.text;
+	if (!forma_input_get(input, &cfg) || !cfg.text.value) return false;
+	*out = cfg.text.value;
 	return true;
 }
 
@@ -259,7 +259,7 @@ static int test_tab_prevent(void) {
 	FormaWidget *root = forma_test_rows(window, rows, 3);
 	if (!root) { forma_window_destroy(window); return 41; }
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	if (!input || !forma_widget_add(root, input)) { forma_window_destroy(window); return 42; }
 
@@ -395,18 +395,18 @@ static int test_focus_cleared_on_detach_and_screen(void) {
 	FormaWindow *window = forma_test_window("FormaGUI foc hide");
 	if (!window) return 60;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	FormaWidget *screen_a = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	FormaWidget *screen_b = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill()
+		.size.width = forma_size_fill(), .size.height = forma_size_fill()
 	));
 	FormaWidget *rows[2] = {0};
 	FormaWidget *other = forma_button_create(window, forma_button_config(
-		.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+		.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 	));
 	if (!root || !screen_a || !screen_b || !other ||
 		!forma_window_set_root(window, root) ||
@@ -416,7 +416,7 @@ static int test_focus_cleared_on_detach_and_screen(void) {
 	}
 	for (int i = 0; i < 2; i++) {
 		rows[i] = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 		));
 		if (!rows[i] || !forma_widget_add(screen_a, rows[i])) { forma_window_destroy(window); return 62; }
 	}
@@ -533,10 +533,10 @@ static int test_keyboard_activation_checkbox_switch(void) {
 	if (!forma_test_rows(window, rows, 1)) { forma_window_destroy(window); return 101; }
 
 	FormaWidget *checkbox = forma_checkbox_create(window, forma_checkbox_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *sw = forma_switch_create(window, forma_switch_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *root = forma_window_get_root(window);
 	if (!checkbox || !sw || !root || !forma_widget_add(root, checkbox) ||
@@ -610,15 +610,15 @@ static int test_button_click_clears_input_focus(void) {
 	FormaWindow *window = forma_test_window("FormaGUI foc steal");
 	if (!window) return 120;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 121; }
 	FormaWidget *input = forma_input_create(window, forma_input_config(
-		.width = forma_size_fill(), .height = forma_size_fixed(40.0f)
+		.size.width = forma_size_fill(), .size.height = forma_size_fixed(40.0f)
 	));
 	FormaWidget *button = forma_button_create(window, forma_button_config(
-		.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(60.0f)
+		.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f)
 	));
 	if (!input || !button || !forma_widget_add(root, input) ||
 		!forma_widget_add(root, button)) { forma_window_destroy(window); return 122; }
@@ -750,14 +750,14 @@ static int test_focus_order_oom(void) {
 	FormaWindow *window = forma_test_window("FormaGUI foc oom");
 	if (!window) return 150;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 151; }
 	FormaWidget *buttons[17] = {0};
 	for (int i = 0; i < 17; i++) {
 		buttons[i] = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(30.0f)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f)
 		));
 		if (!buttons[i] || !forma_widget_add(root, buttons[i])) { forma_window_destroy(window); return 152; }
 	}
@@ -815,7 +815,7 @@ static int test_focus_scale(void) {
 	FormaWindow *window = forma_test_window("FormaGUI foc scale");
 	if (!window) return 170;
 	FormaWidget *root = forma_box_create(window, forma_box_config(
-		.width = forma_size_fill(), .height = forma_size_fill(),
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
 		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
 	));
 	if (!root || !forma_window_set_root(window, root)) { forma_window_destroy(window); return 171; }
@@ -823,7 +823,7 @@ static int test_focus_scale(void) {
 	FormaWidget *buttons[N] = {0};
 	for (int i = 0; i < N; i++) {
 		buttons[i] = forma_button_create(window, forma_button_config(
-			.text = "R", .width = forma_size_fill(), .height = forma_size_fixed(1.0f)
+			.text = forma_string("R"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(1.0f)
 		));
 		if (!buttons[i] || !forma_widget_add(root, buttons[i])) { forma_window_destroy(window); return 172; }
 	}
@@ -851,7 +851,8 @@ static int test_focus_scale(void) {
 	return 0;
 }
 
-int main(void) {
+int forma_test_entry_test_focus(int argc, char **argv) {
+    (void)argc; (void)argv;
 	int code;
 	if ((code = test_set_clear_query())) { fprintf(stderr, "test_set_clear_query: FAIL %d\n", code); return code; }
 	if ((code = test_tab_traversal())) { fprintf(stderr, "test_tab_traversal: FAIL %d\n", code); return code; }
