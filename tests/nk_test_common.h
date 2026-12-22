@@ -32,6 +32,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef _WIN32
+#include <unistd.h> /* _exit; the Windows CRT declares it in <stdlib.h> */
+#endif
+
 #define NK_IMPLEMENTATION
 #include "nuklear_config.h"
 #include "nuklear.h"

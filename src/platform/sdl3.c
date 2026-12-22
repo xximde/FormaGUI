@@ -686,11 +686,13 @@ static void forma_platform_sdl_event_own_strings(SDL_Event *event) {
 }
 
 static void forma_platform_sdl_event_free_strings(SDL_Event *event) {
+	/* Поля SDL объявлены как const char*, но хранят наши malloc-копии
+	 * (см. own_strings выше) — приведение снимает qualifier без смены владения. */
 	if (event->type == SDL_EVENT_TEXT_INPUT) {
-		free(event->text.text);
+		free((char *)event->text.text);
 		event->text.text = NULL;
 	} else if (event->type == SDL_EVENT_DROP_FILE || event->type == SDL_EVENT_DROP_TEXT) {
-		free(event->drop.data);
+		free((char *)event->drop.data);
 		event->drop.data = NULL;
 	}
 }

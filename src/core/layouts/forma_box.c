@@ -672,7 +672,8 @@ void forma_box_children_solve(FormaWidget *widget, void *context) {
 				box->justify_gap = justify_leftover / (float)(visible_count + 1);
 				box->justify_shift = box->justify_gap;
 				break;
-			case FORMA_JUSTIFY_START: break;
+			case FORMA_JUSTIFY_START:
+			case FORMA_JUSTIFY_UNSET: break;
 		}
 	}
 
