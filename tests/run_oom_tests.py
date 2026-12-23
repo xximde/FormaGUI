@@ -276,7 +276,12 @@ def main():
         for key, argv, label in cases():
             exe = exes[(key, mode)]
             try:
-                r = subprocess.run([exe] + argv, capture_output=True, text=True, timeout=TIMEOUT_S)
+                # errors="replace" (как в run_nuklear_tests): diagnostic-строки
+                # харнесса идут из C-процесса и могут содержать произвольные
+                # байты; строгий UTF-8 декод ронял весь отчёт на первом же
+                # таком кейсе, скрывая его вердикт.
+                r = subprocess.run([exe] + argv, capture_output=True, text=True,
+                                   errors="replace", timeout=TIMEOUT_S)
                 code, text = r.returncode, (r.stdout or "") + (r.stderr or "")
             except subprocess.TimeoutExpired:
                 code, text = None, ""
