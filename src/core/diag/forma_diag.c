@@ -14,9 +14,9 @@
  * один platform-lock, process-global монотонные seq/op-счётчики,
  * кумулятивные счётчики, per-thread курсор ошибки и ambient-контекст
  * операций. Строк и указателей в записях нет; heap-аллокации возможны
- * в forma_diag_runtime_init (ring + lock), в per-thread state (один calloc
- * на поток на Windows), в forma_diag_journal_set_capacity (новый ring) и
- * в forma_diag_print (один снимок) — все
+ * в forma_diag_runtime_init (ring + lock), в forma_diag_journal_set_capacity
+ * (новый ring), в forma_diag_print (один снимок) и в привязке SDL TLS при
+ * claim слота (собственная аллокация SDL) — все
  * контролируемы, при отказе деградация без abort.
  *
  * Жизненный цикл: init/shutdown выполняются на потоке-владельце внутри
@@ -94,31 +94,33 @@ static _Atomic uint64_t stat_filtered = 0;
 /* Per-thread состояние диагностики: статическая таблица слотов (Q3,
  * 2026-12-17) — динамическая аллокация TLS-состояния устранена полностью.
  *
- * Слот адресуется переносимым идентификатором потока. У живых потоков
- * идентификаторы уникальны (гарантия ядра для Win32 TID и pthread_self),
- * поэтому совпадение id означает «свой слот» либо «мёртвый предшественник»
- * — наследование состояния живого чужого потока невозможно в принципе.
- * Нулевание состояния — только при первом claim свободного слота; повторные
- * обращения потока возвращают своё состояние как есть (курсор/ambient
- * переживают shutdown/restart — retained-семантика internal.h). Остаточный
- * риск: переиспользование Win32 TID новым потоком означает наследование
- * состояния мёртвого предшественника (не память: слот статический; новые
- * ambient/cursor перезаписываются при первом использовании). Указатель,
- * возвращённый diag_thread_state, эксклюзивно принадлежит потоку: слот
- * никогда не переписывается другим потоком, блокировка нужна только на
- * время claim — после возврата указателя обращения к состоянию идут
- * без синхронизации.
+ * Владение слотом доказывается токеном привязки SDL TLS
+ * (forma_platform_tls_diag_get/bind, A1 из ADR 2026-11-20), а не совпадением
+ * идентификатора потока: на POSIX идентификатор равен pthread_self и
+ * переиспользуется после join, поэтому id-совпадение пропускало бы курсор
+ * мёртвого предшественника в новый поток (наблюдено на Linux/Xvfb; на
+ * Windows TID уникальнее, и дефект был невидим). Поток с привязанным токеном
+ * обращается к своему слоту без скана; новый поток claim'ит только свободный
+ * слот (id хранится для диагностики владельца), привязывая токен до
+ * публикации id. При выходе SDL-потока деструктор TLS освобождает слот
+ * (forma_diag_tls_release) — состояние строго нулится при первом claim,
+ * повторные обращения потока возвращают своё состояние как есть (курсор/
+ * ambient переживают shutdown/restart — retained-семантика internal.h).
+ * Потоки вне SDL деструктором не уведомляются и держат слот до конца
+ * процесса — документированная деградация. Указатель, возвращённый
+ * diag_thread_state, эксклюзивно принадлежит потоку: слот никогда не
+ * переписывается другим потоком, блокировка нужна только на время claim и
+ * release — после возврата указателя обращения к состоянию идут без
+ * синхронизации.
  * При исчерпании таблицы (256 слотов при одновременной жизни 256+ потоков
- * диагностики — за пределами профилей FormaGUI) — штатная деградация:
- * состояние NULL, error_last/error_clear недоступны, ambient не
- * разрешается, записи в кольцо продолжают писаться. Отказ claim (шов
- * теста) — та же деградация, локально для «нового» потока. Курсоры и
- * счётчики переживают restart runtime (состояние не сбрасывается).
+ * диагностики — за пределами профилей FormaGUI), отказе claim (шов теста)
+ * или отказе bind — штатная деградация: состояние NULL, error_last/
+ * error_clear недоступны, ambient не разрешается, записи в кольцо
+ * продолжают писаться. Курсоры и счётчики переживают restart runtime
+ * (состояние живого потока не сбрасывается).
  * Единый код для всех платформ; _Thread_local не используется вовсе —
  * на MinGW gcc раскрывает его в emutls (libwinpthread import, контракт
- * очистки нереализуем). Остаточный риск: переиспользование Win32 TID
- * новым потоком означает наследование обнулённого слота — семантика
- * нового состояния, не чужого. */
+ * очистки нереализуем). */
 typedef struct {
 	FormaDiagRecord error;      /* полная копия последней ERROR-записи потока */
 	uint64_t ambient_op;        /* текущая ambient-операция (0 — вне операции) */
@@ -156,20 +158,17 @@ static void diag_slot_unlock(FormaDiagSlot *slot) {
 }
 
 static FormaDiagThreadState *diag_thread_state(void) {
+	/* Быстрый путь: владение слотом доказано токеном привязки TLS —
+	 * скан таблицы и блокировки не нужны. Токен выдаётся только этому
+	 * коду и всегда в пределах таблицы. */
+	uint64_t token = forma_platform_tls_diag_get();
+	if (token && token <= FORMA_DIAG_TLS_SLOTS)
+		return &diag_slots[token - 1].state;
 	uint64_t self = forma_platform_current_thread_id();
 	if (!self) return NULL;
-	/* Свой слот или мёртвый предшественник с тем же id: состояние
-	 * эксклюзивно принадлежит этому потоку (id живых уникальны) —
-	 * возвращается как есть. Нулевание — только при первом claim
-	 * (путь ниже); состояние переживает shutdown/restart (retained-
-	 * семантика курсора, см. forma_diag_internal.h). Остаточный риск
-	 * задокументирован в комментарии блока выше. */
-	for (uint32_t i = 0; i < FORMA_DIAG_TLS_SLOTS; i++) {
-		if (atomic_load_explicit(&diag_slots[i].id, memory_order_relaxed) != self)
-			continue;
-		return &diag_slots[i].state;
-	}
-	/* Claim свободного слота. */
+	/* Claim только свободного слота: id живых потоков уникальны, но
+	 * совпадение id с занятым слотом владения не доказывает (POSIX id
+	 * переиспользуется после join) — такой слот пропускается. */
 	for (uint32_t i = 0; i < FORMA_DIAG_TLS_SLOTS; i++) {
 		if (atomic_load_explicit(&diag_slots[i].id, memory_order_relaxed) != 0)
 			continue;
@@ -183,12 +182,31 @@ static FormaDiagThreadState *diag_thread_state(void) {
 			diag_slot_unlock(&diag_slots[i]);
 			return NULL;
 		}
+		/* Токен привязывается до публикации id: при отказе bind слот
+		 * остаётся свободным, деградация — как при исчерпании. */
+		if (!forma_platform_tls_diag_bind(i + 1)) {
+			diag_slot_unlock(&diag_slots[i]);
+			return NULL;
+		}
 		memset(&diag_slots[i].state, 0, sizeof(FormaDiagThreadState));
-		atomic_store_explicit(&diag_slots[i].id, self, memory_order_relaxed);
+		atomic_store_explicit(&diag_slots[i].id, self, memory_order_release);
 		diag_slot_unlock(&diag_slots[i]);
 		return &diag_slots[i].state;
 	}
 	return NULL; /* исчерпание: штатная деградация */
+}
+
+void forma_diag_tls_release(uint64_t token) {
+	if (!token || token > FORMA_DIAG_TLS_SLOTS) return;
+	FormaDiagSlot *slot = &diag_slots[token - 1];
+	/* Идемпотентность: повторный вызов (в т.ч. нулевой id после
+	 * освобождения) ничего не делает. Освобождающий поток — владелец;
+	 * синхронизация нужна только против параллельного claim'а. */
+	if (!atomic_load_explicit(&slot->id, memory_order_acquire)) return;
+	diag_slot_lock(slot);
+	memset(&slot->state, 0, sizeof(FormaDiagThreadState));
+	atomic_store_explicit(&slot->id, 0, memory_order_release);
+	diag_slot_unlock(slot);
 }
 
 bool forma_diag_runtime_init(void) {

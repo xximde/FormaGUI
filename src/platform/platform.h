@@ -48,6 +48,18 @@ void forma_platform_runtime_stop(void);
 uint64_t forma_platform_current_thread_id(void);
 
 /*
+ * Токен per-thread слота диагностики (ADR 2026-11-20, A1): значение,
+ * привязанное SDL TLS к текущему потоку. get возвращает 0, когда у потока
+ * привязки нет. bind привязывает ненулевой токен до завершения потока:
+ * SDL вызывает деструктор core при выходе SDL-потока, для потоков вне SDL
+ * привязка живёт до конца процесса. bind возвращает false при отказе
+ * (OOM собственной аллокации SDL TLS) — core трактует это как штатную
+ * деградацию per-thread состояния.
+ */
+uint64_t forma_platform_tls_diag_get(void);
+bool forma_platform_tls_diag_bind(uint64_t token);
+
+/*
  * Монотонные миллисекунды от старта backend (SDL_GetTicks). Базис
  * deadline-арифметики tooltip (hover-delay): сравнения только абсолютных
  * значений и вычитание «deadline - now», переполнение исключено.

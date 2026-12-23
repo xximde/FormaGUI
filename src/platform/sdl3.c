@@ -580,6 +580,27 @@ void forma_platform_runtime_stop(void) {
 
 uint64_t forma_platform_current_thread_id(void) { return (uint64_t)SDL_GetCurrentThreadID(); }
 
+/* A1 (ADR 2026-11-20): единый SDL TLS-слот для per-thread состояния
+ * диагностики. Идентификатор потока (на POSIX — pthread_self) переиспользуется
+ * после join, поэтому владение слотом доказывается привязанным токеном, а не
+ * совпадением id. SDL_CleanupTLS выполняется в SDL_RunThread после user-функци
+ * — деструктор уведомляет core об освобождении слота при выходе SDL-потока;
+ * для потоков вне SDL (сырые pthread/std::thread) деструктор не вызывается, и
+ * привязка живёт до конца процесса — контракт таблицы слотов core. */
+static SDL_TLSID forma_diag_tls_id;
+
+static void forma_diag_tls_dtor(void *value) {
+	forma_diag_tls_release((uint64_t)(uintptr_t)value);
+}
+
+uint64_t forma_platform_tls_diag_get(void) {
+	return (uint64_t)(uintptr_t)SDL_GetTLS(&forma_diag_tls_id);
+}
+
+bool forma_platform_tls_diag_bind(uint64_t token) {
+	return SDL_SetTLS(&forma_diag_tls_id, (const void *)(uintptr_t)token, forma_diag_tls_dtor);
+}
+
 uint64_t forma_platform_now_ms(void) { return (uint64_t)SDL_GetTicks(); }
 
 static float forma_platform_initial_ui_scale(void) {
