@@ -166,14 +166,15 @@ def probe_sanitizers(compiler):
 
 
 def build(compiler, key, mode):
-    exe = os.path.join(BUILD, "%s.%s.exe" % (key, mode))
+    suffix = ".exe" if sys.platform.startswith("win") else ""
+    exe = os.path.join(BUILD, "%s.%s%s" % (key, mode, suffix))
     # G (этап 1): харнессы собираются CMake-целями audit_<key>_<mode> с теми
     # же флагами; раннер только копирует готовый exe в рабочую копию.
     # Отсутствие готового exe — ошибка сборки (rc=4), не тихая компиляция:
     # батарея обязана работать от актуального дерева сборки.
     pre = os.environ.get("FORMA_PREBUILT_AUDIT_DIR")
     if pre:
-        src = os.path.join(pre, "%s.%s.exe" % (key, mode))
+        src = os.path.join(pre, "%s.%s%s" % (key, mode, suffix))
         if os.path.isfile(src):
             shutil.copy2(src, exe)
             return exe, subprocess.CompletedProcess([], 0, "", ""), "prebuilt: %s" % src

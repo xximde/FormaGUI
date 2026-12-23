@@ -928,7 +928,11 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	 * GL_FRAMEBUFFER_SRGB в device_create, провал щупа = фоллбек §5.6.
 	 * Атрибут не восстанавливается: все окна FormaGUI (root и спутники)
 	 * создаются sRGB-capable по единой политике. Если драйвер не даёт
-	 * подходящий формат и окно не создаётся — повтор без атрибута. */
+	 * подходящий формат и окно не создаётся — повтор без атрибута: SDL
+	 * хранит значение как int и бэкенды проверяют его на ноль
+	 * (gl_config.framebuffer_srgb_capable), поэтому «не запрашивать» —
+	 * это 0, а не -1: -1 по-прежнему требовал бы sRGB-визуал и повтор
+	 * был бы бесполезен (наблюдено на Linux/Xvfb, GLX без sRGB-конфигов). */
 	bool srgb_attr_set = SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 1);
 	if (!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3) ||
 		!SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3) ||
@@ -947,7 +951,7 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 
 	window->handle = SDL_CreateWindow(config->title.set ? config->title.value : NULL, width, height, flags);
 	if (!window->handle && srgb_attr_set) {
-		SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, -1);
+		SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 0);
 		srgb_attr_set = false;
 		window->handle = SDL_CreateWindow(config->title.set ? config->title.value : NULL, width, height, flags);
 	}
