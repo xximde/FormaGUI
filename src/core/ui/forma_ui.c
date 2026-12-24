@@ -62,6 +62,7 @@ FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, spacing);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, scrollable);
+FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, clip);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, effects);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, name);
 FORMA_UI_MIRROR_FIELD(FormaUIBoxNode, FormaBoxConfig, justify);
@@ -74,6 +75,7 @@ FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, padding);
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, scrollable);
+FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, clip);
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, effects);
 FORMA_UI_MIRROR_FIELD(FormaUIFloatNode, FormaFloatConfig, name);
 
@@ -296,6 +298,7 @@ FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, spacing);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, background);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, rounding);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, scrollable);
+FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, clip);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, effects);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, justify);
 FORMA_UI_MIRROR_FIELD(FormaUIRecyclerNode, FormaRecyclerConfig, default_item_height);
@@ -510,6 +513,7 @@ static FormaWidget *forma_ui_create_box(FormaWindow *window, const FormaUIBoxNod
 	cfg.background = n->background;
 	cfg.rounding = n->rounding;
 	cfg.scrollable = n->scrollable;
+	cfg.clip = n->clip;
 	cfg.effects = n->effects;
 	cfg.name = n->name;
 	cfg.justify = n->justify;
@@ -524,6 +528,7 @@ static FormaWidget *forma_ui_create_float(FormaWindow *window, const FormaUIFloa
 	cfg.background = n->background;
 	cfg.rounding = n->rounding;
 	cfg.scrollable = n->scrollable;
+	cfg.clip = n->clip;
 	cfg.effects = n->effects;
 	cfg.name = n->name;
 	return forma_float_create(window, &cfg);
@@ -768,6 +773,7 @@ static FormaWidget *forma_ui_create_recycler(FormaWindow *window, const FormaUIR
 	cfg.background = n->background;
 	cfg.rounding = n->rounding;
 	cfg.scrollable = n->scrollable;
+	cfg.clip = n->clip;
 	cfg.effects = n->effects;
 	cfg.justify = n->justify;
 	cfg.default_item_height = n->default_item_height;

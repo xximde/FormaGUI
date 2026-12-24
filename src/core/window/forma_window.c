@@ -734,9 +734,47 @@ bool forma_window_add_hit_region(FormaWindow *window, float x, float y, float wi
 			return false;
 		}
 	}
-	window->hit_regions[window->hit_region_count++] = (FormaPlatformHitRegion){.x = x, .y = y, .width = width, .height = height, .draggable = draggable, .id = id};
+	window->hit_regions[window->hit_region_count++] = (FormaPlatformHitRegion){.x = x, .y = y, .width = width, .height = height, .draggable = draggable, .id = id, .clip_id = window->clip_current_id};
 	window->hit_region_fail_reported = false;
 	return true;
+}
+
+/*
+ * Гейт собственного региона клипующего контейнера собственной цепью
+ * (контракт forma_box.h: hit-test учитывает ту же rounded-область). Регион
+ * регистрируется в visit_enter до открытия цепи и несёт id предка; после
+ * успешного begin контейнер вызывает это с self-id цепи. Регион ищется с
+ * конца: один регион на виджет за кадр; отсутствие региона (culled,
+ * вырезан скроллом) — допустимый no-op.
+ */
+void forma_window_patch_hit_region_clip(FormaWindow *window, FormaObjectId id, unsigned int clip_id) {
+	if (!window || window->destroy_pending || !id) return;
+	for (size_t i = window->hit_region_count; i > 0; i--) {
+		if (window->hit_regions[i - 1].id == id) {
+			window->hit_regions[i - 1].clip_id = clip_id;
+			return;
+		}
+	}
+}
+
+/*
+ * Публикация клип-арены кадра в платформенное окно (clipping §4.2 п.7):
+ * seqlock-снимок для асинхронного системного hit-test. Отказ (OOM) ->
+ * деградация к снимку «цепи нет» (unclipped, согласованно для рендера и
+ * обоих hit-test'ов) с одной diag-записью на streak (latch до успеха).
+ */
+static void forma_window_clip_publish(FormaWindow *window) {
+	bool ok = forma_platform_window_set_clip_records(window->platform, window->clip_records, window->clip_record_count);
+	if (!ok) ok = forma_platform_window_set_clip_records(window->platform, NULL, 0);
+	if (!ok) {
+		if (!window->clip_fail_reported) {
+			window->clip_fail_reported = true;
+			forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_EVENT,
+				FORMA_DIAG_REASON_CLIP_RECORD_PUBLISH_FAILED, 0, FORMA_DIAG_CAUSE_OOM);
+		}
+	} else {
+		window->clip_fail_reported = false;
+	}
 }
 
 /*
@@ -748,6 +786,16 @@ bool forma_window_add_hit_region(FormaWindow *window, float x, float y, float wi
  * (id == 0) добавляются после traversal, поэтому перекрывают всё основное
  * дерево и возвращаются как BLOCKED без widget-цели.
  */
+/* Точка внутри цепи региона (clipping §3): арена читается напрямую (тот же
+ * поток, что и traversal, - авторитетный снимок кадра); draw list несёт
+ * квант снапа последнего convert'а (между кадрами - <=1 кадр устаревания,
+ * тот же класс, что у снапшота регионов). Единая реализация обхода с GPU
+ * и платформенным hit-test'ом (D9). */
+static bool forma_window_clip_point_inside(const FormaWindow *window, unsigned int clip_shape_id, float x, float y) {
+	const struct nk_context *nk = window->platform ? forma_platform_nuklear(window->platform) : NULL;
+	return forma_clip_chain_hit(window->clip_records, window->clip_record_count, clip_shape_id, nk ? &nk->draw_list : NULL, x, y);
+}
+
 FormaHitTestTarget forma_window_hit_test(const FormaWindow *window, float x, float y) {
 	FormaHitTestTarget result = {FORMA_HIT_TEST_NONE, 0, true};
 	if (!window || window->destroy_pending || !isfinite(x) || !isfinite(y)) return result;
@@ -756,6 +804,9 @@ FormaHitTestTarget forma_window_hit_test(const FormaWindow *window, float x, flo
 	for (size_t i = window->hit_region_count; i > 0; i--) {
 		const FormaPlatformHitRegion *region = &window->hit_regions[i - 1];
 		if (x < region->x || y < region->y || x >= region->x + region->width || y >= region->y + region->height) continue;
+		/* Регион под скруглённой цепью не матчится вне своей маски: рендер,
+		 * внутренний и системный hit-test проходят одну реализацию обхода. */
+		if (region->clip_id && !forma_window_clip_point_inside(window, region->clip_id, x, y)) continue;
 		if (!region->id) {
 			result.kind = FORMA_HIT_TEST_BLOCKED;
 			return result;
@@ -967,6 +1018,9 @@ static void forma_window_frame(FormaWindow *window) {
 	if (frame_had_input) window->needs_render = true;
 	forma_focus_reset_frame(window);
 	window->hit_region_count = 0;
+	window->clip_record_count = 0;
+	window->clip_current_id = 0;
+	window->clip_open_depth = 0;
 	window->scroll_routing = (FormaWindowScrollRouting){0};
 	window->layout_frame++;
 	if (window->hidden) {
@@ -975,6 +1029,7 @@ static void forma_window_frame(FormaWindow *window) {
 		 * невидимо и GPU не тратится. Запрос закрытия штатный: QUIT без
 		 * prevent закрывает окно так же, как у видимого. */
 		forma_platform_window_set_hit_regions(window->platform, NULL, 0);
+		forma_platform_window_set_clip_records(window->platform, NULL, 0);
 		if (forma_platform_window_should_close(window->platform)) window->open = false;
 		goto finish;
 	}
@@ -1023,11 +1078,23 @@ static void forma_window_frame(FormaWindow *window) {
 	 * регистрируются только здесь) и wheel/keyboard над overlay-панелями. */
 	if (!window->destroy_pending) forma_scroll_route_overlay_apply(window, nk);
 	if (!window->destroy_pending) {
+		/* Публикация цепей ДО set_hit_regions: системный hit-test читает
+		 * регион и его цепь из одного кадра. Публикация тонет при fail -
+		 * как регионы, одна diag-запись на streak. */
+		forma_window_clip_publish(window);
 		if (!forma_platform_window_set_hit_regions(window->platform, window->hit_regions, window->hit_region_count)) forma_platform_window_set_hit_regions(window->platform, NULL, 0);
 		if (forma_platform_window_should_close(window->platform)) window->open = false;
 	}
 	forma_platform_frame_end(window->platform);
 finish:
+	/* Несбалансированный funnel (begin без leave - защита traversal'а снята
+	 * destroy'ем под traversal): глубина самовосстанавливается, иначе
+	 * clip_current_id уходит в следующий кадр. Структурных путей нет -
+	 * traversal всегда парный; проверка держит инвариант при будущих. */
+	if (window->clip_open_depth) {
+		window->clip_open_depth = 0;
+		window->clip_current_id = 0;
+	}
 	forma_widget_measure_cache_end();
 	forma_tree_mutation_scope_end(&window->tree);
 	window->render_depth--;

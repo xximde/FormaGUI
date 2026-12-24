@@ -40,6 +40,7 @@ typedef struct __GLsync *GLsync;
 #define GL_SCISSOR_TEST 0x0C11
 #define GL_TEXTURE_2D 0x0DE1
 #define GL_TEXTURE0 0x84C0
+#define GL_TEXTURE1 0x84C1
 #define GL_ACTIVE_TEXTURE 0x84E0
 #define GL_ARRAY_BUFFER 0x8892
 #define GL_ELEMENT_ARRAY_BUFFER 0x8893
@@ -79,6 +80,7 @@ typedef struct __GLsync *GLsync;
 #define GL_RED 0x1903
 #define GL_RGBA 0x1908
 #define GL_RGBA16F 0x881A
+#define GL_RGBA32F 0x8814
 #define GL_TEXTURE_SWIZZLE_RGBA 0x8E46
 #define GL_TEXTURE_MIN_FILTER 0x2801
 #define GL_TEXTURE_MAG_FILTER 0x2800
@@ -165,11 +167,14 @@ static void (NK_GL_APIENTRY *mgl_glReadPixels)(GLint, GLint, GLsizei, GLsizei, G
 static void (NK_GL_APIENTRY *mgl_glScissor)(GLint, GLint, GLsizei, GLsizei);
 static void (NK_GL_APIENTRY *mgl_glShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *);
 static void (NK_GL_APIENTRY *mgl_glTexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
+static void (NK_GL_APIENTRY *mgl_glTexSubImage2D)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *);
 static void (NK_GL_APIENTRY *mgl_glTexParameteri)(GLenum, GLenum, GLint);
 static void (NK_GL_APIENTRY *mgl_glTexParameteriv)(GLenum, GLenum, const GLint *);
 static void (NK_GL_APIENTRY *mgl_glUniform1f)(GLint, GLfloat);
+static void (NK_GL_APIENTRY *mgl_glUniform1fv)(GLint, GLsizei, const GLfloat *);
 static void (NK_GL_APIENTRY *mgl_glUniform1i)(GLint, GLint);
 static void (NK_GL_APIENTRY *mgl_glUniform2f)(GLint, GLfloat, GLfloat);
+static void (NK_GL_APIENTRY *mgl_glUniform4fv)(GLint, GLsizei, const GLfloat *);
 static void (NK_GL_APIENTRY *mgl_glUniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat *);
 static void (NK_GL_APIENTRY *mgl_glUseProgram)(GLuint);
 static void (NK_GL_APIENTRY *mgl_glVertexAttribDivisor)(GLuint, GLuint);
@@ -232,11 +237,14 @@ static void (NK_GL_APIENTRY *mgl_glWaitSync)(GLsync, GLbitfield, GLuint64);
 #define glScissor mgl_glScissor
 #define glShaderSource mgl_glShaderSource
 #define glTexImage2D mgl_glTexImage2D
+#define glTexSubImage2D mgl_glTexSubImage2D
 #define glTexParameteri mgl_glTexParameteri
 #define glTexParameteriv mgl_glTexParameteriv
 #define glUniform1f mgl_glUniform1f
+#define glUniform1fv mgl_glUniform1fv
 #define glUniform1i mgl_glUniform1i
 #define glUniform2f mgl_glUniform2f
+#define glUniform4fv mgl_glUniform4fv
 #define glUniformMatrix4fv mgl_glUniformMatrix4fv
 #define glUseProgram mgl_glUseProgram
 #define glVertexAttribDivisor mgl_glVertexAttribDivisor
@@ -307,11 +315,14 @@ static int mini_gl_load(void *(*proc)(const char *)) {
     MGL_LOAD(glScissor);
     MGL_LOAD(glShaderSource);
     MGL_LOAD(glTexImage2D);
+    MGL_LOAD(glTexSubImage2D);
     MGL_LOAD(glTexParameteri);
     MGL_LOAD(glTexParameteriv);
     MGL_LOAD(glUniform1f);
+    MGL_LOAD(glUniform1fv);
     MGL_LOAD(glUniform1i);
     MGL_LOAD(glUniform2f);
+    MGL_LOAD(glUniform4fv);
     MGL_LOAD(glUniformMatrix4fv);
     MGL_LOAD(glUseProgram);
     MGL_LOAD(glVertexAttribDivisor);

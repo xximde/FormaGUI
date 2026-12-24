@@ -5,6 +5,7 @@
  */
 #include "forma_test_runner.h"
 
+extern int forma_test_entry_test_box_clip_funnel(int argc, char **argv);
 extern int forma_test_entry_test_box_cross_positions(int argc, char **argv);
 extern int forma_test_entry_test_box_fill_solver(int argc, char **argv);
 extern int forma_test_entry_test_layout_completion(int argc, char **argv);
@@ -15,6 +16,7 @@ extern int forma_test_entry_test_r4_layout(int argc, char **argv);
 extern int forma_test_entry_test_size_constraints(int argc, char **argv);
 
 const forma_test_scenario forma_suite_scenarios[] = {
+    {"test_box_clip_funnel", forma_test_entry_test_box_clip_funnel, 0, NULL},
     {"test_box_cross_positions", forma_test_entry_test_box_cross_positions, 0, NULL},
     {"test_box_fill_solver", forma_test_entry_test_box_fill_solver, 0, NULL},
     {"test_layout_completion", forma_test_entry_test_layout_completion, 0, NULL},

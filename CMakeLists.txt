@@ -158,6 +158,8 @@ set(FORMA_LIBRARY_SOURCES
     src/core/components/tooltip/forma_tooltip.c
     src/core/ui/forma_ui.c
     src/rendering/forma_nuklear_effect_bridge.c
+    src/rendering/forma_nuklear_clip_bridge.c
+    src/core/widgets/forma_nuklear_clip_funnel.c
     src/shaders/forma_gaussian_gl.c
     src/shaders/forma_window_shape_gl.c
     src/platform/forma_stb_image.c

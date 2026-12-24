@@ -4,11 +4,13 @@
 #include <float.h>
 #include <limits.h>
 #include <math.h>
+#include <stdlib.h>
 
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
 
 #include "core/widgets/forma_widget_internal.h"
+#include "rendering/forma_nuklear_clip_bridge_internal.h"
 
 /*
  * Внутренние адаптеры между backend-independent типами FormaGUI
@@ -71,6 +73,49 @@ static inline float forma_nuklear_scroll_extent_limit(const struct nk_context *n
 }
 
 /*
+ * Geometric clipping (clipping §4.2 п.7): вьюха клип-арены FormaWindow для
+ * funnel'а групп. Заголовок не знает FormaWindow (граф включений направлен
+ * window -> widget), поэтому окно собирает вьюху из указателей на свои
+ * арена-поля в точке вызова.
+ */
+typedef struct FormaClipFunnelView {
+	FormaClipRecord **records; /* &window->clip_records */
+	size_t *count;             /* &window->clip_record_count */
+	size_t *capacity;          /* &window->clip_record_capacity */
+	unsigned int *current_id;  /* &window->clip_current_id */
+	uint32_t *open_depth;      /* &window->clip_open_depth */
+	bool *arena_fail_reported; /* &window->clip_arena_fail_reported */
+} FormaClipFunnelView;
+
+/* Сборка вьюхи из окна без знания FormaWindow в этом заголовке (граф
+ * включений направлен window -> widget). */
+#define FORMA_CLIP_FUNNEL_VIEW(win) \
+	(FormaClipFunnelView){ \
+		.records = &(win)->clip_records, \
+		.count = &(win)->clip_record_count, \
+		.capacity = &(win)->clip_record_capacity, \
+		.current_id = &(win)->clip_current_id, \
+		.open_depth = &(win)->clip_open_depth, \
+		.arena_fail_reported = &(win)->clip_arena_fail_reported}
+
+/* restore_id-маркер «цепи группа не создала»: group_end ничего не пушит
+ * (командный поток байт-идентичен пути без clipping). */
+#define FORMA_NUKLEAR_GROUP_CLIP_OFF 0xFFFFFFFFu
+
+/*
+ * Резервирует слот арены под цепь группы. Слоты внутри кадра не
+ * переиспользуются: отказавший (culled) резерв помечается dead. OOM и
+ * исчерпание кодируемого слота - отказ цепи (контейнер кадра ведёт себя
+ * как без маски, рендер и hit-test согласованно) с одной diag-записью
+ * на streak (latch до успеха, как у hit-регионов).
+ *
+ * Определение - forma_nuklear_clip_funnel.c: diag-запись тянет platform.h,
+ * который не может быть в этом заголовке (собственные одноимённые типы
+ * виджетов конфликтуют с платформенными в TU без platform.h).
+ */
+bool forma_nuklear_clip_reserve(const FormaClipFunnelView *view, unsigned int *out_slot);
+
+/*
  * Открывает Nuklear group контейнера (Box, FloatLayout) под управлением
  * прокрутки FormaGUI.
  *
@@ -88,13 +133,24 @@ static inline float forma_nuklear_scroll_extent_limit(const struct nk_context *n
  *
  * Эффекты контейнера рисуются вызывающей стороной до этого вызова.
  *
+ * Geometric clipping (clip=true, radius>0): фон группы рисуется до возврата
+ * nk_panel_begin, поэтому BASE-id цепи ставится в буфер ДО begin (структурная
+ * копия panel.buffer = win->buffer приносит его в фон). После успешного
+ * begin запись коммитится по bounds панели (прямоугольник закрашенного
+ * фона, до снапа) и содержимому ставится CLIP-id; restore_id несёт
+ * родительский id - group_end восстанавливает его ПОСЛЕ nk_group_end
+ * (скроллбары рисуются внутри group_end и уходят с id группы: полосы
+ * остаются под маской контейнера). При culling/OOM слот помечается dead,
+ * цепь не создаётся, restore_id = CLIP_OFF.
+ *
  * Возвращает true, если group открыта; при неуспехе (culling) вызывающая
  * сторона обязана вернуть FORMA_SKIP_CHILDREN, чтобы traversal не вызвал
  * leave — баланс begin/end сохраняется.
  */
 static inline bool forma_nuklear_group_begin(struct nk_context *nk, const char *name,
 	nk_uint *native_offset_x, nk_uint *native_offset_y,
-	FormaColor background, float radius, float padding_x, float padding_y) {
+	FormaColor background, float radius, float padding_x, float padding_y,
+	const FormaClipFunnelView *clip_view, bool clip, unsigned int *restore_id) {
 	bool padding_pushed = nk_style_push_vec2(nk, &nk->style.window.group_padding, nk_vec2(padding_x, padding_y));
 
 	unsigned floats = 0, items = 0;
@@ -102,11 +158,55 @@ static inline bool forma_nuklear_group_begin(struct nk_context *nk, const char *
 	floats += nk_style_push_float(nk, &nk->style.window.rounding, radius);
 	items += nk_style_push_style_item(nk, &nk->style.window.fixed_background, forma_nuklear_background(background));
 
+	bool chain = clip && clip_view && restore_id && radius > 0.0f && nk && nk->current;
+	unsigned int slot = 0;
+	unsigned int parent_id = 0;
+	if (chain) {
+		parent_id = nk->current->buffer.clip_shape_id;
+		chain = forma_nuklear_clip_reserve(clip_view, &slot);
+	}
+	if (chain) {
+		struct nk_command_buffer *buffer = &nk->current->buffer;
+		nk_push_scissor_clipped(buffer, buffer->clip, forma_clip_encode(slot, FORMA_CLIP_ROLE_BASE));
+	}
+
 	bool opened = nk_group_scrolled_offset_begin(nk, native_offset_x, native_offset_y, name, NK_WINDOW_NO_SCROLLBAR) != 0;
 
 	while (items--) nk_style_pop_style_item(nk);
 	while (floats--) nk_style_pop_float(nk);
 	if (padding_pushed) nk_style_pop_vec2(nk);
+
+	if (chain && !opened) {
+		/* Culled: слот остаётся мёртвым (walk читает dead первым), буфер
+		 * восстанавливается в родительский id прямо здесь. */
+		(*clip_view->records)[slot].dead = 1;
+		struct nk_command_buffer *buffer = &nk->current->buffer;
+		nk_push_scissor_clipped(buffer, buffer->clip, parent_id);
+		return false;
+	}
+	if (chain && opened) {
+		struct nk_command_buffer *buffer = &nk->current->buffer;
+		struct nk_panel *panel = nk_window_get_panel(nk);
+		unsigned int clip_id = forma_clip_encode(slot, FORMA_CLIP_ROLE_CLIP);
+
+		/* bounds панели = прямоугольник закрашенного фона (до снапа; снап
+		 * выполняется в обходе цепи). Радиус - собственный, до клампа. */
+		(*clip_view->records)[slot] = (FormaClipRecord){
+			.x = panel->bounds.x,
+			.y = panel->bounds.y,
+			.w = panel->bounds.w,
+			.h = panel->bounds.h,
+			.radius = radius,
+			.bg_alpha = background.set ? background.a : 0.0f,
+			.parent_slot = parent_id ? forma_clip_slot(parent_id) : FORMA_CLIP_SLOT_NONE,
+			.dead = 0};
+		nk_push_scissor_clipped(buffer, buffer->clip, clip_id);
+		*clip_view->current_id = clip_id;
+		(*clip_view->open_depth)++;
+		*restore_id = parent_id;
+	} else if (restore_id) {
+		*restore_id = FORMA_NUKLEAR_GROUP_CLIP_OFF;
+	}
 	return opened;
 }
 
@@ -117,8 +217,15 @@ static inline bool forma_nuklear_group_begin(struct nk_context *nk, const char *
  * Nuklear читает его (nk_group_scrolled_end). Между begin и end
  * конфигурационные стеки свободны, поэтому глубина вложенности их
  * не расходует.
+ *
+ * restore_id - родительский id, полученный от begin (CLIP_OFF, если цепь
+ * группа не создала или culled). Восстановление ставится после
+ * nk_group_end: панель группы - sub-панель, её id утекает в буфер
+ * (nk_panel_is_sub не чистит цепь), а скроллбары рисуются внутри
+ * group_end с этим id - под маской собственного контейнера.
  */
-static inline void forma_nuklear_group_end(struct nk_context *nk, float padding_x, float padding_y, bool *layout_space_open) {
+static inline void forma_nuklear_group_end(struct nk_context *nk, float padding_x, float padding_y, bool *layout_space_open,
+	const FormaClipFunnelView *clip_view, unsigned int restore_id) {
 	if (*layout_space_open) {
 		nk_layout_space_end(nk);
 		*layout_space_open = false;
@@ -129,6 +236,15 @@ static inline void forma_nuklear_group_end(struct nk_context *nk, float padding_
 	nk_group_end(nk);
 
 	if (padding_pushed) nk_style_pop_vec2(nk);
+
+	if (restore_id != FORMA_NUKLEAR_GROUP_CLIP_OFF && nk && nk->current) {
+		struct nk_command_buffer *buffer = &nk->current->buffer;
+		nk_push_scissor_clipped(buffer, buffer->clip, restore_id);
+		if (clip_view) {
+			*clip_view->current_id = restore_id;
+			if (*clip_view->open_depth) (*clip_view->open_depth)--;
+		}
+	}
 }
 
 #endif

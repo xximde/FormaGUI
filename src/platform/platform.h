@@ -20,6 +20,7 @@ typedef struct FormaPlatformTray FormaPlatformTray;
 struct nk_context;
 struct nk_image;
 struct nk_font;
+struct FormaClipRecord;
 
 typedef struct {
 	const char *path;
@@ -338,6 +339,23 @@ bool forma_platform_window_set_custom_titlebar(
 bool forma_platform_window_set_hit_regions(
 	FormaPlatformWindow *window,
 	const FormaPlatformHitRegion *regions,
+	size_t count
+);
+
+/*
+ * Публикация массива FormaClipRecord кадра (clipping §4.2 п.7). Копия в
+ * свободный слот платформенного окна под seqlock (§3: читатель системного
+ * hit-test асинхронен и всегда видит либо стабильный снимок, либо «цепи
+ * нет»; inconsistent-снимок не отдаётся). Массивы не шринкуются: ёмкость
+ * растёт только вверх, блоки предыдущих поколений удерживаются до
+ * разрушения окна (читатель держит указатель вне блокировки).
+ * count == 0 - штатный кадр без цепей (снимок «цепи нет»).
+ * false - отказ роста буфера (OOM): публикация не выполняется, остаётся
+ * последний валидный снимок.
+ */
+bool forma_platform_window_set_clip_records(
+	FormaPlatformWindow *window,
+	const struct FormaClipRecord *records,
 	size_t count
 );
 

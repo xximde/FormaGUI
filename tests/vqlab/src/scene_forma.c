@@ -757,14 +757,362 @@ static bool scene_box_props(FormaWindow *window, const FormaEnv *env) {
     return true;
 }
 
+/* ------------------------------------------------------------------ */
+/* clipping scenes (этап 4): rounded-маски, роли композиции, глубина   */
+/* цепи за лимитом (D9), скроллбар под собственной маской, приёмочные  */
+/* сценарии владельца. Все сцены прямоугольные боксы — шрифты не нужны. */
+static FormaWidget *clip_float_root(FormaWindow *window) {
+    return forma_float_create(window, forma_float_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+}
+
+static FormaWidget *clip_place(FormaWindow *window, FormaWidget *root,
+                               float x, float y, float w, float h, float r,
+                               FormaBool clip_flag, FormaColor bg) {
+    FormaWidget *b = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(w), .size.height = forma_size_fixed(h),
+        .background = bg, .rounding = forma_rounding(r), .clip = clip_flag));
+    forma_widget_add(root, b);
+    forma_widget_set_position(b, forma_pos_px(x), forma_pos_px(y));
+    return b;
+}
+
+/* Канонический titlebar: r=8, три прямоугольные кнопки прижаты к правому
+ * краю, close пересекает верхнюю и нижнюю дуги (приёмка владельца). */
+static bool scene_clip_titlebar(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    FormaWidget *root = clip_float_root(window);
+    FormaWidget *bar = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fixed(260.0f),
+        .size.height = forma_size_fixed(40.0f),
+        .background = forma_color_rgb(40, 44, 56),
+        .rounding = forma_rounding(8.0f), .clip = forma_bool(true)));
+    forma_widget_add(root, bar);
+    forma_widget_set_position(bar, forma_pos_px(40.0f), forma_pos_px(40.0f));
+    FormaWidget *filler = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    forma_widget_add(bar, filler);
+    const unsigned char btn_col[3][3] = {{70, 76, 92}, {70, 76, 92}, {170, 60, 60}};
+    for (int i = 0; i < 3; i++) {
+        FormaWidget *b = forma_box_create(window, forma_box_config(
+            .size.width = forma_size_fixed(46.0f), .size.height = forma_size_fill(),
+            .background = forma_color_rgb(btn_col[i][0], btn_col[i][1], btn_col[i][2])));
+        forma_widget_add(bar, b);
+    }
+    forma_window_set_root(window, root);
+    return true;
+}
+
+/* Частичный и полный выход из маски: широкий/высокий дети выходят за
+ * границы частично, угловой квадрат лежит внутри AABB, но за скруглением
+ * (AABB-fallback бы его показал). clip=false — контроль A/B. */
+static bool clip_rect_overflow_scene(FormaWindow *window, FormaBool clip_flag) {
+    FormaWidget *root = clip_float_root(window);
+    FormaWidget *a = clip_place(window, root, 40.0f, 40.0f, 400.0f, 300.0f, 12.0f,
+        clip_flag, forma_color_rgb(60, 70, 90));
+    FormaWidget *corner_row = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(16.0f)));
+    forma_widget_add(a, corner_row);
+    FormaWidget *cfill = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    forma_widget_add(corner_row, cfill);
+    FormaWidget *csq = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(10.0f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(60, 170, 220)));
+    forma_widget_add(corner_row, csq);
+    FormaWidget *wide = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(500.0f), .size.height = forma_size_fixed(100.0f),
+        .background = forma_color_rgb(170, 120, 60)));
+    forma_widget_add(a, wide);
+    FormaWidget *tall = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(500.0f),
+        .background = forma_color_rgb(120, 170, 60)));
+    forma_widget_add(a, tall);
+    forma_window_set_root(window, root);
+    return true;
+}
+
+static bool scene_clip_rect_on(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    return clip_rect_overflow_scene(window, forma_bool(true));
+}
+
+static bool scene_clip_rect_off(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    return clip_rect_overflow_scene(window, forma_bool(false));
+}
+
+/* Вложенные радиусы и смешанные флаги: внутренний r=4 клипует, второй
+ * r=8 не клипует — его ребёнок рисует за его границей, но остаётся в
+ * цепи внешнего. */
+static bool scene_clip_nested_radii(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    FormaWidget *root = clip_float_root(window);
+    FormaWidget *outer = clip_place(window, root, 40.0f, 40.0f, 400.0f, 300.0f, 12.0f,
+        forma_bool(true), forma_color_rgb(60, 70, 90));
+    FormaWidget *inner = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(300.0f), .size.height = forma_size_fixed(200.0f),
+        .background = forma_color_rgb(90, 110, 140),
+        .rounding = forma_rounding(4.0f), .clip = forma_bool(true)));
+    forma_widget_add(outer, inner);
+    FormaWidget *wide = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(360.0f), .size.height = forma_size_fixed(100.0f),
+        .background = forma_color_rgb(170, 120, 60)));
+    forma_widget_add(inner, wide);
+    FormaWidget *inner2 = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(300.0f), .size.height = forma_size_fixed(80.0f),
+        .background = forma_color_rgb(110, 90, 140),
+        .rounding = forma_rounding(8.0f), .clip = forma_bool(false)));
+    forma_widget_add(outer, inner2);
+    FormaWidget *wide2 = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(360.0f), .size.height = forma_size_fixed(60.0f),
+        .background = forma_color_rgb(60, 170, 120)));
+    forma_widget_add(inner2, wide2);
+    forma_window_set_root(window, root);
+    return true;
+}
+
+/* Глубина цепи 10 > NK_SDL3_CLIP_MAX_LAYERS=8: слои сверх лимита несёт
+ * layer-текстура (D9 — геометрические маски не отбрасываются). Кромки
+ * (rim) на всю ширину пересекают дуги всех предков. */
+static bool scene_clip_chain_depth(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    FormaWidget *root = clip_float_root(window);
+    FormaWidget *parent = root;
+    FormaWidget *cur = NULL;
+    for (int i = 0; i < 10; i++) {
+        cur = forma_box_create(window, forma_box_config(
+            .direction = FORMA_DIRECTION_VERTICAL,
+            .size.width = i == 0 ? forma_size_fixed(420.0f) : forma_size_fill(),
+            .size.height = i == 0 ? forma_size_fixed(320.0f) : forma_size_fill(),
+            .background = forma_color_rgb((unsigned char)(48 + i * 10),
+                (unsigned char)(52 + i * 10), (unsigned char)(66 + i * 10)),
+            .rounding = forma_rounding(6.0f), .clip = forma_bool(true)));
+        forma_widget_add(parent, cur);
+        if (i > 0) {
+            FormaWidget *rim = forma_box_create(window, forma_box_config(
+                .size.width = forma_size_fill(), .size.height = forma_size_fixed(6.0f),
+                .background = forma_color_rgb((unsigned char)(200 - i * 12), 90, 90)));
+            forma_widget_add(cur, rim);
+        }
+        parent = cur;
+    }
+    FormaWidget *leaf = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(220, 225, 120)));
+    forma_widget_add(cur, leaf);
+    forma_window_set_root(window, root);
+    return true;
+}
+
+/* Контейнер без фона (роль none): рисуются только дети, срезанные дугой. */
+static bool scene_clip_bgless_group(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    FormaWidget *root = clip_float_root(window);
+    FormaWidget *a = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(300.0f),
+        .rounding = forma_rounding(12.0f), .clip = forma_bool(true)));
+    forma_widget_add(root, a);
+    forma_widget_set_position(a, forma_pos_px(40.0f), forma_pos_px(40.0f));
+    FormaWidget *wide = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(500.0f), .size.height = forma_size_fixed(100.0f),
+        .background = forma_color_rgb(170, 120, 60)));
+    forma_widget_add(a, wide);
+    FormaWidget *corner_row = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(16.0f)));
+    forma_widget_add(a, corner_row);
+    FormaWidget *cfill = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    forma_widget_add(corner_row, cfill);
+    FormaWidget *csq = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(10.0f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(60, 170, 220)));
+    forma_widget_add(corner_row, csq);
+    forma_window_set_root(window, root);
+    return true;
+}
+
+/* Полупрозрачная база (граница D8) в двух уровнях альфы: opaque ребёнок
+ * пересекает дугу поверх полупрозрачного фона. */
+static bool clip_translucent_scene(FormaWindow *window, unsigned char alpha, float y) {
+    FormaWidget *root = clip_float_root(window);
+    FormaWidget *a = clip_place(window, root, 40.0f, y, 400.0f, 300.0f, 12.0f,
+        forma_bool(true), forma_color_rgba(120, 150, 200, alpha));
+    FormaWidget *wide = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(500.0f), .size.height = forma_size_fixed(100.0f),
+        .background = forma_color_rgb(230, 235, 240)));
+    forma_widget_add(a, wide);
+    FormaWidget *corner_row = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(16.0f)));
+    forma_widget_add(a, corner_row);
+    FormaWidget *cfill = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    forma_widget_add(corner_row, cfill);
+    FormaWidget *csq = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(10.0f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(60, 170, 220)));
+    forma_widget_add(corner_row, csq);
+    forma_window_set_root(window, root);
+    return true;
+}
+
+static bool scene_clip_translucent_base(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    return clip_translucent_scene(window, 150, 40.0f);
+}
+
+/* Скроллбар под собственной маской (требование владельца): полоса прокрутки
+ * рисуется внутри group_end с CLIP-Id контейнера — не выходит за скруглённый
+ * контур; поверх угла рисуется overlay-панель — она вне цепи и не срезается. */
+static bool scene_clip_scroll_overlay(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    FormaWidget *root = clip_float_root(window);
+    FormaWidget *a = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(260.0f),
+        .background = forma_color_rgb(60, 70, 90),
+        .rounding = forma_rounding(12.0f), .clip = forma_bool(true),
+        .scrollable = forma_bool(true),
+        .padding = forma_padding(10.0f), .spacing = forma_spacing(6.0f)));
+    forma_widget_add(root, a);
+    forma_widget_set_position(a, forma_pos_px(40.0f), forma_pos_px(40.0f));
+    for (int i = 0; i < 6; i++) {
+        FormaWidget *row = forma_box_create(window, forma_box_config(
+            .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
+            .background = forma_color_rgb((unsigned char)(70 + i * 14),
+                (unsigned char)(90 + i * 8), 110)));
+        forma_widget_add(a, row);
+    }
+    clip_place(window, root, 400.0f, 40.0f, 60.0f, 60.0f, 0.0f,
+        forma_bool(false), forma_color_rgba(255, 255, 255, 140));
+    forma_window_set_root(window, root);
+    return true;
+}
+
+/* Асимметричный padding (приёмка владельца): маска по внешней геометрии
+ * контейнера, внутренняя AABB (content area) сохраняется — ребёнок
+ * выходит за content box, но срезается только внешней маской. */
+static bool scene_clip_pad_asym(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    FormaWidget *root = clip_float_root(window);
+    FormaWidget *a = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fixed(420.0f), .size.height = forma_size_fixed(300.0f),
+        .background = forma_color_rgb(50, 60, 80),
+        .rounding = forma_rounding(12.0f), .clip = forma_bool(true),
+        .padding = forma_padding_trbl(10.0f, 6.0f, 40.0f, 24.0f)));
+    forma_widget_add(root, a);
+    forma_widget_set_position(a, forma_pos_px(40.0f), forma_pos_px(40.0f));
+    FormaWidget *content = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(90, 110, 140)));
+    forma_widget_add(a, content);
+    FormaWidget *wide = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(500.0f), .size.height = forma_size_fixed(100.0f),
+        .background = forma_color_rgb(170, 120, 60)));
+    forma_widget_add(content, wide);
+    FormaWidget *tall = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(100.0f), .size.height = forma_size_fixed(400.0f),
+        .background = forma_color_rgb(120, 170, 60)));
+    forma_widget_add(content, tall);
+    forma_window_set_root(window, root);
+    return true;
+}
+
+/* Скруглённое окно (OS-маска SDL_SetWindowShape) с прямоугольным
+ * root-контейнером без clip (приёмка владельца). */
+static bool scene_clip_win_rect_root(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    FormaWidget *root = clip_float_root(window);
+    FormaWidget *bg = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(40, 44, 56)));
+    forma_widget_add(root, bg);
+    clip_place(window, root, 0.0f, 0.0f, 30.0f, 30.0f, 0.0f,
+        forma_bool(false), forma_color_rgb(220, 80, 80));
+    forma_window_set_root(window, root);
+    return true;
+}
+
+/* Скруглённое окно со скруглённым root-контейнером с clip: границы масок
+ * окна и root совпадают (приёмка владельца — одинарная AA-рамка, без
+ * артефактов повторного покрытия). */
+static bool scene_clip_win_round_root(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(40, 44, 56),
+        .rounding = forma_rounding(14.0f), .clip = forma_bool(true)));
+    FormaWidget *csq = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(30.0f), .size.height = forma_size_fixed(30.0f),
+        .background = forma_color_rgb(220, 80, 80)));
+    forma_widget_add(root, csq);
+    forma_window_set_root(window, root);
+    return true;
+}
+
+/* Совпадающие рёбра: дети прижаты к правому и нижнему рёбрам контейнера —
+ * AA-рампа обязана остаться одинарной (анализ BMP вне сцены). */
+static bool scene_clip_bitexact_edge(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    FormaWidget *root = clip_float_root(window);
+    FormaWidget *a = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fixed(400.0f), .size.height = forma_size_fixed(300.0f),
+        .background = forma_color_rgb(220, 225, 235),
+        .rounding = forma_rounding(10.0f), .clip = forma_bool(true)));
+    forma_widget_add(root, a);
+    forma_widget_set_position(a, forma_pos_px(40.0f), forma_pos_px(40.0f));
+    FormaWidget *right_row = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    forma_widget_add(a, right_row);
+    FormaWidget *filler = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    forma_widget_add(right_row, filler);
+    FormaWidget *rc = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(60.0f), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(170, 60, 60)));
+    forma_widget_add(right_row, rc);
+    FormaWidget *bottom = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
+        .background = forma_color_rgb(60, 120, 170)));
+    forma_widget_add(a, bottom);
+    forma_window_set_root(window, root);
+    return true;
+}
+
+/* Числовая приёмка полосы (§3.3): одиночная маска r=8, непрозрачная база;
+ * |кадр − эталон модели| <= 1 уровень проверяет внешняя сверка BMP. */
+static bool scene_clip_norm_band(FormaWindow *window, const FormaEnv *env) {
+    (void)env;
+    FormaWidget *root = clip_float_root(window);
+    clip_place(window, root, 40.0f, 40.0f, 400.0f, 300.0f, 8.0f,
+        forma_bool(true), forma_color_rgb(200, 210, 230));
+    forma_window_set_root(window, root);
+    return true;
+}
+
 bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
     FormaEnv env = {args->out, args->font_dir, args->image_path, args->frames};
 
     FormaColor root_bg = forma_color_rgb(28, 30, 38);
 
+    /* Сцены скруглённых окон: transparent + rounding (маска окна на уровне
+     * SDL_SetWindowShape); для остальных сцен создание не меняется. */
+    bool rounded_window = strcmp(scene, "clip_win_rect_root") == 0 ||
+                          strcmp(scene, "clip_win_round_root") == 0;
     FormaWindow *window = forma_window_create(forma_window_config(
         .title = forma_string("vqlab-forma"), .width = 980, .height = 760, .resizable = forma_bool(true),
-        .root_color = root_bg));
+        .root_color = root_bg,
+        .transparent = forma_bool(rounded_window),
+        .rounding = rounded_window ? forma_rounding(14.0f) : forma_rounding(0.0f)));
     if (!window) {
         fprintf(stderr, "forma_window_create failed\n");
         return false;
@@ -787,6 +1135,19 @@ bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
     else if (strcmp(scene, "images") == 0) ok = scene_images(window, &env);
     else if (strcmp(scene, "layout_probe") == 0) ok = scene_layout_probe(window, &env);
     else if (strcmp(scene, "box_props") == 0) ok = scene_box_props(window, &env);
+    else if (strcmp(scene, "clip_titlebar") == 0) ok = scene_clip_titlebar(window, &env);
+    else if (strcmp(scene, "clip_rect_on") == 0) ok = scene_clip_rect_on(window, &env);
+    else if (strcmp(scene, "clip_rect_off") == 0) ok = scene_clip_rect_off(window, &env);
+    else if (strcmp(scene, "clip_nested_radii") == 0) ok = scene_clip_nested_radii(window, &env);
+    else if (strcmp(scene, "clip_chain_depth") == 0) ok = scene_clip_chain_depth(window, &env);
+    else if (strcmp(scene, "clip_bgless_group") == 0) ok = scene_clip_bgless_group(window, &env);
+    else if (strcmp(scene, "clip_translucent_base") == 0) ok = scene_clip_translucent_base(window, &env);
+    else if (strcmp(scene, "clip_scroll_overlay") == 0) ok = scene_clip_scroll_overlay(window, &env);
+    else if (strcmp(scene, "clip_pad_asym") == 0) ok = scene_clip_pad_asym(window, &env);
+    else if (strcmp(scene, "clip_win_rect_root") == 0) ok = scene_clip_win_rect_root(window, &env);
+    else if (strcmp(scene, "clip_win_round_root") == 0) ok = scene_clip_win_round_root(window, &env);
+    else if (strcmp(scene, "clip_bitexact_edge") == 0) ok = scene_clip_bitexact_edge(window, &env);
+    else if (strcmp(scene, "clip_norm_band") == 0) ok = scene_clip_norm_band(window, &env);
     else {
         fprintf(stderr, "unknown forma scene: %s\n", scene);
         forma_window_destroy(window);

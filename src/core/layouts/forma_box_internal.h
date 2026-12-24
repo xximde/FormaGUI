@@ -38,6 +38,9 @@ typedef struct {
 	FormaPadding padding;
 	FormaSpacing spacing;
 	bool scrollable;
+	/* clip — потомки обрезаются rounded-областью контейнера (цепочка
+	 * предков учитывается); false — только прямоугольный clip Nuklear. */
+	bool clip;
 	FormaEffectState effects;
 	FormaJustify justify;
 	/*
@@ -66,6 +69,10 @@ typedef struct {
 	float justify_shift;
 	float justify_gap;
 	bool layout_space_open;
+	/* Идентификатор восстановления цепи от последнего forma_nuklear_group_begin
+	 * этого кадра (родительский id либо CLIP_OFF - цепи группа не создала);
+	 * group_end восстанавливает его после nk_group_end. Обнуляется calloc'ом. */
+	unsigned int clip_restore_id;
 	char name[64];
 } FormaBox;
 

@@ -278,6 +278,7 @@ typedef struct {
 	FormaColor background;
 	FormaRounding rounding;
 	FormaBool scrollable;
+	FormaBool clip;
 	FormaEffects effects;
 	FormaString name;
 	FormaJustify justify;
@@ -310,6 +311,7 @@ typedef struct {
 	FormaColor background;
 	FormaRounding rounding;
 	FormaBool scrollable;
+	FormaBool clip;
 	FormaEffects effects;
 	FormaString name;
 	/* Универсальные свойства узла и композиция. */
@@ -752,6 +754,7 @@ typedef struct {
 	FormaColor background;
 	FormaRounding rounding;
 	FormaBool scrollable;
+	FormaBool clip;
 	FormaEffects effects;
 	FormaJustify justify;
 	FormaMetric default_item_height;

@@ -5,6 +5,7 @@
  */
 #include "forma_test_runner.h"
 
+extern int forma_test_entry_test_clip_chain_walk(int argc, char **argv);
 extern int forma_test_entry_test_color_contract(int argc, char **argv);
 extern int forma_test_entry_test_detached_composition(int argc, char **argv);
 extern int forma_test_entry_test_effect_bridge_empty_lookup(int argc, char **argv);
@@ -24,6 +25,7 @@ extern int forma_test_entry_test_platform_group_unregister(int argc, char **argv
 extern int forma_test_entry_test_staged_render_composition(int argc, char **argv);
 
 const forma_test_scenario forma_suite_scenarios[] = {
+    {"test_clip_chain_walk", forma_test_entry_test_clip_chain_walk, 0, NULL},
     {"test_color_contract", forma_test_entry_test_color_contract, 0, NULL},
     {"test_detached_composition", forma_test_entry_test_detached_composition, 0, NULL},
     {"test_effect_bridge_empty_lookup", forma_test_entry_test_effect_bridge_empty_lookup, 0, NULL},

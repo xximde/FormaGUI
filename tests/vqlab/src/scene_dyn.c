@@ -858,6 +858,55 @@ static bool scene_dyn_resize(FormaWindow *window, DynEnv *env) {
 }
 
 /* ------------------------------------------------------------------ */
+/* clip_dyn_resize: rounded-clip container tracks window resizes;      */
+/* chain geometry updates every frame (temporal stability, no trails). */
+static bool scene_dyn_clip_resize(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .padding = forma_padding(12.0f)));
+    FormaWidget *a = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(60, 70, 90),
+        .rounding = forma_rounding(12.0f), .clip = forma_bool(true),
+        .spacing = forma_spacing(6.0f)));
+    forma_widget_add(root, a);
+    for (int i = 0; i < 3; i++) {
+        FormaWidget *row = forma_box_create(window, forma_box_config(
+            .size.width = forma_size_fixed(600.0f), .size.height = forma_size_fixed(60.0f),
+            .background = band(i)));
+        forma_widget_add(a, row);
+    }
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "c_base", true)) return false;
+
+    SDL_Window *sdl = dyn_sdl_window();
+    if (!sdl) return false;
+    for (int i = 1; i <= 12; i++) {
+        SDL_SetWindowSize(sdl, DYN_W + i, DYN_H + i);
+        dyn_settle(window, env);
+        if (!dyn_frame(window, env, i % 4 == 0 ? "c_grow" : "c_growq",
+                       i % 4 == 0)) return false;
+    }
+    for (int i = 11; i >= 0; i--) {
+        SDL_SetWindowSize(sdl, DYN_W + i, DYN_H + i);
+        dyn_settle(window, env);
+        if (!dyn_frame(window, env, i % 4 == 0 ? "c_shrink" : "c_shrinkq",
+                       i % 4 == 0)) return false;
+    }
+    /* Oscillate +1: idempotence check (final hash must equal c_base). */
+    for (int k = 0; k < 6; k++) {
+        SDL_SetWindowSize(sdl, DYN_W + (k % 2), DYN_H + (k % 2));
+        dyn_settle(window, env);
+        if (!dyn_frame(window, env, "c_osc", k == 5)) return false;
+    }
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
 /* dyn_move: fractional trajectory, frame-by-frame quantization.       */
 static bool scene_dyn_move(FormaWindow *window, DynEnv *env) {
     FormaWidget *root = forma_box_create(window, forma_box_config(
@@ -1213,6 +1262,7 @@ bool vqlab_scene_dyn(const char *scene, const VqlabArgs *args) {
     else if (strcmp(scene, "dyn_font") == 0) ok = scene_dyn_font(window, &env, args);
     else if (strcmp(scene, "dyn_tree") == 0) ok = scene_dyn_tree(window, &env);
     else if (strcmp(scene, "dyn_resize") == 0) ok = scene_dyn_resize(window, &env);
+    else if (strcmp(scene, "dyn_clip_resize") == 0) ok = scene_dyn_clip_resize(window, &env);
     else if (strcmp(scene, "dyn_move") == 0) ok = scene_dyn_move(window, &env);
     else if (strcmp(scene, "dyn_overlap") == 0) ok = scene_dyn_overlap(window, &env);
     else if (strcmp(scene, "dyn_screen") == 0) ok = scene_dyn_screen(window, &env);

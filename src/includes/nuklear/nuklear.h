@@ -4815,6 +4815,10 @@ struct nk_command {
 struct nk_command_scissor {
 	struct nk_command header;
 	float x, y, w, h;
+	/* clipping §4.1: идентификатор активной цепи геометрической обрезки
+	 * (код (chain << 2) | role). 0 = цепи нет. Форк значение не
+	 * интерпретирует - переносит из команды в draw-команду. */
+	unsigned int clip_shape_id;
 };
 
 struct nk_command_line {
@@ -4963,6 +4967,10 @@ enum nk_command_clipping {
 struct nk_command_buffer {
 	struct nk_buffer *base;
 	struct nk_rect clip;
+	/* clipping §4.1: цепь, действующая на геометрию этого буфера. Обычный
+	 * nk_push_scissor её сохраняет (прямоугольник сужается - маски те же),
+	 * nk_push_scissor_clipped ставит явно, nk_null_rect-выход сбрасывает. */
+	unsigned int clip_shape_id;
 	int use_clipping;
 	nk_handle userdata;
 	nk_size begin, end, last;
@@ -4992,6 +5000,12 @@ NK_API void nk_draw_nine_slice(struct nk_command_buffer*, struct nk_rect, const 
 NK_API void nk_draw_text(struct nk_command_buffer*, struct nk_rect, const char *text, int len, const struct nk_user_font*, struct nk_color, struct nk_color);
 NK_API int nk_text_clamp(const struct nk_user_font *font, const char *text, int text_len, float space, int *glyphs, float *text_width, nk_rune *sep_list, int sep_count);
 NK_API void nk_push_scissor(struct nk_command_buffer*, struct nk_rect);
+/* clipping §4.1: тот же прямоугольник, но с явной цепью геометрической
+ * обрезки. Контракт: rect - обязательная AABB-приблизительность (scissor
+ * применяется всегда), clip_shape_id - дополнительный аналитический слой,
+ * а не замена rect. Нулевой id = цепи нет; вызывающий обязан восстановить
+ * родительский id при выходе из контейнера. Форк id не интерпретирует. */
+NK_API void nk_push_scissor_clipped(struct nk_command_buffer*, struct nk_rect, unsigned int clip_shape_id);
 NK_API void nk_push_custom(struct nk_command_buffer*, struct nk_rect, nk_command_custom_callback, nk_handle usr);
 
 /* ===============================================================
@@ -5157,6 +5171,10 @@ enum nk_shape_analytic_op {
 struct nk_draw_command {
 	unsigned int elem_count; /**< number of elements in the current draw batch */
 	struct nk_rect clip_rect; /**< current screen clipping rectangle */
+	/* clipping §4.1: активная цепь примитива. Поле вписано в padding между
+	 * clip_rect и 8-выровненным nk_handle: sizeof и смещения остальных полей
+	 * не меняются - гейт в tests/test_nuklear_b05_add_clip.c. */
+	unsigned int clip_shape_id;
 	nk_handle texture; /**< current texture to set */
 	unsigned int shape_opcode; /**< R03 RD-13: enum nk_shape_analytic_op, 0 = тесс-команда */
 	struct nk_rect shape_rect; /**< геометрия примитива (координаты draw list) */
@@ -5170,6 +5188,7 @@ struct nk_draw_command {
 
 struct nk_draw_list {
 	struct nk_rect clip_rect;
+	unsigned int clip_shape_id; /**< clipping §4.1: id последней обработанной scissor-команды */
 	struct nk_vec2 circle_vtx[12];
 	struct nk_convert_config config;
 
@@ -5228,6 +5247,13 @@ NK_API void nk_draw_list_stroke_poly_line(struct nk_draw_list*, const struct nk_
 /* fill */
 NK_API void nk_draw_list_fill_rect(struct nk_draw_list*, struct nk_rect rect, struct nk_color, float rounding);
 NK_API void nk_draw_list_fill_shape(struct nk_draw_list*, unsigned int opcode, struct nk_rect rect, const float* radii, struct nk_color, const float* params);
+/* FormaGUI fork (clipping §4.2 п.3): геометрия слоя маски обязана быть
+ * геометрией нарисованного контейнера побитово, а не «почти»: тот же
+ * config.pixel_round, что у nk_draw_list_snap_rect_edges, и тот же кламп
+ * радиуса половиной меньшей СНАПНУТОЙ стороны, что у
+ * nk_draw_list_fill_shape. Инкапсулировано здесь, чтобы Forma не
+ * повторяла формулу (D9). */
+NK_API void nk_draw_list_snap_clip_layer(const struct nk_draw_list*, struct nk_rect*, float *radius);
 NK_API void nk_draw_list_fill_rect_multi_color(struct nk_draw_list*, struct nk_rect rect, struct nk_color left, struct nk_color top, struct nk_color right, struct nk_color bottom);
 NK_API void nk_draw_list_fill_triangle(struct nk_draw_list*, struct nk_vec2 a, struct nk_vec2 b, struct nk_vec2 c, struct nk_color);
 NK_API void nk_draw_list_fill_circle(struct nk_draw_list*, struct nk_vec2 center, float radius, struct nk_color col, unsigned int segs);
@@ -9529,6 +9555,7 @@ NK_LIB void nk_command_buffer_init(struct nk_command_buffer *cb, struct nk_buffe
 	if (!cb || !b) return;
 	cb->base = b;
 	cb->use_clipping = (int)clip;
+	cb->clip_shape_id = 0;
 	cb->begin = b->allocated;
 	cb->end = b->allocated;
 	cb->last = b->allocated;
@@ -9542,6 +9569,7 @@ NK_LIB void nk_command_buffer_reset(struct nk_command_buffer *b)
 	b->end = 0;
 	b->last = 0;
 	b->clip = nk_null_rect;
+	b->clip_shape_id = 0;
 #ifdef NK_INCLUDE_COMMAND_USERDATA
 	b->userdata.ptr = 0;
 #endif
@@ -9579,7 +9607,7 @@ NK_LIB void* nk_command_buffer_push(struct nk_command_buffer* b, enum nk_command
 	return cmd;
 }
 
-NK_API void nk_push_scissor(struct nk_command_buffer *b, struct nk_rect r)
+NK_API void nk_push_scissor_clipped(struct nk_command_buffer *b, struct nk_rect r, unsigned int clip_shape_id)
 {
 	struct nk_command_scissor *cmd;
 	NK_ASSERT(b);
@@ -9589,6 +9617,7 @@ NK_API void nk_push_scissor(struct nk_command_buffer *b, struct nk_rect r)
 	b->clip.y = r.y;
 	b->clip.w = r.w;
 	b->clip.h = r.h;
+	b->clip_shape_id = clip_shape_id;
 	cmd = (struct nk_command_scissor*)
 		nk_command_buffer_push(b, NK_COMMAND_SCISSOR, sizeof(*cmd));
 
@@ -9597,6 +9626,15 @@ NK_API void nk_push_scissor(struct nk_command_buffer *b, struct nk_rect r)
 	cmd->y = r.y;
 	cmd->w = NK_MAX(0, r.w);
 	cmd->h = NK_MAX(0, r.h);
+	cmd->clip_shape_id = clip_shape_id;
+}
+
+NK_API void nk_push_scissor(struct nk_command_buffer *b, struct nk_rect r)
+{
+	/* Сужение прямоугольника не меняет набор действующих масок: цепь
+	 * наследуется от буфера. Смена или сброс цепи - только через
+	 * nk_push_scissor_clipped. */
+	nk_push_scissor_clipped(b, r, b ? b->clip_shape_id : 0);
 }
 
 NK_API void nk_stroke_line(struct nk_command_buffer *b, float x0, float y0, float x1, float y1, float line_thickness, struct nk_color c)
@@ -10112,6 +10150,7 @@ NK_API void nk_draw_list_setup(struct nk_draw_list *canvas, const struct nk_conv
 	canvas->line_AA = line_aa;
 	canvas->shape_AA = shape_aa;
 	canvas->clip_rect = nk_null_rect;
+	canvas->clip_shape_id = 0;
 
 	canvas->cmd_offset = 0;
 	canvas->element_count = 0;
@@ -10221,6 +10260,7 @@ NK_INTERN struct nk_draw_command* nk_draw_list_push_command(struct nk_draw_list 
 
 	cmd->elem_count = 0;
 	cmd->clip_rect = clip;
+	cmd->clip_shape_id = list->clip_shape_id;
 	cmd->texture = texture;
 	/* Side-car поля не входят в пуш: nk_buffer_alloc не зануляет память
 	 * (NK_ZERO_COMMAND_MEMORY не определён), а буфер команд переиспользуется
@@ -10265,7 +10305,8 @@ NK_INTERN void nk_draw_list_add_clip(struct nk_draw_list *list, struct nk_rect r
 		/* B05: переход к равному клипу не создаёт команду - геометрия и так
 		 * попадает в prev с тем же clip_rect. */
 		if (prev->clip_rect.x == rect.x && prev->clip_rect.y == rect.y &&
-				prev->clip_rect.w == rect.w && prev->clip_rect.h == rect.h) {
+				prev->clip_rect.w == rect.w && prev->clip_rect.h == rect.h &&
+				prev->clip_shape_id == list->clip_shape_id) {
 			list->clip_rect = rect;
 			list->command_alloc_failed = 0;
 			return;
@@ -10274,6 +10315,7 @@ NK_INTERN void nk_draw_list_add_clip(struct nk_draw_list *list, struct nk_rect r
 			/* B05: пустая команда перенимает новый клип вместо цепочки пустых
 			 * переходных команд; текстуру подхватит следующий push_image. */
 			prev->clip_rect = rect;
+			prev->clip_shape_id = list->clip_shape_id;
 			list->clip_rect = rect;
 			list->command_alloc_failed = 0;
 			return;
@@ -11363,6 +11405,24 @@ NK_API void nk_draw_list_fill_shape(struct nk_draw_list *list, unsigned int opco
 		list->command_alloc_failed = 0;
 }
 
+/* Квант ребра берётся из того же list->config, что и растеризация: резолвер
+ * вызывается из draw-цикла уже после nk_convert, поэтому величина свежая даже
+ * в кадре, где размер окна изменился. */
+NK_API void nk_draw_list_snap_clip_layer(const struct nk_draw_list *list, struct nk_rect *r, float *radius)
+{
+	struct nk_rect s;
+	float hw, hh;
+	if (!r) return;
+	s = nk_draw_list_snap_rect_edges(list, *r);
+	hw = s.w * 0.5f;
+	hh = s.h * 0.5f;
+	if (radius) {
+		if (hw > 0.0f) *radius = NK_MIN(*radius, hw);
+		if (hh > 0.0f) *radius = NK_MIN(*radius, hh);
+	}
+	*r = s;
+}
+
 NK_API void nk_draw_list_stroke_curve(struct nk_draw_list *list, struct nk_vec2 p0, struct nk_vec2 cp0, struct nk_vec2 cp1, struct nk_vec2 p1, struct nk_color col, unsigned int segments, float thickness)
 {
 	NK_ASSERT(list);
@@ -11608,6 +11668,7 @@ NK_API nk_flags nk_convert(struct nk_context *ctx, struct nk_buffer *cmds, struc
 		case NK_COMMAND_NOP: break;
 		case NK_COMMAND_SCISSOR: {
 			const struct nk_command_scissor *s = (const struct nk_command_scissor*)cmd;
+			ctx->draw_list.clip_shape_id = s->clip_shape_id;
 			nk_draw_list_add_clip(&ctx->draw_list, nk_rect(s->x, s->y, s->w, s->h));
 		} break;
 		case NK_COMMAND_LINE: {
@@ -11659,7 +11720,8 @@ NK_API nk_flags nk_convert(struct nk_context *ctx, struct nk_buffer *cmds, struc
 			 * кламп радиуса выполняются внутри fill_shape на тех же механизмах,
 			 * что в тесс-пути (A14/P2/A10); plain rect (rounding == 0) остаётся
 			 * в тессе по плану RD-12. */
-			if (config->shape_analytic && r->rounding > 0.0f &&
+			if (config->shape_analytic &&
+				(r->rounding > 0.0f || ctx->draw_list.clip_shape_id != 0) &&
 				config->line_AA == NK_ANTI_ALIASING_ON &&
 				config->shape_AA == NK_ANTI_ALIASING_ON) {
 				float radii[4];
@@ -21161,7 +21223,9 @@ NK_LIB void nk_panel_end(struct nk_context *ctx)
 	out = &window->buffer;
 	in = (layout->flags & NK_WINDOW_ROM || layout->flags & NK_WINDOW_NO_INPUT) ? 0 :&ctx->input;
 	if (!nk_panel_is_sub(layout->type))
-		nk_push_scissor(out, nk_null_rect);
+		/* выход из панели: буфер больше не принадлежит контейнеру,
+		 * который установил цепь, - действующих масок не остаётся */
+		nk_push_scissor_clipped(out, nk_null_rect, 0);
 
 	/* cache configuration data */
 	scrollbar_size = style->window.scrollbar_size;
@@ -22200,7 +22264,7 @@ NK_API nk_bool nk_popup_begin(struct nk_context *ctx, enum nk_popup_type type, c
 	popup->buffer = win->buffer;
 	nk_start_popup(ctx, win);
 	allocated = ctx->memory.allocated;
-	nk_push_scissor(&popup->buffer, nk_null_rect);
+	nk_push_scissor_clipped(&popup->buffer, nk_null_rect, 0);
 
 	if (nk_panel_begin(ctx, title, NK_PANEL_POPUP)) {
 		/* popup is running therefore invalidate parent panels */
@@ -22303,7 +22367,7 @@ NK_LIB nk_bool nk_nonblock_begin(struct nk_context *ctx, nk_flags flags, struct 
 
 	nk_start_popup(ctx, win);
 	popup->buffer = win->buffer;
-	nk_push_scissor(&popup->buffer, nk_null_rect);
+	nk_push_scissor_clipped(&popup->buffer, nk_null_rect, 0);
 	ctx->current = popup;
 
 	nk_panel_begin(ctx, 0, panel_type);
@@ -22358,7 +22422,7 @@ NK_API void nk_popup_end(struct nk_context *ctx)
 		}
 		win->popup.active = 0;
 	}
-	nk_push_scissor(&popup->buffer, nk_null_rect);
+	nk_push_scissor_clipped(&popup->buffer, nk_null_rect, 0);
 	nk_end(ctx);
 
 	win->buffer = popup->buffer;

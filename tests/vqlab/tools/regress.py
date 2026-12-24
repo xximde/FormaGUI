@@ -58,12 +58,29 @@ STATIC_SCENES = {
     "images": ["--image", IMG],
     # live-mouse scene: interactive, needs a real cursor warp
     "widgets_hover": [],
+    # clipping scenes (2026-12-25 integration): rounded masks, roles,
+    # D9 chain depth, scrollbar under mask, owner acceptance cases
+    "clip_titlebar": [],
+    "clip_rect_on": [],
+    "clip_rect_off": [],
+    "clip_nested_radii": [],
+    "clip_chain_depth": [],
+    "clip_bgless_group": [],
+    "clip_translucent_base": [],
+    "clip_scroll_overlay": [],
+    "clip_pad_asym": [],
+    "clip_win_rect_root": [],
+    "clip_win_round_root": [],
+    "clip_bitexact_edge": [],
+    "clip_norm_band": [],
 }
 
 DYN_SCENES = {
     "dyn_popups": [], "dyn_recycler": [], "dyn_states": [],
     "dyn_font": [], "dyn_tree": [], "dyn_resize": [],
     "dyn_move": [], "dyn_overlap": [], "dyn_screen": [],
+    # rounded-clip container across window resizes (clipping integration)
+    "dyn_clip_resize": [],
 }
 
 PROF_SCENES = {

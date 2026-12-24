@@ -266,6 +266,12 @@ typedef enum {
 	 * encode-blit'ом; INFO-запись одна на окно. */
 	FORMA_DIAG_REASON_PIPELINE_LINEAR_FALLBACK = 97,
 
+	/* Clipping §4.2 п.7: OOM расширения арены clip-записей либо буфера
+	 * публикации; value = FormaDiagCause. Кадр отдаётся без цепей
+	 * (unclipped, согласованно для рендера и обоих hit-test'ов). Одна запись
+	 * на streak неудач (latch до успеха) - как у hit-регионов. */
+	FORMA_DIAG_REASON_CLIP_RECORD_PUBLISH_FAILED = 99,
+
 	/* Маркеры тестов; в production-кодах не используются. */
 	FORMA_DIAG_REASON_TEST_A = 100,
 	FORMA_DIAG_REASON_TEST_B = 101,

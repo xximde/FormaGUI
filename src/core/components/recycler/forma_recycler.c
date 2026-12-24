@@ -1248,6 +1248,7 @@ FormaWidget *forma_recycler_create(FormaWindow *window, const FormaRecyclerConfi
 		box_config.background = config->background;
 		box_config.rounding = config->rounding;
 		box_config.scrollable = forma_bool_is_set(config->scrollable) ? config->scrollable : forma_bool(true);
+		box_config.clip = config->clip;
 		box_config.effects = config->effects;
 		box_config.justify = config->justify;
 		if (!forma_box_state_init(&recycler->box, &box_config)) goto failure;
@@ -1414,6 +1415,7 @@ bool forma_recycler_set(FormaWidget *widget, const FormaRecyclerConfig *config) 
 	if (forma_color_is_set(config->background)) { box_config.background = config->background; has_box_state = true; }
 	if (forma_rounding_is_set(config->rounding)) { box_config.rounding = config->rounding; has_box_state = true; }
 	if (forma_bool_is_set(config->scrollable)) { box_config.scrollable = config->scrollable; has_box_state = true; }
+	if (forma_bool_is_set(config->clip)) { box_config.clip = config->clip; has_box_state = true; }
 	if (config->effects.set) { box_config.effects = config->effects; has_box_state = true; }
 	if (config->justify != FORMA_JUSTIFY_UNSET) { box_config.justify = config->justify; has_box_state = true; }
 

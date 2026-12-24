@@ -9,6 +9,12 @@
  * Hit-регион окно-снапшота кадра. id - identity виджета ядра (FormaObjectId):
  * 0 означает регион без виджета (overlay/popup). Платформа id не читает -
  * он нужен только target resolution в ядре.
+ *
+ * clip_id - действующая цепь geometric clipping на момент регистрации региона
+ * (FormaClipRecord-слот + роль). AABB региона отвечает за прямоугольную
+ * обрезку, clip_id - за скруглённую; оба читаются из одного снимка кадра,
+ * поэтому рендер, системный и внутренний hit-test используют одну цепь.
+ * 0 = цепи нет (регион ведёт себя как до geometric clipping).
  */
 typedef struct {
 	float x;
@@ -17,6 +23,7 @@ typedef struct {
 	float height;
 	bool draggable;
 	uint64_t id;
+	unsigned int clip_id;
 } FormaPlatformHitRegion;
 
 /*

@@ -8,6 +8,10 @@
  *    streak неудач публикации hit-регионов, сброс первым успехом. форсится
  *    прямыми white-box вызовами add_hit_region (устоявшийся кадр внутри
  *    ёмкости не аллоцирует).
+ *  - CLIP CLIP_RECORD_PUBLISH_FAILED (ERROR/CAT_EVENT, cause OOM): тот же
+ *    streak-контракт для резерва арены funnel'а геометрической обрезки
+ *    (forma_window_clip_alloc_hook); отказ деградирует контейнер к
+ *    согласованному пути без маски.
  *  - WIN-25 EVENT_BATCH_INCOMPLETE (ERROR/CAT_EVENT, cause OOM) + latch;
  *    EVENT_TEXT_DROPPED (SECONDARY, value = число потерянных staging-записей)
  *    вместо прежнего тихого feed-all на неполном пакете. Рост буфера
@@ -42,9 +46,12 @@
 #include <forma/forma_floatwin.h>
 
 #include "core/window/forma_window_internal.h"
+#include "core/widgets/forma_nuklear_internal.h"
+#include "rendering/forma_nuklear_clip_bridge_internal.h"
 #include "platform/platform.h"
 
 extern void *(*forma_window_hit_region_alloc_hook)(void *ptr, size_t size);
+extern void *(*forma_window_clip_alloc_hook)(void *ptr, size_t size);
 extern void *(*forma_platform_raw_event_alloc_hook)(void *old_ptr, size_t size);
 extern void (*forma_platform_fonts_build_hook)(void);
 extern bool (*forma_platform_fonts_build_fail_hook)(void);
@@ -223,6 +230,61 @@ int forma_test_entry_test_r2_silent_refusals(int argc, char **argv) {
 	forma_window_hit_region_alloc_hook = NULL;
 	window->hit_region_count = 0;
 	pump(window, 1); /* кадр пересобирает регионы штатно */
+	forma_diag_error_clear();
+
+	/* ---- CLIP: OOM резерва арены funnel'а + latch ----
+	 * Direct white-box вызовы forma_nuklear_clip_reserve (вьюха над ареной
+	 * окна, форма funnel'а групп). Отказ резерва деградирует контейнер к
+	 * согласованному пути без маски (рендер и оба hit-test'а) и сигнализирован
+	 * одной записью на streak; успех снимает latch. Первая резерва кадра
+	 * лениво ставит неадресуемую заглушку слота 0, поэтому счёт включает её. */
+	{
+		FormaWidget *clip_root = forma_box_create(window, forma_box_config(
+			.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+			.background = forma_color_rgbaf(0.9f, 0.9f, 0.9f, 1.0f),
+			.rounding = forma_rounding(10.0f),
+			.clip = forma_bool(true)));
+		CHECK(clip_root != NULL, "CLIP root create");
+		FormaWidget *clip_a = forma_box_create(window, forma_box_config(
+			.size.width = forma_size_fixed(20.0f), .size.height = forma_size_fixed(20.0f),
+			.rounding = forma_rounding(4.0f),
+			.clip = forma_bool(true)));
+		FormaWidget *clip_b = forma_box_create(window, forma_box_config(
+			.size.width = forma_size_fixed(20.0f), .size.height = forma_size_fixed(20.0f),
+			.rounding = forma_rounding(4.0f),
+			.clip = forma_bool(true)));
+		CHECK(clip_a != NULL && clip_b != NULL, "CLIP children create");
+		CHECK(forma_widget_add(root, clip_root), "CLIP add");
+		CHECK(forma_widget_add(clip_root, clip_a), "CLIP add a");
+		CHECK(forma_widget_add(clip_root, clip_b), "CLIP add b");
+		pump(window, 1);
+		CHECK(window->clip_record_count == 4, "CLIP slots: dummy + 3 chains");
+
+		FormaClipFunnelView clip_view = FORMA_CLIP_FUNNEL_VIEW(window);
+		unsigned int clip_slot = 0;
+		while (*clip_view.count < window->clip_record_capacity) {
+			CHECK(forma_nuklear_clip_reserve(&clip_view, &clip_slot), "CLIP fill within capacity");
+		}
+		forma_window_clip_alloc_hook = fail_alloc;
+		base = journal_last_seq();
+		CHECK(!forma_nuklear_clip_reserve(&clip_view, &clip_slot), "CLIP growth refused");
+		CHECK(!forma_nuklear_clip_reserve(&clip_view, &clip_slot), "CLIP second refusal");
+		hits = journal_count_after(base, FORMA_DIAG_REASON_CLIP_RECORD_PUBLISH_FAILED, FORMA_DIAG_KIND_ERROR, &value);
+		CHECK(hits == 1, "CLIP funnel OOM latch: one record per streak");
+		CHECK(value == FORMA_DIAG_CAUSE_OOM, "CLIP cause OOM");
+		/* Успех снимает latch: следующая streak сигнализирована заново. */
+		forma_window_clip_alloc_hook = NULL;
+		CHECK(forma_nuklear_clip_reserve(&clip_view, &clip_slot), "CLIP growth recovers");
+		forma_window_clip_alloc_hook = fail_alloc;
+		window->clip_record_capacity = *clip_view.count;
+		base = journal_last_seq();
+		CHECK(!forma_nuklear_clip_reserve(&clip_view, &clip_slot), "CLIP refused again");
+		hits = journal_count_after(base, FORMA_DIAG_REASON_CLIP_RECORD_PUBLISH_FAILED, FORMA_DIAG_KIND_ERROR, NULL);
+		CHECK(hits == 1, "CLIP relatch after success");
+		forma_window_clip_alloc_hook = NULL;
+		pump(window, 1); /* кадр пересобирает арену штатно */
+		CHECK(window->clip_record_count == 4, "CLIP slots recovered");
+	}
 	forma_diag_error_clear();
 
 	/* ---- WIN-25: неполный пакет + потеря staged-текста ---- */

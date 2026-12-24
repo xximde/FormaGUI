@@ -226,6 +226,7 @@ set_tests_properties(suite_widget PROPERTIES TIMEOUT 300)
 add_executable(suite_layout
     suites/suite_layout_registry.c
     forma_test_runner.c
+    test_box_clip_funnel.c
     test_box_cross_positions.c
     test_box_fill_solver.c
     test_layout_completion.c
@@ -264,6 +265,7 @@ set_tests_properties(suite_platform PROPERTIES TIMEOUT 300)
 add_executable(suite_gfx
     suites/suite_gfx_registry.c
     forma_test_runner.c
+    test_clip_chain_walk.c
     test_color_contract.c
     test_detached_composition.c
     test_effect_bridge_empty_lookup.c

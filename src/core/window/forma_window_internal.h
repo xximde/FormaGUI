@@ -17,6 +17,7 @@
 #include "core/window/forma_dialog_internal.h"
 #include "core/window/forma_tray_internal.h"
 #include "platform/platform_types.h"
+#include "rendering/forma_nuklear_clip_bridge_internal.h"
 
 typedef struct FormaFont FormaFont;
 typedef struct FormaFontVariantEntry FormaFontVariantEntry;
@@ -184,6 +185,32 @@ struct FormaWindow {
 	 * публикует hit-регионы. Выставляется только вокруг traversal контента
 	 * tooltip — scoped, обычные overlay и основное дерево не затрагивает. */
 	bool suppress_hit_regions;
+
+	/*
+	 * Geometric clipping (clipping §4.2 п.7): арена записей цепей кадра.
+	 * Записи ставит funnel групп (FormaBox/FormaFloatLayout) в traversal
+	 * порядке; снап слоёв выполняется на лету в обходе цепи, потому что
+	 * квант известен только после nk_convert. Публикуется в платформенное
+	 * окно перед set_hit_regions (асинхронный системный hit-test), а
+	 * внутренний hit-test читает её же напрямую (тот же поток, авторитетно).
+	 * Рост буфера - как у hit_regions: между кадрами, ёмкость только вверх.
+	 *
+	 * clip_current_id - цепь, действующая на регистрируемый hit-регион
+	 * (CLIP-цепь ближайшего открытого контейнера; регионы вне групп несут 0).
+	 * clip_open_depth - число открытых цепей в кадре: ненулевой при завершении
+	 * кадра означает несбалансированный begin/end.
+	 */
+	FormaClipRecord *clip_records;
+	size_t clip_record_count;
+	size_t clip_record_capacity;
+	unsigned int clip_current_id;
+	uint32_t clip_open_depth;
+	/* Latch диагностики отказа роста арены в funnel'е групп (OOM) - одна
+	 * запись на streak; отдельна от publish-лэтча ниже, чтобы успех
+	 * публикации одной стороны не снимал lэтч другой. */
+	bool clip_arena_fail_reported;
+	/* Latch диагностики отказа публикации снимка в платформенное окно. */
+	bool clip_fail_reported;
 	/* Стиль tooltip уровня Window (forma_window_set_tooltip_style). Хранится
 	 * в Window, а не в lazy-компоненте: стиль задаётся до первой панели и
 	 * читается компонентом каждый кадр. */
@@ -385,10 +412,25 @@ bool forma_window_widget_alive(const FormaWindow *window, const FormaWidget *wid
 bool forma_window_add_hit_region(FormaWindow *window, float x, float y, float width, float height, bool draggable, FormaObjectId id);
 
 /*
+ * Ставит clip_id последнему региону виджета id (гейт собственного региона
+ * клипующего контейнера собственной цепью; регион регистрируется до
+ * открытия цепи в visit_enter, см. forma_nuklear_group_begin). Нет региона
+ * виджета в кадре (culled, вырезан скроллом) — no-op.
+ */
+void forma_window_patch_hit_region_clip(FormaWindow *window, FormaObjectId id, unsigned int clip_id);
+
+/*
  * Хук fault-injection тестов: подменяет realloc при росте буфера hit-регионов.
  * NULL означает штатный realloc; сигнатура совпадает с ним.
  */
 extern void *(*forma_window_hit_region_alloc_hook)(void *ptr, size_t size);
+
+/*
+ * Хук fault-injection тестов: подменяет realloc при росте арены клип-записей
+ * funnel'а групп (forma_nuklear_clip_funnel.c). NULL означает штатный realloc;
+ * сигнатура совпадает с ним.
+ */
+extern void *(*forma_window_clip_alloc_hook)(void *ptr, size_t size);
 
 /*
  * Хук fault-injection тестов: подменяет malloc узла task-очереди

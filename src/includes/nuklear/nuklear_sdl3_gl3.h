@@ -171,6 +171,38 @@ NK_API int nk_sdl3_group_deferred_count(const struct nk_sdl3_share_group *group)
  * pixel_round уходит в draw list отрицательным (snap только вертикали). */
 extern int nk_sdl3_text_subpixel_x;
 
+/* clipping (§3.6/§4.2 geometric clipping): слой маски цепи геометрической
+ * обрезки. Координаты — draw list (логические px, та же система, что и у
+ * scissor-прямоугольников команд) и уже снапнуты: резолвер обязан применить
+ * тот же квант (|config.pixel_round|) и тот же кламп радиуса, что и
+ * растеризация контейнера (nk_draw_list_snap_clip_layer), иначе маска
+ * расходится с нарисованной формой. Бэкенд выполняет только перевод
+ * логических px в физические. До-снаповая геометрия хранится у Forma
+ * (FormaClipRecord), а снап — в едином обходе цепи, который читают и
+ * рендер, и hit-test. */
+#define NK_SDL3_CLIP_MAX_LAYERS 8
+
+/* Форма слоя маски, логические px. Определение типа принадлежит Forma-стороне
+ * (src/rendering/forma_nuklear_clip_bridge_internal.h): include-графы бэкенда
+ * и Forma не пересекаются (standalone §4.2), поэтому здесь - только форвард
+ * для сигнатуры хука. Собственные чтения слоёв бэкенд ведёт полным типом
+ * nk_sdl3_clip_layer той же раскладки; совпадение раскладок статически
+ * проверяет тест обхода цепи (два тега свободно живут в одном TU). */
+struct FormaClipLayer;
+
+struct nk_sdl3_clip_layer {
+	float x, y, w, h;
+	float radius;
+};
+
+/* Роль команды в цепи (§3.3): base — фон контейнера, открывшего цепь; clip —
+ * потомок под активной базой; none — цепь есть, базы нет (clip-only группа). */
+enum nk_sdl3_clip_role {
+	NK_SDL3_CLIP_ROLE_NONE = 0,
+	NK_SDL3_CLIP_ROLE_BASE = 1,
+	NK_SDL3_CLIP_ROLE_CLIP = 2
+};
+
 /*
  * Расширение бэкенда без обратных зависимостей (2.0.0 P0 §3).
  *
@@ -204,6 +236,18 @@ struct nk_sdl3_hooks {
                               int framebuffer_w, int framebuffer_h,
                               bool srgb_backbuffer);
     void (*regular_draw_begin)(void *userdata);
+    /* clipping §4.2 п.5: разрешение clip_shape_id команды в слои маски.
+     * Вызывается бэкендом один раз на изменение id за кадр (кэш). resolver
+     * возвращает ВСЕ выжившие слои от внешнего контейнера к внутреннему,
+     * уже снапнутые и с правилом отброса избыточных слоёв — теми же, что
+     * отдаёт hit-test; усечения по глубине нет (D9): слои сверх
+     * NK_SDL3_CLIP_MAX_LAYERS бэкенд кладёт в layer-текстуру. *layers
+     * обязан оставаться валидным до возврата из вызова (копирование делает
+     * бэкенд). *role и *bg_alpha — роль команды и альфа фона базы из §3.3.
+     * Возврат false = цепи нет: бэкенд рисует штатным путём. */
+    bool (*clip_resolve)(void *userdata, unsigned int clip_shape_id,
+                         const struct FormaClipLayer **layers, size_t *count,
+                         unsigned int *role, float *bg_alpha);
     void (*frame_end)(void *userdata);
     void (*device_destroy_begin)(void *userdata);
     /* GFX-03: heap-only counterpart device_destroy_begin, вызывается из
@@ -476,6 +520,30 @@ struct nk_sdl3_device {
     GLuint stats_queries[2];
     bool stats_ever_started;
     struct nk_sdl3_stats stats_live;
+
+    /* clipping §4.2: кэш разрешённой цепи (один разрешение-вызов на смену
+     * id) и loc'ы mask-uniform'ов обеих программ. clip_alpha_lock — состояние
+     * кадровой blend-пары alpha: 1 = (ZERO, ONE) для masked clip-пассивов
+     * (§3.3 п.2), 0 = штатная кадровая пара. */
+    unsigned int clip_id;
+    int clip_n;
+    int clip_role;
+    float clip_bg_alpha;
+    unsigned int clip_alpha_lock;
+    /* id, загруженный в каждую из программ (uniform-состояние живёт на
+     * program-объекте между кадрами, поэтому маркеры сбрасываются в начале
+     * кадра, а не при смене программы). */
+    unsigned int clip_up[2];
+    float clip_rect[NK_SDL3_CLIP_MAX_LAYERS][4];
+    float clip_r[NK_SDL3_CLIP_MAX_LAYERS];
+    /* D9: layer-текстура слоёв сверх uniform-лимита. 2 x clip_tex_h RGBA32F,
+     * высота растёт по требованию; сэмплер привязан к текстурному блоку 1. */
+    unsigned int clip_tex;
+    int clip_tex_h;
+    GLint uniform_mask_n, uniform_mask_role, uniform_mask_bg, uniform_mask_rect,
+          uniform_mask_r, uniform_mask_tex, uniform_view_h;
+    GLint shape_uniform_mask_n, shape_uniform_mask_role, shape_uniform_mask_bg,
+          shape_uniform_mask_rect, shape_uniform_mask_r, shape_uniform_mask_tex;
 };
 
 /*
@@ -606,6 +674,10 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     /* R03 RD-08 §5.6: ресурсы фоллбека цветового pipeline. */
     if (dev->linear_fbo) glDeleteFramebuffers(1, &dev->linear_fbo);
     if (dev->linear_tex) glDeleteTextures(1, &dev->linear_tex);
+    /* D9: layer-текстура цепи обрезки. */
+    if (dev->clip_tex) glDeleteTextures(1, &dev->clip_tex);
+    dev->clip_tex = 0;
+    dev->clip_tex_h = 0;
     if (dev->blit_prog && dev->blit_vert) glDetachShader(dev->blit_prog, dev->blit_vert);
     if (dev->blit_prog && dev->blit_frag) glDetachShader(dev->blit_prog, dev->blit_frag);
     if (dev->blit_vert) glDeleteShader(dev->blit_vert);
@@ -678,6 +750,21 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     dev->shape_uniform_proj = 0;
     dev->shape_uniform_scale = -1;
     dev->shape_scale = 1.0f;
+    /* clipping §4.2: loc'ы становятся недействительными вместе с программами,
+     * кэш цепи — вместе с состоянием устройства. */
+    dev->uniform_mask_n = dev->uniform_mask_role = dev->uniform_mask_bg = -1;
+    dev->uniform_mask_rect = dev->uniform_mask_r = dev->uniform_view_h = -1;
+    dev->uniform_mask_tex = -1;
+    dev->shape_uniform_mask_n = dev->shape_uniform_mask_role = -1;
+    dev->shape_uniform_mask_bg = dev->shape_uniform_mask_rect = -1;
+    dev->shape_uniform_mask_r = dev->shape_uniform_mask_tex = -1;
+    dev->clip_tex = 0;
+    dev->clip_tex_h = 0;
+    dev->clip_id = 0;
+    dev->clip_n = 0;
+    dev->clip_role = 0;
+    dev->clip_bg_alpha = 1.0f;
+    dev->clip_alpha_lock = 0;
     dev->shape_vao = dev->shape_vbo = dev->shape_inst_vbo = 0;
 }
 
@@ -825,6 +912,159 @@ NK_INTERN bool nk_sdl3_probe_srgb_backbuffer(void) {
     return result;
 }
 
+/* clipping §3.5/§4.2 п.1: единый GLSL-чанк аналитического покрытия. Одна
+ * копия формул для обеих фрагментных программ - иначе побитовое совпадение
+ * аналитических границ (§3.2) недостижимо. glShaderSource подаётся массивом
+ * (версия + чанк + тело), второй копии математики в файле нет.
+ *
+ * Состав: точная площадь пересечения скруглённого прямоугольника с
+ * ПРОИЗВОЛЬНЫМ прямоугольником (area_rb_rect - то же разложение на 5
+ * прямоугольников и 4 квадрантных куска диска, что у боевой
+ * area_round_box_cover), цепочная площадь маски (min по слоям) и композиция
+ * ролей norm (§3.3). area_round_box_cover сохраняет ранние выходы sd < ±0.7072
+ * и порядок слагаемых, поэтому interior-путь побитово прежний. */
+#define NK_SDL3_CLIP_GLSL_LAYERS "8"
+
+/* D9: слои сверх NK_SDL3_CLIP_MAX_LAYERS бэкенд держит в layer-текстуре
+ * (2 texel на слой: (cx,cy,hw,hh) и (r,0,0,0), физические px). До лимита
+ * текстура не сэмплируется вовсе — путь ≤8 слоёв побитово прежний. */
+static const GLchar *nk_sdl3_cover_glsl =
+    "uniform int u_mask_n;\n"
+    "uniform int u_mask_role;\n"
+    "uniform float u_mask_bg_alpha;\n"
+    "uniform sampler2D u_mask_tex;\n"
+    "uniform vec4 u_mask_rect[" NK_SDL3_CLIP_GLSL_LAYERS "];\n"
+    "uniform float u_mask_r[" NK_SDL3_CLIP_GLSL_LAYERS "];\n"
+    "void mask_layer(int i, out vec4 rect, out float rad){\n"
+    "   if (i < " NK_SDL3_CLIP_GLSL_LAYERS ") {\n"
+    "      rect = u_mask_rect[i];\n"
+    "      rad = u_mask_r[i];\n"
+    "      return;\n"
+    "   }\n"
+    "   rect = texelFetch(u_mask_tex, ivec2(0, i - " NK_SDL3_CLIP_GLSL_LAYERS "), 0);\n"
+    "   rad = texelFetch(u_mask_tex, ivec2(1, i - " NK_SDL3_CLIP_GLSL_LAYERS "), 0).x;\n"
+    "}\n"
+    "float sd_round_box(vec2 p, vec2 b, float r){\n"
+    "   vec2 q = abs(p) - b + r;\n"
+    "   return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;\n"
+    "}\n"
+    "float rect_rect(float x0, float x1, float y0, float y1, vec2 r0, vec2 r1){\n"
+    "   vec2 lo = max(vec2(x0, y0), r0);\n"
+    "   vec2 hi = min(vec2(x1, y1), r1);\n"
+    "   vec2 e = max(hi - lo, vec2(0.0));\n"
+    "   return e.x * e.y;\n"
+    "}\n"
+    "float disc_g(float z, float r){\n"
+    "   return 0.5 * (z * sqrt(max(r * r - z * z, 0.0)) + r * r * asin(clamp(z / r, -1.0, 1.0)));\n"
+    "}\n"
+    "float p_cap(float z, float cap, float r){\n"
+    "   if (cap <= 0.0) return cap * z;\n"
+    "   if (cap >= r) return disc_g(z, r);\n"
+    "   float ta = sqrt(max(r * r - cap * cap, 0.0));\n"
+    "   return cap * min(z, ta) + max(disc_g(z, r) - disc_g(ta, r), 0.0);\n"
+    "}\n"
+    "float sgn_int(float t0, float t1, float cap, float r){\n"
+    "   return p_cap(abs(t1), cap, r) * sign(t1) - p_cap(abs(t0), cap, r) * sign(t0);\n"
+    "}\n"
+    "float disc_rect(float x0, float x1, float y0, float y1, vec2 C, float r){\n"
+    "   float t0 = max(x0 - C.x, -r), t1 = min(x1 - C.x, r);\n"
+    "   if (t0 >= t1) return 0.0;\n"
+    "   float a = y1 - C.y, b = C.y - y0;\n"
+    "   float neg = min(a, b), pos = max(a, b);\n"
+    "   if (pos < 0.0) return 0.0;\n"
+    "   if (neg < 0.0) {\n"
+    "       float sstar = -neg;\n"
+    "       if (sstar > pos || sstar >= r) return 0.0;\n"
+    "       float zs = sqrt(max(r * r - sstar * sstar, 0.0));\n"
+    "       float u0 = max(t0, -zs), u1 = min(t1, zs);\n"
+    "       if (u0 >= u1) return 0.0;\n"
+    "       t0 = u0; t1 = u1;\n"
+    "   }\n"
+    "   return sgn_int(t0, t1, a, r) + sgn_int(t0, t1, b, r);\n"
+    "}\n"
+    /* площадь (прямоугольник x0..x1, y0..y1) ∩ rounded box(b, r) с центром в
+     * начале координат; порядок слагаемых совпадает с боевой
+     * area_round_box_cover этапа 2, поэтому побитовая идентичность границ
+     * (§3.2) сохраняется */
+    "float area_rb_rect(float x0, float x1, float y0, float y1, vec2 b, float r){\n"
+    "   vec2 ib = max(b - r, vec2(0.0));\n"
+    "   float A = rect_rect(x0, x1, y0, y1, -ib, ib);\n"
+    "   A += rect_rect(x0, x1, y0, y1, vec2(-b.x, -ib.y), vec2(-ib.x, ib.y));\n"
+    "   A += rect_rect(x0, x1, y0, y1, vec2(ib.x, -ib.y), vec2(b.x, ib.y));\n"
+    "   A += rect_rect(x0, x1, y0, y1, vec2(-ib.x, -b.y), vec2(ib.x, -ib.y));\n"
+    "   A += rect_rect(x0, x1, y0, y1, vec2(-ib.x, ib.y), vec2(ib.x, b.y));\n"
+    "   A += disc_rect(max(x0, ib.x), min(x1, b.x), max(y0, ib.y), min(y1, b.y), vec2(ib.x, ib.y), r);\n"
+    "   A += disc_rect(max(x0, -b.x), min(x1, -ib.x), max(y0, ib.y), min(y1, b.y), vec2(-ib.x, ib.y), r);\n"
+    "   A += disc_rect(max(x0, ib.x), min(x1, b.x), max(y0, -b.y), min(y1, -ib.y), vec2(ib.x, -ib.y), r);\n"
+    "   A += disc_rect(max(x0, -b.x), min(x1, -ib.x), max(y0, -b.y), min(y1, -ib.y), vec2(-ib.x, -ib.y), r);\n"
+    "   return A;\n"
+    "}\n"
+    "float area_round_box_cover(vec2 q, vec2 b, float r){\n"
+    "   float sd = sd_round_box(q, b, r);\n"
+    "   if (sd > 0.7072) return 0.0;\n"
+    "   if (sd < -0.7072) return 1.0;\n"
+    "   return area_rb_rect(q.x - 0.5, q.x + 0.5, q.y - 0.5, q.y + 0.5, b, r);\n"
+    "}\n"
+    "float inner_ring_cover(vec2 q, vec2 b, float r, float w){\n"
+    "   vec2 bi = b - w * 0.5;\n"
+    "   if (bi.x <= 0.0 || bi.y <= 0.0) return 0.0;\n"
+    "   return area_round_box_cover(q, bi, max(r - w * 0.5, 0.0));\n"
+    "}\n";
+
+/* Вторая половина чанка (слои маски и композиция ролей §3.3). Два массива,
+ * а не один: суммарная длина литерала превысила 4095, который ISO C99
+ * гарантирует трансляторам, и -Woverlength-strings стал шуметь. */
+static const GLchar *nk_sdl3_cover_glsl_chain =
+    /* m = min_i area((пиксель ∩ [lo,hi]) ∩ mask_i) §3.4; [lo,hi] = пиксель
+     * для base-роли и для main-программы (геометрия примитива ей неизвестна),
+     * для shape-потомка - пересечение пикселя с AABB примитива (§3.3.1).
+     * (pixel∩AABB) ⊆ pixel, поэтому результат по построению ≤ m. */
+    /* Точная площадь [q0,q1] внутри скруглённого слоя L (центр L.xy,
+     * полуразмеры L.zw, радиус r). Ранний выход по тому же порогу
+     * sd < -0.7072, что у боевой area_round_box_cover, возвращает ровно
+     * площадь прямоугольника: для целого пикселя это 1.0 без float-дрейфа,
+     * поэтому interior-путь цепи остаётся побитово сегодняшним. */
+    "float area_layer_cover(vec2 q0, vec2 q1, vec4 L, float r){\n"
+    "   vec2 far = max(abs(q0 - L.xy), abs(q1 - L.xy));\n"
+    "   if (sd_round_box(far, L.zw, r) < -0.7072) return (q1.x - q0.x) * (q1.y - q0.y);\n"
+    "   return area_rb_rect(q0.x - L.x, q1.x - L.x, q0.y - L.y, q1.y - L.y, L.zw, r);\n"
+    "}\n"
+    "float chain_area(vec2 p0, vec2 p1, vec2 lo, vec2 hi){\n"
+    "   vec2 q0 = max(p0, lo), q1 = min(p1, hi);\n"
+    "   float v = 1.0;\n"
+    "   if (q0.x >= q1.x || q0.y >= q1.y) return 0.0;\n"
+    "   for (int i = 0; i < u_mask_n; ++i) {\n"
+    "      vec4 L;\n"
+    "      float r;\n"
+    "      mask_layer(i, L, r);\n"
+    "      v = min(v, area_layer_cover(q0, q1, L, r));\n"
+    "   }\n"
+    "   return v;\n"
+    "}\n"
+    /* Композиция ролей norm (§3.3). Возврат: x - покрытие примитива
+     * относительно ОБРЕЗАННОЙ области (вызывающий сам применяет C*a, чтобы
+     * множители остались в сегодняшнем порядке ассоциации), y - абсолютная
+     * alpha выхода. a - альфа примитива, c - его собственное аналитическое
+     * покрытие. Ветка (c, a*c) = побитово сегодняшний путь (нет цепи либо
+     * interior); роль base (1) пишет a*m, роль clip (2) - нормированную по m
+     * величину с поправкой на полупрозрачный фон, роль none (0) - обычным
+     * over уже обрезанной площадью (clip-only контейнер, C12/C13). */
+    "vec2 clip_compose(float a, float c, vec2 p0, vec2 p1, vec2 lo, vec2 hi){\n"
+    "   float m;\n"
+    "   if (u_mask_n <= 0) return vec2(c, a * c);\n"
+    "   m = chain_area(p0, p1, p0, p1);\n"
+    "   if (m >= 1.0) return vec2(c, a * c);\n"
+    "   if (u_mask_role == 1) return vec2(m, a * m);\n"
+    "   float cc = min(c, chain_area(p0, p1, lo, hi));\n"
+    "   if (u_mask_role == 2) {\n"
+    "      float na = (u_mask_bg_alpha >= 1.0)\n"
+    "         ? a * cc / max(m, 1e-5)\n"
+    "         : a * cc * (1.0 - u_mask_bg_alpha) / max(1.0 - u_mask_bg_alpha * m, 1e-5);\n"
+    "      return vec2(cc, clamp(na, 0.0, 1.0));\n"
+    "   }\n"
+    "   return vec2(cc, a * cc);\n"
+    "}\n";
+
 NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_fallback) {
     static const GLchar *vertex_shader =
         NK_SHADER_VERSION
@@ -842,9 +1082,16 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
         "   Frag_Color = Color;\n"
         "   gl_Position = ProjMtx * vec4(Position.xy, 0, 1);\n"
         "}\n";
+    /* clipping §3.3/§4.2 п.1: литерал без NK_SHADER_VERSION и без функций
+     * покрытия - их приносит общий чанк, glShaderSource склеивает
+     * (версия, чанк, тело). Геометрия примитива этой программе неизвестна
+     * (батч смешивает виджеты), поэтому lo = hi = пиксель и cc = min(c, m)
+     * по §3.3.1; прямоугольные фоны под активной цепью nk_convert переводит
+     * в shape-путь, где поправка доступна. Без масок cov = (a*c, a*c) -
+     * побитово сегодняшний выход. */
     static const GLchar *fragment_shader =
-        NK_SHADER_VERSION
         "uniform sampler2D Texture;\n"
+        "uniform float u_view_h;\n"
         "in vec2 Frag_UV;\n"
         "in vec4 Frag_Color;\n"
         "out vec4 Out_Color;\n"
@@ -858,8 +1105,10 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
          * (over-оператор в premul-домене; blend исполняется в линейном
          * свете кодирующего кадрового буфера). */
         "   vec4 tex = texture(Texture, Frag_UV.st);\n"
-        "   float alpha = Frag_Color.a * tex.a;\n"
-        "   Out_Color = vec4(Frag_Color.rgb * tex.rgb * alpha, alpha);\n"
+        "   vec2 pc = vec2(gl_FragCoord.x, u_view_h - gl_FragCoord.y);\n"
+        "   vec2 p0 = pc - 0.5, p1 = pc + 0.5;\n"
+        "   vec2 cov = clip_compose(Frag_Color.a, tex.a, p0, p1, p0, p1);\n"
+        "   Out_Color = vec4(Frag_Color.rgb * tex.rgb * (Frag_Color.a * cov.x), cov.y);\n"
         "}\n";
 
     GLint status;
@@ -888,7 +1137,11 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
     glGetShaderiv(dev->vert_shdr, GL_COMPILE_STATUS, &status);
     if (status != GL_TRUE) goto fail;
 
-    glShaderSource(dev->frag_shdr, 1, &fragment_shader, NULL);
+    /* (версия, общий чанк покрытий, цепь клип-слоёв, тело) - одной передачей,
+     * без second copy; счётчик обязан совпадать с числом элементов массива,
+     * иначе тело шейдера молча не попадёт в компиляцию. */
+    { const GLchar *frag_src[4] = { NK_SHADER_VERSION, nk_sdl3_cover_glsl, nk_sdl3_cover_glsl_chain, fragment_shader };
+      glShaderSource(dev->frag_shdr, 4, frag_src, NULL); }
     glCompileShader(dev->frag_shdr);
     glGetShaderiv(dev->frag_shdr, GL_COMPILE_STATUS, &status);
     if (status != GL_TRUE) goto fail;
@@ -904,6 +1157,16 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
     dev->attrib_pos = glGetAttribLocation(dev->prog, "Position");
     dev->attrib_uv = glGetAttribLocation(dev->prog, "TexCoord");
     dev->attrib_col = glGetAttribLocation(dev->prog, "Color");
+    /* clipping §4.2 п.2: общий чанк даёт обеим программам u_mask_*;
+     * u_view_h нужен только main-программе (переворот gl_FragCoord).
+     * Нулевые локации не фатальны: upload просто игнорируется. */
+    dev->uniform_mask_n = glGetUniformLocation(dev->prog, "u_mask_n");
+    dev->uniform_mask_role = glGetUniformLocation(dev->prog, "u_mask_role");
+    dev->uniform_mask_bg = glGetUniformLocation(dev->prog, "u_mask_bg_alpha");
+    dev->uniform_mask_rect = glGetUniformLocation(dev->prog, "u_mask_rect");
+    dev->uniform_mask_r = glGetUniformLocation(dev->prog, "u_mask_r");
+    dev->uniform_mask_tex = glGetUniformLocation(dev->prog, "u_mask_tex");
+    dev->uniform_view_h = glGetUniformLocation(dev->prog, "u_view_h");
 
     if (dev->uniform_tex < 0 || dev->uniform_proj < 0 || dev->attrib_pos < 0 || dev->attrib_uv < 0 || dev->attrib_col < 0) goto fail;
 
@@ -949,6 +1212,12 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
             "out vec4 v_color;\n"
             "out vec4 v_geom;\n"
             "out float v_op;\n"
+            /* clipping §3.3.1: AABB примитива в физ. px (y-вниз). Нужен, чтобы
+             * площадь потомка считалась на пикселе, обрезанном собственным
+             * прямоугольником: min двух полутонов даёт 0.5 там, где честная
+             * площадь 0.25 (C10 = 51 уровень). Значение одинаково во всех
+             * вершинах инстанса, интерполяция дрейфа не вносит. */
+            "out vec4 v_aabb;\n"
             "void main(){\n"
             /* Квад расширяется на половину толщины кольца + запас 2 физ.px:
              * полоса точного площадного покрытия (до ~0.71 ф.px за границей
@@ -962,14 +1231,15 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
             "   v_color = a_color;\n"
             "   v_geom = vec4(a_rect.zw * 0.5, a_radii.x, a_params.y);\n"
             "   v_op = a_params.x;\n"
+            "   v_aabb = vec4(a_rect.xy, a_rect.xy + a_rect.zw) * u_scale;\n"
             "   gl_Position = ProjMtx * vec4(pos, 0.0, 1.0);\n"
             "}\n";
         static const GLchar *shape_fragment_shader =
-            NK_SHADER_VERSION
             "in vec2 v_local;\n"
             "in vec4 v_color;\n"
             "in vec4 v_geom;\n"
             "in float v_op;\n"
+            "in vec4 v_aabb;\n"
             "out vec4 Out_Color;\n"
             "uniform float u_scale;\n"
             /* RD-08 §5.2 п.3: премультипликация в линейном свете, blend
@@ -979,67 +1249,11 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
              * кусков + 4 квадрантных куска диска; кольцо — разность внешней
              * и внутренней фигур; круг/круглое кольцо — disc_rect (интеграл
              * высоты диска по x). Радиус равномерный (форк округляет все
-             * четыре угла одинаково). */
-            "float sd_round_box(vec2 p, vec2 b, float r){\n"
-            "   vec2 q = abs(p) - b + r;\n"
-            "   return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;\n"
-            "}\n"
-            "float rect_rect(float x0, float x1, float y0, float y1, vec2 r0, vec2 r1){\n"
-            "   vec2 lo = max(vec2(x0, y0), r0);\n"
-            "   vec2 hi = min(vec2(x1, y1), r1);\n"
-            "   vec2 e = max(hi - lo, vec2(0.0));\n"
-            "   return e.x * e.y;\n"
-            "}\n"
-            "float disc_g(float z, float r){\n"
-            "   return 0.5 * (z * sqrt(max(r * r - z * z, 0.0)) + r * r * asin(clamp(z / r, -1.0, 1.0)));\n"
-            "}\n"
-            "float p_cap(float z, float cap, float r){\n"
-            "   if (cap <= 0.0) return cap * z;\n"
-            "   if (cap >= r) return disc_g(z, r);\n"
-            "   float ta = sqrt(max(r * r - cap * cap, 0.0));\n"
-            "   return cap * min(z, ta) + max(disc_g(z, r) - disc_g(ta, r), 0.0);\n"
-            "}\n"
-            "float sgn_int(float t0, float t1, float cap, float r){\n"
-            "   return p_cap(abs(t1), cap, r) * sign(t1) - p_cap(abs(t0), cap, r) * sign(t0);\n"
-            "}\n"
-            "float disc_rect(float x0, float x1, float y0, float y1, vec2 C, float r){\n"
-            "   float t0 = max(x0 - C.x, -r), t1 = min(x1 - C.x, r);\n"
-            "   if (t0 >= t1) return 0.0;\n"
-            "   float a = y1 - C.y, b = C.y - y0;\n"
-            "   float neg = min(a, b), pos = max(a, b);\n"
-            "   if (pos < 0.0) return 0.0;\n"
-            "   if (neg < 0.0) {\n"
-            "       float sstar = -neg;\n"
-            "       if (sstar > pos || sstar >= r) return 0.0;\n"
-            "       float zs = sqrt(max(r * r - sstar * sstar, 0.0));\n"
-            "       float u0 = max(t0, -zs), u1 = min(t1, zs);\n"
-            "       if (u0 >= u1) return 0.0;\n"
-            "       t0 = u0; t1 = u1;\n"
-            "   }\n"
-            "   return sgn_int(t0, t1, a, r) + sgn_int(t0, t1, b, r);\n"
-            "}\n"
-            "float area_round_box_cover(vec2 q, vec2 b, float r){\n"
-            "   float sd = sd_round_box(q, b, r);\n"
-            "   if (sd > 0.7072) return 0.0;\n"
-            "   if (sd < -0.7072) return 1.0;\n"
-            "   float x0 = q.x - 0.5, x1 = q.x + 0.5, y0 = q.y - 0.5, y1 = q.y + 0.5;\n"
-            "   vec2 ib = max(b - r, vec2(0.0));\n"
-            "   float A = rect_rect(x0, x1, y0, y1, -ib, ib);\n"
-            "   A += rect_rect(x0, x1, y0, y1, vec2(-b.x, -ib.y), vec2(-ib.x, ib.y));\n"
-            "   A += rect_rect(x0, x1, y0, y1, vec2(ib.x, -ib.y), vec2(b.x, ib.y));\n"
-            "   A += rect_rect(x0, x1, y0, y1, vec2(-ib.x, -b.y), vec2(ib.x, -ib.y));\n"
-            "   A += rect_rect(x0, x1, y0, y1, vec2(-ib.x, ib.y), vec2(ib.x, b.y));\n"
-            "   A += disc_rect(max(x0, ib.x), min(x1, b.x), max(y0, ib.y), min(y1, b.y), vec2(ib.x, ib.y), r);\n"
-            "   A += disc_rect(max(x0, -b.x), min(x1, -ib.x), max(y0, ib.y), min(y1, b.y), vec2(-ib.x, ib.y), r);\n"
-            "   A += disc_rect(max(x0, ib.x), min(x1, b.x), max(y0, -b.y), min(y1, -ib.y), vec2(ib.x, -ib.y), r);\n"
-            "   A += disc_rect(max(x0, -b.x), min(x1, -ib.x), max(y0, -b.y), min(y1, -ib.y), vec2(-ib.x, -ib.y), r);\n"
-            "   return A;\n"
-            "}\n"
-            "float inner_ring_cover(vec2 q, vec2 b, float r, float w){\n"
-            "   vec2 bi = b - w * 0.5;\n"
-            "   if (bi.x <= 0.0 || bi.y <= 0.0) return 0.0;\n"
-            "   return area_round_box_cover(q, bi, max(r - w * 0.5, 0.0));\n"
-            "}\n"
+             * четыре угла одинаково). Функции покрытия (sd_round_box,
+             * rect_rect, disc_rect, area_round_box_cover, inner_ring_cover)
+             * объявлены в общем чанке nk_sdl3_cover_glsl - одна копия
+             * математики на обе программы, иначе побитовое совпадение
+             * аналитических границ §3.2 недостижимо. */
             "void main(){\n"
             "   float S = u_scale;\n"
             "   vec2 q = v_local * S;\n"
@@ -1057,7 +1271,13 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
             "       if (r - w * 0.5 > 0.0) cov -= disc_rect(q.x - 0.5, q.x + 0.5, q.y - 0.5, q.y + 0.5, vec2(0.0), r - w * 0.5);\n"
             "   }\n"
             "   cov = clamp(cov, 0.0, 1.0);\n"
-            "   Out_Color = vec4(v_color.rgb * v_color.a * cov, v_color.a * cov);\n"
+            /* q - центр пикселя в физ. px (y-вниз), тот же контур, что у
+             * area_round_box_cover (x0 = q.x - 0.5). Без масок ветка возвращает
+             * (cov, a*cov) - побитово сегодняшний выход. */
+            "   vec2 pc = (v_aabb.xy + v_aabb.zw) * 0.5 + q;\n"
+            "   vec2 p0 = pc - 0.5, p1 = pc + 0.5;\n"
+            "   vec2 cm = clip_compose(v_color.a, cov, p0, p1, max(p0, v_aabb.xy), min(p1, v_aabb.zw));\n"
+            "   Out_Color = vec4(v_color.rgb * v_color.a * cm.x, cm.y);\n"
             "}\n";
         static const GLfloat shape_quad[8] = {
             0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f
@@ -1072,7 +1292,8 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
         glCompileShader(dev->shape_vert);
         glGetShaderiv(dev->shape_vert, GL_COMPILE_STATUS, &status);
         if (status != GL_TRUE) goto fail;
-        glShaderSource(dev->shape_frag, 1, &shape_fragment_shader, NULL);
+        { const GLchar *frag_src[4] = { NK_SHADER_VERSION, nk_sdl3_cover_glsl, nk_sdl3_cover_glsl_chain, shape_fragment_shader };
+          glShaderSource(dev->shape_frag, 4, frag_src, NULL); }
         glCompileShader(dev->shape_frag);
         glGetShaderiv(dev->shape_frag, GL_COMPILE_STATUS, &status);
         if (status != GL_TRUE) goto fail;
@@ -1084,6 +1305,14 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
         dev->shape_uniform_proj = glGetUniformLocation(dev->shape_prog, "ProjMtx");
         if (dev->shape_uniform_proj < 0) goto fail;
         dev->shape_uniform_scale = glGetUniformLocation(dev->shape_prog, "u_scale");
+        /* clipping §4.2 п.2: нулевые локации не фатальны - upload просто
+         * игнорируется, а clip_n остаётся 0, пока резолвер не вернёт слои. */
+        dev->shape_uniform_mask_n = glGetUniformLocation(dev->shape_prog, "u_mask_n");
+        dev->shape_uniform_mask_role = glGetUniformLocation(dev->shape_prog, "u_mask_role");
+        dev->shape_uniform_mask_bg = glGetUniformLocation(dev->shape_prog, "u_mask_bg_alpha");
+        dev->shape_uniform_mask_rect = glGetUniformLocation(dev->shape_prog, "u_mask_rect");
+        dev->shape_uniform_mask_r = glGetUniformLocation(dev->shape_prog, "u_mask_r");
+        dev->shape_uniform_mask_tex = glGetUniformLocation(dev->shape_prog, "u_mask_tex");
 
         glGenBuffers(1, &dev->shape_vbo);
         glGenBuffers(1, &dev->shape_inst_vbo);
@@ -1132,6 +1361,24 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
     dev->stats_live.draw_calls = 0;
     dev->stats_live.upload_bytes = 0;
     dev->stats_live.vertices = 0;
+
+    /* D9: layer-текстура создаётся сразу (2x1, нулевая) — сэмплер всегда
+     * указывает на полный текстурный объект, даже когда цепь не превышает
+     * uniform-лимита и texelFetch недостижим. */
+    glGenTextures(1, &dev->clip_tex);
+    if (!dev->clip_tex) goto fail;
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, dev->clip_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    {
+        static const GLfloat zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 2, 1, 0, GL_RGBA, GL_FLOAT, zero);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    dev->clip_tex_h = 1;
     return true;
 
 fail:
@@ -1197,6 +1444,134 @@ NK_INTERN void nk_sdl3_font_slot_clear(struct nk_sdl3_font_slot *slot) {
     memset(slot, 0, sizeof(*slot));
 }
 
+/* clipping §4.2 п.3: маска целиком живёт в состоянии устройства. Разрешение
+ * id - один вызов резолвера на смену id; загрузка uniform'ов - одна на пару
+ * (программа, id); blend-замок alpha - одна на смену режима. Слои приходят от
+ * Forma в координатах draw list, уже снапнутые публичной обёрткой форка к той
+ * же сетке, что и растеризация, поэтому здесь остаётся только перевод в
+ * физические пиксели тем же множителем, что и у геометрии. */
+NK_INTERN void nk_sdl3_clip_state_reset(struct nk_sdl3_device *dev) {
+    dev->clip_id = 0;
+    dev->clip_n = 0;
+    dev->clip_role = 0;
+    dev->clip_bg_alpha = 1.0f;
+    dev->clip_alpha_lock = 0;
+    dev->clip_up[0] = dev->clip_up[1] = 0xFFFFFFFFu;
+}
+
+/* D9: слои сверх uniform-лимита — в layer-текстуру (физические px, те же
+ * значения, что у uniform-слоёв). texel (0,i) = (cx,cy,hw,hh),
+ * texel (1,i) = (r,0,0,0). Текстура привязана к блоку 1 постоянно; активным
+ * по выходе остаётся блок 0 (draw-цикл биндит атлас на блоке 0). */
+NK_INTERN void nk_sdl3_clip_tex_upload(struct nk_sdl3_device *dev,
+                                       const struct nk_sdl3_clip_layer *lay, size_t n, float scale) {
+    size_t i;
+    if ((size_t)dev->clip_tex_h < n) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, dev->clip_tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 2, (GLsizei)n, 0, GL_RGBA, GL_FLOAT, NULL);
+        dev->clip_tex_h = (int)n;
+        glActiveTexture(GL_TEXTURE0);
+    }
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, dev->clip_tex);
+    for (i = 0; i < n; ++i) {
+        GLfloat rect_tex[4], radius_tex[4];
+        rect_tex[0] = (lay[i].x + lay[i].w * 0.5f) * scale;
+        rect_tex[1] = (lay[i].y + lay[i].h * 0.5f) * scale;
+        rect_tex[2] = lay[i].w * 0.5f * scale;
+        rect_tex[3] = lay[i].h * 0.5f * scale;
+        radius_tex[0] = lay[i].radius * scale;
+        radius_tex[1] = radius_tex[2] = radius_tex[3] = 0.0f;
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, (GLint)i, 1, 1, GL_RGBA, GL_FLOAT, rect_tex);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 1, (GLint)i, 1, 1, GL_RGBA, GL_FLOAT, radius_tex);
+    }
+    glActiveTexture(GL_TEXTURE0);
+}
+
+NK_INTERN void nk_sdl3_clip_resolve(struct nk_sdl3_device *dev, unsigned int id, float scale) {
+    if (id == dev->clip_id) return;
+    dev->clip_id = id;
+    dev->clip_n = 0;
+    dev->clip_role = 0;
+    dev->clip_bg_alpha = 1.0f;
+    if (!id || !dev->hooks.clip_resolve) return;
+    {
+        const struct FormaClipLayer *layers = NULL;
+        size_t n = 0, i, fast;
+        unsigned int role = NK_SDL3_CLIP_ROLE_NONE;
+        float bg = 1.0f;
+        if (!dev->hooks.clip_resolve(dev->hooks.userdata, id, &layers, &n, &role, &bg) ||
+            n == 0 || !layers) return;
+        /* Раскладка FormaClipLayer совпадает с nk_sdl3_clip_layer (проверка
+         * в тесте обхода цепи): доступ к полям - через собственный полный
+         * тип. Запись в массив делает только resolver Forma-стороны, чтение
+         * - здесь (разные TU, IPO не интегрирован). */
+        const struct nk_sdl3_clip_layer *lay = (const struct nk_sdl3_clip_layer *)layers;
+        fast = n < (size_t)NK_SDL3_CLIP_MAX_LAYERS ? n : (size_t)NK_SDL3_CLIP_MAX_LAYERS;
+        for (i = 0; i < fast; ++i) {
+            dev->clip_rect[i][0] = (lay[i].x + lay[i].w * 0.5f) * scale;
+            dev->clip_rect[i][1] = (lay[i].y + lay[i].h * 0.5f) * scale;
+            dev->clip_rect[i][2] = lay[i].w * 0.5f * scale;
+            dev->clip_rect[i][3] = lay[i].h * 0.5f * scale;
+            dev->clip_r[i] = lay[i].radius * scale;
+        }
+        if (n > (size_t)NK_SDL3_CLIP_MAX_LAYERS)
+            nk_sdl3_clip_tex_upload(dev, lay, n, scale);
+        dev->clip_n = (int)n;
+        dev->clip_role = (int)role;
+        dev->clip_bg_alpha = (bg < 0.0f) ? 0.0f : ((bg > 1.0f) ? 1.0f : bg);
+    }
+}
+
+/* shape != 0 - аналитическая программа, у неё нет u_view_h (координаты
+ * приходят через v_aabb). */
+NK_INTERN void nk_sdl3_clip_upload(struct nk_sdl3_device *dev, int shape) {
+    GLint loc_n = shape ? dev->shape_uniform_mask_n : dev->uniform_mask_n;
+    GLint loc_role = shape ? dev->shape_uniform_mask_role : dev->uniform_mask_role;
+    GLint loc_bg = shape ? dev->shape_uniform_mask_bg : dev->uniform_mask_bg;
+    GLint loc_rect = shape ? dev->shape_uniform_mask_rect : dev->uniform_mask_rect;
+    GLint loc_r = shape ? dev->shape_uniform_mask_r : dev->uniform_mask_r;
+    GLint loc_tex = shape ? dev->shape_uniform_mask_tex : dev->uniform_mask_tex;
+    int fast = dev->clip_n < NK_SDL3_CLIP_MAX_LAYERS ? dev->clip_n : NK_SDL3_CLIP_MAX_LAYERS;
+    if (loc_n < 0) return;
+    glUniform1i(loc_n, dev->clip_n);
+    if (loc_role >= 0) glUniform1i(loc_role, dev->clip_role);
+    if (loc_bg >= 0) glUniform1f(loc_bg, dev->clip_bg_alpha);
+    /* Сэмплер слоя-текстуры живёт на блоке 1 (uniform-состояние программы). */
+    if (loc_tex >= 0) glUniform1i(loc_tex, 1);
+    if (dev->clip_n <= 0) return;
+    /* В uniform-массив кладутся только слои быстрого пути; сверхлиммитные
+     * живут в layer-текстуре (u_mask_n — полное число слоёв). */
+    if (loc_rect >= 0 && fast > 0) glUniform4fv(loc_rect, fast, &dev->clip_rect[0][0]);
+    if (loc_r >= 0 && fast > 0) glUniform1fv(loc_r, fast, dev->clip_r);
+}
+
+/* §3.3 п.2: каналом alpha у обрезанной области владеет база. Потомок при
+ * глухом фоне (a_bg >= 1) не должен дописывать alpha - иначе полоса получает
+ * просвет (C1: 25.8 уровня). При полупрозрачной базе alpha-ветка norm_bgfix
+ * даёт честный прирост, поэтому штатная кадровая пара сохраняется. */
+NK_INTERN void nk_sdl3_clip_blend(struct nk_sdl3_device *dev, unsigned int want) {
+    if (dev->clip_alpha_lock == want) return;
+    dev->clip_alpha_lock = want;
+    if (want)
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    else
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+NK_INTERN void nk_sdl3_clip_apply(struct nk_sdl3_device *dev, unsigned int id, int shape, float scale) {
+    unsigned int lock;
+    nk_sdl3_clip_resolve(dev, id, scale);
+    if (dev->clip_up[shape] != dev->clip_id) {
+        dev->clip_up[shape] = dev->clip_id;
+        nk_sdl3_clip_upload(dev, shape);
+    }
+    lock = (dev->clip_n > 0 && dev->clip_role == (int)NK_SDL3_CLIP_ROLE_CLIP &&
+            dev->clip_bg_alpha >= 1.0f) ? 1u : 0u;
+    nk_sdl3_clip_blend(dev, lock);
+}
+
 /* Конвертирует command queue Nuklear и рисует её через OpenGL.
  * GFX-13: false = кадр не эмитирован целиком (см. декларацию); буферы после
  * отказа сохраняют согласованное состояние (очистка в clear-ветке штатная),
@@ -1208,11 +1583,14 @@ NK_INTERN void nk_sdl3_font_slot_clear(struct nk_sdl3_font_slot *slot) {
  * один раз до цикла и не ожидает подмены между draw. */
 NK_INTERN void nk_sdl3_shape_flush(struct nk_sdl3_device *dev, GLfloat (*ortho)[4],
                                    int count, int left, int top, int right, int bottom,
-                                   int display_height) {
+                                   unsigned int shape_id, int display_height) {
     if (!count) return;
     glUseProgram(dev->shape_prog);
     glUniformMatrix4fv(dev->shape_uniform_proj, 1, GL_FALSE, &ortho[0][0]);
     glUniform1f(dev->shape_uniform_scale, dev->shape_scale);
+    /* Батч однороден по clip_shape_id (предикат разбиения), поэтому маска —
+     * uniform состояния программы, а не атрибут инстанса. */
+    nk_sdl3_clip_apply(dev, shape_id, 1, dev->shape_scale);
     glBindVertexArray(dev->shape_vao);
     glBindBuffer(GL_ARRAY_BUFFER, dev->shape_inst_vbo);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)count * 64),
@@ -1342,6 +1720,11 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
     glUseProgram(dev->prog);
     glUniform1i(dev->uniform_tex, 0);
     glUniformMatrix4fv(dev->uniform_proj, 1, GL_FALSE, &ortho[0][0]);
+    /* clipping §4.2 п.2: main-программа не знает абсолютных координат
+     * примитива, пиксель восстанавливается из gl_FragCoord переворотом по
+     * высоте вьюпорта (физ. px, y-вниз - та же система, что и у слоя). */
+    if (dev->uniform_view_h >= 0) glUniform1f(dev->uniform_view_h, (GLfloat)display_height);
+    nk_sdl3_clip_state_reset(dev);
 
     const struct nk_draw_command *cmd;
     size_t offset = 0;
@@ -1352,6 +1735,9 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
      * instanced-draw: при смене scissor, перед любым регулярным draw
      * (blur читает кадровый буфер) и в конце кадра. */
     int shape_count = 0, shape_sl = 0, shape_st = 0, shape_sr = 0, shape_sb = 0;
+    /* clipping §4.2 п.4: id текущей цепи батча - маска uniform-состояние,
+     * поэтому смена id обязана разрывать батч так же, как смена scissor. */
+    unsigned int shape_id = 0;
 
     struct nk_convert_config config;
     static const struct nk_draw_vertex_layout_element vertex_layout[] = {
@@ -1451,11 +1837,12 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
             if (right <= left || bottom <= top) continue;
 
             if (shape_count && (left != shape_sl || top != shape_st ||
-                                right != shape_sr || bottom != shape_sb)) {
+                                right != shape_sr || bottom != shape_sb ||
+                                cmd->clip_shape_id != shape_id)) {
                 if (dev->hooks.regular_draw_begin)
                     dev->hooks.regular_draw_begin(dev->hooks.userdata);
                 nk_sdl3_shape_flush(dev, ortho, shape_count, shape_sl, shape_st,
-                                    shape_sr, shape_sb, display_height);
+                                    shape_sr, shape_sb, shape_id, display_height);
                 shape_count = 0;
             }
             /* 16 float на примитив; рост без «утечки» инстансов батча. */
@@ -1497,6 +1884,7 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
             }
             if (!shape_count) {
                 shape_sl = left; shape_st = top; shape_sr = right; shape_sb = bottom;
+                shape_id = cmd->clip_shape_id;
             }
             shape_count++;
             continue;
@@ -1511,13 +1899,17 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
             if (dev->hooks.regular_draw_begin)
                 dev->hooks.regular_draw_begin(dev->hooks.userdata);
             nk_sdl3_shape_flush(dev, ortho, shape_count, shape_sl, shape_st,
-                                shape_sr, shape_sb, display_height);
+                                shape_sr, shape_sb, shape_id, display_height);
             shape_count = 0;
         }
         if (dev->hooks.command_intercept &&
             dev->hooks.command_intercept(dev->hooks.userdata, cmd, scale.x, scale.y,
                                         display_width, display_height,
                                         dev->srgb_backbuffer)) {
+            /* Хук мог вернуть иную blend-пару; считаем, что regular_draw_begin
+             * оставил штатную кадровую, и пересогласуем замок при следующем
+             * apply. */
+            dev->clip_alpha_lock = 0;
             offset += (size_t)cmd->elem_count * sizeof(nk_draw_index);
             continue;
         }
@@ -1551,6 +1943,9 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
             dev->hooks.regular_draw_begin(dev->hooks.userdata);
         glBindTexture(GL_TEXTURE_2D, (GLuint)cmd->texture.id);
         glScissor(left, display_height - bottom, right - left, bottom - top);
+        /* D2: scissor остаётся обязательным; маска добавляется к нему и
+         * действует только в полосе контура. */
+        nk_sdl3_clip_apply(dev, cmd->clip_shape_id, 0, scale.x);
         glDrawElements(GL_TRIANGLES, (GLsizei)cmd->elem_count, sizeof(nk_draw_index) == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, (const void *)(uintptr_t)offset);
         dev->stats_live.draw_calls++;
         offset += (size_t)cmd->elem_count * sizeof(nk_draw_index);
@@ -1561,7 +1956,7 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
         if (dev->hooks.regular_draw_begin)
             dev->hooks.regular_draw_begin(dev->hooks.userdata);
         nk_sdl3_shape_flush(dev, ortho, shape_count, shape_sl, shape_st,
-                            shape_sr, shape_sb, display_height);
+                            shape_sr, shape_sb, shape_id, display_height);
         shape_count = 0;
     }
 

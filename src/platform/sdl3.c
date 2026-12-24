@@ -2,6 +2,7 @@
 #include <string.h>
 #include <math.h>
 #include <limits.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdatomic.h>
 
@@ -10,6 +11,7 @@
 #include "core/diag/forma_diag_internal.h"
 #include "platform/forma_gl_unpack_internal.h"
 #include "rendering/forma_nuklear_effect_bridge_internal.h"
+#include "rendering/forma_nuklear_clip_bridge_internal.h"
 #include "shaders/forma_window_shape_gl_internal.h"
 
 #include "nuklear_config.h"
@@ -169,6 +171,30 @@ struct FormaPlatformWindow {
 	FormaPlatformHitRegion *hit_regions;
 	size_t hit_region_count;
 	size_t hit_region_capacity;
+
+	/*
+	 * Geometric clipping §4.2 п.7: снимки цепей арены для асинхронного
+	 * системного hit-test. Два слота под seqlock: публикация пишет
+	 * неактивный слот и переводит счётчик на следующий чётный номер
+	 * (release); читатель снимает acquire-номер, читает активный слот,
+	 * считает hit и перепроверяет номер - несовпадение отбрасывает попытку
+	 * (одна повторная, затем вырожденный случай «цепи нет»). Активный слот
+	 * выводится из счётчика ((seq >> 1) & 1), отдельного поля не нужно.
+	 * Рост ёмкости - только новым блоком: прежний переезжает в clip_retired
+	 * и удерживается до разрушения окна, поэтому читатель вне блокировки
+	 * никогда не держит освобождённую память.
+	 */
+	FormaClipRecord *clip_records[2];
+	size_t clip_record_count[2];
+	size_t clip_record_capacity[2];
+	FormaClipRecord **clip_retired;
+	size_t clip_retired_count;
+	size_t clip_retired_capacity;
+	atomic_uint clip_seq;
+	/* Буфер выживших слоёв адаптера clip_resolve (UI-поток, кадр): растёт
+	 * до точного размера цепи без капа (D9), только вверх, без шринка. */
+	FormaClipLayer *clip_layers;
+	size_t clip_layer_capacity;
 
 	FormaRawEvent *raw_events;
 	size_t raw_event_count;
@@ -429,6 +455,105 @@ static void forma_platform_font_apply_scale(struct nk_font *font, float logical_
 	font->handle.height = logical_size;
 }
 
+/* Активный слот снимка цепей для читателя того же потока, что публикует
+ * (resolve-адаптер исполняется в render UI-потока): relaxed достаточно -
+ * писатель один и это тот же поток. */
+static const FormaClipRecord *forma_platform_clip_active_records(const FormaPlatformWindow *window, size_t *count) {
+	unsigned seq = atomic_load_explicit(&window->clip_seq, memory_order_relaxed);
+	unsigned slot = (seq >> 1) & 1u;
+	*count = window->clip_record_count[slot];
+	return window->clip_records[slot];
+}
+
+/*
+ * Точка внутри цепи региона по снимку под seqlock (clipping §3). Читатель -
+ * WM-поток: acquire-номер, обход активного слота, перепроверка номера после
+ * обхода. Схема двойного буфера исключает разрыв чтения публикацией: пишется
+ * всегда неактивный слот; порвать попытку может только вторая публикация
+ * подряд (она пишет слот читателя), и её bump номера ловится перепроверкой.
+ * Несовпавший номер отбрасывает попытку; одна повторная, затем - вырожденный
+ * случай «регион без цепи»: устойчивый издатель (два гона подряд в
+ * микросекундном окне) делает корректный снимок недостижимым, штатная
+ * публикация - одна на кадр.
+ */
+static bool forma_platform_clip_point_inside(FormaPlatformWindow *window, unsigned int clip_shape_id, float x, float y) {
+	const struct nk_draw_list *list = window->nk ? &window->nk->draw_list : NULL;
+	for (int attempt = 0; attempt < 2; ++attempt) {
+		unsigned seq = atomic_load_explicit(&window->clip_seq, memory_order_acquire);
+		unsigned slot = (seq >> 1) & 1u;
+		const FormaClipRecord *records = window->clip_records[slot];
+		size_t count = window->clip_record_count[slot];
+		bool inside = forma_clip_chain_hit(records, count, clip_shape_id, list, x, y);
+		if (atomic_load_explicit(&window->clip_seq, memory_order_acquire) == seq) return inside;
+	}
+	return true;
+}
+
+/*
+ * Бэкенд-строка nk_sdl3_clip_layer (nuklear_sdl3_gl3.h) читает слои через
+ * приведение указателя FormaClipLayer (мост), см. nk_sdl3_clip_resolve:
+ * раскладки обязаны совпадать побитово. Единственное место, где видны оба
+ * полных типа - здесь.
+ */
+_Static_assert(sizeof(FormaClipLayer) == sizeof(struct nk_sdl3_clip_layer) &&
+                   offsetof(FormaClipLayer, radius) == offsetof(struct nk_sdl3_clip_layer, radius) &&
+                   offsetof(FormaClipLayer, h) == offsetof(struct nk_sdl3_clip_layer, h),
+    "clip layer layout parity FormaClipLayer vs nk_sdl3_clip_layer");
+
+/*
+ * Адаптер hook.clip_resolve бэкенда (P0 §3: мосты ставятся хуками, бэкенд
+ * сам ничего не знает о FormaGUI). Обход дважды - подсчётный и заполняющий
+ * (обход чистый, без состояния): буфер слоёв растёт до точного числа
+ * выживших без капа (D9), шринка нет. false - цепи нет либо отказ роста
+ * (OOM): команда ведёт себя как без маски.
+ */
+static bool forma_platform_clip_resolve_hook(void *userdata, unsigned int clip_shape_id,
+	const struct FormaClipLayer **layers, size_t *count, unsigned int *role, float *bg_alpha) {
+	FormaPlatformWindow *window = userdata;
+	FormaClipChain chain;
+	size_t records_count;
+	const FormaClipRecord *records;
+
+	if (!window || !window->nk || !clip_shape_id) return false;
+	records = forma_platform_clip_active_records(window, &records_count);
+	if (!records || !records_count) return false;
+	if (!forma_clip_chain_walk(records, records_count, clip_shape_id, &window->nk->draw_list, NULL, &chain)) return false;
+
+	if (chain.count > window->clip_layer_capacity) {
+		FormaClipLayer *grown = realloc(window->clip_layers, chain.count * sizeof(*grown));
+		if (!grown) return false;
+		window->clip_layers = grown;
+		window->clip_layer_capacity = chain.count;
+	}
+
+	if (!forma_clip_chain_walk(records, records_count, clip_shape_id, &window->nk->draw_list, window->clip_layers, &chain)) return false;
+	*layers = window->clip_layers;
+	*count = chain.count;
+	*role = chain.role;
+	*bg_alpha = chain.bg_alpha;
+	return true;
+}
+
+/* Разрушение всех блоков снимков цепей. Вызывается только на teardown-путях
+ * после SDL_SetWindowHitTest(NULL)/SDL_DestroyWindow (читатель WM отключён)
+ * и обнуляет поля, чтобы повторный вызов был безопасен. */
+static void forma_platform_clip_records_free(FormaPlatformWindow *window) {
+	for (unsigned slot = 0; slot < 2; ++slot) {
+		free(window->clip_records[slot]);
+		window->clip_records[slot] = NULL;
+		window->clip_record_count[slot] = 0;
+		window->clip_record_capacity[slot] = 0;
+	}
+	for (size_t i = 0; i < window->clip_retired_count; i++) free(window->clip_retired[i]);
+	free(window->clip_retired);
+	window->clip_retired = NULL;
+	window->clip_retired_count = 0;
+	window->clip_retired_capacity = 0;
+	free(window->clip_layers);
+	window->clip_layers = NULL;
+	window->clip_layer_capacity = 0;
+}
+
 /* Единый критерий WM-перехвата для данной точки: физическая пара - для
  * полосы resize (WM мыслит физическими пикселями), логическая - для
  * региона walk. Возвращает результат, который forma_platform_hit_test
@@ -461,6 +586,10 @@ static SDL_HitTestResult forma_platform_hit_result(FormaPlatformWindow *window, 
 		const FormaPlatformHitRegion *region = &window->hit_regions[i - 1];
 
 		if (x < region->x || y < region->y || x >= region->x + region->width || y >= region->y + region->height) continue;
+		/* Clipping §3: регион под скруглённой цепью не перехватывается вне
+		 * своей маски; согласование с рендером - через ту же реализацию
+		 * обхода, что у GPU и внутреннего hit-test (D9). */
+		if (region->clip_id && !forma_platform_clip_point_inside(window, region->clip_id, x, y)) continue;
 		return region->draggable ? SDL_HITTEST_DRAGGABLE : SDL_HITTEST_NORMAL;
 	}
 
@@ -1043,6 +1172,7 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	hooks.frame_end = forma_nuklear_effect_bridge_clear;
 	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;
 	hooks.device_release_heap_begin = forma_nuklear_effect_bridge_release_heap;
+	hooks.clip_resolve = forma_platform_clip_resolve_hook;
 	nk_sdl3_set_hooks(window->nksdl, &hooks);
 
 	nk_sdl3_set_ui_scale(window->nksdl, window->ui_scale);
@@ -1115,6 +1245,7 @@ fail:
 	forma_platform_sdl_queue_free_strings(window);
 	free(window->sdl_queue);
 	free(window->hit_regions);
+	forma_platform_clip_records_free(window);
 	free(window->raw_events);
 	forma_platform_font_configs_free(window->font_configs, window->font_count);
 	free(window->fonts);
@@ -1179,6 +1310,7 @@ void forma_platform_window_destroy(FormaPlatformWindow *window) {
 	forma_platform_sdl_queue_free_strings(window);
 	free(window->sdl_queue);
 	free(window->hit_regions);
+	forma_platform_clip_records_free(window);
 	free(window->raw_events);
 	for (size_t i = 0; i < window->drop_count; i++) free(window->drop_items[i]);
 	free(window->drop_items);
@@ -1339,6 +1471,7 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	hooks.frame_end = forma_nuklear_effect_bridge_clear;
 	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;
 	hooks.device_release_heap_begin = forma_nuklear_effect_bridge_release_heap;
+	hooks.clip_resolve = forma_platform_clip_resolve_hook;
 	nk_sdl3_set_hooks(window->nksdl, &hooks);
 
 	nk_sdl3_set_ui_scale(window->nksdl, window->ui_scale);
@@ -1372,6 +1505,7 @@ fail:
 		forma_platform_sdl_queue_free_strings(window);
 	free(window->sdl_queue);
 		free(window->hit_regions);
+	forma_platform_clip_records_free(window);
 		free(window->raw_events);
 		free(window->fonts);
 		free(window);
@@ -2043,6 +2177,56 @@ bool forma_platform_window_set_hit_regions(FormaPlatformWindow *window, const Fo
 	if (count) memcpy(window->hit_regions, regions, count * sizeof(*regions));
 
 	window->hit_region_count = count;
+	return true;
+}
+
+bool forma_platform_window_set_clip_records(FormaPlatformWindow *window, const struct FormaClipRecord *records, size_t count) {
+	if (!window) return false;
+	if (count && !records) return false;
+
+	unsigned seq = atomic_load_explicit(&window->clip_seq, memory_order_relaxed);
+	unsigned slot = ((seq >> 1) & 1u) ^ 1u;
+
+	if (count > window->clip_record_capacity[slot]) {
+		/* Рост - только новым блоком: прежний блок этого слота переезжает в
+		 * retire-список и удерживается до разрушения окна - читатель WM
+		 * вне блокировки может держать указатель на него до конца попытки. */
+		size_t new_capacity = window->clip_record_capacity[slot] ? window->clip_record_capacity[slot] : 16;
+		while (new_capacity < count) {
+			if (new_capacity > SIZE_MAX / 2) {
+				new_capacity = count;
+				break;
+			}
+			new_capacity *= 2;
+		}
+
+		if (new_capacity > SIZE_MAX / sizeof(FormaClipRecord)) return false;
+
+		if (window->clip_retired_count == window->clip_retired_capacity) {
+			size_t retired_capacity = window->clip_retired_capacity ? window->clip_retired_capacity * 2 : 4;
+			FormaClipRecord **retired;
+
+			if (retired_capacity > SIZE_MAX / sizeof(*window->clip_retired)) return false;
+			retired = realloc(window->clip_retired, retired_capacity * sizeof(*retired));
+			if (!retired) return false;
+			window->clip_retired = retired;
+			window->clip_retired_capacity = retired_capacity;
+		}
+
+		FormaClipRecord *grown = malloc(new_capacity * sizeof(*grown));
+		if (!grown) return false;
+		if (count) memcpy(grown, records, count * sizeof(*records));
+		if (window->clip_records[slot]) window->clip_retired[window->clip_retired_count++] = window->clip_records[slot];
+		window->clip_records[slot] = grown;
+		window->clip_record_capacity[slot] = new_capacity;
+	} else if (count) {
+		memcpy(window->clip_records[slot], records, count * sizeof(*records));
+	}
+
+	window->clip_record_count[slot] = count;
+	/* Перевод счётчика на следующий чётный номер делает слот активным
+	 * (release: записи данных выше видны читателю после acquire-нагрузки). */
+	atomic_store_explicit(&window->clip_seq, seq + 2, memory_order_release);
 	return true;
 }
 

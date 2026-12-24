@@ -54,6 +54,16 @@ typedef struct {
 	FormaRounding rounding;
 
 	FormaBool scrollable;
+
+	/*
+	 * Обрезка содержимого формой контейнера. true — дети рисуются только
+	 * внутри собственной rounded-области Box с учётом clip всех
+	 * предков-контейнеров по цепочке; внутренний и системный hit-test
+	 * учитывают ту же область. Фон и границы самого контейнера не
+	 * обрезаются. Unset — false (create) / не менять (set).
+	 */
+	FormaBool clip;
+
 	FormaEffects effects;
 
 	/*

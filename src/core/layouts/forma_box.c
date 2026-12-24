@@ -33,6 +33,7 @@ typedef struct {
 	FormaColor background;
 	float rounding;
 	bool scrollable;
+	bool clip;
 	FormaEffectState effects;
 	FormaJustify justify;
 } FormaBoxState;
@@ -60,6 +61,7 @@ static FormaBoxState forma_box_current_state(const FormaBox *box) {
 		.background = box->widget.background,
 		.rounding = box->widget.rounding,
 		.scrollable = box->scrollable,
+		.clip = box->clip,
 		.effects = box->effects,
 		.justify = box->justify
 	};
@@ -98,6 +100,7 @@ static bool forma_box_prepare_state(FormaBoxState *state, const FormaBoxConfig *
 	if (config->constraints.min_height.set) state->constraints.min_height = config->constraints.min_height;
 	if (config->constraints.max_height.set) state->constraints.max_height = config->constraints.max_height;
 	if (forma_bool_is_set(config->scrollable)) state->scrollable = config->scrollable.value;
+	if (forma_bool_is_set(config->clip)) state->clip = config->clip.value;
 	if (config->justify != FORMA_JUSTIFY_UNSET) {
 		switch (config->justify) {
 			case FORMA_JUSTIFY_START:
@@ -128,6 +131,7 @@ static void forma_box_commit_state(FormaBox *box, const FormaBoxState *state) {
 	box->widget.background = state->background;
 	box->widget.rounding = state->rounding;
 	box->scrollable = state->scrollable;
+	box->clip = state->clip;
 	box->effects = state->effects;
 	box->justify = state->justify;
 	forma_widget_constraints_apply(&box->widget, &state->constraints);
@@ -541,8 +545,15 @@ FormaVisitResult forma_box_enter(FormaWidget *widget, void *context) {
 	float pad_nk_x = fminf(box->padding.left, box->padding.right);
 	if (!forma_nuklear_group_begin(nk, box->name,
 			&box->scroll.native_offset_x, &box->scroll.native_offset_y,
-			widget->background, widget->rounding, pad_nk_x, box->padding.top))
+			widget->background, widget->rounding, pad_nk_x, box->padding.top,
+			&FORMA_CLIP_FUNNEL_VIEW(widget->window), box->clip, &box->clip_restore_id))
 		return FORMA_SKIP_CHILDREN;
+
+	/* Собственный регион контейнера гейтится собственной цепью (CLIP_OFF =
+	 * цепи нет — патч не нужен, регион остаётся с id предка). */
+	if (box->clip_restore_id != FORMA_NUKLEAR_GROUP_CLIP_OFF)
+		forma_window_patch_hit_region_clip(widget->window, forma_object_id(&widget->object),
+			widget->window->clip_current_id);
 
 	struct nk_panel *panel = nk_window_get_panel(nk);
 	box->scroll.group_bounds = panel->bounds;
@@ -808,7 +819,8 @@ void forma_box_leave(FormaWidget *widget, void *context) {
 	}
 
 	float pad_nk_x = fminf(box->padding.left, box->padding.right);
-	forma_nuklear_group_end(nk, pad_nk_x, box->padding.top, &box->layout_space_open);
+	forma_nuklear_group_end(nk, pad_nk_x, box->padding.top, &box->layout_space_open,
+		&FORMA_CLIP_FUNNEL_VIEW(widget->window), box->clip_restore_id);
 }
 
 static void forma_box_destroy(FormaWidget *widget) { free((FormaBox *)widget); }
@@ -899,6 +911,7 @@ bool forma_box_get(const FormaWidget *widget, FormaBoxConfig *config) {
 		.background = box->widget.background,
 		.rounding = forma_rounding(box->widget.rounding),
 		.scrollable = forma_bool(box->scrollable),
+		.clip = forma_bool(box->clip),
 		.effects = forma_effect_state_get(&box->effects),
 		.name = forma_string(box->widget.name),
 		.justify = box->justify

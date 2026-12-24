@@ -29,6 +29,7 @@ typedef struct {
 	 * асимметрия left/right компенсируется координатами children. */
 	float pad_offset_x;
 	bool scrollable;
+	bool clip;
 
 	float available_width;
 	float available_height;
@@ -40,6 +41,9 @@ typedef struct {
 	 */
 	FormaScrollState scroll;
 	bool layout_space_open;
+	/* Идентификатор восстановления цепи от group_begin этого кадра
+	 * (см. forma_box_internal.h); восстанавливается group_end. */
+	unsigned int clip_restore_id;
 
 	char name[64];
 } FormaFloatLayout;
@@ -51,6 +55,7 @@ typedef struct {
 	FormaColor background;
 	float rounding;
 	bool scrollable;
+	bool clip;
 	FormaEffectState effects;
 } FormaFloatState;
 
@@ -76,6 +81,7 @@ static FormaFloatState forma_float_current_state(const FormaFloatLayout *floatin
 		.background = floating->widget.background,
 		.rounding = floating->widget.rounding,
 		.scrollable = floating->scrollable,
+		.clip = floating->clip,
 		.effects = floating->effects
 	};
 }
@@ -106,6 +112,7 @@ static bool forma_float_prepare_state(FormaFloatState *state, const FormaFloatCo
 	}
 
 	if (forma_bool_is_set(config->scrollable)) state->scrollable = config->scrollable.value;
+	if (forma_bool_is_set(config->clip)) state->clip = config->clip.value;
 	if (config->constraints.min_width.set) state->constraints.min_width = config->constraints.min_width;
 	if (config->constraints.max_width.set) state->constraints.max_width = config->constraints.max_width;
 	if (config->constraints.min_height.set) state->constraints.min_height = config->constraints.min_height;
@@ -127,6 +134,7 @@ static void forma_float_commit_state(FormaFloatLayout *floating, const FormaFloa
 	floating->widget.background = state->background;
 	floating->widget.rounding = state->rounding;
 	floating->scrollable = state->scrollable;
+	floating->clip = state->clip;
 	floating->effects = state->effects;
 	forma_widget_constraints_apply(&floating->widget, &state->constraints);
 
@@ -247,8 +255,15 @@ static FormaVisitResult forma_float_enter(FormaWidget *widget, void *context) {
 	float pad_nk_x = fminf(floating->padding.left, floating->padding.right);
 	if (!forma_nuklear_group_begin(nk, floating->name,
 			&floating->scroll.native_offset_x, &floating->scroll.native_offset_y,
-			widget->background, widget->rounding, pad_nk_x, floating->padding.top))
+			widget->background, widget->rounding, pad_nk_x, floating->padding.top,
+			&FORMA_CLIP_FUNNEL_VIEW(widget->window), floating->clip, &floating->clip_restore_id))
 		return FORMA_SKIP_CHILDREN;
+
+	/* Собственный регион контейнера гейтится собственной цепью (CLIP_OFF =
+	 * цепи нет — патч не нужен, регион остаётся с id предка). */
+	if (floating->clip_restore_id != FORMA_NUKLEAR_GROUP_CLIP_OFF)
+		forma_window_patch_hit_region_clip(widget->window, forma_object_id(&widget->object),
+			widget->window->clip_current_id);
 
 	struct nk_panel *panel = nk_window_get_panel(nk);
 	floating->scroll.group_bounds = panel->bounds;
@@ -406,7 +421,8 @@ static void forma_float_leave(FormaWidget *widget, void *context) {
 	}
 
 	float pad_nk_x = fminf(floating->padding.left, floating->padding.right);
-	forma_nuklear_group_end(nk, pad_nk_x, floating->padding.top, &floating->layout_space_open);
+	forma_nuklear_group_end(nk, pad_nk_x, floating->padding.top, &floating->layout_space_open,
+		&FORMA_CLIP_FUNNEL_VIEW(widget->window), floating->clip_restore_id);
 }
 
 static void forma_float_destroy(FormaWidget *widget) {
@@ -499,6 +515,7 @@ bool forma_float_get(const FormaWidget *widget, FormaFloatConfig *config) {
 		.background = floating->widget.background,
 		.rounding = forma_rounding(floating->widget.rounding),
 		.scrollable = forma_bool(floating->scrollable),
+		.clip = forma_bool(floating->clip),
 		.effects = forma_effect_state_get(&floating->effects),
 		.name = forma_string(floating->widget.name)
 	};
