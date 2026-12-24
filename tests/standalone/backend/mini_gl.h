@@ -167,7 +167,9 @@ static void (NK_GL_APIENTRY *mgl_glShaderSource)(GLuint, GLsizei, const GLchar *
 static void (NK_GL_APIENTRY *mgl_glTexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
 static void (NK_GL_APIENTRY *mgl_glTexParameteri)(GLenum, GLenum, GLint);
 static void (NK_GL_APIENTRY *mgl_glTexParameteriv)(GLenum, GLenum, const GLint *);
+static void (NK_GL_APIENTRY *mgl_glUniform1f)(GLint, GLfloat);
 static void (NK_GL_APIENTRY *mgl_glUniform1i)(GLint, GLint);
+static void (NK_GL_APIENTRY *mgl_glUniform2f)(GLint, GLfloat, GLfloat);
 static void (NK_GL_APIENTRY *mgl_glUniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat *);
 static void (NK_GL_APIENTRY *mgl_glUseProgram)(GLuint);
 static void (NK_GL_APIENTRY *mgl_glVertexAttribDivisor)(GLuint, GLuint);
@@ -232,7 +234,9 @@ static void (NK_GL_APIENTRY *mgl_glWaitSync)(GLsync, GLbitfield, GLuint64);
 #define glTexImage2D mgl_glTexImage2D
 #define glTexParameteri mgl_glTexParameteri
 #define glTexParameteriv mgl_glTexParameteriv
+#define glUniform1f mgl_glUniform1f
 #define glUniform1i mgl_glUniform1i
+#define glUniform2f mgl_glUniform2f
 #define glUniformMatrix4fv mgl_glUniformMatrix4fv
 #define glUseProgram mgl_glUseProgram
 #define glVertexAttribDivisor mgl_glVertexAttribDivisor
@@ -305,7 +309,9 @@ static int mini_gl_load(void *(*proc)(const char *)) {
     MGL_LOAD(glTexImage2D);
     MGL_LOAD(glTexParameteri);
     MGL_LOAD(glTexParameteriv);
+    MGL_LOAD(glUniform1f);
     MGL_LOAD(glUniform1i);
+    MGL_LOAD(glUniform2f);
     MGL_LOAD(glUniformMatrix4fv);
     MGL_LOAD(glUseProgram);
     MGL_LOAD(glVertexAttribDivisor);

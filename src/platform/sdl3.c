@@ -563,7 +563,16 @@ static void forma_platform_apply_defaults(struct nk_context *nk) {
 	nk->style.edit.scrollbar.padding.y = 0.0f;
 }
 
-bool forma_platform_runtime_start(void) { return SDL_InitSubSystem(SDL_INIT_VIDEO); }
+bool forma_platform_runtime_start(void) {
+#ifdef FORMA_TEST_WINDOWS_HIDDEN
+	/* Показ тестового окна через SDL_ShowWindow идёт по SW_SHOW и забирает
+	 * foreground рабочего стола: клик/клавиша пользователя в этот момент
+	 * уходит в тест. Хинт переводит WIN_ShowWindow на SWP_NOACTIVATE-путь;
+	 * фокус-события тесты инжектируют синтетически, активация им не нужна. */
+	SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
+#endif
+	return SDL_InitSubSystem(SDL_INIT_VIDEO);
+}
 
 /* EVT-01: фактическое глобальное положение курсора, выведенное из потока
  * mouse-событий (см. forma_platform_track_mouse_global). Живёт всю жизнь
@@ -932,6 +941,10 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	 * сборки макрос не задают; рендер и GL-захват скрытого окна бит-в-бит
 	 * совпадают с видимым (валидация vqlab 2026-11-26). */
 	flags |= SDL_WINDOW_HIDDEN;
+	/* WS_EX_NOACTIVATE: ShowWindow(SW_SHOW/SW_RESTORE/SW_MAXIMIZE) из тестов
+	 * не забирает foreground рабочего стола (клик/клавиша пользователя не
+	 * уходит в тест). Фокус-события тесты инжектируют синтетически. */
+	flags |= SDL_WINDOW_NOT_FOCUSABLE;
 #endif
 
 	/* Этап 5: альфа в кадровом буфере нужна прозрачным окнам (DWM-композит

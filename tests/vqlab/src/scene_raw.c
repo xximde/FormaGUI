@@ -455,6 +455,42 @@ static void scene_metrics_dump(RawEnv *env, const char *out) {
     fclose(f);
 }
 
+/* REG-01: точное площадное покрытие — слабые места прежней рампы:
+ * дробная геометрия со скруглением, тонкие кольца (0.5/1/2), малые
+ * радиусы, дробные круги. */
+static void scene_coverage(RawEnv *env) {
+    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    /* Дробные fill-боксы: радиусы 0.5/2/10/32 на .25/.5-смещениях. */
+    const float fradii[] = {0.5f, 2.0f, 10.0f, 32.0f};
+    for (int i = 0; i < 4; i++) {
+        nk_fill_rect(cb, nk_rect(20.25f + 115.0f * i, 20.5f, 100.5f, 79.75f),
+                     fradii[i], nk_rgb(70, 140, 220));
+    }
+    /* Тонкие кольца боксов на дробных границах: ширины 0.5/1/2,
+     * радиусы 10 и 32. */
+    const float widths[] = {0.5f, 1.0f, 2.0f};
+    for (int i = 0; i < 3; i++) {
+        nk_stroke_rect(cb, nk_rect(20.5f + 115.0f * i, 130.25f, 100.5f, 79.75f),
+                       10.0f, widths[i], nk_rgb(240, 200, 70));
+        nk_stroke_rect(cb, nk_rect(20.5f + 115.0f * i, 230.5f, 100.5f, 79.75f),
+                       32.0f, widths[i], nk_rgb(60, 190, 130));
+    }
+    /* Малые дробные круги: r 0.5/1/1.5. */
+    nk_fill_circle(cb, nk_rect(20.5f, 350.5f, 1.0f, 1.0f), nk_rgb(220, 90, 120));
+    nk_fill_circle(cb, nk_rect(30.25f, 350.25f, 2.0f, 2.0f), nk_rgb(220, 90, 120));
+    nk_fill_circle(cb, nk_rect(40.5f, 350.5f, 3.0f, 3.0f), nk_rgb(220, 90, 120));
+    /* Тонкие кольца кругов: r 10 и 32, ширины 0.5/1/2, дробные границы. */
+    for (int i = 0; i < 3; i++) {
+        nk_stroke_circle(cb, nk_rect(70.5f + 115.0f * i, 330.5f, 20.0f, 20.0f),
+                         widths[i], nk_rgb(240, 200, 70));
+        nk_stroke_circle(cb, nk_rect(70.5f + 115.0f * i, 380.5f, 64.0f, 64.0f),
+                         widths[i], nk_rgb(60, 190, 130));
+    }
+    /* Целый r21.5 против дробного r21.5 на .5-границе. */
+    nk_fill_circle(cb, nk_rect(20, 480, 43, 43), nk_rgb(70, 140, 220));
+    nk_fill_circle(cb, nk_rect(100.5f, 480.5f, 43.0f, 43.0f), nk_rgb(70, 140, 220));
+}
+
 bool vqlab_scene_raw(const char *scene, void *sdl_window, const VqlabArgs *args,
                      int width, int height, int cap_w, int cap_h) {
     RawEnv env;
@@ -473,6 +509,7 @@ bool vqlab_scene_raw(const char *scene, void *sdl_window, const VqlabArgs *args,
     if (strcmp(scene, "raw_rects") == 0) scene_rects(&env);
     else if (strcmp(scene, "raw_rounded") == 0) scene_rounded(&env);
     else if (strcmp(scene, "raw_circles") == 0) scene_circles(&env);
+    else if (strcmp(scene, "raw_coverage") == 0) scene_coverage(&env);
     else if (strcmp(scene, "raw_curves") == 0) scene_curves(&env);
     else if (strcmp(scene, "raw_thin_lines") == 0) scene_thin_lines(&env);
     else if (strcmp(scene, "raw_fractional_grid") == 0) scene_fractional_grid(&env);

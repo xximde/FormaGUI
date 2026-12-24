@@ -442,6 +442,9 @@ struct nk_sdl3_device {
     bool transparent_present;
     GLuint linear_fbo, linear_tex, blit_prog, blit_vert, blit_frag, blit_vao;
     GLuint blit2_prog, blit2_vert, blit2_frag;
+    /* REG-02: uv-масштаб активной области ёмкости (ёмкость grow-only и после
+     * сжатия окна шире фактического кадра). */
+    GLint blit_region_loc, blit2_region_loc;
     int linear_capacity_w, linear_capacity_h;
 
     /* R03 RD-12/13: аналитический side-car путь. Программа рисует
@@ -451,6 +454,10 @@ struct nk_sdl3_device {
      * освобождается в device_destroy/release_heap (GFX-03-инвариант). */
     GLuint shape_prog, shape_vert, shape_frag;
     GLint shape_uniform_proj;
+    /* Точное площадное покрытие считается в физических px; u_scale =
+     * лог.px -> физ.px для шейдера покрытия. */
+    GLint shape_uniform_scale;
+    float shape_scale;
     GLuint shape_vao, shape_vbo, shape_inst_vbo;
     GLfloat *shape_scratch;
     int shape_scratch_floats;
@@ -665,9 +672,12 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     dev->linear_fbo = dev->linear_tex = 0;
     dev->blit_prog = dev->blit_vert = dev->blit_frag = dev->blit_vao = 0;
     dev->blit2_prog = dev->blit2_vert = dev->blit2_frag = 0;
+    dev->blit_region_loc = dev->blit2_region_loc = -1;
     dev->linear_capacity_w = dev->linear_capacity_h = 0;
     dev->shape_prog = dev->shape_vert = dev->shape_frag = 0;
     dev->shape_uniform_proj = 0;
+    dev->shape_uniform_scale = -1;
+    dev->shape_scale = 1.0f;
     dev->shape_vao = dev->shape_vbo = dev->shape_inst_vbo = 0;
 }
 
@@ -928,6 +938,7 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
     {
         static const GLchar *shape_vertex_shader =
             NK_SHADER_VERSION
+            "uniform float u_scale;\n"
             "layout(location = 0) in vec2 a_uv;\n"
             "layout(location = 1) in vec4 a_rect;\n"
             "layout(location = 2) in vec4 a_radii;\n"
@@ -939,9 +950,11 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
             "out vec4 v_geom;\n"
             "out float v_op;\n"
             "void main(){\n"
-            /* Квад расширяется на половину толщины кольца + 1 лог.px:
-             * AA-фринж и band кольца обязаны попасть в растр. */
-            "   float pad = max(1.0, a_params.y * 0.5 + 1.0);\n"
+            /* Квад расширяется на половину толщины кольца + запас 2 физ.px:
+             * полоса точного площадного покрытия (до ~0.71 ф.px за границей
+             * примитива) обязана попасть в растр; /u_scale переводит запас
+             * в лог.px. */
+            "   float pad = max(1.0, (a_params.y * 0.5 + 2.0) / u_scale);\n"
             "   vec2 center = a_rect.xy + a_rect.zw * 0.5;\n"
             "   vec2 pos = a_rect.xy - vec2(pad) + a_uv * (a_rect.zw + vec2(pad * 2.0));\n"
             "   v_local = pos - center;\n"
@@ -958,28 +971,92 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
             "in vec4 v_geom;\n"
             "in float v_op;\n"
             "out vec4 Out_Color;\n"
+            "uniform float u_scale;\n"
             /* RD-08 §5.2 п.3: премультипликация в линейном свете, blend
              * GL_ONE/GL_ONE_MINUS_SRC_ALPHA (задан кадровой настройкой).
-             * Формулы покрытия: fill — clamp(1-d,0,1), кольцо —
-             * clamp(t/2+1-|d|,0,1); при d=0 полное покрытие, совпадает с
-             * полным альфа граничной вершины тесса. Радиус равномерный
-             * (форк округляет все четыре угла одинаково). */
+             * Покрытие — точная площадь пересечения пикселя (физ.px,
+             * q = v_local * u_scale) с примитивом: fill — 5 прямоугольных
+             * кусков + 4 квадрантных куска диска; кольцо — разность внешней
+             * и внутренней фигур; круг/круглое кольцо — disc_rect (интеграл
+             * высоты диска по x). Радиус равномерный (форк округляет все
+             * четыре угла одинаково). */
             "float sd_round_box(vec2 p, vec2 b, float r){\n"
             "   vec2 q = abs(p) - b + r;\n"
             "   return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;\n"
             "}\n"
+            "float rect_rect(float x0, float x1, float y0, float y1, vec2 r0, vec2 r1){\n"
+            "   vec2 lo = max(vec2(x0, y0), r0);\n"
+            "   vec2 hi = min(vec2(x1, y1), r1);\n"
+            "   vec2 e = max(hi - lo, vec2(0.0));\n"
+            "   return e.x * e.y;\n"
+            "}\n"
+            "float disc_g(float z, float r){\n"
+            "   return 0.5 * (z * sqrt(max(r * r - z * z, 0.0)) + r * r * asin(clamp(z / r, -1.0, 1.0)));\n"
+            "}\n"
+            "float p_cap(float z, float cap, float r){\n"
+            "   if (cap <= 0.0) return cap * z;\n"
+            "   if (cap >= r) return disc_g(z, r);\n"
+            "   float ta = sqrt(max(r * r - cap * cap, 0.0));\n"
+            "   return cap * min(z, ta) + max(disc_g(z, r) - disc_g(ta, r), 0.0);\n"
+            "}\n"
+            "float sgn_int(float t0, float t1, float cap, float r){\n"
+            "   return p_cap(abs(t1), cap, r) * sign(t1) - p_cap(abs(t0), cap, r) * sign(t0);\n"
+            "}\n"
+            "float disc_rect(float x0, float x1, float y0, float y1, vec2 C, float r){\n"
+            "   float t0 = max(x0 - C.x, -r), t1 = min(x1 - C.x, r);\n"
+            "   if (t0 >= t1) return 0.0;\n"
+            "   float a = y1 - C.y, b = C.y - y0;\n"
+            "   float neg = min(a, b), pos = max(a, b);\n"
+            "   if (pos < 0.0) return 0.0;\n"
+            "   if (neg < 0.0) {\n"
+            "       float sstar = -neg;\n"
+            "       if (sstar > pos || sstar >= r) return 0.0;\n"
+            "       float zs = sqrt(max(r * r - sstar * sstar, 0.0));\n"
+            "       float u0 = max(t0, -zs), u1 = min(t1, zs);\n"
+            "       if (u0 >= u1) return 0.0;\n"
+            "       t0 = u0; t1 = u1;\n"
+            "   }\n"
+            "   return sgn_int(t0, t1, a, r) + sgn_int(t0, t1, b, r);\n"
+            "}\n"
+            "float area_round_box_cover(vec2 q, vec2 b, float r){\n"
+            "   float sd = sd_round_box(q, b, r);\n"
+            "   if (sd > 0.7072) return 0.0;\n"
+            "   if (sd < -0.7072) return 1.0;\n"
+            "   float x0 = q.x - 0.5, x1 = q.x + 0.5, y0 = q.y - 0.5, y1 = q.y + 0.5;\n"
+            "   vec2 ib = max(b - r, vec2(0.0));\n"
+            "   float A = rect_rect(x0, x1, y0, y1, -ib, ib);\n"
+            "   A += rect_rect(x0, x1, y0, y1, vec2(-b.x, -ib.y), vec2(-ib.x, ib.y));\n"
+            "   A += rect_rect(x0, x1, y0, y1, vec2(ib.x, -ib.y), vec2(b.x, ib.y));\n"
+            "   A += rect_rect(x0, x1, y0, y1, vec2(-ib.x, -b.y), vec2(ib.x, -ib.y));\n"
+            "   A += rect_rect(x0, x1, y0, y1, vec2(-ib.x, ib.y), vec2(ib.x, b.y));\n"
+            "   A += disc_rect(max(x0, ib.x), min(x1, b.x), max(y0, ib.y), min(y1, b.y), vec2(ib.x, ib.y), r);\n"
+            "   A += disc_rect(max(x0, -b.x), min(x1, -ib.x), max(y0, ib.y), min(y1, b.y), vec2(-ib.x, ib.y), r);\n"
+            "   A += disc_rect(max(x0, ib.x), min(x1, b.x), max(y0, -b.y), min(y1, -ib.y), vec2(ib.x, -ib.y), r);\n"
+            "   A += disc_rect(max(x0, -b.x), min(x1, -ib.x), max(y0, -b.y), min(y1, -ib.y), vec2(-ib.x, -ib.y), r);\n"
+            "   return A;\n"
+            "}\n"
+            "float inner_ring_cover(vec2 q, vec2 b, float r, float w){\n"
+            "   vec2 bi = b - w * 0.5;\n"
+            "   if (bi.x <= 0.0 || bi.y <= 0.0) return 0.0;\n"
+            "   return area_round_box_cover(q, bi, max(r - w * 0.5, 0.0));\n"
+            "}\n"
             "void main(){\n"
+            "   float S = u_scale;\n"
+            "   vec2 q = v_local * S;\n"
+            "   vec2 b = v_geom.xy * S; float r = v_geom.z * S; float w = v_geom.w * S;\n"
             "   float cov = 0.0;\n"
             "   int op = int(v_op + 0.5);\n"
             "   if (op == 1) {\n"
-            "       cov = clamp(1.0 - sd_round_box(v_local, v_geom.xy, v_geom.z), 0.0, 1.0);\n"
+            "       cov = area_round_box_cover(q, b, r);\n"
             "   } else if (op == 2) {\n"
-            "       cov = clamp(v_geom.w * 0.5 + 1.0 - abs(sd_round_box(v_local, v_geom.xy, v_geom.z)), 0.0, 1.0);\n"
+            "       cov = area_round_box_cover(q, b + w * 0.5, r + w * 0.5) - inner_ring_cover(q, b, r, w);\n"
             "   } else if (op == 3) {\n"
-            "       cov = clamp(1.0 - (length(v_local) - v_geom.z), 0.0, 1.0);\n"
+            "       cov = disc_rect(q.x - 0.5, q.x + 0.5, q.y - 0.5, q.y + 0.5, vec2(0.0), r);\n"
             "   } else if (op == 4) {\n"
-            "       cov = clamp(v_geom.w * 0.5 + 1.0 - abs(length(v_local) - v_geom.z), 0.0, 1.0);\n"
+            "       cov = disc_rect(q.x - 0.5, q.x + 0.5, q.y - 0.5, q.y + 0.5, vec2(0.0), r + w * 0.5);\n"
+            "       if (r - w * 0.5 > 0.0) cov -= disc_rect(q.x - 0.5, q.x + 0.5, q.y - 0.5, q.y + 0.5, vec2(0.0), r - w * 0.5);\n"
             "   }\n"
+            "   cov = clamp(cov, 0.0, 1.0);\n"
             "   Out_Color = vec4(v_color.rgb * v_color.a * cov, v_color.a * cov);\n"
             "}\n";
         static const GLfloat shape_quad[8] = {
@@ -1006,6 +1083,7 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
         if (status != GL_TRUE) goto fail;
         dev->shape_uniform_proj = glGetUniformLocation(dev->shape_prog, "ProjMtx");
         if (dev->shape_uniform_proj < 0) goto fail;
+        dev->shape_uniform_scale = glGetUniformLocation(dev->shape_prog, "u_scale");
 
         glGenBuffers(1, &dev->shape_vbo);
         glGenBuffers(1, &dev->shape_inst_vbo);
@@ -1134,6 +1212,7 @@ NK_INTERN void nk_sdl3_shape_flush(struct nk_sdl3_device *dev, GLfloat (*ortho)[
     if (!count) return;
     glUseProgram(dev->shape_prog);
     glUniformMatrix4fv(dev->shape_uniform_proj, 1, GL_FALSE, &ortho[0][0]);
+    glUniform1f(dev->shape_uniform_scale, dev->shape_scale);
     glBindVertexArray(dev->shape_vao);
     glBindBuffer(GL_ARRAY_BUFFER, dev->shape_inst_vbo);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)count * 64),
@@ -1198,6 +1277,8 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
 
     scale.x = (float)display_width / logical_width;
     scale.y = (float)display_height / logical_height;
+    /* Точному площадному покрытию нужен множитель лог.px -> физ.px. */
+    dev->shape_scale = scale.x;
 
     /*
      * §3.1.1 п.3: consumer-дисциплина по generation, до первого draw.
@@ -1756,9 +1837,10 @@ NK_API bool nk_sdl3_device_srgb_pipeline(const struct nk_sdl3_device *dev) {
 NK_INTERN bool nk_sdl3_transparent_blit_create(struct nk_sdl3_device *dev) {
     static const GLchar *vs =
         NK_SHADER_VERSION
+        "uniform vec2 u_region;\n"
         "out vec2 uv;\n"
         "void main(){ vec2 p=vec2((gl_VertexID & 1), (gl_VertexID >> 1));"
-        "uv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }\n";
+        "uv=p*u_region; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }\n";
     static const GLchar *fs =
         NK_SHADER_VERSION
         "in vec2 uv; out vec4 color; uniform sampler2D source;\n"
@@ -1795,6 +1877,7 @@ NK_INTERN bool nk_sdl3_transparent_blit_create(struct nk_sdl3_device *dev) {
         dev->blit2_prog = prog;
         dev->blit2_vert = vert;
         dev->blit2_frag = frag;
+        dev->blit2_region_loc = glGetUniformLocation(prog, "u_region");
         glUseProgram(prog);
         glUniform1i(glGetUniformLocation(prog, "source"), 0);
         glUseProgram(0);
@@ -1819,9 +1902,10 @@ NK_INTERN bool nk_sdl3_linear_capacity(struct nk_sdl3_device *dev, int width, in
     if (!dev->blit_prog) {
         static const GLchar *vs =
             NK_SHADER_VERSION
+            "uniform vec2 u_region;\n"
             "out vec2 uv;\n"
             "void main(){ vec2 p=vec2((gl_VertexID & 1), (gl_VertexID >> 1));"
-            "uv=p; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }\n";
+            "uv=p*u_region; gl_Position=vec4(p*2.0-1.0,0.0,1.0); }\n";
         static const GLchar *fs =
             NK_SHADER_VERSION
             "in vec2 uv; out vec4 color; uniform sampler2D source;\n"
@@ -1861,6 +1945,7 @@ NK_INTERN bool nk_sdl3_linear_capacity(struct nk_sdl3_device *dev, int width, in
                 dev->blit_vert = vert;
                 dev->blit_frag = frag;
                 dev->blit_vao = vao;
+                dev->blit_region_loc = glGetUniformLocation(prog, "u_region");
                 glUseProgram(prog);
                 glUniform1i(glGetUniformLocation(prog, "source"), 0);
                 glUseProgram(0);
@@ -1963,17 +2048,24 @@ NK_API void nk_sdl3_device_frame_target_end(struct nk_sdl3_device *dev) {
     glDisable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, width, height);
+    /* REG-02: ёмкость grow-only, после сжатия окна кадр занимает левый
+     * верхний угол текстуры; без масштаба uv blit растянул бы долю ёмкости
+     * на всё окно (видимое сжатие контента). */
+    float region_x = (float)width / (float)dev->linear_capacity_w;
+    float region_y = (float)height / (float)dev->linear_capacity_h;
     if (dev->transparent_present && dev->blit2_prog) {
         /* Q1: encode в шейдере — HW-энкод на записи должен быть выключен
          * (на sRGB-capable backbuffer он включён основным путём). */
         glDisable(GL_FRAMEBUFFER_SRGB);
         glUseProgram(dev->blit2_prog);
+        glUniform2f(dev->blit2_region_loc, region_x, region_y);
         glBindVertexArray(dev->blit_vao);
         glBindTexture(GL_TEXTURE_2D, dev->linear_tex);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         if (old_srgb) glEnable(GL_FRAMEBUFFER_SRGB); else glDisable(GL_FRAMEBUFFER_SRGB);
     } else {
         glUseProgram(dev->blit_prog);
+        glUniform2f(dev->blit_region_loc, region_x, region_y);
         glBindVertexArray(dev->blit_vao);
         glBindTexture(GL_TEXTURE_2D, dev->linear_tex);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

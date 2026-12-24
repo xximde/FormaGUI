@@ -42,6 +42,7 @@ STATIC_SCENES = {
     "raw_rects": [],
     "raw_rounded": [],
     "raw_circles": [],
+    "raw_coverage": [],
     "raw_curves": [],
     "raw_thin_lines": [],
     "raw_fractional_grid": [],
