@@ -90,10 +90,16 @@ typedef struct __GLsync *GLsync;
 /* framebuffer objects + sRGB write path (linear pipeline, R03 этап 5) */
 #define GL_FRAMEBUFFER 0x8D40
 #define GL_DRAW_FRAMEBUFFER_BINDING 0x8CA6
+#define GL_READ_FRAMEBUFFER 0x8CA8
+#define GL_DRAW_FRAMEBUFFER 0x8CA9
+#define GL_READ_FRAMEBUFFER_BINDING 0x8CAA
 #define GL_FRAMEBUFFER_SRGB 0x8DB9
 #define GL_COLOR_ATTACHMENT0 0x8CE0
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
 #define GL_STATIC_DRAW 0x88E4
+/* clear state (iso pool pass open) */
+#define GL_COLOR_BUFFER_BIT 0x00004000
+#define GL_COLOR_CLEAR_VALUE 0x0C22
 /* pixel-unpack state (guard вокруг texture uploads) */
 #define GL_PIXEL_UNPACK_BUFFER 0x88EC
 #define GL_PIXEL_UNPACK_BUFFER_BINDING 0x88EF
@@ -126,6 +132,7 @@ static void (NK_GL_APIENTRY *mgl_glBlendFuncSeparate)(GLenum, GLenum, GLenum, GL
 static void (NK_GL_APIENTRY *mgl_glBufferData)(GLenum, GLsizeiptr, const void *, GLenum);
 static GLenum (NK_GL_APIENTRY *mgl_glCheckFramebufferStatus)(GLenum);
 static void (NK_GL_APIENTRY *mgl_glClear)(GLbitfield);
+static void (NK_GL_APIENTRY *mgl_glClearColor)(GLfloat, GLfloat, GLfloat, GLfloat);
 static void (NK_GL_APIENTRY *mgl_glCompileShader)(GLuint);
 static GLuint (NK_GL_APIENTRY *mgl_glCreateProgram)(void);
 static GLuint (NK_GL_APIENTRY *mgl_glCreateShader)(GLenum);
@@ -155,6 +162,7 @@ static void (NK_GL_APIENTRY *mgl_glGenTextures)(GLsizei, GLuint *);
 static void (NK_GL_APIENTRY *mgl_glGenVertexArrays)(GLsizei, GLuint *);
 static GLint (NK_GL_APIENTRY *mgl_glGetAttribLocation)(GLuint, const GLchar *);
 static GLenum (NK_GL_APIENTRY *mgl_glGetError)(void);
+static void (NK_GL_APIENTRY *mgl_glGetFloatv)(GLenum, GLfloat *);
 static void (NK_GL_APIENTRY *mgl_glGetIntegerv)(GLenum, GLint *);
 static void (NK_GL_APIENTRY *mgl_glGetProgramiv)(GLuint, GLenum, GLint *);
 static void (NK_GL_APIENTRY *mgl_glGetQueryObjectui64v)(GLuint, GLenum, GLuint64 *);
@@ -174,6 +182,7 @@ static void (NK_GL_APIENTRY *mgl_glUniform1f)(GLint, GLfloat);
 static void (NK_GL_APIENTRY *mgl_glUniform1fv)(GLint, GLsizei, const GLfloat *);
 static void (NK_GL_APIENTRY *mgl_glUniform1i)(GLint, GLint);
 static void (NK_GL_APIENTRY *mgl_glUniform2f)(GLint, GLfloat, GLfloat);
+static void (NK_GL_APIENTRY *mgl_glUniform4f)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
 static void (NK_GL_APIENTRY *mgl_glUniform4fv)(GLint, GLsizei, const GLfloat *);
 static void (NK_GL_APIENTRY *mgl_glUniformMatrix4fv)(GLint, GLsizei, GLboolean, const GLfloat *);
 static void (NK_GL_APIENTRY *mgl_glUseProgram)(GLuint);
@@ -196,6 +205,7 @@ static void (NK_GL_APIENTRY *mgl_glWaitSync)(GLsync, GLbitfield, GLuint64);
 #define glBufferData mgl_glBufferData
 #define glCheckFramebufferStatus mgl_glCheckFramebufferStatus
 #define glClear mgl_glClear
+#define glClearColor mgl_glClearColor
 #define glCompileShader mgl_glCompileShader
 #define glCreateProgram mgl_glCreateProgram
 #define glCreateShader mgl_glCreateShader
@@ -225,6 +235,7 @@ static void (NK_GL_APIENTRY *mgl_glWaitSync)(GLsync, GLbitfield, GLuint64);
 #define glGenVertexArrays mgl_glGenVertexArrays
 #define glGetAttribLocation mgl_glGetAttribLocation
 #define glGetError mgl_glGetError
+#define glGetFloatv mgl_glGetFloatv
 #define glGetIntegerv mgl_glGetIntegerv
 #define glGetProgramiv mgl_glGetProgramiv
 #define glGetQueryObjectui64v mgl_glGetQueryObjectui64v
@@ -244,6 +255,7 @@ static void (NK_GL_APIENTRY *mgl_glWaitSync)(GLsync, GLbitfield, GLuint64);
 #define glUniform1fv mgl_glUniform1fv
 #define glUniform1i mgl_glUniform1i
 #define glUniform2f mgl_glUniform2f
+#define glUniform4f mgl_glUniform4f
 #define glUniform4fv mgl_glUniform4fv
 #define glUniformMatrix4fv mgl_glUniformMatrix4fv
 #define glUseProgram mgl_glUseProgram
@@ -274,6 +286,7 @@ static int mini_gl_load(void *(*proc)(const char *)) {
     MGL_LOAD(glBufferData);
     MGL_LOAD(glCheckFramebufferStatus);
     MGL_LOAD(glClear);
+    MGL_LOAD(glClearColor);
     MGL_LOAD(glCompileShader);
     MGL_LOAD(glCreateProgram);
     MGL_LOAD(glCreateShader);
@@ -303,6 +316,7 @@ static int mini_gl_load(void *(*proc)(const char *)) {
     MGL_LOAD(glGenVertexArrays);
     MGL_LOAD(glGetAttribLocation);
     MGL_LOAD(glGetError);
+    MGL_LOAD(glGetFloatv);
     MGL_LOAD(glGetIntegerv);
     MGL_LOAD(glGetProgramiv);
     MGL_LOAD(glGetQueryObjectui64v);
@@ -322,6 +336,7 @@ static int mini_gl_load(void *(*proc)(const char *)) {
     MGL_LOAD(glUniform1fv);
     MGL_LOAD(glUniform1i);
     MGL_LOAD(glUniform2f);
+    MGL_LOAD(glUniform4f);
     MGL_LOAD(glUniform4fv);
     MGL_LOAD(glUniformMatrix4fv);
     MGL_LOAD(glUseProgram);

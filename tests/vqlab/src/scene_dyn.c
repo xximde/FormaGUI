@@ -907,6 +907,311 @@ static bool scene_dyn_clip_resize(FormaWindow *window, DynEnv *env) {
 }
 
 /* ------------------------------------------------------------------ */
+/* iso_owner: минимальная сцена владельца — красный r=100 родитель с   */
+/* clip=true, непрозрачный синий потомок fill/fill, серый фон окна.     */
+/* Эталон (iso_ref) — одиночный синий r=100 Box на том же фоне: итог    */
+/* обязан совпасть с ним попиксельно (красный нигде не виден).         */
+static bool scene_dyn_iso_owner(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    FormaWidget *red = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(255, 0, 0),
+        .rounding = forma_rounding(100.0f), .clip = forma_bool(true),
+        .size.width = forma_size_fixed(300.0f),
+        .size.height = forma_size_fixed(300.0f)));
+    forma_widget_add(root, red);
+    forma_widget_add(red, forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(0, 100, 255),
+        .rounding = forma_rounding(0.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill())));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_owner", true)) return false;
+    return true;
+}
+
+static bool scene_dyn_iso_ref(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    forma_widget_add(root, forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(0, 100, 255),
+        .rounding = forma_rounding(100.0f),
+        .size.width = forma_size_fixed(300.0f),
+        .size.height = forma_size_fixed(300.0f))));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_ref", true)) return false;
+    return true;
+}
+
+/* Полупрозрачные потомки под clip-родителем: вклад нижележащего фона   */
+/* обязан сохраниться, ореолов нет.                                     */
+static bool scene_dyn_iso_translucent(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    FormaWidget *red = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgba(255, 0, 0, 255),
+        .rounding = forma_rounding(100.0f), .clip = forma_bool(true),
+        .size.width = forma_size_fixed(300.0f),
+        .size.height = forma_size_fixed(300.0f)));
+    forma_widget_add(root, red);
+    forma_widget_add(red, forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgba(0, 100, 255, 128),
+        .rounding = forma_rounding(0.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill())));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_translucent", true)) return false;
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* K4b: ребро потомка пересекает дугу маски. Красный r=100 клип +       */
+/* синий 250x300 (центрируется, края x=275/525 проходят через дуги).    */
+static bool scene_dyn_iso_edge(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    FormaWidget *red = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(255, 0, 0),
+        .rounding = forma_rounding(100.0f), .clip = forma_bool(true),
+        .size.width = forma_size_fixed(300.0f),
+        .size.height = forma_size_fixed(300.0f)));
+    forma_widget_add(root, red);
+    forma_widget_add(red, forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(0, 100, 255),
+        .rounding = forma_rounding(0.0f),
+        .size.width = forma_size_fixed(250.0f),
+        .size.height = forma_size_fill())));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_edge", true)) return false;
+    return true;
+}
+
+/* K4-коридор: ребёнок концентрично внутри маски (инсет 5, r=95),       */
+/* параллельные рёбра в AA-полосе — тест нормировки покрытий буфера.    */
+static bool scene_dyn_iso_inset(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    FormaWidget *red = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(255, 0, 0),
+        .rounding = forma_rounding(100.0f), .clip = forma_bool(true),
+        .padding = forma_padding(5.0f),
+        .size.width = forma_size_fixed(300.0f),
+        .size.height = forma_size_fixed(300.0f)));
+    forma_widget_add(root, red);
+    forma_widget_add(red, forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(0, 100, 255),
+        .rounding = forma_rounding(95.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill())));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_inset", true)) return false;
+    return true;
+}
+
+/* Полупрозрачные bg (a=0.6) и потомок (a=0.5) под одним клипом:        */
+/* дважды прозрачный стек через композит, вклад dst сохраняется.        */
+static bool scene_dyn_iso_tbg(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    FormaWidget *red = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgba(255, 0, 0, 153),
+        .rounding = forma_rounding(100.0f), .clip = forma_bool(true),
+        .size.width = forma_size_fixed(300.0f),
+        .size.height = forma_size_fixed(300.0f)));
+    forma_widget_add(root, red);
+    forma_widget_add(red, forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgba(0, 100, 255, 128),
+        .rounding = forma_rounding(0.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill())));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_tbg", true)) return false;
+    return true;
+}
+
+/* Несколько перекрывающихся полупрозрачных потомков в одной группе     */
+/* (float-позиционирование внутри клип-контейнера).                     */
+static bool scene_dyn_iso_multi(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    FormaWidget *red = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(255, 0, 0),
+        .rounding = forma_rounding(100.0f), .clip = forma_bool(true),
+        .size.width = forma_size_fixed(300.0f),
+        .size.height = forma_size_fixed(300.0f)));
+    forma_widget_add(root, red);
+    FormaWidget *fl = forma_float_create(window, forma_float_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    forma_widget_add(red, fl);
+    FormaWidget *t1 = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgba(0, 100, 255, 128),
+        .rounding = forma_rounding(0.0f),
+        .size.width = forma_size_fixed(200.0f),
+        .size.height = forma_size_fixed(200.0f)));
+    forma_widget_add(fl, t1);
+    forma_widget_set_position(t1, forma_pos_px(0.0f), forma_pos_px(0.0f));
+    FormaWidget *t2 = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgba(0, 200, 0, 128),
+        .rounding = forma_rounding(0.0f),
+        .size.width = forma_size_fixed(200.0f),
+        .size.height = forma_size_fixed(200.0f)));
+    forma_widget_add(fl, t2);
+    forma_widget_set_position(t2, forma_pos_px(100.0f), forma_pos_px(100.0f));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_multi", true)) return false;
+    return true;
+}
+
+/* K7: вложенные изолированные группы, дуги пересекаются                */
+/* (внешний r=8 против внутреннего r=6, центры дуг на sqrt(2)*8/2).     */
+static bool scene_dyn_iso_nested_cross(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    FormaWidget *outer = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(255, 0, 0),
+        .rounding = forma_rounding(8.0f), .clip = forma_bool(true),
+        .padding = forma_padding(8.0f),
+        .size.width = forma_size_fixed(100.0f),
+        .size.height = forma_size_fixed(100.0f)));
+    forma_widget_add(root, outer);
+    forma_widget_add(outer, forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(0, 100, 255),
+        .rounding = forma_rounding(6.0f), .clip = forma_bool(true),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill())));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_nested_cross", true)) return false;
+    return true;
+}
+
+/* K8: вложенные группы, внутренняя целиком внутри внешней (инсет 15).  */
+static bool scene_dyn_iso_nested_in(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    FormaWidget *outer = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(255, 0, 0),
+        .rounding = forma_rounding(8.0f), .clip = forma_bool(true),
+        .padding = forma_padding(15.0f),
+        .size.width = forma_size_fixed(100.0f),
+        .size.height = forma_size_fixed(100.0f)));
+    forma_widget_add(root, outer);
+    forma_widget_add(outer, forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(0, 100, 255),
+        .rounding = forma_rounding(6.0f), .clip = forma_bool(true),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill())));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_nested_in", true)) return false;
+    return true;
+}
+
+/* K10: изолированная группа под bgless-цепью (внешний клип без фона    */
+/* r=20 режет композит группы r=8; область между дугами = чистый dst).  */
+static bool scene_dyn_iso_bgless(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    FormaWidget *shell = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .rounding = forma_rounding(20.0f), .clip = forma_bool(true),
+        .padding = forma_padding(30.0f),
+        .size.width = forma_size_fixed(200.0f),
+        .size.height = forma_size_fixed(200.0f)));
+    forma_widget_add(root, shell);
+    FormaWidget *inner = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(255, 0, 0),
+        .rounding = forma_rounding(8.0f), .clip = forma_bool(true),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    forma_widget_add(shell, inner);
+    forma_widget_add(inner, forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(0, 100, 255),
+        .rounding = forma_rounding(0.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill())));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_bgless", true)) return false;
+    return true;
+}
+
+/* K9: текст вдоль границы маски. Числовая проверка = чистота снаружи   */
+/* (sd>2 => ровно dst) и отсутствие серой утечки глубоко внутри;        */
+/* визуальная приёмка — отдельно.                                       */
+static bool scene_dyn_iso_text(FormaWindow *window, DynEnv *env) {
+    FormaWidget *root = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .padding = forma_padding(100.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    FormaWidget *red = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .background = forma_color_rgb(255, 0, 0),
+        .rounding = forma_rounding(100.0f), .clip = forma_bool(true),
+        .size.width = forma_size_fixed(300.0f),
+        .size.height = forma_size_fixed(300.0f)));
+    forma_widget_add(root, red);
+    forma_widget_add(red, forma_label_create(window, forma_label_config(
+        .text = forma_string("The quick brown fox jumps over the lazy dog 0123456789"),
+        .text_color = forma_color_rgb(255, 255, 255),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill())));
+    forma_window_set_root(window, root);
+    vqlab_park_cursor();
+    dyn_settle(window, env);
+    if (!dyn_frame(window, env, "o_iso_text", true)) return false;
+    return true;
+}
+
+/* ------------------------------------------------------------------ */
 /* dyn_move: fractional trajectory, frame-by-frame quantization.       */
 static bool scene_dyn_move(FormaWindow *window, DynEnv *env) {
     FormaWidget *root = forma_box_create(window, forma_box_config(
@@ -1238,12 +1543,15 @@ bool vqlab_scene_dyn(const char *scene, const VqlabArgs *args) {
 
     FormaWindow *window = forma_window_create(forma_window_config(
         .title = forma_string(DYN_TITLE), .width = DYN_W, .height = DYN_H,
-        .resizable = forma_bool(true), .root_color = forma_color_rgb(28, 30, 38)));
+        .resizable = forma_bool(true),
+        .root_color = strncmp(scene, "dyn_iso_", 8) == 0
+            ? forma_color_rgb(220, 220, 220) : forma_color_rgb(28, 30, 38)));
     if (!window) {
         fprintf(stderr, "dyn: forma_window_create failed\n");
         return false;
     }
     if (g_vqlab_visible) vqlab_show_lab_windows();
+    SDL_GL_SetSwapInterval(0); /* бенчмаркинг: без vsync, как в scene_prof */
 
     FILE *m = fopen(mpath, "w");
     if (!m) {
@@ -1265,6 +1573,17 @@ bool vqlab_scene_dyn(const char *scene, const VqlabArgs *args) {
     else if (strcmp(scene, "dyn_clip_resize") == 0) ok = scene_dyn_clip_resize(window, &env);
     else if (strcmp(scene, "dyn_move") == 0) ok = scene_dyn_move(window, &env);
     else if (strcmp(scene, "dyn_overlap") == 0) ok = scene_dyn_overlap(window, &env);
+    else if (strcmp(scene, "dyn_iso_owner") == 0) ok = scene_dyn_iso_owner(window, &env);
+    else if (strcmp(scene, "dyn_iso_ref") == 0) ok = scene_dyn_iso_ref(window, &env);
+    else if (strcmp(scene, "dyn_iso_translucent") == 0) ok = scene_dyn_iso_translucent(window, &env);
+    else if (strcmp(scene, "dyn_iso_edge") == 0) ok = scene_dyn_iso_edge(window, &env);
+    else if (strcmp(scene, "dyn_iso_inset") == 0) ok = scene_dyn_iso_inset(window, &env);
+    else if (strcmp(scene, "dyn_iso_tbg") == 0) ok = scene_dyn_iso_tbg(window, &env);
+    else if (strcmp(scene, "dyn_iso_multi") == 0) ok = scene_dyn_iso_multi(window, &env);
+    else if (strcmp(scene, "dyn_iso_nested_cross") == 0) ok = scene_dyn_iso_nested_cross(window, &env);
+    else if (strcmp(scene, "dyn_iso_nested_in") == 0) ok = scene_dyn_iso_nested_in(window, &env);
+    else if (strcmp(scene, "dyn_iso_bgless") == 0) ok = scene_dyn_iso_bgless(window, &env);
+    else if (strcmp(scene, "dyn_iso_text") == 0) ok = scene_dyn_iso_text(window, &env);
     else if (strcmp(scene, "dyn_screen") == 0) ok = scene_dyn_screen(window, &env);
     else fprintf(stderr, "unknown dyn scene: %s\n", scene);
 

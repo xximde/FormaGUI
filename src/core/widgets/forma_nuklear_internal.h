@@ -189,12 +189,15 @@ static inline bool forma_nuklear_group_begin(struct nk_context *nk, const char *
 		struct nk_panel *panel = nk_window_get_panel(nk);
 		unsigned int clip_id = forma_clip_encode(slot, FORMA_CLIP_ROLE_CLIP);
 
-		/* bounds панели = прямоугольник закрашенного фона (до снапа; снап
-		 * выполняется в обходе цепи). Радиус - собственный, до клампа. */
+		/* Запись = рект закрашенного фона. Тело фона группы Nuklear рисует
+		 * по слоту (win->bounds fake-окна), но panel->bounds к этому моменту
+		 * запёк group_padding только по X (nk_panel_begin инсетит x/w, y/h
+		 * не трогает); обратный ход восстанавливает слот байт-в-байт.
+		 * Радиус - собственный, до клампа; снап выполняется в обходе цепи. */
 		(*clip_view->records)[slot] = (FormaClipRecord){
-			.x = panel->bounds.x,
+			.x = panel->bounds.x - padding_x,
 			.y = panel->bounds.y,
-			.w = panel->bounds.w,
+			.w = panel->bounds.w + 2.0f * padding_x,
 			.h = panel->bounds.h,
 			.radius = radius,
 			.bg_alpha = background.set ? background.a : 0.0f,

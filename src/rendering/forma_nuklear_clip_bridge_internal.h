@@ -52,6 +52,11 @@ static inline unsigned int forma_clip_role(unsigned int id) {
 #define FORMA_CLIP_ROLE_NONE 0u
 #define FORMA_CLIP_ROLE_BASE 1u
 #define FORMA_CLIP_ROLE_CLIP 2u
+/* BASE с единичным (квадратным) покрытием: изолированная композиция группы
+ * рисует её фон без повторного применения маски (маска применяется один раз
+ * к композиту). Мост возвращает роль 3, когда обход ограничен этажом, а
+ * первый необработанный слой — сам BASE-контейнер этажа. */
+#define FORMA_CLIP_ROLE_BASE_SQUARE 3u
 
 /*
  * Запись арены: геометрия контейнера ДО снапа, в координатах draw list
@@ -94,6 +99,31 @@ typedef struct {
  */
 bool forma_clip_chain_walk(const FormaClipRecord *records, size_t record_count,
 	unsigned int clip_shape_id, const struct nk_draw_list *list,
+	FormaClipLayer *out_layers, FormaClipChain *out);
+
+/*
+ * Обход цепи с «этажом»: слой floor_slot и всё выше него НЕ входят в цепь.
+ * floor_slot = FORMA_CLIP_SLOT_NONE — обычный полный обход (эквивалент
+ * forma_clip_chain_walk).
+ *
+ * Назначение — изолированная композиция: содержимое группы рисуется в
+ * промежуточный буфер с резолвами, ограниченными этажом группы, а маска
+ * композита резолвится с этажом родительского прохода, поэтому маска
+ * применяется к содержимому ровно один раз.
+ *
+ * Особый случай: первый слой под точкой резолва — сам BASE-контейнер этажа
+ * (роль id == BASE, slot == floor_slot). Тогда фон контейнера в промежуточном
+ * буфере — квадрат без маски: out->count = 0, out->role =
+ * FORMA_CLIP_ROLE_BASE_SQUARE, out->bg_alpha = собственный фон записи. Слои
+ * при этом не собираются (out_layers не трогается).
+ *
+ * Возврат false — «цепи нет над этажом» (id == 0, мёртвый/невозможный слот,
+ * либо обход упёрся в этаж, не собрав ни одного слоя, и случай BASE_SQUARE
+ * не применим): вызывающий ведёт себя как без маски.
+ */
+bool forma_clip_chain_walk_scoped(const FormaClipRecord *records, size_t record_count,
+	unsigned int clip_shape_id, unsigned int floor_slot,
+	const struct nk_draw_list *list,
 	FormaClipLayer *out_layers, FormaClipChain *out);
 
 /*

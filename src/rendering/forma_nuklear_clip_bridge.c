@@ -69,23 +69,44 @@ static bool forma_clip_layer_redundant(const FormaClipLayer *outer, const FormaC
 		forma_clip_layer_contains(outer, x0, y1) && forma_clip_layer_contains(outer, x1, y1);
 }
 
+/* Геометрически совпадающие снапнутые слои (оба уже на сетке кванта). */
+static bool forma_clip_layer_same(const FormaClipLayer *a, const FormaClipLayer *b) {
+	return a->x == b->x && a->y == b->y && a->w == b->w && a->h == b->h &&
+		a->radius == b->radius;
+}
+
 /*
- * Обход inner -> outer с отбрасыванием избыточных слоёв. layers != NULL —
- * выжившие слои пишутся в порядке inner -> outer (запись с компакцией на
- * месте, innermost всегда на индексе 0 и не отбрасывается никогда — это
- * сама маска). Возвращает число выживших и альфу фона ближайшего к
- * содержимому предка с фоном.
+ * Обход inner -> outer с отбрасыванием избыточных слоёв. floor_slot — «этаж»:
+ * слой floor_slot и выше не обрабатываются (FORMA_CLIP_SLOT_NONE — обход до
+ * корня). layers != NULL — выжившие слои пишутся в порядке inner -> outer
+ * (запись с компакцией на месте, innermost всегда на индексе 0 и не
+ * отбрасывается никогда — это сама маска). Возвращает число выживших и альфу
+ * фона ближайшего к содержимому предка с фоном.
  */
 static int forma_clip_collect(const FormaClipRecord *records, size_t record_count,
-	unsigned int slot, const struct nk_draw_list *list,
+	unsigned int slot, unsigned int floor_slot, const struct nk_draw_list *list,
 	FormaClipLayer *layers, float *out_bg_alpha) {
 	FormaClipLayer self;
+	FormaClipLayer floor_layer;
 	unsigned int cur = slot;
 	int kept = 0;
+	int have_floor = 0;
 	float margin = 0.5f * forma_clip_quantum(list);
 
+	/* Слой этажа нужен ещё до обхода: геометрически совпадающие с ним узлы
+	 * цепи (собственный content-клип группы) изолированная композиция
+	 * применяет на композите — дублирование в буфере давало бы m*m на
+	 * AA-полосе и просачивание фона квадрата через (1-m). */
+	if (floor_slot != FORMA_CLIP_SLOT_NONE && floor_slot < record_count &&
+		!records[floor_slot].dead) {
+		floor_layer = forma_clip_layer_snap(&records[floor_slot], list);
+		have_floor = 1;
+	}
+
 	for (;;) {
+		if (cur == floor_slot) break;
 		FormaClipLayer layer = forma_clip_layer_snap(&records[cur], list);
+		if (have_floor && forma_clip_layer_same(&layer, &floor_layer)) goto next;
 		if (kept == 0) {
 			self = layer;
 			if (out_bg_alpha) *out_bg_alpha = records[cur].bg_alpha > 0.0f ? records[cur].bg_alpha : 0.0f;
@@ -110,6 +131,14 @@ next:
 bool forma_clip_chain_walk(const FormaClipRecord *records, size_t record_count,
 	unsigned int clip_shape_id, const struct nk_draw_list *list,
 	FormaClipLayer *out_layers, FormaClipChain *out) {
+	return forma_clip_chain_walk_scoped(records, record_count, clip_shape_id,
+		FORMA_CLIP_SLOT_NONE, list, out_layers, out);
+}
+
+bool forma_clip_chain_walk_scoped(const FormaClipRecord *records, size_t record_count,
+	unsigned int clip_shape_id, unsigned int floor_slot,
+	const struct nk_draw_list *list,
+	FormaClipLayer *out_layers, FormaClipChain *out) {
 	unsigned int slot;
 	float bg = 0.0f;
 	int kept;
@@ -123,7 +152,17 @@ bool forma_clip_chain_walk(const FormaClipRecord *records, size_t record_count,
 	slot = forma_clip_slot(clip_shape_id);
 	if (slot == 0u || (size_t)slot >= record_count || records[slot].dead) return false;
 
-	kept = forma_clip_collect(records, record_count, slot, list, out_layers, &bg);
+	/* Изолированная композиция: точка резолва стоит на собственном
+	 * BASE-контейнере этажа — фон в промежуточном буфере квадратный, маска
+	 * к нему не применяется (её применяет композит). */
+	if (slot == floor_slot && forma_clip_role(clip_shape_id) == FORMA_CLIP_ROLE_BASE) {
+		out->count = 0;
+		out->role = FORMA_CLIP_ROLE_BASE_SQUARE;
+		out->bg_alpha = records[slot].bg_alpha > 0.0f ? records[slot].bg_alpha : 0.0f;
+		return true;
+	}
+
+	kept = forma_clip_collect(records, record_count, slot, floor_slot, list, out_layers, &bg);
 
 	/* Роль: собственный фон контейнера — BASE (шейдер заменяет coverage
 	 * примитива площадью цепи); содержимое — CLIP, если в цепи есть фон

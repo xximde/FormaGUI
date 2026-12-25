@@ -73,6 +73,10 @@ STATIC_SCENES = {
     "clip_win_round_root": [],
     "clip_bitexact_edge": [],
     "clip_norm_band": [],
+    "clip_ssw_on": [],
+    "clip_ssw_off": [],
+    "clip_halo_on": [],
+    "clip_halo_off": [],
 }
 
 DYN_SCENES = {

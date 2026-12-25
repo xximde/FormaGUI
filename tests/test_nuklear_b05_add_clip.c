@@ -513,7 +513,7 @@ static void mp_clip_compose(float a, float c, float p0x, float p0y,
 	float cc = fminf(c, mp_chain_area(p0x, p0y, p1x, p1y, lox, loy, hix, hiy, L, R, n));
 	if (role == 2) {
 		float na = (bg_alpha >= 1.0f)
-			? a * cc / fmaxf(m, 1e-5f)
+			? a * cc
 			: a * cc * (1.0f - bg_alpha) / fmaxf(1.0f - bg_alpha * m, 1e-5f);
 		out[0] = cc;
 		out[1] = mp_fclampf(na, 0.0f, 1.0f);
@@ -1008,7 +1008,8 @@ static int model_parity_cases(void) {
 			fails++;
 		}
 		/* роль clip, непрозрачная база: interior - бит-точный (c, a*c),
-		 * полоса - alpha = a*cc/max(m,1e-5) с клампом [0,1] */
+		 * полоса - alpha = a*cc (over с обрезанным покрытием, ранее
+		 * нарисованный dst сохраняет вклад) с клампом [0,1] */
 		mp_clip_compose(1.0f, c, p0x, p0y, p1x, p1y, p0x, p0y, p1x, p1y,
 			2, 1.0f, AL, AR, 1, o2);
 		if (m >= 1.0f) {
@@ -1018,7 +1019,7 @@ static int model_parity_cases(void) {
 			}
 		} else {
 			float cc = fminf(c, m);
-			float na = mp_fclampf(cc / fmaxf(m, 1e-5f), 0.0f, 1.0f);
+			float na = mp_fclampf(cc, 0.0f, 1.0f);
 			if (o2[0] != cc || o2[1] != na) {
 				printf("b05 parity role=clip (%g,%g): (%.9g,%.9g)\n", qx, qy, o2[0], o2[1]);
 				fails++;

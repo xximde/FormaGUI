@@ -1099,20 +1099,116 @@ static bool scene_clip_norm_band(FormaWindow *window, const FormaEnv *env) {
     return true;
 }
 
+/* Репродукция ShadowsocksWrapper: прозрачное окно r=8, прямоугольная рамка
+ * (50,50,50) с padding 1, скруглённый контейнер r=7 (20,20,20) с clip,
+ * прямоугольный titlebar (20,20,20) вплотную к верхним дугам, контент без
+ * фона ниже — нижние углы остаются эталоном качества. */
+static bool scene_clip_ssw(FormaWindow *window, const FormaEnv *env, bool clip_on) {
+    (void)env;
+    FormaWidget *frame = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(50, 50, 50),
+        .padding = forma_padding(1.0f)));
+    FormaWidget *inner = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(20, 20, 20),
+        .rounding = forma_rounding(7.0f), .clip = forma_bool(clip_on)));
+    forma_widget_add(frame, inner);
+    FormaWidget *bar = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fixed(30.0f),
+        .background = forma_color_rgb(20, 20, 20)));
+    forma_widget_add(inner, bar);
+    forma_window_set_custom_titlebar(window, bar);
+    FormaWidget *label = forma_label_create(window, forma_label_config(
+        .text = forma_string("ShadowsocksWrapper"),
+        .horizontal_alignment = FORMA_HORIZONTAL_ALIGN_LEFT,
+        .text_color = forma_color_rgb(190, 190, 190),
+        .padding = forma_padding_xy(10.0f, 0.0f),
+        .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+    forma_widget_add(bar, label);
+    FormaWidget *btn_box = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_HORIZONTAL,
+        .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fill()));
+    forma_widget_add(bar, btn_box);
+    for (int i = 0; i < 3; i++) {
+        FormaWidget *b = forma_button_create(window, forma_button_config(
+            .text = forma_string(i == 2 ? "\xEE\xAA\xB8" : (i == 1 ? "\xEE\xAA\xB9" : "\xEE\xAA\xBA")),
+            .text_color = forma_color_rgb(190, 190, 190),
+            .background = forma_color_rgba(0, 0, 0, 0),
+            .hover_background = i == 2 ? forma_color_rgb(115, 44, 44)
+                                       : forma_color_rgb(50, 50, 50),
+            .size.width = forma_size_fill(), .size.height = forma_size_fill()));
+        forma_widget_add(btn_box, b);
+    }
+    FormaWidget *content = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .padding = forma_padding(10.0f), .spacing = forma_spacing(10.0f),
+        .direction = FORMA_DIRECTION_HORIZONTAL));
+    forma_widget_add(inner, content);
+    FormaWidget *p1 = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(30, 30, 30)));
+    forma_widget_add(content, p1);
+    FormaWidget *p2 = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(30, 30, 30)));
+    forma_widget_add(content, p2);
+    forma_window_set_root(window, frame);
+    return true;
+}
+
+/* Минимальный репро владельца: непрозрачное окно 500x500 (220,220,220),
+ * паддинг-обёртка 100, красный контейнер 300x300 r=100 с clip, прямоугольный
+ * синий потомок fill/fill - дуги контейнера против непрозрачного потомка. */
+static bool scene_clip_halo(FormaWindow *window, const FormaEnv *env, bool clip_on) {
+    (void)env;
+    FormaWidget *pad = forma_box_create(window, forma_box_config(
+        .direction = FORMA_DIRECTION_VERTICAL,
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .padding = forma_padding(100.0f)));
+    FormaWidget *red = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fixed(300.0f),
+        .size.height = forma_size_fixed(300.0f),
+        .background = forma_color_rgb(255, 0, 0),
+        .rounding = forma_rounding(100.0f), .clip = forma_bool(clip_on)));
+    forma_widget_add(pad, red);
+    FormaWidget *blue = forma_box_create(window, forma_box_config(
+        .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+        .background = forma_color_rgb(0, 100, 255)));
+    forma_widget_add(red, blue);
+    forma_window_set_root(window, pad);
+    return true;
+}
+
 bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
     FormaEnv env = {args->out, args->font_dir, args->image_path, args->frames};
 
     FormaColor root_bg = forma_color_rgb(28, 30, 38);
 
     /* Сцены скруглённых окон: transparent + rounding (маска окна на уровне
-     * SDL_SetWindowShape); для остальных сцен создание не меняется. */
+     * SDL_SetWindowShape); для остальных сцен создание не меняется.
+     * clip_ssw_* повторяет окно ShadowsocksWrapper: 800x500, r=8. */
     bool rounded_window = strcmp(scene, "clip_win_rect_root") == 0 ||
-                          strcmp(scene, "clip_win_round_root") == 0;
+                          strcmp(scene, "clip_win_round_root") == 0 ||
+                          strcmp(scene, "clip_ssw_on") == 0 ||
+                          strcmp(scene, "clip_ssw_off") == 0;
+    bool ssw_window = strcmp(scene, "clip_ssw_on") == 0 ||
+                      strcmp(scene, "clip_ssw_off") == 0;
+    bool halo_window = strcmp(scene, "clip_halo_on") == 0 ||
+                       strcmp(scene, "clip_halo_off") == 0;
     FormaWindow *window = forma_window_create(forma_window_config(
-        .title = forma_string("vqlab-forma"), .width = 980, .height = 760, .resizable = forma_bool(true),
-        .root_color = root_bg,
+        .title = forma_string("vqlab-forma"),
+        .width = ssw_window ? 800 : (halo_window ? 500 : 980),
+        .height = ssw_window ? 500 : (halo_window ? 500 : 760),
+        .resizable = forma_bool(true),
+        .root_color = ssw_window ? forma_color_rgb(20, 20, 20)
+                     : (halo_window ? forma_color_rgb(220, 220, 220) : root_bg),
         .transparent = forma_bool(rounded_window),
-        .rounding = rounded_window ? forma_rounding(14.0f) : forma_rounding(0.0f)));
+        .rounding = rounded_window ? (ssw_window ? forma_rounding(8.0f)
+                                                 : forma_rounding(14.0f))
+                                   : forma_rounding(0.0f)));
     if (!window) {
         fprintf(stderr, "forma_window_create failed\n");
         return false;
@@ -1148,6 +1244,10 @@ bool vqlab_scene_forma(const char *scene, const VqlabArgs *args) {
     else if (strcmp(scene, "clip_win_round_root") == 0) ok = scene_clip_win_round_root(window, &env);
     else if (strcmp(scene, "clip_bitexact_edge") == 0) ok = scene_clip_bitexact_edge(window, &env);
     else if (strcmp(scene, "clip_norm_band") == 0) ok = scene_clip_norm_band(window, &env);
+    else if (strcmp(scene, "clip_ssw_on") == 0) ok = scene_clip_ssw(window, &env, true);
+    else if (strcmp(scene, "clip_ssw_off") == 0) ok = scene_clip_ssw(window, &env, false);
+    else if (strcmp(scene, "clip_halo_on") == 0) ok = scene_clip_halo(window, &env, true);
+    else if (strcmp(scene, "clip_halo_off") == 0) ok = scene_clip_halo(window, &env, false);
     else {
         fprintf(stderr, "unknown forma scene: %s\n", scene);
         forma_window_destroy(window);

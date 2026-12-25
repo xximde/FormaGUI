@@ -534,6 +534,56 @@ static bool forma_platform_clip_resolve_hook(void *userdata, unsigned int clip_s
 	return true;
 }
 
+/*
+ * Адаптер hook.clip_slot_of (изолированная композиция): декодирование id в
+ * слот арены. 0 = цепи нет/невозможный слот; маркер корня
+ * FORMA_CLIP_SLOT_NONE моста командными id не носится — защита на испорченный
+ * id всё равно нужна.
+ */
+static unsigned int forma_platform_clip_slot_of_hook(unsigned int clip_shape_id) {
+	unsigned int slot = forma_clip_slot(clip_shape_id);
+	return slot == FORMA_CLIP_SLOT_NONE ? 0u : slot;
+}
+
+/*
+ * Адаптер hook.clip_resolve_scoped (изолированная композиция): протокол
+ * clip_resolve с «этажом». floor_slot = 0 от бэкенда означает полный обход;
+ * иначе слой floor'а (BASE-контейнер группы) и выше в цепь не входят, а
+ * точка резолва на собственном BASE-контейнере этажа даёт роль 3 моста
+ * (квадрат без слоёв, свой фон в bg_alpha). Скретч слоёв общий с
+ * clip_resolve: бэкенд копирует слои до возврата из вызова.
+ */
+static bool forma_platform_clip_resolve_scoped_hook(void *userdata, unsigned int clip_shape_id,
+	unsigned int floor_slot, const struct FormaClipLayer **layers, size_t *count,
+	unsigned int *role, float *bg_alpha) {
+	FormaPlatformWindow *window = userdata;
+	FormaClipChain chain;
+	size_t records_count;
+	const FormaClipRecord *records;
+	unsigned int floor = floor_slot ? floor_slot : FORMA_CLIP_SLOT_NONE;
+
+	if (!window || !window->nk || !clip_shape_id) return false;
+	records = forma_platform_clip_active_records(window, &records_count);
+	if (!records || !records_count) return false;
+	if (!forma_clip_chain_walk_scoped(records, records_count, clip_shape_id, floor,
+		&window->nk->draw_list, NULL, &chain)) return false;
+
+	if (chain.count > window->clip_layer_capacity) {
+		FormaClipLayer *grown = realloc(window->clip_layers, chain.count * sizeof(*grown));
+		if (!grown) return false;
+		window->clip_layers = grown;
+		window->clip_layer_capacity = chain.count;
+	}
+
+	if (!forma_clip_chain_walk_scoped(records, records_count, clip_shape_id, floor,
+		&window->nk->draw_list, window->clip_layers, &chain)) return false;
+	*layers = window->clip_layers;
+	*count = chain.count;
+	*role = chain.role;
+	*bg_alpha = chain.bg_alpha;
+	return true;
+}
+
 /* Разрушение всех блоков снимков цепей. Вызывается только на teardown-путях
  * после SDL_SetWindowHitTest(NULL)/SDL_DestroyWindow (читатель WM отключён)
  * и обнуляет поля, чтобы повторный вызов был безопасен. */
@@ -1173,6 +1223,8 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;
 	hooks.device_release_heap_begin = forma_nuklear_effect_bridge_release_heap;
 	hooks.clip_resolve = forma_platform_clip_resolve_hook;
+	hooks.clip_slot_of = forma_platform_clip_slot_of_hook;
+	hooks.clip_resolve_scoped = forma_platform_clip_resolve_scoped_hook;
 	nk_sdl3_set_hooks(window->nksdl, &hooks);
 
 	nk_sdl3_set_ui_scale(window->nksdl, window->ui_scale);
@@ -1472,6 +1524,8 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;
 	hooks.device_release_heap_begin = forma_nuklear_effect_bridge_release_heap;
 	hooks.clip_resolve = forma_platform_clip_resolve_hook;
+	hooks.clip_slot_of = forma_platform_clip_slot_of_hook;
+	hooks.clip_resolve_scoped = forma_platform_clip_resolve_scoped_hook;
 	nk_sdl3_set_hooks(window->nksdl, &hooks);
 
 	nk_sdl3_set_ui_scale(window->nksdl, window->ui_scale);
