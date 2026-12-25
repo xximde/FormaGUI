@@ -18,8 +18,9 @@ SDK или обязательного набора автоматизирова�
 
 - `FORMA_BUILD_VQLAB` — `OFF` по умолчанию (`CMakeLists.txt`);
 - включают её только локальные `windows-*` configure-пресеты
-  (`CMakePresets.json`); в `linux-*` пресетах — и, соответственно, в
-  пайплайнах Woodpecker — опция не задана, поэтому лаборатория не
+  (`CMakePresets.json`); в `linux-*` пресетах опция не задана, а
+  пайплайны GitHub Actions (`.github/workflows/build.yml`) переопределяют
+  её на `OFF` во всех Windows-конфигурациях — поэтому в CI лаборатория не
   конфигурируется, не собирается и не регистрирует тесты в CTest;
 - golden-сеты в git не попадают (`tests/vqlab/golden/` в `.gitignore`),
   исключений нет;

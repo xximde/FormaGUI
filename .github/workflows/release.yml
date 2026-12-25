@@ -1,0 +1,125 @@
+# FormaGUI — релизный пайплайн (миграция с .woodpecker/release.yml).
+#
+# Триггер — публикация версионного тега v*: полный CI-матриц обеих платформ
+# (reusable build.yml с package=true: батареи + CPack SDK-архивы), затем
+# проверка дистрибутивов, SHA-256 и GitHub Release со штатным GITHUB_TOKEN.
+# Релиз создаётся только после зелёного прогона всех обязательных проверок:
+# job release имеет needs: ci, а GitHub не запускает его при провале матрица.
+#
+# Безопасная проверка без публикации: workflow_dispatch (publish=false по
+# умолчанию) — тот же пайплайн, артефакты и SHA256SUMS остаются в артефактах
+# прогона, GitHub Release не создаётся. Для прогона именно релизного пути
+# запуск выбирается на существующем теге v* с publish=true.
+#
+# Исторические теги v1.0.0 / v2.0.0 не перезапускаются и не публикуются.
+# Публикация на Forgejo/Releases удалена: артефакт живёт в GitHub Release.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Создать GitHub Release (false = dry-run: только артефакты и checksums)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/build.yml
+    with:
+      package: true
+
+  release:
+    name: Verify dists and publish GitHub Release
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download SDK archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: forma-sdk-*
+          path: dist
+          merge-multiple: true
+
+      # Гейт консистентности: тег v<X.Y.Z> должен соответствовать VERSION
+      # корневого CMakeLists — иначе архив FormaGUI-<VERSION>-*.zip подписан
+      # чужим тегом (молчаливая подмена версии в поставке).
+      - name: Tag matches project version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -eu
+          VERSION=$(sed -n 's/^[[:space:]]*VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -1)
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$TAG" ]; then
+            echo "ERROR: tag v$TAG != CMakeLists VERSION $VERSION"
+            exit 1
+          fi
+          echo "tag/version match: $VERSION"
+
+      # Проверка дистрибутивов существующим механизмом упаковки: архив обязан
+      # быть читаемым и содержать контракт поставки SDK (заголовки, цели,
+      # CMake-пакет), имена — соответствовать CPACK_PACKAGE_FILE_NAME.
+      - name: Verify archives and checksums
+        run: |
+          set -eu
+          ls -l dist/
+          TGZ=$(ls dist/FormaGUI-*-linux-*.tar.gz)
+          ZIP=$(ls dist/FormaGUI-*-windows-*.zip)
+          tar -tzf "$TGZ" | grep -q 'include/forma/forma.h'
+          tar -tzf "$TGZ" | grep -q 'libFormaGUI.so'
+          tar -tzf "$TGZ" | grep -q 'FormaGUIConfig.cmake'
+          python3 - "$ZIP" <<'EOF'
+          import sys, zipfile
+          names = zipfile.ZipFile(sys.argv[1]).namelist()
+          joined = '\n'.join(names)
+          for needle in ('include/forma/forma.h', 'FormaGUI.dll', 'FormaGUIConfig.cmake'):
+              assert needle in joined, f'missing {needle} in {sys.argv[1]}'
+          print(f'windows zip OK: {len(names)} entries')
+          EOF
+          (cd dist && sha256sum FormaGUI-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      # Dry-run (workflow_dispatch без publish): всё проверено, релиз не
+      # создаётся — результаты остаются в артефактах прогона.
+      - name: Upload dists for dry-run inspection
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dists-dry-run
+          path: dist/
+          retention-days: 14
+
+      - name: Create GitHub Release
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true' && startsWith(github.ref_name, 'v'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; attaching missing assets"
+            gh release upload "$TAG" dist/FormaGUI-* dist/SHA256SUMS.txt --clobber
+            exit 0
+          fi
+          gh release create "$TAG" \
+            dist/FormaGUI-* dist/SHA256SUMS.txt \
+            --title "$TAG" \
+            --notes "FormaGUI SDK $TAG — архивы Linux (TGZ) и Windows (ZIP), SHA-256 в SHA256SUMS.txt. Список изменений: CHANGELOG.md (https://github.com/xx1mde/FormaGUI/blob/main/CHANGELOG.md)."
+          gh release view "$TAG"

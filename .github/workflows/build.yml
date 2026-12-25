@@ -1,0 +1,417 @@
+# FormaGUI — CI (GitHub Actions, миграция с Woodpecker .woodpecker/build.yml).
+#
+# Linux: контейнер debian:trixie на GitHub-hosted ubuntu (x86-64) — тот же
+# состав проверок, что в build.yml: repo-hygiene, GCC Debug, GCC Release
+# (-Werror + гейт SDK deps-проверки), Clang Release, Clang ASan/UBSan.
+# Windows: нативный GitHub-hosted runner x86-64, тулчейн MSYS2 (GCC для
+# Debug/Release, clang с целью x86_64-w64-windows-gnu для ASan/UBSan —
+# штатный MinGW-GCC санитайзеров не имеет), пресеты windows-debug /
+# windows-release; для sanitize-оси отдельного пресета нет — конфигурация
+# повторяет локальный канон build/windows-san (Release + санитайзеры).
+# GL на Windows: software Mesa (pal1000/mesa-dist-win, llvmpipe/swrast) —
+# аналог LIBGL_ALWAYS_SOFTWARE+llvmpipe на Linux; без него в раннере только
+# GDI Generic GL 1.1 и любой тест с контекстом мёртв.
+#
+# VQLAB: во всех CI-конфигурациях принудительно OFF (решение владельца
+# 2026-12-07: лаборатория строго локальная, нулевое присутствие в CI/CD) —
+# windows-* пресеты включают её by design, поэтому переопределение обязательно.
+#
+# Размерный гейт: политика не изменена — FORMA_SIZE_GUARD=OFF (манифест не
+# засёван), строки эталона печатаются UPDATE-прогоном в лог джобы, как в
+# Woodpecker. ОСИ: linux/{gnu,clang} и windows/{gnu,clang}, INSTR=san для
+# инструментированных сборок отдельно.
+#
+# workflow_call: релизный пайплайн вызывает этот же матриц с package=true —
+# полные батареи обеих платформ + CPack-артефакты собираются один раз, без
+# дублирования билдов.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      package:
+        description: 'Pack SDK archives with CPack and upload release artifacts'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  # Чистота репозитория: отслеживаемые артефакты, целность SDL-сабмодуля,
+  # покрытие .gitignore. Быстрая джоба — не требует сборки и SDL.
+  repo-hygiene:
+    name: Repository hygiene (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: debian:trixie
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: hygiene
+        run: |
+          set -eu
+          apt-get update >/dev/null
+          apt-get install -y --no-install-recommends git >/dev/null
+
+          # 1) Среди отслеживаемых файлов нет сборочных/диагностических артефактов.
+          #    allowlist — намеренные исключения; список должен оставаться явным.
+          allowed=""
+          artefact_re='(^|/)(build|dist|out|output|__pycache__|\.cache|Testing)(/|$)|\.(exe|dll|so(\.[0-9]+)?|dylib|a|lib|obj|o|pdb|pyc|log|dump|bak|tmp|orig|rej|swp|gcda|gcno|gcov|zip|tar|tgz|7z|bin|dat)$|(^|/)core(\.[0-9]+)?$'
+          junk=$(git ls-files | grep -E "$artefact_re" || true)
+          if [ -n "$allowed" ] && [ -n "$junk" ]; then
+            junk=$(echo "$junk" | grep -Ev "$allowed" || true)
+          fi
+          if [ -n "$junk" ]; then
+            echo "ERROR: build/diagnostic artifacts are tracked:"
+            echo "$junk"
+            exit 1
+          fi
+
+          # 2) SDL3 — сабмодуль (gitlink mode 160000), а не закоммиченные файлы.
+          bad=$(git ls-files -s vendor/SDL | grep -cv '^160000 ' || true)
+          if [ "$bad" != "0" ]; then
+            echo "ERROR: vendor/SDL contains tracked regular files:"
+            git ls-files -s vendor/SDL | grep -v '^160000 '
+            exit 1
+          fi
+          grep -q 'submodule "vendor/SDL"' .gitmodules
+
+          # 3) .gitignore покрывает типовые артефакты: новый файл не уйдёт в git.
+          for probe in build/x.o out.log app.exe libfoo.a libfoo.so foo.obj \
+                       foo.pdb core.1234; do
+            git check-ignore -q "$probe" || {
+              echo "ERROR: .gitignore does not cover: $probe"
+              exit 1
+            }
+          done
+
+          echo "repo-hygiene: tracked files clean, SDL3 is a submodule, .gitignore covers artifacts"
+
+  linux:
+    needs: repo-hygiene
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: gcc-debug
+            preset: linux-debug
+            configure: -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
+            size_compiler: gnu
+            size_config: debug
+            size_instr: plain
+          - id: gcc-release
+            # BUILD-06/BUILD-10: релизный джоб — гейт предупреждений (-Werror
+            # с узкими fork-ремиссиями) и обязательность проверки
+            # runtime-зависимостей SDK (objdump/readelf).
+            preset: linux-release
+            configure: -DFORMA_WERROR=ON -DFORMA_REQUIRE_SDK_DEPS_CHECK=ON -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
+            size_compiler: gnu
+            size_config: release
+            size_instr: plain
+            package: true
+          - id: clang-release
+            # Директива 8: ELF-подтверждение рычагов D/E на Clang в Release.
+            preset: linux-clang-release
+            configure: -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
+            size_compiler: clang
+            size_config: release
+            size_instr: plain
+          - id: clang-asan-ubsan
+            preset: linux-clang-sanitize
+            configure: -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
+            size_compiler: clang
+            size_config: debug
+            size_instr: san
+            asan_options: detect_leaks=1:allocator_may_return_null=1
+            # LSAN_OPTIONS=suppressions — только узкая внешняя Mesa-утечка
+            # (leak:libGLX_mesa.so.0, см. tests/sanitizers/lsan_mesa.supp):
+            # reproduce-канарейка переопределяет LSAN_OPTIONS в дочернем
+            # процессе, а test_lsan_control доказывает, что утечки приложения
+            # продолжают обнаруживаться при активном файле.
+            # Путь абсолютный: suppression-файл резолвится при старте ASan в
+            # любом CWD теста; github.workspace в контейнере = checkout-путь.
+            lsan_options: suppressions=${{ github.workspace }}/tests/sanitizers/lsan_mesa.supp
+            symbolizer: /usr/bin/llvm-symbolizer
+    name: Linux ${{ matrix.id }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container:
+      image: debian:trixie
+    defaults:
+      run:
+        shell: bash
+    env:
+      ASAN_OPTIONS: ${{ matrix.asan_options }}
+      LSAN_OPTIONS: ${{ matrix.lsan_options }}
+      ASAN_SYMBOLIZER_PATH: ${{ matrix.symbolizer }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Общая установка зависимостей (канон build.yml):
+      # dbus — dbus-run-session (session bus для SDL_SetWindowProgressState);
+      # xdotool — парковка курсора Xvfb перед прогоном тестов;
+      # libayatana-appindicator3-1 — runtime для SDL tray на Linux;
+      # llvm — llvm-symbolizer для ASan/UBSan.
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git cmake ninja-build \
+            gcc g++ clang libclang-rt-dev llvm \
+            pkg-config python3 \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+            libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxi-dev libxtst-dev \
+            libwayland-dev libxkbcommon-dev \
+            libxinerama-dev libxfixes-dev libxss-dev \
+            libasound2-dev libpulse-dev libdbus-1-dev \
+            libudev-dev xvfb xauth \
+            dbus xdotool libayatana-appindicator3-1
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} ${{ matrix.configure }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      # Провижининг тестового окружения под Xvfb (контейнер — не десктоп):
+      # user-dirs — иначе SDL_GetUserFolder(DOCUMENTS) возвращает NULL;
+      # XDG_RUNTIME_DIR — обязателен Wayland-пробе SDL; dbus-run-session —
+      # session bus; xdotool mousemove 99999 99999 — курсор в угол (Xvfb
+      # стартует с курсором в центре, ambient motion ломает строгие проверки
+      # количества событий, test_drag).
+      - name: Prepare test environment
+        run: |
+          mkdir -p /tmp/xdg-runtime && chmod 700 /tmp/xdg-runtime
+          mkdir -p ~/.config && printf 'XDG_DOCUMENTS_DIR="$HOME/Documents"\n' > ~/.config/user-dirs.dirs
+
+      - name: Test
+        run: |
+          LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime \
+          xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset ${{ matrix.preset }} --output-on-failure"
+
+      # Печать строк эталона размера: UPDATE пишет во временный манифест,
+      # лог джобы = готовый материал для tests/size/formagui.size.manifest.txt
+      # (политика size guard не изменена — гейт остаётся OFF).
+      - name: Size baseline (seed print)
+        run: |
+          set -eu
+          cmake -DBUILD_DIR="$PWD/build/${{ matrix.preset }}" -DMANIFEST="$RUNNER_TEMP/size-seed-${{ matrix.id }}.txt" \
+            -DSTRIP_TOOL="$(command -v strip)" -DCOMPILER=${{ matrix.size_compiler }} -DCONFIG=${{ matrix.size_config }} -DINSTR=${{ matrix.size_instr }} \
+            -DUPDATE=ON -P cmake/forma_size_guard.cmake
+          cat "$RUNNER_TEMP/size-seed-${{ matrix.id }}.txt"
+
+      # Сборка и тесты не должны менять отслеживаемые файлы. Кроме vendored
+      # SDL: configure вносит в него правку рычага B (cmake/forma_vendor_patches.cmake),
+      # а сабмодуль отслеживается только gitlink'ом.
+      - name: Verify tree clean
+        run: |
+          set -eu
+          changed=$(git status --porcelain --untracked-files=no | grep -v '^ M vendor/SDL$' || true)
+          if [ -n "$changed" ]; then
+            echo "ERROR: build/test modified tracked files:"
+            echo "$changed"
+            exit 1
+          fi
+
+      - name: Upload test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-linux-${{ matrix.id }}
+          path: build/${{ matrix.preset }}/Testing/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: CPack SDK archive
+        if: ${{ inputs.package && matrix.package }}
+        run: |
+          set -eu
+          cd build/${{ matrix.preset }}
+          cpack
+          ls -l FormaGUI-*.tar.gz
+
+      - name: Upload SDK archive
+        if: ${{ inputs.package && matrix.package }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: forma-sdk-linux
+          path: build/${{ matrix.preset }}/FormaGUI-*.tar.gz
+          retention-days: 28
+
+  windows:
+    needs: repo-hygiene
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: gcc-debug
+            tree: windows-debug
+            msys_env: mingw64
+            packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+            configure: >-
+              cmake --preset windows-debug -DFORMA_BUILD_VQLAB=OFF
+              -DCMAKE_C_COMPILER=C:/msys64/mingw64/bin/gcc.exe
+              -DCMAKE_CXX_COMPILER=C:/msys64/mingw64/bin/g++.exe
+              -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
+            build: cmake --build --preset windows-debug
+            ctest: ctest --preset windows-debug --output-on-failure
+            size_compiler: gnu
+            size_config: debug
+            size_instr: plain
+          - id: gcc-release
+            tree: windows-release
+            msys_env: mingw64
+            packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+            configure: >-
+              cmake --preset windows-release -DFORMA_BUILD_VQLAB=OFF
+              -DCMAKE_C_COMPILER=C:/msys64/mingw64/bin/gcc.exe
+              -DCMAKE_CXX_COMPILER=C:/msys64/mingw64/bin/g++.exe
+              -DFORMA_WERROR=ON -DFORMA_REQUIRE_SDK_DEPS_CHECK=ON
+              -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
+            build: cmake --build --preset windows-release
+            ctest: ctest --preset windows-release --output-on-failure
+            size_compiler: gnu
+            size_config: release
+            size_instr: plain
+            package: true
+          - id: clang-asan-ubsan
+            tree: windows-san
+            # Локальный канон (build/windows-san): clang с принудительной
+            # целью x86_64-w64-windows-gnu (plain clang по умолчанию MSVC-вкус),
+            # CMAKE_BUILD_TYPE=Release + ASan/UBSan; пресета нет — inline.
+            # detect_leaks на Windows ASan не поддерживается (tests/CMakeLists.txt).
+            msys_env: clang64
+            packages: mingw-w64-clang-x86_64-toolchain mingw-w64-clang-x86_64-compiler-rt
+            configure: >-
+              cmake -S . -B build/windows-san -G Ninja -DBUILD_TESTING=ON -DFORMA_BUILD_DEMOS=ON
+              -DCMAKE_BUILD_TYPE=Release -DFORMA_BUILD_VQLAB=OFF
+              -DCMAKE_C_COMPILER=C:/msys64/clang64/bin/clang.exe
+              -DCMAKE_CXX_COMPILER=C:/msys64/clang64/bin/clang++.exe
+              -DCMAKE_C_FLAGS=--target=x86_64-w64-windows-gnu
+              -DCMAKE_CXX_FLAGS=--target=x86_64-w64-windows-gnu
+              -DFORMA_SANITIZE_ADDRESS=ON -DFORMA_SANITIZE_UNDEFINED=ON
+              -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
+            build: cmake --build build/windows-san
+            ctest: ctest --test-dir build/windows-san --output-on-failure
+            size_compiler: clang
+            size_config: release
+            size_instr: san
+            asan_options: allocator_may_return_null=1
+    name: Windows ${{ matrix.id }}
+    runs-on: windows-latest
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    env:
+      ASAN_OPTIONS: ${{ matrix.asan_options }}
+    steps:
+      # Образ Windows ставит core.autocrlf=true машинным конфигом; в репо нет
+      # принудительных eol-правил, и CRLF-checkout менял бы байты текстовых
+      # фикстур и статус дерева. Локально канон — LF (autocrlf=input).
+      - name: Disable autocrlf
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install MSYS2 toolchain
+        run: |
+          set -eu
+          /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed ${{ matrix.packages }}
+          echo 'C:\msys64\${{ matrix.msys_env }}\bin' >> "$GITHUB_PATH"
+
+      - name: Configure
+        run: ${{ matrix.configure }}
+
+      - name: Build
+        run: ${{ matrix.build }}
+
+      # Software GL (аналог llvmpipe на Linux): Mesa opengl32.dll кладётся
+      # рядом с каждым exe и рядом с FormaGUI.dll — implicit-импорт резолвится
+      # от каталога загружаемого модуля раньше System32, PATH для opengl32 не
+      # работает. Версия пиннится, архив проверяется SHA-256 (digest релиза
+      # pal1000/mesa-dist-win 26.3.3).
+      - name: Deploy Mesa llvmpipe
+        run: |
+          set -eu
+          MESA_VERSION=26.3.3
+          MESA_SHA256=fd4038ac84d1e95b72675178c9fe02b92ae5eb8b8683d3bfe64c21704944e97e
+          cd "$RUNNER_TEMP"
+          curl -sSL -o mesa.7z \
+            "https://github.com/pal1000/mesa-dist-win/releases/download/${MESA_VERSION}/mesa3d-${MESA_VERSION}-release-mingw.7z"
+          echo "${MESA_SHA256}  mesa.7z" | sha256sum -c -
+          "/c/Program Files/7-Zip/7z.exe" x -y -o"$RUNNER_TEMP/mesa" mesa.7z 'x86_64/*'
+          cd "$GITHUB_WORKSPACE"
+          for d in $(find "build/${{ matrix.tree }}" \( -name '*.exe' -o -name 'FormaGUI.dll' \) -printf '%h\n' | sort -u); do
+            cp "$RUNNER_TEMP/mesa/x86_64/opengl32.dll" "$d/"
+            [ -f "$RUNNER_TEMP/mesa/x86_64/swresample-3.dll" ] && cp "$RUNNER_TEMP/mesa/x86_64/swresample-3.dll" "$d/" || true
+            [ -f "$RUNNER_TEMP/mesa/x86_64/swrast.dll" ] && cp "$RUNNER_TEMP/mesa/x86_64/swrast.dll" "$d/" || true
+          done
+
+      - name: Test
+        run: ${{ matrix.ctest }}
+
+      - name: Size baseline (seed print)
+        run: |
+          set -eu
+          cmake -DBUILD_DIR="$PWD/build/${{ matrix.tree }}" -DMANIFEST="$RUNNER_TEMP/size-seed-${{ matrix.id }}.txt" \
+            -DSTRIP_TOOL="$(command -v strip)" -DPLATFORM=windows -DCOMPILER=${{ matrix.size_compiler }} -DCONFIG=${{ matrix.size_config }} -DINSTR=${{ matrix.size_instr }} \
+            -DUPDATE=ON -P cmake/forma_size_guard.cmake
+          cat "$RUNNER_TEMP/size-seed-${{ matrix.id }}.txt"
+
+      - name: Verify tree clean
+        run: |
+          set -eu
+          changed=$(git status --porcelain --untracked-files=no | grep -v '^ M vendor/SDL$' || true)
+          if [ -n "$changed" ]; then
+            echo "ERROR: build/test modified tracked files:"
+            echo "$changed"
+            exit 1
+          fi
+
+      - name: Upload test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-windows-${{ matrix.id }}
+          path: build/${{ matrix.tree }}/Testing/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: CPack SDK archive
+        if: ${{ inputs.package && matrix.package }}
+        run: |
+          set -eu
+          cd build/${{ matrix.tree }}
+          cpack
+          ls -l FormaGUI-*.zip
+
+      - name: Upload SDK archive
+        if: ${{ inputs.package && matrix.package }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: forma-sdk-windows
+          path: build/${{ matrix.tree }}/FormaGUI-*.zip
+          retention-days: 28
