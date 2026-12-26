@@ -180,14 +180,6 @@ jobs:
             # образную версию clang 18 (ubuntu-24.04 default).
             apt_extra: libclang-rt-18-dev llvm-18
             asan_options: detect_leaks=1:allocator_may_return_null=1
-            # LSAN_OPTIONS=suppressions — только узкая внешняя Mesa-утечка
-            # (leak:libGLX_mesa.so.0, см. tests/sanitizers/lsan_mesa.supp):
-            # reproduce-канарейка переопределяет LSAN_OPTIONS в дочернем
-            # процессе, а test_lsan_control доказывает, что утечки приложения
-            # продолжают обнаруживаться при активном файле.
-            # Путь абсолютный: suppression-файл резолвится при старте ASan в
-            # любом CWD теста; github.workspace на раннере = checkout-путь.
-            lsan_options: suppressions=${{ github.workspace }}/tests/sanitizers/lsan_mesa.supp
             symbolizer: /usr/bin/llvm-symbolizer-18
     name: Linux ${{ matrix.id }}
     runs-on: ubuntu-24.04
@@ -197,7 +189,6 @@ jobs:
         shell: bash
     env:
       ASAN_OPTIONS: ${{ matrix.asan_options }}
-      LSAN_OPTIONS: ${{ matrix.lsan_options }}
       ASAN_SYMBOLIZER_PATH: ${{ matrix.symbolizer }}
     steps:
       - uses: actions/checkout@v5
@@ -391,11 +382,13 @@ jobs:
       - name: Build
         run: ${{ matrix.build }}
 
-      # Software GL (аналог llvmpipe на Linux): Mesa opengl32.dll кладётся
-      # рядом с каждым exe и рядом с FormaGUI.dll — implicit-импорт резолвится
-      # от каталога загружаемого модуля раньше System32, PATH для opengl32 не
-      # работает. Версия пиннится, архив проверяется SHA-256 (digest релиза
-      # pal1000/mesa-dist-win 26.3.3).
+      # Software GL (аналог llvmpipe на Linux): Mesa кладётся рядом с каждым
+      # exe и рядом с FormaGUI.dll — implicit-импорт резолвится от каталога
+      # загружаемого модуля раньше System32, PATH для opengl32 не работает.
+      # Версия пиннится, архив проверяется SHA-256 (digest релиза
+      # pal1000/mesa-dist-win 26.3.3). Раскладка release-mingw.7z 26.x —
+      # каталог x64/ (проверено списком pinned-архива); opengl32.dll с 21.3
+      # только лоадер, мегадрайвер — libgallium_wgl.dll, ставятся парой.
       - name: Deploy Mesa llvmpipe
         run: |
           set -eu
@@ -405,12 +398,11 @@ jobs:
           curl -sSL -o mesa.7z \
             "https://github.com/pal1000/mesa-dist-win/releases/download/${MESA_VERSION}/mesa3d-${MESA_VERSION}-release-mingw.7z"
           echo "${MESA_SHA256}  mesa.7z" | sha256sum -c -
-          "/c/Program Files/7-Zip/7z.exe" x -y -o"$RUNNER_TEMP/mesa" mesa.7z 'x86_64/*'
+          "/c/Program Files/7-Zip/7z.exe" x -y -o"$RUNNER_TEMP/mesa" mesa.7z 'x64/*'
           cd "$GITHUB_WORKSPACE"
           for d in $(find "build/${{ matrix.tree }}" \( -name '*.exe' -o -name 'FormaGUI.dll' \) -printf '%h\n' | sort -u); do
-            cp "$RUNNER_TEMP/mesa/x86_64/opengl32.dll" "$d/"
-            [ -f "$RUNNER_TEMP/mesa/x86_64/swresample-3.dll" ] && cp "$RUNNER_TEMP/mesa/x86_64/swresample-3.dll" "$d/" || true
-            [ -f "$RUNNER_TEMP/mesa/x86_64/swrast.dll" ] && cp "$RUNNER_TEMP/mesa/x86_64/swrast.dll" "$d/" || true
+            cp "$RUNNER_TEMP/mesa/x64/opengl32.dll" "$d/"
+            cp "$RUNNER_TEMP/mesa/x64/libgallium_wgl.dll" "$d/"
           done
 
       - name: Test

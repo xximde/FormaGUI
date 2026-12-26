@@ -183,37 +183,20 @@ set_tests_properties(test_alloc_shim_abi PROPERTIES TIMEOUT 300)
 # Tooltip ownership (suite_oom) и measure-кэш (suite_oom): oom-носители
 # консолидированы в фазе C через forma_test_fixture — см. suites.cmake.
 
-# --- P1 §6: внешний доказательный воспроизводитель SDL3+GL ------------------
-# Бинарник линкует ТОЛЬКО SDL3 — ни одного TU FormaGUI. Жизненный цикл
-# (окно + GL 3.3 контекст + destroy) воспроизводит Mesa-утечку libGLX_mesa
-# без FormaGUI: под LSan процесс обязан завершиться ненулевым кодом (23),
-# поэтому тест регистрируется с WILL_FAIL и остаётся «зелёным» ровно пока
-# внешняя утечка воспроизводится. Если Mesa/SDL перестанут течь, тест
-# начнёт падать и напомнит снять WILL_FAIL и пересмотреть suppression.
-# Отказ жизненного цикла SDL тоже даёт ненулевой exit — его отличают по
-# печати "repro: FAIL" в логе. Регистрируется только в sanitizer-сборках
-# на Linux (Windows: нет Mesa/LSan; gcc-пресеты: без LSan). Родитель
-# подтверждает Mesa-сигнатуру в дочернем процессе с LSAN_OPTIONS без
-# suppressions — тест красный, если Mesa перестала течь (сигнал снять
-# tests/sanitizers/lsan_mesa.supp) или жизненный цикл SDL деградировал.
-if(NOT WIN32 AND FORMA_SANITIZE_ADDRESS)
-    add_executable(test_sdl_gl_external_repro test_sdl_gl_external_repro.c)
-    target_link_libraries(test_sdl_gl_external_repro PRIVATE ${FORMA_SDL_TARGET})
-    forma_target_flags(test_sdl_gl_external_repro)
-    forma_link_sanitizers(test_sdl_gl_external_repro)
-    forma_copy_runtime_dlls(test_sdl_gl_external_repro)
-    add_test(NAME test_sdl_gl_external_repro
-        COMMAND test_sdl_gl_external_repro
-        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
-    set_tests_properties(test_sdl_gl_external_repro
-        PROPERTIES TIMEOUT 120)
-endif()
-
-# Контроль detection при активном Mesa suppression: дочерние режимы того
-# же бинарника порождают утечку приложения / heap-buffer-overflow /
-# невыровненную загрузку, родитель требует сигнатуры в выводе. Зелёный
-# тест доказывает, что lsan_mesa.supp не скрывает ошибки памяти
-# приложения и LSan/ASan/UBSan живы.
+# --- Контроль detection санитайзеров в джобе --------------------------------
+# Дочерние режимы того же бинарника порождают утечку приложения /
+# heap-buffer-overflow / невыровненную загрузку, родитель требует сигнатуру
+# в выводе. Зелёный тест доказывает, что в окружении джобы LSan/ASan/UBSan
+# реально работают (обнаружение не отключено молча) — страж «зелёной, но
+# слепой» sanitizer-джобы. Регистрируется только в Linux sanitizer-сборках
+# (Windows: нет LSan; gcc-пресеты: без LSan).
+#
+# Прежняя связка (P1 §6): внешний reproduce-канарейка test_sdl_gl_external_repro
+# + tests/sanitizers/lsan_mesa.supp подавляли известную Mesa-утечку
+# libGLX_mesa. На ubuntu-24.04 (прогон 26.12) утечка
+# не воспроизводится — канарейка по собственному контракту потребовала снять
+# подавление; suppression удалено целиком, утечки любого происхождения теперь
+# красят батарею открыто.
 if(NOT WIN32 AND FORMA_SANITIZE_ADDRESS)
     add_executable(test_lsan_control test_lsan_control.c)
     forma_target_flags(test_lsan_control)

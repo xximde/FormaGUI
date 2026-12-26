@@ -122,9 +122,14 @@ static void b09_teardown(void) {
 }
 
 static double b09_now_ms(void) {
-	struct timespec ts;
-	timespec_get(&ts, TIME_UTC);
-	return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1000000.0;
+	/* clock() = CPU-время процесса (монотонно), не wall-clock: замеры
+	 * информационные, циклы — чистое однопоточное вычисление без блокирующих
+	 * вызовов, для A/B ref-vs-new CPU-метрика стабильнее wall (не ловит шум
+	 * планировщика). timespec_get не использован: заголовки MinGW-w64 не
+	 * объявляют его при -std=c17 (strict ANSI). SDL_GetPerformanceCounter —
+	 * проектная конвенция там, где тест линкует SDL; b09 намеренно автономен
+	 * (только заголовок форка, см. TEST_FORK_OWN_IMPL в tests/CMakeLists). */
+	return (double)clock() * 1000.0 / (double)CLOCKS_PER_SEC;
 }
 
 int main(void) {
@@ -195,7 +200,7 @@ int main(void) {
 			for (size_t xi = 0; xi < sizeof(xs)/sizeof(xs[0]); xi++)
 				(void)nk_textedit_locate_coord(&b09_edit, xs[xi], 5.0f, &b09_font, b09_row_height);
 		double t_new = b09_now_ms() - t0;
-		printf("b09 long(%d runes) 1-line: ref=%.3f ms new=%.3f ms (%d calls each)\n",
+		printf("b09 long(%d runes) 1-line: ref=%.3f cpu-ms new=%.3f cpu-ms (%d calls each)\n",
 			1000*3, t_ref, t_new, iters * (int)(sizeof(xs)/sizeof(xs[0])));
 		b09_teardown();
 	}
@@ -236,7 +241,7 @@ int main(void) {
 			for (size_t yi = 0; yi < sizeof(ys)/sizeof(ys[0]); yi++)
 				(void)nk_textedit_locate_coord(&b09_edit, 300.0f, ys[yi], &b09_font, b09_row_height);
 		double t_new = b09_now_ms() - t0;
-		printf("b09 multi(80x50): ref=%.3f ms new=%.3f ms (%d calls each)\n",
+		printf("b09 multi(80x50): ref=%.3f cpu-ms new=%.3f cpu-ms (%d calls each)\n",
 			t_ref, t_new, iters * (int)(sizeof(ys)/sizeof(ys[0])));
 		b09_teardown();
 	}

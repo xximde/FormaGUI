@@ -1573,7 +1573,10 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     {
-        static const GLfloat zero[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        /* 2 пикселя × RGBA × float = 8 элементов; меньше — драйвер читает
+         * за границу (ASan global-buffer-overflow на glTexImage2D). */
+        static const GLfloat zero[8] = {0.0f, 0.0f, 0.0f, 0.0f,
+                                        0.0f, 0.0f, 0.0f, 0.0f};
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 2, 1, 0, GL_RGBA, GL_FLOAT, zero);
     }
     glActiveTexture(GL_TEXTURE0);

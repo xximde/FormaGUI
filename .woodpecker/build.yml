@@ -193,12 +193,10 @@ steps:
       - cmake --preset linux-clang-sanitize -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
       - cmake --build --preset linux-clang-sanitize
       - *test_env
-      # LSAN_OPTIONS=suppressions — только узкая внешняя Mesa-утечка
-      # (leak:libGLX_mesa.so.0, см. tests/sanitizers/lsan_mesa.supp):
-      # reproduce-канарейка переопределяет LSAN_OPTIONS в дочернем
-      # процессе, а test_lsan_control доказывает, что утечки приложения
-      # продолжают обнаруживаться при активном файле.
-      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime LSAN_OPTIONS="suppressions=$PWD/tests/sanitizers/lsan_mesa.supp" xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure"
+      # Mesa-suppression (lsan_mesa.supp) удалено 26.12: на ubuntu-24.04
+      # внешняя утечка libGLX_mesa не воспроизводится (канарейка
+      # test_sdl_gl_external_repro по своему контракту потребовала снятия).
+      - LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c "xdotool mousemove 99999 99999 && exec dbus-run-session -- ctest --preset linux-clang-sanitize --output-on-failure"
       # Отдельная ось для инструментированной сборки (INSTR=san): sanitize-
       # артефакты несопоставимы с plain, поэтому контролируются сами по себе.
       # Строки печатаются в лог этой же джобы; пока их нет в манифесте, гейт

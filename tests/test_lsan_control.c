@@ -1,20 +1,19 @@
-/* Контроль обнаружения ошибок памяти при активном Mesa suppression
- * (tests/sanitizers/lsan_mesa.supp через LSAN_OPTIONS в CI-джобе).
+/* Контроль обнаружения ошибок памяти в sanitizer-джобе CI.
  *
  * Родитель запускает самого себя (readlink /proc/self/exe) в трёх
  * дочерних режимах; каждый ребёнок порождает известную ошибку памяти
- * и наследует LSAN_OPTIONS джобы, включая suppressions:
+ * и наследует окружение санитайзеров джобы:
  *   leak-child     — приложение теряет 4321 байт (malloc без free);
  *   overflow-child — запись 1 байта за границей 16-байтового malloc;
  *   misalign-child — невыровненная загрузка int.
  * Родитель требует ненулевой exit ребёнка и ожидаемую сигнатуру в его
- * выводе. Если отчёта нет — suppression слишком широк или detection
- * сломан: тест красный. Тем самым зелёный CI означает, что узкое
- * подавление затрагивает только стеки через libGLX_mesa.so.0, а
- * LSan/ASan/UBSan продолжают работать.
+ * выводе. Если отчёта нет — detection сломан (молча выключенный
+ * detect_leaks, отсутствующий runtime и т.п.): тест красный. Тем самым
+ * зелёный CI означает, что LSan/ASan/UBSan в джобе реально работают, и
+ * «зелёная, но слепая» sanitizer-джоба невозможна.
  *
  * Только Linux (fork/exec и /proc/self/exe); регистрируется в
- * sanitizer-сборках наряду с test_sdl_gl_external_repro.
+ * sanitizer-сборках.
  */
 /* -std=c17 (CMAKE_C_EXTENSIONS OFF) на glibc прячет POSIX-объявления:
  * без _DEFAULT_SOURCE нет readlink. */
