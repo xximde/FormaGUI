@@ -288,6 +288,15 @@ static void forma_window_cleanup(FormaWindow *window) {
 	forma_font_destroy_all(window);
 	forma_namemap_destroy(&window->name_index);
 	free(window->hit_regions);
+	/* Клип-арена funnel'а групп (растёт realloc'ом в forma_nuklear_clip_reserve):
+	 * ядро владеет источником, платформенная копия освобождается своим
+	 * forma_platform_clip_records_free. Без освобождения destroyed-окно
+	 * уносило арену с собой (LSan CI 26.12: прямой leak на окно с
+	 * clip-контейнером). */
+	free(window->clip_records);
+	window->clip_records = NULL;
+	window->clip_record_count = 0;
+	window->clip_record_capacity = 0;
 	free(window->event_core.dirty_widgets);
 	/* FUI-05 (V-A): журнал out-слотов живёт только внутри сессии; destroy
 	 * вне сессии застает его пустым, destroy из колбэка — освобождает

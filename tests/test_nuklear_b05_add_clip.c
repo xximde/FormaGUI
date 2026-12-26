@@ -243,6 +243,11 @@ static void b05_setup(struct nk_context *ctx, struct nk_convert_config *cfg,
 static void b05_release(struct nk_context *ctx, struct nk_buffer *cmds,
 	struct nk_buffer *vertices, struct nk_buffer *elements) {
 	nk_clear(ctx);
+	/* nk_clear освобождает draw/rows/aggregate, но не element-pool окон:
+	 * страницы nk_create_window/nk_create_page_element висят на nk_pool
+	 * и возвращаются только nk_free (nk_pool_free). Без этого шага на
+	 * LSan-оси каждый кейс уносил pool-блок (LSan CI 26.12). */
+	nk_free(ctx);
 	nk_buffer_free(cmds);
 	nk_buffer_free(vertices);
 	nk_buffer_free(elements);

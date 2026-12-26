@@ -195,8 +195,13 @@ set_tests_properties(test_alloc_shim_abi PROPERTIES TIMEOUT 300)
 # + tests/sanitizers/lsan_mesa.supp подавляли известную Mesa-утечку
 # libGLX_mesa. На ubuntu-24.04 (прогон 26.12) утечка
 # не воспроизводится — канарейка по собственному контракту потребовала снять
-# подавление; suppression удалено целиком, утечки любого происхождения теперь
-# красят батарею открыто.
+# подавление; Mesa-suppression удалено целиком. Единственное оставшееся
+# подавление — tests/sanitizers/lsan_sdl_gtk.supp (решение владельца 26.12,
+# прогон 140298082292): ровно один внешний кадр atk_bridge_adaptor_init under
+# SDL_CreateTray→InitGtk (designed-on-exit в at-spi2, 56 Б/процесс). Wiring —
+# LSAN_OPTIONS в Linux-джобе CI. Утечки собственного кода (forma_*, nk_*,
+# SDL-логика выше GTK-init) по-прежнему красят батарею; факт работы LSan
+# подтверждает этот же test_lsan_control.
 if(NOT WIN32 AND FORMA_SANITIZE_ADDRESS)
     add_executable(test_lsan_control test_lsan_control.c)
     forma_target_flags(test_lsan_control)

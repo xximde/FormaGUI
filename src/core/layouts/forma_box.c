@@ -23,6 +23,15 @@
 #include "core/forma_internal.h"
 
 void *(*forma_box_alloc_hook)(size_t size) = NULL;
+void (*forma_box_free_hook)(void *ptr) = NULL;
+
+/* Единственный путь освобождения блока FormaBox: парный к alloc-шву.
+ * Без free-шва перехват alloc бессмысленен — блок уходит хостному free,
+ * и тест не может закрепить адрес (сценарий A4 в measure-кэше). */
+static void forma_box_release(void *box) {
+	if (forma_box_free_hook) forma_box_free_hook(box);
+	else free(box);
+}
 
 typedef struct {
 	FormaDirection direction;
@@ -823,7 +832,7 @@ void forma_box_leave(FormaWidget *widget, void *context) {
 		&FORMA_CLIP_FUNNEL_VIEW(widget->window), box->clip_restore_id);
 }
 
-static void forma_box_destroy(FormaWidget *widget) { free((FormaBox *)widget); }
+static void forma_box_destroy(FormaWidget *widget) { forma_box_release((FormaBox *)widget); }
 
 static FormaScrollState *forma_box_scroll_state(FormaWidget *widget) {
 	FormaBox *box = forma_box_from_widget(widget);
@@ -859,7 +868,7 @@ FormaWidget *forma_box_create(FormaWindow *window, const FormaBoxConfig *config)
 	 * рассчитан на обнулённую запись, как у calloc-ветки. */
 	if (forma_box_alloc_hook) memset(box, 0, sizeof(*box));
 	if (!forma_widget_init(&box->widget, window, &forma_box_class)) {
-		free(box);
+		forma_box_release(box);
 		return NULL;
 	}
 

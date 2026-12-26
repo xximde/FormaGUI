@@ -1,0 +1,25 @@
+# LSan suppression: одноразовая ВНЕШНЯЯ утечка инициализации GTK.
+#
+# Происхождение (стек CI-прогона 140298082292, Linux clang-asan-ubsan):
+#   forma_window_tray_create (src/core/window/forma_tray.c)
+#     -> forma_platform_tray_create (src/platform/sdl3.c)
+#     -> SDL_CreateTray (vendor/SDL src/tray/unix/SDL_tray.c)
+#     -> SDL_Gtk_EnterContext -> InitGtk (vendor/SDL src/core/unix/SDL_gtk.c)
+#     -> gtk_init_check -> gdk_display_manager_open_display (libgdk-3)
+#     -> atk_bridge_adaptor_init (libatk-bridge-2.0) -> g_malloc (libglib)
+# Аллоцирующий кадр — g_malloc внутри atk-bridge; FormaGUI/Nuklear-кода в
+# стеке аллокации нет. Это designed-on-exit состояние at-spi2 adaptor'а
+# (a11y-мост намеренно живёт до конца процесса), а не утечка проекта.
+#
+# Условия воспроизведения: только Linux sanitize-ось на runner-образе с
+# установленным GTK3-стеком (ubuntu-24.04). В прежнем debian-контейнере
+# Woodpecker GTK-стек отсутствовал и утечка не появлялась. Воспроизводится
+# однократно на процесс, где вызван SDL_CreateTray: 56 байт в 2 аллокациях
+# (suite_window/test_window_desktop, suite_oom/test_tray_delivery).
+#
+# Причина подавления: внешние библиотеки вне зоны ответственности FormaGUI.
+# Файл привязан РОВНО к одному кадру (atk_bridge_adaptor_init) — утечки
+# собственного кода (forma_*, nk_*, логика SDL-вызовов) им не закрыты и
+# по-прежнему красят батарею; работоспособность детекции подтверждает
+# test_lsan_control (регистрация — tests/CMakeLists.txt, Linux-san).
+leak:atk_bridge_adaptor_init

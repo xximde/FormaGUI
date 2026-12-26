@@ -14,6 +14,7 @@
  * exit: 0 = pass, >0 = код упавшей проверки
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <SDL3/SDL.h>
 
@@ -22,27 +23,13 @@
 #include <nuklear/nuklear.h>
 #include "core/widgets/forma_measure_cache_internal.h"
 #include "core/widgets/forma_widget_internal.h"
+#include "core/layouts/forma_box_internal.h"
 #include "core/window/forma_window_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/object/forma_object_internal.h"
 #include "platform/platform.h"
 
 #define DEPTH 96
-
-/* Шаг 3 (ABA) требует немедленного переиспользования освобождённого
- * адреса: под ASan quarantine удерживает блоки и reuse не наступает -
- * сценарий там невоспроизводим, покрытие даёт несанитизированный прогон. */
-#if defined(__SANITIZE_ADDRESS__)
-#define FORMA_TEST_ASAN 1
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define FORMA_TEST_ASAN 1
-#else
-#define FORMA_TEST_ASAN 0
-#endif
-#else
-#define FORMA_TEST_ASAN 0
-#endif
 
 static int step_failed(int code, const char *what) {
 	printf("opt02: step FAILED (%d): %s\n", code, what);
@@ -301,25 +288,48 @@ out:
 /* ---- 3. A4: address reuse в одном кадре не даёт stale hit ---- */
 
 /*
- * Виджеты — heap-calloc; destroy освобождает блок, немедленный create того
- * же размера возвращает тот же адрес. Запись кэша валидируется адресом
- * виджета, поэтому измерение A, destroy A и create B по тому же адресу в
- * ОДНОМ кадровом окне кэша — без идентификатора объекта — даёт measure(B)
- * stale-размер A. Достижимо в продукте: destroy staged/unattached виджета
- * освобождает немедленно (forma_widget_destroy_unchecked), а create Box
- * НЕ инвалидирует кэш (forma_box_state_init коммитит layout напрямую,
+ * Виджеты — heap-calloc; destroy освобождает блок. Запись кэша валидируется
+ * адресом виджета, поэтому измерение A, destroy A и create B по тому же
+ * адресу в ОДНОМ кадровом окне кэша — без идентификатора объекта — даёт
+ * measure(B) stale-размер A. Достижимо в продукте: destroy staged/unattached
+ * виджета освобождает немедленно (forma_widget_destroy_unchecked), а create
+ * Box НЕ инвалидирует кэш (forma_box_state_init коммитит layout напрямую,
  * в отличие от классов-виджетов, чей create идёт через forma_widget_set_
  * layout → invalidate — та защита случайна и не покрывает Box/FloatLayout).
  * Регрессия фиксируется ObjectId: идентификатор процесса монотонен,
  * адрес+ObjectId однозначно идентифицируют живой виджет.
+ *
+ * Адрес закрепляется детерминированно парой тестовых швов forma_box_alloc_
+ * hook/forma_box_free_hook (пул из одного слота): A и B живут в одном блоке,
+ * хост-аллокатор в сценарии не участвует. Прежний цикл естественного reuse
+ * (64 пробы) зависел от истории аллокатора — состояния tcache после
+ * предыдущих шагов сюиты, числа ре-бейзлайнов test_tooltip — и на релизных
+ * осях CI флакал «address reuse not observed» как окружение, а не как
+ * регрессия. Под ASan блок не уходит в free-очередь аллокатора, поэтому
+ * шаг покрыт на всех осях (бывший ASan-skip снят вместе с флаканием).
  */
+static void *o2_pool_block;
+
+static void *o2_pool_alloc(size_t size) {
+	void *block = o2_pool_block;
+	o2_pool_block = NULL;
+	return block ? block : malloc(size);
+}
+
+static void o2_pool_free(void *ptr) {
+	if (!o2_pool_block) o2_pool_block = ptr;
+	else free(ptr);
+}
+
+static void o2_pool_drain(void) {
+	if (o2_pool_block) {
+		free(o2_pool_block);
+		o2_pool_block = NULL;
+	}
+}
+
 static int test_address_reuse_no_stale_hit(void) {
 	int code = 200;
-#if FORMA_TEST_ASAN
-	(void)code;
-	printf("opt02 reuse: SKIP under ASan (quarantine prevents same-address reuse; covered by unsanitized runs)\n");
-	return 0;
-#endif
 	FormaWindow *window = forma_window_create(forma_window_config(
 		.title = forma_string("FormaGUI opt02 address reuse"), .width = 800, .height = 600
 	));
@@ -349,11 +359,17 @@ static int test_address_reuse_no_stale_hit(void) {
 
 	/* Кадровое окно кэша: measure A -> destroy A -> create B -> measure B.
 	 * A и B — Box разного padding (разные intrinsic-ширины, сценарий
-	 * дискриминативен). */
+	 * дискриминативен). Швы ставятся до create A: весь жизненный цикл
+	 * блока принадлежит пулу, хостный free ему не грозит. */
 	forma_widget_measure_cache_begin();
+	forma_box_alloc_hook = o2_pool_alloc;
+	forma_box_free_hook = o2_pool_free;
 	FormaWidget *a = forma_box_create(window, forma_box_config(
 		.padding = forma_padding(40.0f), .spacing = forma_spacing(0.0f)));
 	if (!a) {
+		forma_box_alloc_hook = NULL;
+		forma_box_free_hook = NULL;
+		o2_pool_drain();
 		forma_widget_measure_cache_end();
 		forma_platform_frame_end(window->platform);
 		forma_window_destroy(window);
@@ -361,34 +377,31 @@ static int test_address_reuse_no_stale_hit(void) {
 	}
 	size_a = forma_widget_measure(a, nk);
 	addr_a = (uintptr_t)a;
-	/* Staged/unattached виджет: destroy освобождает немедленно, без
-	 * инвалидации кэша и без отложенной очереди (не в дереве). */
+	/* Staged/unattached виджет: destroy освобождает блок в слот пула —
+	 * без инвалидации кэша и без отложенной очереди (не в дереве). */
 	forma_widget_destroy(a);
-	for (int attempt = 0; attempt < 64 && !b; attempt++) {
-		FormaWidget *probe = forma_box_create(window, forma_box_config(
-			.padding = forma_padding(2.0f), .spacing = forma_spacing(0.0f)));
-		if (!probe) break;
-		if ((uintptr_t)probe == addr_a) {
-			b = probe;
-		} else {
-			forma_widget_destroy(probe);
-		}
+	b = forma_box_create(window, forma_box_config(
+		.padding = forma_padding(2.0f), .spacing = forma_spacing(0.0f)));
+	forma_box_alloc_hook = NULL;
+	forma_box_free_hook = NULL;
+	if (!b || (uintptr_t)b != addr_a) {
+		forma_widget_measure_cache_end();
+		forma_platform_frame_end(window->platform);
+		if (b) forma_widget_destroy(b);
+		o2_pool_drain();
+		forma_window_destroy(window);
+		return step_failed(code + (b ? 6 : 5), b ? "alias address mismatch" : "box b");
 	}
-	if (b) size_b = forma_widget_measure(b, nk);
+	size_b = forma_widget_measure(b, nk);
 	forma_widget_measure_cache_end();
 	forma_platform_frame_end(window->platform);
-
-	if (!b) {
-		forma_window_destroy(window);
-		return step_failed(code + 5, "address reuse not observed");
-	}
 
 	/* Свежее измерение B вне кадра A: entry не валидна (begin бампнул
 	 * generation), получаем истинный размер узкого box. */
 	nk = forma_platform_frame_begin(window->platform);
 	if (!nk) {
-		forma_window_destroy(window);
-		return step_failed(code + 4, "frame_begin fresh");
+		code = step_failed(code + 4, "frame_begin fresh");
+		goto out;
 	}
 	forma_widget_measure_cache_begin();
 	fresh = forma_widget_measure(b, nk);
@@ -409,6 +422,8 @@ static int test_address_reuse_no_stale_hit(void) {
 		size_b.width, fresh.width, size_a.width);
 	code = 0;
 out:
+	if (b) forma_widget_destroy(b);
+	o2_pool_drain();
 	forma_window_destroy(window);
 	return code;
 }

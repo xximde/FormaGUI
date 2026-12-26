@@ -11,6 +11,13 @@
  * NULL — отказ создания box (путь очистки до регистрации в дереве). */
 extern void *(*forma_box_alloc_hook)(size_t size);
 
+/* Парный хук освобождения блока box (forma_box_destroy и путь отказа
+ * forma_widget_init). Позволяет тесту закрепить адрес блока — например
+ * сценарий A4 (address reuse) в test_measure_cache_invalidation.
+ * Семантика: вызывается для каждого блока, выданного alloc-хуком, ровно
+ * один раз; при NULL — обычный free. */
+extern void (*forma_box_free_hook)(void *ptr);
+
 /*
  * Режим распределения main-axis остатка между FILL-children, выбранный в
  * solve-фазе по суммарным ограничениям. Значения существуют только на время

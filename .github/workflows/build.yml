@@ -181,6 +181,8 @@ jobs:
             apt_extra: libclang-rt-18-dev llvm-18
             asan_options: detect_leaks=1:allocator_may_return_null=1
             symbolizer: /usr/bin/llvm-symbolizer-18
+            # Узкое LSan-подавление только для этой оси (см. env ниже).
+            lsan_suppress: true
     name: Linux ${{ matrix.id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -190,6 +192,16 @@ jobs:
     env:
       ASAN_OPTIONS: ${{ matrix.asan_options }}
       ASAN_SYMBOLIZER_PATH: ${{ matrix.symbolizer }}
+      # Только sanitize-ось (lsan_suppress в matrix): подавление ровно одного
+      # внешнего кадра — одноразовый GTK-init под SDL_CreateTray
+      # (atk_bridge_adaptor_init → g_malloc, утечка by-design до конца
+      # процесса в at-spi2;
+      # стек и условия — в файле суппрессии). github.workspace подставляется
+      # на уровне env-выражения (в значениях matrix он пустой — проверено
+      # прогоном 140286138756). На остальных осях строка пустая = LSAN
+      # без опций. Детекция собственных утечек не ослаблена: подтверждение —
+      # test_lsan_control в той же батарее.
+      LSAN_OPTIONS: ${{ matrix.lsan_suppress && format('suppressions={0}/tests/sanitizers/lsan_sdl_gtk.supp', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -406,6 +418,14 @@ jobs:
           done
 
       - name: Test
+        env:
+          # Windows-аналог канона Linux-джоб (GALLIUM_DRIVER=llvmpipe). Без
+          # явного выбора Mesa 26.3.3 release-mingw идёт path-of-least-resistance
+          # (GLonD3D12-first) и на driver-select молча убивает процесс через
+          # UCRT FatalExit (exit code 87 = ERROR_INVALID_PARAMETER) внутри
+          # nk_sdl3_device_create — воспроизведено локально под развёрнутую
+          # Mesa пару DLL; с llvmpipe батарея зелёная.
+          GALLIUM_DRIVER: llvmpipe
         run: ${{ matrix.ctest }}
 
       - name: Size baseline (seed print)
