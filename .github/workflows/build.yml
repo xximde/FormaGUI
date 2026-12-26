@@ -1,8 +1,16 @@
 # FormaGUI — CI (GitHub Actions, миграция с Woodpecker .woodpecker/build.yml).
 #
-# Linux: контейнер debian:trixie на GitHub-hosted ubuntu (x86-64) — тот же
-# состав проверок, что в build.yml: repo-hygiene, GCC Debug, GCC Release
-# (-Werror + гейт SDK deps-проверки), Clang Release, Clang ASan/UBSan.
+# Linux: нативный GitHub-hosted runner ubuntu-24.04 (x86-64), без
+# контейнеризации — тот же состав проверок, что в Woodpecker: repo-hygiene,
+# GCC Debug, GCC Release (-Werror + гейт SDK deps-проверки), Clang Release,
+# Clang ASan/UBSan. debian:trixie-контейнер снят: минимальный minbase-образ
+# не содержит git, и actions/checkout при его отсутствии скачивает архив
+# дерева через REST API — файлы на месте, но .git нет, и git-гейты джоб
+# молча деградируют. На ubuntu-24.04 git, cmake, ninja, gcc, clang, python3,
+# xvfb, dbus и gh предустановлены; ставятся только реально отсутствующие
+# зависимости (X11/Mesa/audio-dev, рантайм GL, xdotool, appindicator).
+# Базовые версии компиляторов Linux теперь образные: GCC 13 и Clang 18
+# (в trixie было 14/19) — набор предупреждений фиксируют прогоны.
 # Windows: нативный GitHub-hosted runner x86-64, тулчейн MSYS2 (GCC для
 # Debug/Release, clang с целью x86_64-w64-windows-gnu для ASan/UBSan —
 # штатный MinGW-GCC санитайзеров не имеет), пресеты windows-debug /
@@ -56,19 +64,26 @@ jobs:
     name: Repository hygiene (Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    container:
-      image: debian:trixie
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: hygiene
         run: |
           set -eu
-          apt-get update >/dev/null
-          apt-get install -y --no-install-recommends git >/dev/null
+          # Предусловие. Без git в среде actions/checkout «честно» succeeds:
+          # скачивает архив дерева через REST API — файлы на месте, но .git
+          # отсутствует. Все проверки ниже на таком дереве бессмысленны, а
+          # две из трёх ещё и «проходят вхолостую», поэтому сначала
+          # убеждаемся, что checkout дал настоящий git-клон.
+          git --version
+          git rev-parse --show-toplevel >/dev/null || {
+            echo "ERROR: рабочее дерево не является git-репозиторием — actions/checkout"
+            echo "       деградировал в REST-выгрузку без .git; git-гейты невозможны"
+            exit 1
+          }
 
           # 1) Среди отслеживаемых файлов нет сборочных/диагностических артефактов.
           #    allowlist — намеренные исключения; список должен оставаться явным.
@@ -85,21 +100,41 @@ jobs:
           fi
 
           # 2) SDL3 — сабмодуль (gitlink mode 160000), а не закоммиченные файлы.
-          bad=$(git ls-files -s vendor/SDL | grep -cv '^160000 ' || true)
+          #    Пустой ответ — НЕ проход: gitlink обязан быть в индексе.
+          sdl_index=$(git ls-files -s vendor/SDL)
+          if [ -z "$sdl_index" ]; then
+            echo "ERROR: vendor/SDL не отслеживается индексом — ожидался gitlink (mode 160000)"
+            exit 1
+          fi
+          bad=$(printf '%s\n' "$sdl_index" | grep -cv '^160000 ' || true)
           if [ "$bad" != "0" ]; then
             echo "ERROR: vendor/SDL contains tracked regular files:"
-            git ls-files -s vendor/SDL | grep -v '^160000 '
+            printf '%s\n' "$sdl_index" | grep -v '^160000 '
             exit 1
           fi
           grep -q 'submodule "vendor/SDL"' .gitmodules
 
           # 3) .gitignore покрывает типовые артефакты: новый файл не уйдёт в git.
+          #    Коды выхода git check-ignore разносятся: 0 — игнорируется (OK),
+          #    1 — не покрыт (реальная регрессия .gitignore), прочее (128/fatal)
+          #    — git не видит репозиторий: инфраструктурная ошибка, а не вывод
+          #    о .gitignore (именно так ложное «does not cover» родилось в первом
+          #    прогоне на дереве без .git).
           for probe in build/x.o out.log app.exe libfoo.a libfoo.so foo.obj \
                        foo.pdb core.1234; do
-            git check-ignore -q "$probe" || {
-              echo "ERROR: .gitignore does not cover: $probe"
-              exit 1
-            }
+            rc=0
+            git check-ignore -q "$probe" || rc=$?
+            case "$rc" in
+              0) ;;
+              1)
+                echo "ERROR: .gitignore does not cover: $probe"
+                exit 1
+                ;;
+              *)
+                echo "ERROR: git check-ignore завершился кодом $rc для: $probe — git не видит репозиторий"
+                exit 1
+                ;;
+            esac
           done
 
           echo "repo-hygiene: tracked files clean, SDL3 is a submodule, .gitignore covers artifacts"
@@ -139,6 +174,11 @@ jobs:
             size_compiler: clang
             size_config: debug
             size_instr: san
+            # Образ ubuntu-24.04 ставит Clang без companion-пакетов:
+            # compiler-rt ( librarianclang_rt.asan.a ) и llvm-18
+            # (llvm-symbolizer) в образе отсутствуют — доставляем явно под
+            # образную версию clang 18 (ubuntu-24.04 default).
+            apt_extra: libclang-rt-18-dev llvm-18
             asan_options: detect_leaks=1:allocator_may_return_null=1
             # LSAN_OPTIONS=suppressions — только узкая внешняя Mesa-утечка
             # (leak:libGLX_mesa.so.0, см. tests/sanitizers/lsan_mesa.supp):
@@ -146,14 +186,12 @@ jobs:
             # процессе, а test_lsan_control доказывает, что утечки приложения
             # продолжают обнаруживаться при активном файле.
             # Путь абсолютный: suppression-файл резолвится при старте ASan в
-            # любом CWD теста; github.workspace в контейнере = checkout-путь.
+            # любом CWD теста; github.workspace на раннере = checkout-путь.
             lsan_options: suppressions=${{ github.workspace }}/tests/sanitizers/lsan_mesa.supp
-            symbolizer: /usr/bin/llvm-symbolizer
+            symbolizer: /usr/bin/llvm-symbolizer-18
     name: Linux ${{ matrix.id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
-    container:
-      image: debian:trixie
     defaults:
       run:
         shell: bash
@@ -162,30 +200,31 @@ jobs:
       LSAN_OPTIONS: ${{ matrix.lsan_options }}
       ASAN_SYMBOLIZER_PATH: ${{ matrix.symbolizer }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
 
-      # Общая установка зависимостей (канон build.yml):
-      # dbus — dbus-run-session (session bus для SDL_SetWindowProgressState);
-      # xdotool — парковка курсора Xvfb перед прогоном тестов;
-      # libayatana-appindicator3-1 — runtime для SDL tray на Linux;
-      # llvm — llvm-symbolizer для ASan/UBSan.
+      # Нативный ubuntu-24.04: git, cmake, ninja, gcc/g++, clang, python3,
+      # pkg-config, xvfb, xauth, dbus (dbus-run-session) уже в образе —
+      # ставим только реально отсутствующее: dev- и runtime-библиотеки
+      # X11/GL/audio для SDL, Mesa llvmpipe, xdotool (парковка курсора Xvfb),
+      # libayatana-appindicator3-1 (SDL tray runtime). apt_extra — дефицит
+      # конкретной оси матрицы (compiler-rt + llvm-символизатор для ASan/UBSan;
+      # образ ставит Clang без них).
       - name: Install dependencies
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            ca-certificates git cmake ninja-build \
-            gcc g++ clang libclang-rt-dev llvm \
-            pkg-config python3 \
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1 libglx0 libglx-mesa0 libegl1 libegl-mesa0 \
             libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
             libx11-dev libxext-dev libxrandr-dev \
             libxcursor-dev libxi-dev libxtst-dev \
             libwayland-dev libxkbcommon-dev \
             libxinerama-dev libxfixes-dev libxss-dev \
             libasound2-dev libpulse-dev libdbus-1-dev \
-            libudev-dev xvfb xauth \
-            dbus xdotool libayatana-appindicator3-1
+            libudev-dev \
+            xdotool libayatana-appindicator3-1 \
+            ${{ matrix.apt_extra }}
 
       - name: Configure
         run: cmake --preset ${{ matrix.preset }} ${{ matrix.configure }}
@@ -193,7 +232,7 @@ jobs:
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
 
-      # Провижининг тестового окружения под Xvfb (контейнер — не десктоп):
+      # Провижининг тестового окружения под Xvfb (раннер — не десктоп):
       # user-dirs — иначе SDL_GetUserFolder(DOCUMENTS) возвращает NULL;
       # XDG_RUNTIME_DIR — обязателен Wayland-пробе SDL; dbus-run-session —
       # session bus; xdotool mousemove 99999 99999 — курсор в угол (Xvfb
@@ -226,7 +265,11 @@ jobs:
       - name: Verify tree clean
         run: |
           set -eu
-          changed=$(git status --porcelain --untracked-files=no | grep -v '^ M vendor/SDL$' || true)
+          # Захват статуса отдельной командой: под set -e падение git
+          # (например, нет репозитория) валит джобу, а не превращается в
+          # пустой «changed» в трубе с `|| true`.
+          status=$(git status --porcelain --untracked-files=no)
+          changed=$(printf '%s\n' "$status" | grep -v '^ M vendor/SDL$' || true)
           if [ -n "$changed" ]; then
             echo "ERROR: build/test modified tracked files:"
             echo "$changed"
@@ -235,7 +278,7 @@ jobs:
 
       - name: Upload test logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: logs-linux-${{ matrix.id }}
           path: build/${{ matrix.preset }}/Testing/
@@ -252,7 +295,7 @@ jobs:
 
       - name: Upload SDK archive
         if: ${{ inputs.package && matrix.package }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: forma-sdk-linux
           path: build/${{ matrix.preset }}/FormaGUI-*.tar.gz
@@ -332,7 +375,7 @@ jobs:
       - name: Disable autocrlf
         run: git config --global core.autocrlf false
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: recursive
 
@@ -384,7 +427,11 @@ jobs:
       - name: Verify tree clean
         run: |
           set -eu
-          changed=$(git status --porcelain --untracked-files=no | grep -v '^ M vendor/SDL$' || true)
+          # Захват статуса отдельной командой: под set -e падение git
+          # (например, нет репозитория) валит джобу, а не превращается в
+          # пустой «changed» в трубе с `|| true`.
+          status=$(git status --porcelain --untracked-files=no)
+          changed=$(printf '%s\n' "$status" | grep -v '^ M vendor/SDL$' || true)
           if [ -n "$changed" ]; then
             echo "ERROR: build/test modified tracked files:"
             echo "$changed"
@@ -393,7 +440,7 @@ jobs:
 
       - name: Upload test logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: logs-windows-${{ matrix.id }}
           path: build/${{ matrix.tree }}/Testing/
@@ -410,7 +457,7 @@ jobs:
 
       - name: Upload SDK archive
         if: ${{ inputs.package && matrix.package }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: forma-sdk-windows
           path: build/${{ matrix.tree }}/FormaGUI-*.zip
