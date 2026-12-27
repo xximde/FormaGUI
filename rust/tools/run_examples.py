@@ -7,11 +7,18 @@
 `build/rust-gates/examples-run/<имя>.log`.
 
 Пример засчитан пройденным только если: код возврата 0 И в выводе есть строка
-`PASS <имя>` И нет строк `FAIL`/`[skip]` И нет `panicked at` в stderr. Последнее
-условие критично: паника пользовательского колбэка перехватывается трамплином
-безопасного слоя, поэтому процесс завершается с rc=0 и печатает `PASS`, потеряв
-часть вызовов (обнаружено на примере 16). `[skip]` считается отдельным исходом,
-а не успехом: он означает, что проверка не выполнялась.
+`PASS <имя>` И нет маркеров отказа прогона (`FAIL:`, «Отказ/несовпадение:»,
+`assertion failed`) И нет `panicked at` в выводе. Последнее условие критично:
+паника пользовательского колбэка перехватывается трамплином безопасного слоя,
+поэтому процесс завершается с rc=0 и печатает `PASS`, потеряв часть вызовов
+(обнаружено на примере 16). `[skip]` — отдельный исход (`PASS+SKIP`), а не
+успех: он означает, что часть проверок не выполнялась, поэтому считается
+отдельным числом и поимённо перечисляется в сводке. Шаг из-за него не красится:
+платформенно-опциональные ветки (трей) легальны, а ложно-красный приёмочный шаг
+в итоге всегда вынуждает кого-то ослаблять гейт. Строки со словом fail,
+которые произносит не прогон (шум загрузчика GL/dbus), в вердикт не входят, но
+числом показываются в сводке и целиком остаются в логе запуска. Зависшее
+исполнение даёт вердикт `ТАЙМАУТ` и не обрывает остальной цикл (`spawn`).
 
 Запуск:  python tools/run_examples.py [--only 01,03] [--twins]
 
@@ -73,6 +80,27 @@ def env():
     return e
 
 
+def spawn(exe, cwd):
+    """Запуск артефакта с таймаутом, который не обрывает весь прогон.
+
+    `subprocess.run(timeout=…)` без обработки выбрасывает TimeoutExpired из
+    середины цикла: одно зависшее исполнение (сессия GTK/appindicator у трея,
+    медленный программный контекст) лишало бы вердиктов все остальные примеры,
+    сводного файла и логов — то есть превращало бы частичную проблему в нулевую
+    информацию. Частичный вывод исключение несет в себе, поэтому вердикт
+    ТАЙМАУТ остаётся с доказательством. Код возврата заменяется строкой, чтобы
+    его нельзя было спутать с rc=0 или rc=None («артефакта нет»).
+    """
+    try:
+        p = subprocess.run([exe], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", env=env(), cwd=cwd, timeout=120)
+        return p.returncode, p.stdout, p.stderr
+    except subprocess.TimeoutExpired as e:
+        txt = lambda v: "" if v is None else (v.decode("utf-8", "replace")
+                                             if isinstance(v, bytes) else v)
+        return "timeout", txt(e.stdout), txt(e.stderr) + "\n[таймаут 120 с]"
+
+
 def examples():
     """Список берётся из [[example]] манифеста: файл, не заявленный в Cargo.toml,
     не должен выглядеть пройденным примером, а заявленный и отсутствующий — молча
@@ -113,9 +141,7 @@ def run_rust(name, target_dir):
     if not os.path.exists(exe):
         return None, "", "артефакт не найден после сборки: %s" % exe
     kernel.stage_gl(KERNEL_DIR, [exe])
-    p = subprocess.run([exe], capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", env=env(), cwd=EX_DIR, timeout=120)
-    return p.returncode, p.stdout, p.stderr
+    return spawn(exe, EX_DIR)
 
 
 def layer_examples():
@@ -137,9 +163,7 @@ def run_layer_example(name, target_dir):
     if not os.path.exists(exe):
         return None, "", "артефакт не найден после сборки: %s" % exe
     kernel.stage_gl(KERNEL_DIR, [exe])
-    p = subprocess.run([exe], capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", env=env(), cwd=LAYER_CRATE, timeout=120)
-    return p.returncode, p.stdout, p.stderr
+    return spawn(exe, LAYER_CRATE)
 
 
 def find_cc():
@@ -176,35 +200,75 @@ def run_twin(name):
                 return rc, "", "сборка двойника не удалась (rc=%d)" % rc
     if not os.path.exists(exe):
         return None, "", "артефакт двойника не найден: %s" % exe
-    p = subprocess.run([exe], capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", env=env(), cwd=EX_DIR, timeout=120)
-    return p.returncode, p.stdout, p.stderr
+    return spawn(exe, EX_DIR)
+
+
+# Собственные маркеры отказа: их формулировки заданы самим контуром — `CHECK`
+# в C-двойниках (`FAIL:`), `fail()`-хелперы («Отказ/несовпадение:») и паники
+# Rust-примеров (`assertion failed`).
+OWN_FAIL = re.compile(r"FAIL[:\s]|Отказ/несовпадение|assertion failed")
+NO_MARKERS = ("сборка не удалась", "сборка двойника не удалась", "артефакт не найден",
+              "артефакт двойника не найден", "двойник не написан", "компилятор не найден")
 
 
 def fail_lines(blob):
-    """Строки, которые выглядят как провал примера.
+    """Строки провала собственного контура.
 
     Имена констант диагностики (FORMA_DIAG_REASON_WIDGET_ADD_FAILED и т.п.)
     таковыми не являются: их печатают `[ok]`-строки как доказательство
     наблюдаемого отказа ядра.
+
+    Прежний предикат ловил ЛЮБУЮ строку со словом fail, и на Linux это
+    считалось отказом примера там, где пример полностью здоров: шум загрузчика
+    (`libGL error: failed to open drm`, `MESA-LOADER: failed to open swrast`,
+    `Failed to connect to bus`) неотличим от отказа по одному подстроковому
+    вхождению, а headless-раннер печатает его в stderr штатно. Такие строки
+    считаются отдельно (`note`) и остаются в логе запуска, но вердикт снимается
+    по маркерам прогона. Паники при этом не теряются: их ловит `panicked at`.
     """
     bad = []
     for ln in blob.splitlines():
         s = ln.strip()
         if not s or "[skip]" in s:
             continue
-        if re.sub(r"\b[A-Z][A-Z0-9_]*_FAILED\b", "", s).upper().find("FAIL") >= 0:
+        if OWN_FAIL.search(re.sub(r"\b[A-Z][A-Z0-9_]*_FAILED\b", "", s)):
             bad.append(s)
     return bad
 
 
+def foreign_fail(blob):
+    """Строки со словом fail, которые произносит не прогон (шум GL/dbus/загрузчика)."""
+    n = 0
+    for ln in blob.splitlines():
+        s = ln.strip()
+        if not s or "[skip]" in s:
+            continue
+        t = re.sub(r"\b[A-Z][A-Z0-9_]*_FAILED\b", "", s)
+        if "fail" in t.lower() and not OWN_FAIL.search(t):
+            n += 1
+    return n
+
+
+def note(blob):
+    """Колонка пояснения в сводке: число проверок и внешний fail-шум."""
+    extra = foreign_fail(blob)
+    return "строк [ok]: %d%s" % (blob.count("[ok]"),
+                                 "" if not extra else "  (внешних fail-строк: %d)" % extra)
+
+
 def verdict(rc, out, err, label):
     blob = (out or "") + (err or "")
-    if any(k in blob for k in ("не собран", "не удалась", "не найден", "не написан",
-                            "компилятор не найден")):
+    # «Артефакта нет» произносит только лаунчер (run_rust/run_twin/
+    # run_layer_example возвращают это в err). Прежний список подстрок
+    # («не найден», «не удалась») срабатывал и на штатных `[skip] шрифт … не
+    # найден` внутри самого примера, то есть здоровый прогон получал диагноз
+    # «нет артефакта».
+    if any(k in (err or "") for k in NO_MARKERS):
         return "НЕТ АРТЕФАКТА", blob
     if rc is None:
         return "НЕТ АРТЕФАКТА", blob
+    if rc == "timeout":
+        return "ТАЙМАУТ 120 с", blob
     n_panic = blob.lower().count("panicked at")
     has_pass = ("PASS " + label) in blob
     fails = fail_lines(blob)
@@ -245,7 +309,7 @@ def main():
         st, blob = verdict(rc, out, err, name)
         io.open(os.path.join(LOG_DIR, name + ".log"), "w", encoding="utf-8", newline="\n").write(
             "rc=%s\n--- stdout ---\n%s\n--- stderr ---\n%s\n" % (rc, out, err))
-        rows.append((name, st, "строк [ok]: %d" % blob.count("[ok]")))
+        rows.append((name, st, note(blob)))
         print("%-30s %-18s %s" % (name, st, rows[-1][2]), flush=True)
         if a.twins:
             tn = "twin_" + name
@@ -258,7 +322,7 @@ def main():
             st, blob = verdict(rc, out, err, tn)
             io.open(os.path.join(LOG_DIR, tn + ".log"), "w", encoding="utf-8", newline="\n").write(
                 "rc=%s\n--- stdout ---\n%s\n--- stderr ---\n%s\n" % (rc, out, err))
-            rows.append((tn, st, "строк [ok]: %d" % blob.count("[ok]")))
+            rows.append((tn, st, note(blob)))
             print("%-30s %-18s %s" % (tn, st, rows[-1][2]), flush=True)
 
     for name in layer_examples():
@@ -268,18 +332,33 @@ def main():
         st, blob = verdict(rc, out, err, name)
         io.open(os.path.join(LOG_DIR, name + ".log"), "w", encoding="utf-8", newline="\n").write(
             "rc=%s\n--- stdout ---\n%s\n--- stderr ---\n%s\n" % (rc, out, err))
-        rows.append((name, st, "строк [ok]: %d" % blob.count("[ok]")))
+        rows.append((name, st, note(blob)))
         print("%-30s %-18s %s" % (name, st, rows[-1][2]), flush=True)
 
-    ok = sum(1 for r in rows if r[1].startswith("PASS"))
+    # Вердикт-контракт: `PASS` и `PASS+SKIP` — РАЗНЫЕ исходы. Прежний счётчик
+    # (`startswith("PASS")`) сливал их в «PASS: 52 из 52», то есть пропущенная
+    # проверка выглядела выполненной — это маскирование. Но и красить шаг из-за
+    # `PASS+SKIP` нельзя: платформенно-опциональные ветки (трей в
+    # `ex21_tray_sysinfo.rs:122`, зафиксированный в MAP-SYS молчаливый пропуск)
+    # делают легальный пропуск на конкретной ОС, и ложно-красный шаг всегда
+    # кончается тем, что кто-то добавляет continue-on-error. Значит пропуск
+    # обязан быть отдельной, названной и посчитанной строкой сводки.
+    ok = sum(1 for r in rows if r[1] == "PASS")
+    skipped = [r[0] for r in rows if r[1] == "PASS+SKIP"]
     lines = ["EXAMPLES RUN — %s" % __file__, ""]
     for r in rows:
         lines.append("%-30s %-18s %s" % r)
     lines.append("")
-    lines.append("PASS: %d из %d записей" % (ok, len(rows)))
+    lines.append("PASS: %d  PASS+SKIP: %d  всего записей: %d" % (ok, len(skipped), len(rows)))
+    if skipped:
+        lines.append("НЕ ПРОВЕРЕНО (в выводе есть [skip]): " + ", ".join(skipped))
     io.open(SUMMARY, "w", encoding="utf-8", newline="\n").write("\n".join(lines) + "\n")
-    print("\nитог: PASS %d/%d; сводка — %s" % (ok, len(rows), SUMMARY))
-    return 0 if ok == len(rows) else 1
+    print("\nитог: PASS %d, PASS+SKIP %d из %d; сводка — %s"
+          % (ok, len(skipped), len(rows), SUMMARY))
+    if skipped:
+        print("НЕ ПРОВЕРЕНО (в выводе есть [skip]): " + ", ".join(skipped))
+    bad = [r for r in rows if r[1] not in ("PASS", "PASS+SKIP")]
+    return 0 if not bad else 1
 
 
 if __name__ == "__main__":

@@ -614,11 +614,29 @@ jobs:
       # Двойники создают окна через тот же SDL video/GL путь, что и C-батарея,
       # поэтому — как она — под Xvfb: без дисплея SDL не строит контекст, и
       # forma_window_create возвращает NULL на headless-раннере.
+      #
+      # user-dirs задаётся ПОЛНЫМ набором, а не только DOCUMENTS (как в C-джобе
+      # выше): `vendor/SDL/src/filesystem/unix/SDL_sysfilesystem.c:495-522` не
+      # имеет резервного пути, кроме DESKTOP, — отсутствующий ключ файла даёт
+      # NULL. Rust-контур это требует: `rust/forma/tests/sysinfo.rs:35` сверяет
+      # Documents и Videos между собой, и на урезанном стенде второй вызов
+      # вернул бы None (`.unwrap()` → паника). C-контур троган не был: он
+      # обращается только к DOCUMENTS и уже зелёный.
       - name: Prepare test environment (Linux)
         if: matrix.id == 'linux'
         run: |
           mkdir -p /tmp/xdg-runtime && chmod 700 /tmp/xdg-runtime
-          mkdir -p ~/.config && printf 'XDG_DOCUMENTS_DIR="$HOME/Documents"\n' > ~/.config/user-dirs.dirs
+          mkdir -p ~/.config
+          {
+            printf 'XDG_DESKTOP_DIR="$HOME/Desktop"\n'
+            printf 'XDG_DOCUMENTS_DIR="$HOME/Documents"\n'
+            printf 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n'
+            printf 'XDG_MUSIC_DIR="$HOME/Music"\n'
+            printf 'XDG_PICTURES_DIR="$HOME/Pictures"\n'
+            printf 'XDG_PUBLICSHARE_DIR="$HOME/Public"\n'
+            printf 'XDG_TEMPLATES_DIR="$HOME/Templates"\n'
+            printf 'XDG_VIDEOS_DIR="$HOME/Videos"\n'
+          } > ~/.config/user-dirs.dirs
 
       - name: C twins (ctest)
         run: |
@@ -668,8 +686,23 @@ jobs:
       - name: Verify tree clean
         run: |
           set -eu
-          git status --porcelain
-          git diff --exit-code
+          # vendor/SDL исключён из сверки не ради зелёного: CMake вносит в
+          # подмодуль намеренный патч `src/dynapi/SDL_dynapi.h`
+          # (cmake/forma_vendor_patches.cmake:28 — «грязным намеренно»), и любой
+          # `git diff` показывает gitlink как `-dirty` сразу после configure, на
+          # обеих ОС (CI 27.12, run 52145001517 — шаг упал именно на этом).
+          # Факт патча проверяет гейт `-DFORMA_REQUIRE_VENDOR_PATCHES=ON`, а здесь
+          # подмодуль сверяется позитивно: указатель обязан быть записанным в
+          # коммите (`+` = сдвинут, `-` = незаполнен, `U` = неразрешённый
+          # конфликт). Вердикт снимается по СОДЕРЖИМОМУ вывода, а не по коду
+          # возврата `git status`: unstaged-правка, staged-правка и untracked-файл
+          # — три разных состояния, и `git diff --exit-code` ловит только первое.
+          dirty=$(git status --porcelain --untracked-files=all --ignore-submodules=none -- . ':(exclude)vendor/SDL')
+          test -z "$dirty" || { printf '%s\n' "$dirty"; exit 1; }
+
+          submodules=$(git submodule status --recursive)
+          moved=$(printf '%s\n' "$submodules" | grep -E '^[+U-]' || true)
+          test -z "$moved" || { printf '%s\n' "$moved"; exit 1; }
 
       - name: Upload gate logs
         if: always()

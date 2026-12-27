@@ -2,3 +2,23 @@
 *.png binary
 *.ttf binary
 *.otf binary
+
+# Текстовые исходники контура — LF на всех платформах. Blob'ы в индексе уже LF
+# (`git ls-files --eol` даёт i/lf для всех отслеживаемых текстовых файлов),
+# поэтому правило не требует ренормализации дерева. Нужно оно для runner'а
+# Windows: образ GitHub задаёт `core.autocrlf=true`, checkout выдаёт CRLF, а
+# генераторы (`rust/tools/*.py`) пишут LF — после шага `Gates` git показывает
+# зеркала изменёнными в `git status --porcelain` при пустом `git diff --exit-code`
+# (CI 27.12, run 52145001517), то есть сводка «грязного дерева» расходится с
+# фактом в обе стороны.
+*.rs text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+*.cmake text eol=lf
+*.txt text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.md text eol=lf

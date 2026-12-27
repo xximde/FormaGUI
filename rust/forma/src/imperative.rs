@@ -423,7 +423,15 @@ mod tests {
         match pick_from_sys(arr.as_ptr()) {
             FormaFilePick::Files(v) => {
                 assert_eq!(v.len(), 2);
-                assert!(v[0].ends_with("a.txt") && v[1].ends_with("b.txt"), "пути исказились: {v:?}");
+                // Сравнение точное, а не по суффиксу: `PathBuf::ends_with` берёт
+                // КОМПОНЕНТЫ пути, а разделитель у них платформенный. Для
+                // `C:\tmp\a.txt` на Unix компонент один (весь путь), и суффикс
+                // «a.txt» не находится — на Windows тест проходил именно поэтому
+                // (CI 27.12, run 52145001517: провал на linux-оси).
+                assert_eq!(v[0].as_os_str(), std::ffi::OsStr::new("C:\\tmp\\a.txt"),
+                           "первый путь искажён: {v:?}");
+                assert_eq!(v[1].as_os_str(), std::ffi::OsStr::new("/tmp/b.txt"),
+                           "второй путь искажён: {v:?}");
             }
             other => panic!("ожидались файлы, получено {other:?}"),
         }
@@ -431,7 +439,11 @@ mod tests {
         let bad = CStr::from_bytes_with_nul(b"/tmp/\xff.txt\0").unwrap();
         let arr = [bad.as_ptr(), std::ptr::null()];
         match pick_from_sys(arr.as_ptr()) {
-            FormaFilePick::Files(v) => assert_eq!(v.len(), 1, "битая запись потеряна"),
+            FormaFilePick::Files(v) => {
+                assert_eq!(v.len(), 1, "битая запись потеряна");
+                assert_eq!(v[0].as_os_str(), std::ffi::OsStr::new("/tmp/\u{FFFD}.txt"),
+                           "lossy-представление не записано: {v:?}");
+            }
             other => panic!("ожидался список, получено {other:?}"),
         }
     }

@@ -92,34 +92,37 @@ def env():
     return e
 
 
-KERNEL_IMAGE = {"FormaGUI": "FormaGUI.dll", "forma_test_shared": "forma_test_shared.dll"}
-
-
 def contour_check(txt, lib):
     """Контур живёт в таблице импортов собранного exe, а не в переменной
     окружения: cargo оставляет старый бинарник, если пересборка не понадобилась,
     и тогда лог заявляет production, а тест идёт по инструментированному образу
     со скрытыми окнами (`FORMA_TEST_WINDOWS_HIDDEN`) — живые проверки при этом
     молча теряют смысл. Расхождение = провал, отсутствие objdump = нет данных.
+
+    Механизм платформенный только в способе чтения импортов: PE даёт
+    `DLL Name:`, ELF — `NEEDED` в динамической секции. Раньше проверка была
+    windows-only, и linux-ось оставалась без подтверждения контура вовсе
+    (CI 27.12, run 52145001517: `КОНТУР НЕТ ДАННЫХ`).
     """
-    want = KERNEL_IMAGE.get(lib)
-    if os.name != "nt" or not want:
-        return None, "проверка контура только для Windows-сборок"
+    want = kernel.image_name(lib).lower()
+    other = {kernel.image_name(k).lower()
+             for k in (kernel.TEST_LIB, kernel.RELEASE_LIB) if k != lib}
     exes = {m.strip().replace("\\", "/")
-            for m in re.findall(r"Running [^(]*\(([^)]+?\.exe)\)", txt)}
+            for m in re.findall(r"Running [^(]*\(([^)]+)\)", txt)}
+    exes = {p for p in exes if p}
     if not exes:
         return None, "в логе нет пути к бинарнику теста"
-    other = {v.lower() for k, v in KERNEL_IMAGE.items() if k != lib}
     bad, ok, silent = [], 0, 0
     for p in sorted(exes):
         if not os.path.exists(p):
             return None, "бинарник %s не найден" % os.path.basename(p)
         r = subprocess.run(["objdump", "-p", p], capture_output=True, text=True,
                            encoding="utf-8", errors="replace")
-        dlls = {d.lower() for d in re.findall(r"DLL Name:\s*(\S+)", r.stdout or "")}
+        dlls = {d.lower() for d in re.findall(r"(?:DLL Name:|NEEDED)\s+(\S+)",
+                                              r.stdout or "")}
         if not dlls:
             return None, "objdump не вернул таблицу импортов"
-        if want.lower() in dlls:
+        if want in dlls:
             ok += 1
         elif dlls & other:
             bad.append("%s→%s" % (os.path.basename(p).split("-")[0],
@@ -173,7 +176,13 @@ def cargo_exes(cmd, e):
 
 
 def run(name, log, features, target=None):
-    cmd = ["cargo", "test", "--release", "--offline"]
+    # `--no-fail-fast` не ослабляет вердикт: cargo всё равно возвращает ненулевой
+    # код, если хоть один таргет упал, и сводка остаётся суммой провалов. Нужен он
+    # потому, что без него cargo обрывает прогон на первом же павшем таргете — юнит
+    # -тест крейта стоит перед интеграционными сьютами, и одна ошибка превращала
+    # весь контур в нулевую информацию (CI 27.12, run 52145001517: на linux-оси
+    # упал `pick_from_sys_maps_the_contract_states`, и 14 сьютов не исполнились).
+    cmd = ["cargo", "test", "--release", "--offline", "--no-fail-fast"]
     if features:
         cmd += ["--features", features]
     if target:
