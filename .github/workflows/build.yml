@@ -62,12 +62,6 @@ jobs:
   # покрытие .gitignore. Быстрая джоба — не требует сборки и SDL.
   repo-hygiene:
     name: Repository hygiene (Linux)
-    # ВРЕМЕННО ОТКЛЮЧЕНО (27.12, разбор run 140938690917): до зелёного Rust CI
-    # исполняются только две Rust-джобы. Конфигурация и шаги сохранены без
-    # изменений; возврат = удалить эту строку `if` (и вернуть `needs` у
-    # `rust-sdk`, см. комментарий там). Отчёт: п.9 в
-    # _work/ci-fix/CI-FIX-REPORT.md.
-    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -147,10 +141,6 @@ jobs:
 
   linux:
     needs: repo-hygiene
-    # ВРЕМЕННО ОТКЛЮЧЕНО (27.12): полная C-матрица не запускается до зелёного
-    # Rust CI; конфигурация, матрица и шаги сохранены. Возврат = удалить `if`.
-    # Отчёт: п.9 в _work/ci-fix/CI-FIX-REPORT.md.
-    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
@@ -272,22 +262,38 @@ jobs:
             -DUPDATE=ON -P cmake/forma_size_guard.cmake
           cat "$RUNNER_TEMP/size-seed-${{ matrix.id }}.txt"
 
-      # Сборка и тесты не должны менять отслеживаемые файлы. Кроме vendored
-      # SDL: configure вносит в него правку рычага B (cmake/forma_vendor_patches.cmake),
-      # а сабмодуль отслеживается только gitlink'ом.
+      # Сборка и тесты не должны менять дерево. Тело шага общее для всех трёх
+      # контуров (linux/windows/rust-sdk) — сверка по содержимому вывода, а не
+      # по коду возврата git; см. разбор run 52145001517.
       - name: Verify tree clean
         run: |
           set -eu
-          # Захват статуса отдельной командой: под set -e падение git
-          # (например, нет репозитория) валит джобу, а не превращается в
-          # пустой «changed» в трубе с `|| true`.
-          status=$(git status --porcelain --untracked-files=no)
-          changed=$(printf '%s\n' "$status" | grep -v '^ M vendor/SDL$' || true)
-          if [ -n "$changed" ]; then
-            echo "ERROR: build/test modified tracked files:"
-            echo "$changed"
-            exit 1
-          fi
+          # vendor/SDL исключён из сверки не ради зелёного: CMake вносит в
+          # подмодуль намеренный патч `src/dynapi/SDL_dynapi.h`
+          # (cmake/forma_vendor_patches.cmake:28 — «грязным намеренно»), и любой
+          # `git diff` показывает gitlink как `-dirty` сразу после configure, на
+          # обеих ОС (CI 27.12, run 52145001517 — шаг упал именно на этом).
+          # Факт патча проверяет гейт `-DFORMA_REQUIRE_VENDOR_PATCHES=ON`, а здесь
+          # подмодуль сверяется позитивно: указатель обязан быть записанным в
+          # коммите (`+` = сдвинут, `-` = незаполнен, `U` = неразрешённый
+          # конфликт). Вердикт снимается по СОДЕРЖИМОМУ вывода, а не по коду
+          # возврата `git status`: unstaged-правка, staged-правка и untracked-файл
+          # — три разных состояния, и `git diff --exit-code` ловит только первое.
+          dirty=$(git status --porcelain --untracked-files=all --ignore-submodules=none -- . ':(exclude)vendor/SDL')
+          test -z "$dirty" || { printf '%s\n' "$dirty"; exit 1; }
+
+          # Тот же путь исключён по СОДЕРЖИМОМУ, поэтому закреплённый коммит
+          # подмодуля сверяется отдельно — по ИНДЕКСУ против HEAD: `git submodule
+          # status` сравнивает рабочее дерево с индексом, значит staged-сдвиг
+          # gitlink для неё «чисто» и просочился бы в коммит незамеченным.
+          # `--cached HEAD` читает только индекс и HEAD, содержимое подмодуля не
+          # трогает — намеренный патч на результат не влияет.
+          staged=$(git diff --cached --name-only HEAD -- vendor/SDL)
+          test -z "$staged" || { printf 'gitlink staged vs HEAD: %s\n' "$staged"; exit 1; }
+
+          submodules=$(git submodule status --recursive)
+          moved=$(printf '%s\n' "$submodules" | grep -E '^[+U-]' || true)
+          test -z "$moved" || { printf '%s\n' "$moved"; exit 1; }
 
       - name: Upload test logs on failure
         if: failure()
@@ -316,8 +322,6 @@ jobs:
 
   windows:
     needs: repo-hygiene
-    # ВРЕМЕННО ОТКЛЮЧЕНО (27.12): см. комментарий у джобы `linux`.
-    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
@@ -454,19 +458,37 @@ jobs:
             -DUPDATE=ON -P cmake/forma_size_guard.cmake
           cat "$RUNNER_TEMP/size-seed-${{ matrix.id }}.txt"
 
+      # Тело совпадает с шагом `linux` выше (общая реализация проверена Rust-контуром
+      # в CI #8, commit 30d7051).
       - name: Verify tree clean
         run: |
           set -eu
-          # Захват статуса отдельной командой: под set -e падение git
-          # (например, нет репозитория) валит джобу, а не превращается в
-          # пустой «changed» в трубе с `|| true`.
-          status=$(git status --porcelain --untracked-files=no)
-          changed=$(printf '%s\n' "$status" | grep -v '^ M vendor/SDL$' || true)
-          if [ -n "$changed" ]; then
-            echo "ERROR: build/test modified tracked files:"
-            echo "$changed"
-            exit 1
-          fi
+          # vendor/SDL исключён из сверки не ради зелёного: CMake вносит в
+          # подмодуль намеренный патч `src/dynapi/SDL_dynapi.h`
+          # (cmake/forma_vendor_patches.cmake:28 — «грязным намеренно»), и любой
+          # `git diff` показывает gitlink как `-dirty` сразу после configure, на
+          # обеих ОС (CI 27.12, run 52145001517 — шаг упал именно на этом).
+          # Факт патча проверяет гейт `-DFORMA_REQUIRE_VENDOR_PATCHES=ON`, а здесь
+          # подмодуль сверяется позитивно: указатель обязан быть записанным в
+          # коммите (`+` = сдвинут, `-` = незаполнен, `U` = неразрешённый
+          # конфликт). Вердикт снимается по СОДЕРЖИМОМУ вывода, а не по коду
+          # возврата `git status`: unstaged-правка, staged-правка и untracked-файл
+          # — три разных состояния, и `git diff --exit-code` ловит только первое.
+          dirty=$(git status --porcelain --untracked-files=all --ignore-submodules=none -- . ':(exclude)vendor/SDL')
+          test -z "$dirty" || { printf '%s\n' "$dirty"; exit 1; }
+
+          # Тот же путь исключён по СОДЕРЖИМОМУ, поэтому закреплённый коммит
+          # подмодуля сверяется отдельно — по ИНДЕКСУ против HEAD: `git submodule
+          # status` сравнивает рабочее дерево с индексом, значит staged-сдвиг
+          # gitlink для неё «чисто» и просочился бы в коммит незамеченным.
+          # `--cached HEAD` читает только индекс и HEAD, содержимое подмодуля не
+          # трогает — намеренный патч на результат не влияет.
+          staged=$(git diff --cached --name-only HEAD -- vendor/SDL)
+          test -z "$staged" || { printf 'gitlink staged vs HEAD: %s\n' "$staged"; exit 1; }
+
+          submodules=$(git submodule status --recursive)
+          moved=$(printf '%s\n' "$submodules" | grep -E '^[+U-]' || true)
+          test -z "$moved" || { printf '%s\n' "$moved"; exit 1; }
 
       - name: Upload test logs on failure
         if: failure()
@@ -507,13 +529,7 @@ jobs:
   # осями clang-asan-ubsan выше, где те же ctest-имена forma_sdk_* уже в
   # батарее.
   rust-sdk:
-    # ВРЕМЕННО (27.12, отчёт п.9): самостоятельные C-джобы отключены `if:
-    # ${{ false }}`, а джоба с `needs` на пропущенную зависимость пропускается
-    # сама — вместе со всей Rust-приёмкой. Поэтому связь снята, а не удалена:
-    # при возврате C-контюра вернуть `needs: repo-hygiene` и убрать `if` у
-    # repo-hygiene. Шаги джобы (ядро, двойники, гейты, батареи, примеры)
-    # не тронуты.
-    # needs: repo-hygiene
+    needs: repo-hygiene
     strategy:
       fail-fast: false
       matrix:
@@ -699,6 +715,16 @@ jobs:
           # — три разных состояния, и `git diff --exit-code` ловит только первое.
           dirty=$(git status --porcelain --untracked-files=all --ignore-submodules=none -- . ':(exclude)vendor/SDL')
           test -z "$dirty" || { printf '%s\n' "$dirty"; exit 1; }
+
+          # Тот же путь исключён по СОДЕРЖИМОМУ, поэтому закреплённый коммит
+          # подмодуля сверяется отдельно — по ИНДЕКСУ против HEAD: `git submodule
+          # status` сравнивает рабочее дерево с индексом, значит staged-сдвиг
+          # gitlink для неё «чисто» и просочился бы в коммит незамеченным
+          # (граница, найденная сценарием 7 в _work/ci-fix/treeclean_check.sh).
+          # `--cached HEAD` читает только индекс и HEAD, содержимое подмодуля не
+          # трогает — намеренный патч на результат не влияет.
+          staged=$(git diff --cached --name-only HEAD -- vendor/SDL)
+          test -z "$staged" || { printf 'gitlink staged vs HEAD: %s\n' "$staged"; exit 1; }
 
           submodules=$(git submodule status --recursive)
           moved=$(printf '%s\n' "$submodules" | grep -E '^[+U-]' || true)

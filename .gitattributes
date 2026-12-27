@@ -22,3 +22,29 @@
 *.yml text eol=lf
 *.json text eol=lf
 *.md text eol=lf
+
+# Дополнение 27.12 — закрытие остатка того же класса. EOL-прогон (локальный клон,
+# `core.autocrlf=true`, checkout заново) показал девять отслеживаемых файлов,
+# которые не попадали ни под `binary`, ни под расширения выше и на
+# Windows-runner материализовались бы CRLF: .gitattributes, .gitignore,
+# .gitmodules, LICENSE, cmake/FormaGUIConfig.cmake.in, rust/Cargo.lock,
+# tests/sanitizers/lsan_sdl_gtk.supp, tests/sdk_find_package_consumer/main.cpp,
+# vendor/sdl-patches/0001-dynapi-optout.patch.
+#
+# Вердикт `Verify tree clean` ими не краснеет (тот же прогон: `git status
+# --porcelain -uall` пуст — при autocrlf=true git нормализует CRLF→LF при чтении),
+# и функционально ни один не чувствителен к EOL: `.patch` — только
+# человекочитаемый протокол, правку вносит чистый CMake с восстановлением CRLF
+# перед сравнением (cmake/forma_vendor_patches.cmake:73-78); `*.supp` читается
+# осью Linux, где autocrlf=false; `Cargo.lock` сравнивается cargo по содержимому.
+# Правило добавлено, чтобы состояние рабочего дерева не зависело от машинного
+# конфига образа, а не чтобы починить наблюдаемый отказ.
+*.cpp text eol=lf
+*.in text eol=lf
+*.patch text eol=lf
+*.supp text eol=lf
+*.lock text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+.gitmodules text eol=lf
+LICENSE text eol=lf
