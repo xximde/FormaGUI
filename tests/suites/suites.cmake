@@ -274,6 +274,7 @@ add_executable(suite_gfx
     test_effect_markers.c
     test_effect_render.c
     test_gaussian_radius.c
+    test_gl_version_gate.c
     test_image_group_gate.c
     test_pipeline_srgb.c
     test_platform_evt_mouse_routing.c

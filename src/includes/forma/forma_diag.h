@@ -266,6 +266,13 @@ typedef enum {
 	 * encode-blit'ом; INFO-запись одна на окно. */
 	FORMA_DIAG_REASON_PIPELINE_LINEAR_FALLBACK = 97,
 
+	/* Windows-контур GL (round 3, run 140938690917): загрузчик вернул версию
+	 * ниже минимальной для пайплайна (шейдеры `#version 330 core`). Окно не
+	 * создаётся — отказ с диагностикой вместо AV на первом же GL-вызове
+	 * 2.0+. value = версия как GLAD_MAKE_VERSION (10001 = 1.1), 0 =
+	 * загрузчик не рабочей. */
+	FORMA_DIAG_REASON_GL_VERSION_UNSUPPORTED = 98,
+
 	/* Clipping §4.2 п.7: OOM расширения арены clip-записей либо буфера
 	 * публикации; value = FormaDiagCause. Кадр отдаётся без цепей
 	 * (unclipped, согласованно для рендера и обоих hit-test'ов). Одна запись

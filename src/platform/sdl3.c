@@ -363,6 +363,24 @@ bool (*forma_platform_make_context_fail_hook)(void) = NULL;
  * снять шов после проверки. */
 bool (*forma_platform_pipeline_force_linear_fallback)(void) = NULL;
 
+/* Минимальная версия OpenGL, годная для пайплайна: все шейдеры —
+ * `#version 330 core` (nuklear_sdl3_gl3.h, forma_gaussian_gl.c,
+ * forma_window_shape_gl.c), и контекст запрашивается 3.3 core. Возврат
+ * gladLoadGL — GLAD_MAKE_VERSION(major, minor) из GL_VERSION, а не признак
+ * годности: на драйвере 1.1 (Windows GDI Generic, когда программный GL не
+ * разложен рядом с бинарником) загрузчик возвращает 10001 и nonzero-успех,
+ * указатели функций 2.0+ остаются NULL, и первый же glCreateProgram даёт
+ * 0xC0000005 вместо отказа. 0 — загрузчик не нашёл glGetString. */
+bool forma_platform_gl_version_supported(int version) {
+	return version >= GLAD_MAKE_VERSION(3, 3);
+}
+
+/* Тестовый шов: подставляет версию GL вместо сообщённой драйвером — младшего
+ * драйвера на здоровом хосте не получить, а проверить нужно именно отказ до
+ * первого GL-вызова, а не AV. NULL - штатное поведение; сценарий обязан снять
+ * шов после проверки. */
+int (*forma_platform_gl_version_hook)(void) = NULL;
+
 /* GFX-03: drain отложенных удалений группы окна (форвард: определение ниже). */
 static struct nk_sdl3_share_group *forma_platform_window_group(const FormaPlatformWindow *window);
 
@@ -1198,7 +1216,18 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	if (!window->context) goto fail;
 	if (!forma_platform_make_context_current(window)) goto fail;
 
-	if (!gladLoadGL((GLADloadfunc)SDL_GL_GetProcAddress)) goto fail;
+	int gl_version = gladLoadGL((GLADloadfunc)SDL_GL_GetProcAddress);
+	if (forma_platform_gl_version_hook) gl_version = forma_platform_gl_version_hook();
+	if (!forma_platform_gl_version_supported(gl_version)) {
+		/* Отказ до создания backend: младший драйвер оставляет указатели
+		 * функций 2.0+ NULL, и следующий же GL-вызов убил бы процесс
+		 * (0xC0000005). value — версия, как её сообщил драйвер
+		 * (GLAD_MAKE_VERSION), 0 — загрузчик не рабочей. Контекст, окно и
+		 * реестр освобождает метка fail. */
+		forma_diag_record(0, 0, FORMA_DIAG_KIND_ERROR, FORMA_DIAG_CAT_RENDER,
+			FORMA_DIAG_REASON_GL_VERSION_UNSUPPORTED, 0, (uint32_t)gl_version);
+		goto fail;
+	}
 
 	/* Этап 2: группа публикации атласа, владелец - root. */
 	window->gl_group = nk_sdl3_share_group_create();

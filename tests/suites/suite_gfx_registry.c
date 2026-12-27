@@ -12,6 +12,7 @@ extern int forma_test_entry_test_effect_bridge_empty_lookup(int argc, char **arg
 extern int forma_test_entry_test_effect_markers(int argc, char **argv);
 extern int forma_test_entry_test_effect_render(int argc, char **argv);
 extern int forma_test_entry_test_gaussian_radius(int argc, char **argv);
+extern int forma_test_entry_test_gl_version_gate(int argc, char **argv);
 extern int forma_test_entry_test_image_group_gate(int argc, char **argv);
 extern int forma_test_entry_test_pipeline_srgb(int argc, char **argv);
 extern int forma_test_entry_test_platform_evt_mouse_routing(int argc, char **argv);
@@ -32,6 +33,7 @@ const forma_test_scenario forma_suite_scenarios[] = {
     {"test_effect_markers", forma_test_entry_test_effect_markers, 0, NULL},
     {"test_effect_render", forma_test_entry_test_effect_render, 0, NULL},
     {"test_gaussian_radius", forma_test_entry_test_gaussian_radius, 0, NULL},
+    {"test_gl_version_gate", forma_test_entry_test_gl_version_gate, 0, NULL},
     {"test_image_group_gate", forma_test_entry_test_image_group_gate, 0, NULL},
     {"test_pipeline_srgb", forma_test_entry_test_pipeline_srgb, 0, NULL},
     {"test_platform_evt_mouse_routing", forma_test_entry_test_platform_evt_mouse_routing, 0, NULL},

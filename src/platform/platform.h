@@ -181,6 +181,14 @@ bool forma_platform_font_atlas_size(
  */
 bool forma_platform_gl_error_check(FormaPlatformWindow *window);
 
+/*
+ * Годится ли сообщённая загрузчиком версия OpenGL (GLAD_MAKE_VERSION) для
+ * пайплайна: шейдеры `#version 330 core` требуют не младше 3.3. Младший
+ * драйвер оставляет указатели функций 2.0+ NULL, и первый же GL-вызов после
+ * такого «успеха» gladLoadGL убивает процесс (0xC0000005) вместо отказа.
+ */
+bool forma_platform_gl_version_supported(int version);
+
 
 /*
  * Устанавливает font для последующих Nuklear операций.
