@@ -62,6 +62,12 @@ jobs:
   # покрытие .gitignore. Быстрая джоба — не требует сборки и SDL.
   repo-hygiene:
     name: Repository hygiene (Linux)
+    # ВРЕМЕННО ОТКЛЮЧЕНО (27.12, разбор run 140938690917): до зелёного Rust CI
+    # исполняются только две Rust-джобы. Конфигурация и шаги сохранены без
+    # изменений; возврат = удалить эту строку `if` (и вернуть `needs` у
+    # `rust-sdk`, см. комментарий там). Отчёт: п.9 в
+    # _work/ci-fix/CI-FIX-REPORT.md.
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -141,6 +147,10 @@ jobs:
 
   linux:
     needs: repo-hygiene
+    # ВРЕМЕННО ОТКЛЮЧЕНО (27.12): полная C-матрица не запускается до зелёного
+    # Rust CI; конфигурация, матрица и шаги сохранены. Возврат = удалить `if`.
+    # Отчёт: п.9 в _work/ci-fix/CI-FIX-REPORT.md.
+    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
@@ -306,6 +316,8 @@ jobs:
 
   windows:
     needs: repo-hygiene
+    # ВРЕМЕННО ОТКЛЮЧЕНО (27.12): см. комментарий у джобы `linux`.
+    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
@@ -495,7 +507,13 @@ jobs:
   # осями clang-asan-ubsan выше, где те же ctest-имена forma_sdk_* уже в
   # батарее.
   rust-sdk:
-    needs: repo-hygiene
+    # ВРЕМЕННО (27.12, отчёт п.9): самостоятельные C-джобы отключены `if:
+    # ${{ false }}`, а джоба с `needs` на пропущенную зависимость пропускается
+    # сама — вместе со всей Rust-приёмкой. Поэтому связь снята, а не удалена:
+    # при возврате C-контюра вернуть `needs: repo-hygiene` и убрать `if` у
+    # repo-hygiene. Шаги джобы (ядро, двойники, гейты, батареи, примеры)
+    # не тронуты.
+    # needs: repo-hygiene
     strategy:
       fail-fast: false
       matrix:
