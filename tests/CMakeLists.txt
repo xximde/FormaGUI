@@ -142,6 +142,29 @@ set_tests_properties(test_font_kerning PROPERTIES SKIP_RETURN_CODE 77)
 # в собственном процессе), тела сценариев байт-в-байт прежние.
 include(${CMAKE_CURRENT_SOURCE_DIR}/suites/suites.cmake)
 
+# Санайтайзер-контур платит за стену suite-* прогоном, а не кодом (CI 26.12,
+# run 140399119876). Windows-ASAN к windows-RELEASE по тому же коду: suite_widget
+# 179.22/53.31, suite_layout 198.22/57.70, suite_scroll 259.47/82.32, suite_gfx
+# 70.18/21.69, suite_oom 337.01/105.90 - множитель 3.0-3.5. Тот же ASAN-контур на
+# windows-раннере (Mesa llvmpipe) к linux-раннеру: suite_widget 179.22/26.37,
+# suite_scroll 259.47/33.15, suite_popup 135.04/16.21 - множитель 6.8-8.3. Отсюда
+# линейная оценка по фактически пройденным подсценам: suite_window 7 из 17 за
+# 300 с (~729 с), suite_event 9 из 17 за 300 с (~567 с). Обе подсцены финишировали
+# с PASS - потолок отсекает прогон по времени, а не по зависанию, и те же suite
+# целиком проходят в windows-release (suite_window 207.84, suite_event 145.62).
+# 1200 с = ~1.6x над наихудшей экстраполяцией; значение уже используется в
+# репозитории для forma_sdk_sdl_seed_*/forma_sdk_matrix_dynamic_sdl. Потолок
+# поднимается только для инструментированного контура: зависание по-прежнему
+# падает, просто на 1200 с, а не на 300.
+if(FORMA_SANITIZE_ADDRESS OR FORMA_SANITIZE_UNDEFINED)
+    get_property(FORMA_SUITE_TIMEOUT_TESTS DIRECTORY PROPERTY TESTS)
+    foreach(_forma_timeout_test ${FORMA_SUITE_TIMEOUT_TESTS})
+        if(_forma_timeout_test MATCHES "^suite_")
+            set_tests_properties(${_forma_timeout_test} PROPERTIES TIMEOUT 1200)
+        endif()
+    endforeach()
+endif()
+
 
 
 
@@ -757,11 +780,17 @@ else()
 endif()
 
 # SDK, собранный с ASan: FormaGUI.dll/.so импортируют clangrt-рантайм
-# (PE — clang_rt.asan_dynamic-x86_64.dll, ELF — libclang_rt.asan*.so).
+# (PE — libclang_rt.asan_dynamic-x86_64.dll, ELF — libclang_rt.asan*.so).
 # Это ожидаемая зависимость sanitize-сборки, а не посторонний импорт.
 if(FORMA_SANITIZE_ADDRESS)
     if(WIN32)
-        list(APPEND FORMA_SDK_DEPS_LIST "clang_rt.asan_dynamic*")
+        # Префикс lib обязателен для CI: MSYS2 clang64 кладёт в импорт
+        # libclang_rt.asan_dynamic-x86_64.dll (CI 26.12: "Forbidden shared
+        # dependencies: libclang_rt.asan_dynamic-x86_64.dll"), локальный
+        # LLVM-дистрибутив — clang_rt.asan_dynamic-x86_64.dll без lib.
+        # Паттерн со звёздочкой сопоставляется только как префикс с начала
+        # имени, поэтому нужны обе формы.
+        list(APPEND FORMA_SDK_DEPS_LIST "libclang_rt.asan_dynamic*" "clang_rt.asan_dynamic*")
     else()
         list(APPEND FORMA_SDK_DEPS_LIST "libclang_rt.asan*")
         # ELF: полный clangrt-рантайм линкуется в исполняемый SDK-потребитель

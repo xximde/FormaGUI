@@ -20,6 +20,7 @@
 #include "nuklear.h"
 
 #include <stdio.h>
+#include <string.h>
 
 struct test_vertex {
 	float position[2];
@@ -37,6 +38,10 @@ static float dummy_font_width(nk_handle handle, float height, const char *text, 
 static struct nk_user_font dummy_font;
 
 static void fill_config(struct nk_convert_config *config) {
+	/* pixel_round читается nk_draw_list_snap_rect_edges на пути fill_rect:
+	 * неинициализированное значение рвёт границы rect на чужую сетку, и
+	 * проверка ниже (жёстко 0..10 / 0..4) падает на мусоре стека. */
+	memset(config, 0, sizeof(*config));
 	static const struct nk_draw_vertex_layout_element vertex_layout[] = {
 		{ NK_VERTEX_POSITION, NK_FORMAT_FLOAT, NK_OFFSETOF(struct test_vertex, position) },
 		{ NK_VERTEX_TEXCOORD, NK_FORMAT_FLOAT, NK_OFFSETOF(struct test_vertex, uv) },

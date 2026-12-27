@@ -312,12 +312,16 @@ jobs:
         include:
           - id: gcc-debug
             tree: windows-debug
-            msys_env: mingw64
-            packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+            # ucrt64, а не mingw64: слой mingw64 таргетит легаси msvcrt.dll, и
+            # собранный им FormaGUI.dll нарушает контракт самодостаточности SDK
+            # (forma_sdk_deps_* допускают api-ms-win-crt-*). Локальный канон —
+            # MinGW-W64 x86_64-ucrt, CI обязан проверять тот же CRT.
+            msys_env: ucrt64
+            packages: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils
             configure: >-
               cmake --preset windows-debug -DFORMA_BUILD_VQLAB=OFF
-              -DCMAKE_C_COMPILER=C:/msys64/mingw64/bin/gcc.exe
-              -DCMAKE_CXX_COMPILER=C:/msys64/mingw64/bin/g++.exe
+              -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe
+              -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe
               -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
             build: cmake --build --preset windows-debug
             ctest: ctest --preset windows-debug --output-on-failure
@@ -326,12 +330,14 @@ jobs:
             size_instr: plain
           - id: gcc-release
             tree: windows-release
-            msys_env: mingw64
-            packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils
+            # CRT — ucrt64, см. комментарий у gcc-debug: релизный пакет SDK
+            # собирается именно здесь и обязан проходить deps-контракт.
+            msys_env: ucrt64
+            packages: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils
             configure: >-
               cmake --preset windows-release -DFORMA_BUILD_VQLAB=OFF
-              -DCMAKE_C_COMPILER=C:/msys64/mingw64/bin/gcc.exe
-              -DCMAKE_CXX_COMPILER=C:/msys64/mingw64/bin/g++.exe
+              -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe
+              -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe
               -DFORMA_WERROR=ON -DFORMA_REQUIRE_SDK_DEPS_CHECK=ON
               -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
             build: cmake --build --preset windows-release
