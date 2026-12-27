@@ -56,8 +56,15 @@ GENERATED = [
 ]
 
 
-def run(name, cmd, cwd=REPO):
-    """Шаг = subprocess с отдельным логом; rc!=0 помечается в сводке."""
+def run(name, cmd, cwd=REPO, dump=None):
+    """Шаг = subprocess с отдельным логом; rc!=0 помечается в сводке.
+
+    `dump` — путь, куда перекладывается stdout шага (артефакт для следующего
+    шага). Захват обязан быть здесь: `abi_dump.rs` печатает дамп в stdout, а
+    этот лог пишет stdout только в лог шага, поэтому на чистой копии репо
+    `abi_rust.txt` не появлялся и `abi-diff` падал на обеих платформах
+    (CI 27.12, run 140780640295) при зелёном `abi-dump`.
+    """
     print("=== %s: %s" % (name, " ".join(cmd)), flush=True)
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", env=CHILD_ENV)
@@ -70,7 +77,15 @@ def run(name, cmd, cwd=REPO):
     tail = [l for l in ((p.stdout or "") + (p.stderr or "")).splitlines() if l.strip()]
     for l in tail[-6:]:
         print("    | " + l)
-    return p.returncode == 0, "\n".join(tail[-3:])
+    if p.returncode != 0:
+        return False, "\n".join(tail[-3:])
+    if dump is not None:
+        # Пустой stdout = отсутствующий, а не «пустой» дамп: следующему шагу
+        # нужен провал здесь, а не сравнение с пустотой.
+        if not (p.stdout or "").strip():
+            return False, "дамп пуст: stdout не содержит строк (%s)" % os.path.basename(dump)
+        io.open(dump, "w", encoding="utf-8", newline="\n").write(p.stdout)
+    return True, "\n".join(tail[-3:])
 
 
 def dump_c_side():
@@ -136,7 +151,8 @@ def main():
         "abi-dump", [os.environ.get("CARGO", "cargo"), "run", "--release",
                      "--offline", "--manifest-path",
                      os.path.join(RUST, "Cargo.toml"), "-p", "forma-sys",
-                     "--example", "abi_dump"]))
+                     "--example", "abi_dump"],
+        dump=os.path.join(GATES, "abi_rust.txt")))
     rows.append(("abi-diff",) + run("abi-diff", [PY, os.path.join(HERE, "abi_diff.py")]))
     if a.prop:
         rows.append(("prop-matrix",) + run(
