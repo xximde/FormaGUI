@@ -12,8 +12,12 @@
 кандидат, а не первый; явно его выбирает `FORMA_KERNEL_LIB=FormaGUI`.
 
 Явный `FORMA_KERNEL_DIR` сужает поиск до указанного каталога (так делает CI).
+
+Здесь же — раскладка программного GL рядом с бинарниками cargo (`stage_gl`):
+она отталкивается от того же каталога ядра, куда workflow кладёт Mesa.
 """
 import os
+import shutil
 import sys
 
 RUST = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,6 +25,46 @@ REPO = os.path.dirname(RUST)
 PRESET = "windows-release" if os.name == "nt" else "linux-release"
 TEST_LIB = "forma_test_shared"
 RELEASE_LIB = "FormaGUI"
+
+# Файлы программного GL, которые шаг CI раскладывает рядом с артефактами ядра.
+GL_STAGE_FILES = ("opengl32.dll", "libgallium_wgl.dll")
+
+
+def stage_gl(kernel_dir, exe_paths):
+    """Перекладывает Mesa-библиотеки из каталога ядра рядом с бинарниками cargo.
+
+    Нужен именно каталог exe: на Windows implicit-импорт `opengl32.dll`
+    ищется сначала в каталоге процесса, потом в System32, и только потом в
+    PATH — а PATH перекрыть System32 нельзя. На headless-раннере в System32
+    лежит Microsoft OpenGL 1.1: `gladLoadGL` возвращает для него ненулевое
+    число (версия 1.1 >= 1.0), поэтому единственная проверка ядра
+    (`src/platform/sdl3.c:1201`) проходит, а указатели функций 2.0+ остаются
+    NULL — первый же `glCreateProgram` (`src/includes/nuklear/nuklear_sdl3_gl3.h:1246`)
+    даёт 0xC0000005 (CI 27.12, run 140938690917). C-контур Mesa получает от
+    workflow, каталоги `rust/target` — нет.
+
+    Локально (реальный GPU, библиотек в каталоге ядра нет) и на Unix (rpath +
+    системный libGL) функция ничего не делает — это подготовка окружения, а не
+    ветка поведения теста. Возвращает (число каталогов, пояснение).
+    """
+    if os.name != "nt":
+        return 0, "не-Windows: GL находится через rpath, зеркалирование не нужно"
+    names = [n for n in GL_STAGE_FILES if os.path.isfile(os.path.join(kernel_dir, n))]
+    if not names:
+        return 0, "в каталоге ядра нет библиотек Mesa — пропущено (локальный GPU)"
+    dirs = sorted({os.path.dirname(p) for p in exe_paths if p})
+    done = 0
+    for d in dirs:
+        if not os.path.isdir(d):
+            continue
+        for n in names:
+            dst = os.path.join(d, n)
+            if not os.path.isfile(dst):
+                shutil.copy2(os.path.join(kernel_dir, n), dst)
+        done += 1
+    if not done:
+        return 0, "каталог бинарников не найден (%d путей) — сборка не удалась?" % len(dirs)
+    return done, "Mesa (%s) разложена в %d каталогах бинарников" % (", ".join(names), done)
 
 
 def image_name(lib):

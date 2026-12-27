@@ -112,6 +112,7 @@ def run_rust(name, target_dir):
         return rc, "", "сборка не удалась (rc=%d)" % rc
     if not os.path.exists(exe):
         return None, "", "артефакт не найден после сборки: %s" % exe
+    kernel.stage_gl(KERNEL_DIR, [exe])
     p = subprocess.run([exe], capture_output=True, text=True, encoding="utf-8",
                        errors="replace", env=env(), cwd=EX_DIR, timeout=120)
     return p.returncode, p.stdout, p.stderr
@@ -135,6 +136,7 @@ def run_layer_example(name, target_dir):
     exe = os.path.join(target_dir, "debug", "examples", name + EXE)
     if not os.path.exists(exe):
         return None, "", "артефакт не найден после сборки: %s" % exe
+    kernel.stage_gl(KERNEL_DIR, [exe])
     p = subprocess.run([exe], capture_output=True, text=True, encoding="utf-8",
                        errors="replace", env=env(), cwd=LAYER_CRATE, timeout=120)
     return p.returncode, p.stdout, p.stderr

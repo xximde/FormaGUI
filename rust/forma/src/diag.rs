@@ -153,7 +153,7 @@ impl FormaDiagCategory {
 
 /// Код причины — отдельный новый тип, чтобы не смешиваться с `u16`-полями
 /// и прочими кодами (правило домена). Реестр формы: значения из
-/// forma_diag.h:65-279; расширение ядра — новыми числами, `name()` для
+/// forma_diag.h:65-286; расширение ядра — новыми числами, `name()` для
 /// неизвестного возвращает `UNKNOWN`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub struct FormaDiagReason(pub u16);
@@ -237,6 +237,9 @@ impl FormaDiagReason {
     pub const RENDER_BUFFER_OOM: Self = Self(f::FORMA_DIAG_REASON_RENDER_BUFFER_OOM as u16);
     pub const RENDER_CONVERT_PARAM: Self = Self(f::FORMA_DIAG_REASON_RENDER_CONVERT_PARAM as u16);
     pub const PIPELINE_LINEAR_FALLBACK: Self = Self(f::FORMA_DIAG_REASON_PIPELINE_LINEAR_FALLBACK as u16);
+    /// Движок OpenGL старше 3.3 — контекст отвергнут до создания окна.
+    /// `value` записи — версия в кодировке GLAD (`10001` = 1.1).
+    pub const GL_VERSION_UNSUPPORTED: Self = Self(f::FORMA_DIAG_REASON_GL_VERSION_UNSUPPORTED as u16);
     pub const CLIP_RECORD_PUBLISH_FAILED: Self = Self(f::FORMA_DIAG_REASON_CLIP_RECORD_PUBLISH_FAILED as u16);
     pub const TEST_A: Self = Self(f::FORMA_DIAG_REASON_TEST_A as u16);
     pub const TEST_B: Self = Self(f::FORMA_DIAG_REASON_TEST_B as u16);
@@ -280,7 +283,8 @@ impl FormaDiagReason {
             91 => "EFFECT_BLUR_RETRY", 92 => "OVERLAY_DEFERRED_DROPPED",
             93 => "DIALOG_FILTER_LIMIT", 94 => "RENDER_BUFFER_LIMIT",
             95 => "RENDER_BUFFER_OOM", 96 => "RENDER_CONVERT_PARAM",
-            97 => "PIPELINE_LINEAR_FALLBACK", 99 => "CLIP_RECORD_PUBLISH_FAILED",
+            97 => "PIPELINE_LINEAR_FALLBACK", 98 => "GL_VERSION_UNSUPPORTED",
+            99 => "CLIP_RECORD_PUBLISH_FAILED",
             100 => "TEST_A", 101 => "TEST_B", 102 => "TEST_C",
             _ => "UNKNOWN",
         }

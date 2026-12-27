@@ -113,9 +113,14 @@ def diff_against_git():
     names = [f for f in tracked.stdout.split() if f]
     if not names:
         return None, "покождения ещё не отслеживаются git — сравнение пропущено"
-    d = subprocess.run(["git", "diff", "--quiet", "--", *names], cwd=REPO)
-    if d.returncode != 0:
-        return False, "изменения после регенерации: %s" % ", ".join(names)
+    d = subprocess.run(["git", "diff", "--name-only", "--", *names], cwd=REPO,
+                       capture_output=True, text=True)
+    changed = [f for f in d.stdout.split() if f]
+    if changed:
+        # В заметке — только отличающиеся поколения. Прежний вывод перечислял
+        # весь список GENERATED (9 файлов), из-за чего в отчёт попадали файлы,
+        # которые регенерация не трогала, и причина искалась не в том месте.
+        return False, "изменения после регенерации: %s" % ", ".join(changed)
     return True, "совпадают (%d файлов)" % len(names)
 
 

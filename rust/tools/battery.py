@@ -27,6 +27,7 @@ DLL — `STATUS_DLL_NOT_FOUND`/`api-ms-win-...`), а лог обязан отв�
 """
 import argparse
 import io
+import json
 import os
 import re
 import subprocess
@@ -136,6 +137,41 @@ def contour_check(txt, lib):
         ok, want, silent)
 
 
+def cargo_exes(cmd, e):
+    """Пути бинарников, которые создаёт эта команда cargo.
+
+    Каталоги (`target/release/build/forma/<hash>/out`) задаёт metadata-хэш,
+    угадать их нельзя, поэтому спрашиваем cargo: `--no-run` с JSON печатает
+    готовый артефакт каждого тестового таргета. Основная команда после этого
+    ничего не перелинковывает — флаги совпадают.
+    """
+    i = cmd.index("--") if "--" in cmd else len(cmd)
+    r = subprocess.run(cmd[:i] + ["--no-run", "--message-format=json"],
+                       cwd=FORMA, env=e, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        # Ошибка сборки/линковки иначе ушла бы вместе с основной командой в файл
+        # лога, а сводка показала бы только `rc` (CI 27.12, run 140938690917:
+        # linux-ось умерла за 3.5 с на контур — до первой строки результата).
+        tail = [l for l in ((r.stdout or "") + "\n" + (r.stderr or "")).splitlines()
+                if l.strip()][-12:]
+        print("    | --no-run не прошёл (rc=%d):" % r.returncode, flush=True)
+        for l in tail:
+            print("    | " + l[:200])
+        return []
+    out = []
+    for line in (r.stdout or "").splitlines():
+        if not line.startswith("{"):
+            continue
+        try:
+            exe = json.loads(line).get("executable")
+        except ValueError:
+            continue
+        if exe:
+            out.append(exe)
+    return out
+
+
 def run(name, log, features, target=None):
     cmd = ["cargo", "test", "--release", "--offline"]
     if features:
@@ -146,9 +182,11 @@ def run(name, log, features, target=None):
     if os.environ.get("RUST_NOCAP") == "1":
         cmd += ["--nocapture"]
     e = env()
+    snote = kernel.stage_gl(KERNEL_DIR, cargo_exes(cmd, e))[1]
     with io.open(log, "w", encoding="utf-8", newline="\n") as f:
         f.write(banner() + "\n")
         f.write("FEATURES %s\n" % (features or "default"))
+        f.write("MESA %s\n" % snote)
         f.write("CMD %s (cwd=%s, FORMA_KERNEL_DIR=%s, FORMA_KERNEL_LIB=%s)\n"
                 % (" ".join(cmd), FORMA.replace("\\", "/"),
                    KERNEL_DIR.replace("\\", "/"), KERNEL_LIB))
@@ -166,6 +204,14 @@ def run(name, log, features, target=None):
           % (name, rc, passed, failed, suites, os.path.basename(log)))
     print("%-9s контур=%s  %s" % ("", "PASS" if cok else ("?" if cok is None else "FAIL"),
                                   cnote))
+    print("%-9s gl=%s" % ("", snote))
+    if rc != 0:
+        # Cargo пишет вывод в файл лога, а не в консоль: без хвоста в журнале
+        # джобы остаётся только `rc=101`/`rc=3221225477` без причины (CI 27.12,
+        # run 140938690917), и артефакт приходится скачивать отдельно.
+        print("--- хвост %s (rc=%d) ---" % (os.path.basename(log), rc), flush=True)
+        for l in [x for x in txt.splitlines() if x.strip()][-40:]:
+            print("    | " + l[:200])
     if cok is False:
         return rc or 1
     return rc
