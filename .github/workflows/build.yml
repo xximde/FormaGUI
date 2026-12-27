@@ -480,3 +480,184 @@ jobs:
           name: forma-sdk-windows
           path: build/${{ matrix.tree }}/FormaGUI-*.zip
           retention-days: 28
+
+  # --- Rust SDK: зеркала, гейты, батареи, примеры ----------------------------
+  # Контуры совпадают с локальным прогоном: тот же preset, тот же
+  # инструментированный образ (forma_test_shared со скрытыми окнами —
+  # батареи и примеры не поднимают настоящие окна и не трогают курсор), те же
+  # скрипты из rust/tools. Только GitHub-hosted раннеры. Гейты воспроизводимые:
+  # cargo работает --offline (внешних crates в дереве нет — это отдельный
+  # гейт rust/tools/check_deps.py). Приёмочных наносекундных порогов в джобе нет:
+  # замеры времени оставляют только страховки от порядка величины
+  # (rust/forma/tests/handle_cost.rs:25-27), вердикт снимают счётчики.
+  # Санитайзеры здесь не подключены: Rust-контур собирается стабильным
+  # cargo, а -Zsanitizer требует nightly; C-сторона под ASan/UBSan проверяется
+  # осями clang-asan-ubsan выше, где те же ctest-имена forma_sdk_* уже в
+  # батарее.
+  rust-sdk:
+    needs: repo-hygiene
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: linux
+            os: ubuntu-24.04
+            preset: linux-release
+            tree: linux-release
+            py: python3
+            apt_extra: ""
+            mesadeploy: false
+            configure: >-
+              cmake --preset linux-release
+              -DFORMA_RUST_TWINS=ON
+              -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
+          - id: windows
+            os: windows-latest
+            preset: windows-release
+            tree: windows-release
+            py: python
+            msys_env: ucrt64
+            msys_packages: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-binutils
+            mesadeploy: true
+            configure: >-
+              cmake --preset windows-release -DFORMA_BUILD_VQLAB=OFF
+              -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe
+              -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe
+              -DFORMA_RUST_TWINS=ON
+              -DFORMA_REQUIRE_VENDOR_PATCHES=ON -DFORMA_SIZE_GUARD=OFF
+    name: Rust SDK (${{ matrix.id }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Инструментированный образ: он в build/<preset>/tests вместе с копией
+      # релизного FormaGUI и Mesa-рантаймами (шаг Deploy ниже).
+      FORMA_KERNEL_DIR: ${{ github.workspace }}/build/${{ matrix.tree }}/tests
+      FORMA_KERNEL_LIB: forma_test_shared
+      FORMA_FONTS_DIR: ${{ github.workspace }}/fonts
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      GALLIUM_DRIVER: llvmpipe
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Install dependencies (Linux)
+        if: matrix.id == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1 libglx0 libglx-mesa0 libegl1 libegl-mesa0 \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+            libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxi-dev libxtst-dev \
+            libwayland-dev libxkbcommon-dev \
+            libxinerama-dev libxfixes-dev libxss-dev \
+            libasound2-dev libpulse-dev libdbus-1-dev \
+            libudev-dev \
+            xdotool libayatana-appindicator3-1 \
+            ${{ matrix.apt_extra }}
+
+      - name: Install MSYS2 toolchain (Windows)
+        if: matrix.id == 'windows'
+        run: |
+          set -eu
+          /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed ${{ matrix.msys_packages }}
+          echo 'C:\msys64\${{ matrix.msys_env }}\bin' >> "$GITHUB_PATH"
+
+      - name: Configure kernel
+        run: ${{ matrix.configure }}
+
+      - name: Build kernel
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      # Software GL для Windows (см. шаг в джобе windows): рядом с FormaGUI.dll
+      # и инструментированным образом — implicit-импорт opengl32 резолвится от
+      # каталога загружаемого модуля, PATH для него не работает.
+      - name: Deploy Mesa llvmpipe (Windows)
+        if: matrix.mesadeploy
+        run: |
+          set -eu
+          MESA_VERSION=26.3.3
+          MESA_SHA256=fd4038ac84d1e95b72675178c9fe02b92ae5eb8b8683d3bfe64c21704944e97e
+          cd "$RUNNER_TEMP"
+          curl -sSL -o mesa.7z \
+            "https://github.com/pal1000/mesa-dist-win/releases/download/${MESA_VERSION}/mesa3d-${MESA_VERSION}-release-mingw.7z"
+          echo "${MESA_SHA256}  mesa.7z" | sha256sum -c -
+          "/c/Program Files/7-Zip/7z.exe" x -y -o"$RUNNER_TEMP/mesa" mesa.7z 'x64/*'
+          cd "$GITHUB_WORKSPACE"
+          for d in $(find "build/${{ matrix.tree }}" \( -name '*.exe' -o -name 'FormaGUI.dll' -o -name 'forma_test_shared.dll' \) -printf '%h\n' | sort -u); do
+            cp "$RUNNER_TEMP/mesa/x64/opengl32.dll" "$d/"
+            cp "$RUNNER_TEMP/mesa/x64/libgallium_wgl.dll" "$d/"
+          done
+
+      # Двойники создают окна через тот же SDL video/GL путь, что и C-батарея,
+      # поэтому — как она — под Xvfb: без дисплея SDL не строит контекст, и
+      # forma_window_create возвращает NULL на headless-раннере.
+      - name: Prepare test environment (Linux)
+        if: matrix.id == 'linux'
+        run: |
+          mkdir -p /tmp/xdg-runtime && chmod 700 /tmp/xdg-runtime
+          mkdir -p ~/.config && printf 'XDG_DOCUMENTS_DIR="$HOME/Documents"\n' > ~/.config/user-dirs.dirs
+
+      - name: C twins (ctest)
+        run: |
+          set -eu
+          if [ "${{ matrix.id }}" = linux ]; then
+            XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c \
+              "xdotool mousemove 99999 99999 && exec dbus-run-session -- \
+               ctest --preset ${{ matrix.preset }} -R '^twin_' --output-on-failure"
+          else
+            ctest --preset ${{ matrix.preset }} -R "^twin_" --output-on-failure
+          fi
+
+      - name: Toolchain
+        run: |
+          set -eu
+          rustc -V
+          cargo -V
+          ${{ matrix.py }} -V
+
+      - name: Gates (зеркала, ABI, покрытие, публичная поверхность, зависимости)
+        run: ${{ matrix.py }} rust/tools/gates.py
+
+      # Rust-батареи (сборка по умолчанию и с internals) и прогон примеров —
+      # под Xvfb с припаркованным курсором, как в C-батарее выше.
+      - name: Rust batteries
+        run: |
+          set -eu
+          if [ "${{ matrix.id }}" = linux ]; then
+            XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c \
+              "xdotool mousemove 99999 99999 && exec dbus-run-session -- \
+               ${{ matrix.py }} rust/tools/battery.py both"
+          else
+            ${{ matrix.py }} rust/tools/battery.py both
+          fi
+
+      - name: Examples and twins
+        run: |
+          set -eu
+          if [ "${{ matrix.id }}" = linux ]; then
+            XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c \
+              "xdotool mousemove 99999 99999 && exec dbus-run-session -- \
+               ${{ matrix.py }} rust/tools/run_examples.py --twins"
+          else
+            ${{ matrix.py }} rust/tools/run_examples.py --twins
+          fi
+
+      - name: Verify tree clean
+        run: |
+          set -eu
+          git status --porcelain
+          git diff --exit-code
+
+      - name: Upload gate logs
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: rust-gates-${{ matrix.id }}
+          path: build/rust-gates/
+          if-no-files-found: warn
+          retention-days: 14

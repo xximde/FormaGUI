@@ -13,6 +13,14 @@ tests/build/
 /bench_results/
 /stage2-battery/
 
+# Rust-контур SDK: сборочные выходы cargo. Отдельные target-dir гейтов
+# (prop_matrix.py снимает кейсы в rust/target-prop, генерируемые мини-crate лежат
+# в rust/probes) и trees от ручных прогонов не должны просачиваться в status —
+# generalized rule по схеме cleanup-2026-12-05. Cargo.lock трекается (нулевые
+# внешние зависимости делают его фиксирующим артефактом приёмки).
+/rust/**/target*/
+/rust/probes/
+
 # Python
 __pycache__/
 *.pyc

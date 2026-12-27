@@ -200,6 +200,7 @@ add_executable(suite_widget
     test_image.c
     test_keyboard_widgets.c
     test_label_wrap.c
+    test_name_contract.c
     test_slider_thumb_round.c
     test_spinner_border_inset.c
     test_spinner_virtual.c
@@ -210,6 +211,7 @@ add_executable(suite_widget
     test_widget_bounds.c
     test_widget_disabled_dim.c
     test_widget_dispatch_release.c
+    test_widget_identity.c
     test_widget_names.c
     test_widgets_text.c
     test_zero_size.c

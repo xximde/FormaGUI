@@ -1180,6 +1180,16 @@ endif()
 # обратной зависимости вернуться. Регистрация — tests/standalone/.
 add_subdirectory(standalone)
 
+# --- C-двойники Rust-примеров SDK -------------------------------------------
+# Приёмка эквивалентности C↔Rust: twin_*.c повторяет последовательность вызовов
+# одноимённого rust/examples/*.rs. Контур — forma_test_shared (окна скрыты).
+# Регистрация по опции FORMA_RUST_TWINS (OFF): это контур SDK, а не регрессия
+# ядра. Стоит ДО блока ENVIRONMENT_MODIFICATION ниже — его тесты тоже должны
+# наследовать тестовые настройки окружения.
+if(FORMA_RUST_TWINS)
+    add_subdirectory(rust_twins)
+endif()
+
 # ASan: OOM fault-injection тесты (test_diag_journal и OOM-варианты) намеренно
 # запрашивают огромные аллокации, ожидая NULL; дефолтный аллокатор ASan на
 # таких размерах делает abort вместо возврата NULL. Флаг сохраняет семантику

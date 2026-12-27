@@ -161,8 +161,10 @@ bool forma_widget_name_valid(const char *name) {
  * остаётся прежним.
  *
  * Зарезервированный slot расходуется парным commit, поэтому тот не
- * аллоцирует. Между stage и commit в индекс не вставляется других
- * имён — все пути create/set_name делают это соседним вызовом.
+ * аллоцирует. Между stage и commit в индекс не вставляется других имён — все
+ * пути create/set_name делают это соседним вызовом; если правило нарушено
+ * (двухфазный set стороннего виджета с пользовательским callback между
+ * фазами), owner-сверка в commit отклоняет применение имени (KD-01, K2).
  */
 bool forma_widget_name_stage(FormaWidget *widget, const char *name, char **staged) {
 	*staged = NULL;
@@ -191,12 +193,25 @@ bool forma_widget_name_stage(FormaWidget *widget, const char *name, char **stage
  * зарезервирован в stage. Новый ключ вставляется до удаления старой записи,
  * поэтому в индексе в любой момент указывают только на живые буферы.
  *
- * Отказ вставки возможен лишь при нарушении контракта двух фаз (между
- * stage и commit в индекс вставлено другое имя): тогда имя просто не
- * применяется, а согласованность индекса и widget сохраняется.
+ * KD-01 (K2): сверка владельца перед вставкой. forma_namemap_insert на равном
+ * ключе перезаписывает значение, оставляя чужой указатель ключа, поэтому
+ * чужая запись означает, что контракт двух фаз нарушен (между stage и commit
+ * имя занято другим виджетом): имя не применяется, staged освобождается, а
+ * согласованность индекса и widget сохраняется - та же отказная ветка, что и
+ * при отказе вставки.
  */
 void forma_widget_name_commit(FormaWidget *widget, char *staged) {
 	if (!widget || !widget->window || !staged) return;
+
+	uintptr_t owner = 0;
+	if (forma_namemap_get(&widget->window->name_index, staged, &owner)) {
+		if ((FormaWidget *)owner != widget) {
+			free(staged);
+			return;
+		}
+		/* Своя запись: slot снимается, чтобы ключом стал новый буфер имени. */
+		(void)forma_namemap_remove(&widget->window->name_index, staged);
+	}
 
 	if (!forma_namemap_insert(&widget->window->name_index, staged, (uintptr_t)widget)) {
 		free(staged);
@@ -212,11 +227,20 @@ void forma_widget_name_commit(FormaWidget *widget, char *staged) {
 /*
  * Снимает имя widget: запись индекса удаляется до освобождения буфера
  * (ключ индекса ссылается на этот буфер). Удаление не аллоцирует.
+ *
+ * KD-01 (K3): удаляется только запись, владелец которой - этот widget.
+ * Иначе освобождение имени чужим виджетом снимало бы из индекса запись
+ * законного владельца, и живой widget с корректным именем переставал
+ * находиться.
  */
 void forma_widget_name_clear(FormaWidget *widget) {
 	if (!widget || !widget->name) return;
 
-	if (widget->window) (void)forma_namemap_remove(&widget->window->name_index, widget->name);
+	if (widget->window) {
+		uintptr_t owner = 0;
+		if (forma_namemap_get(&widget->window->name_index, widget->name, &owner) && (FormaWidget *)owner == widget)
+			(void)forma_namemap_remove(&widget->window->name_index, widget->name);
+	}
 	free(widget->name);
 	widget->name = NULL;
 }
@@ -1816,6 +1840,29 @@ bool forma_widget_input_allowed(FormaWidget *widget, struct nk_context *nk, bool
 	if (widget->window->event_core.frame_press_blocked[FORMA_EVENT_MOUSE_BUTTON_LEFT - 1]) return false;
 	FormaObjectId press_target = widget->window->event_core.frame_press_target[FORMA_EVENT_MOUSE_BUTTON_LEFT - 1];
 	return !press_target || press_target == forma_object_id(&widget->object);
+}
+
+/*
+ * Identity API. Идентичность виджета живёт в ядре (FormaObject.object.id);
+ * наружу она отдаётся значением, а не ссылкой, и разрешается обратно только
+ * через дерево конкретного Window — тот же контракт, что у
+ * forma_window_find_widget по строке имени.
+ */
+FORMA_API FormaObjectId forma_widget_get_id(const FormaWidget *widget) {
+	FORMA_THREAD_REJECT(0);
+	if (!widget) return 0;
+	return forma_object_id(&widget->object);
+}
+
+FORMA_API FormaWidget *forma_widget_resolve(FormaWindow *window, FormaObjectId id) {
+	FORMA_THREAD_REJECT(NULL);
+	if (!window || !id) return NULL;
+
+	FormaTree *tree = &window->tree;
+	FormaNodeIndex node = forma_tree_find(tree, id);
+	if (node == FORMA_NODE_INVALID) return NULL;
+	if (forma_tree_is_pending_delete(tree, node)) return NULL;
+	return forma_tree_widget(tree, node);
 }
 
 /*

@@ -1,0 +1,45 @@
+[package]
+name = "forma"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "Безопасный Rust SDK для FormaGUI"
+
+[dependencies]
+forma-sys = { path = "../forma-sys", version = "1.0.0" }
+forma-macros = { path = "../forma-macros", version = "1.0.0" }
+
+# `internals` включает модуль `forma::raw` — доступ к ABI ядра для проверок
+# самого SDK (инъекция состояния, чтение живых структур в whitebox-тестах).
+# По умолчанию выключен: публичные сигнатуры слоя тогда не отдают ни одного
+# сырого указателя (гейт tools/pub_surface_scan.py). Продуктовый потребитель
+# эту фичу не включает; она не меняет ни одного публичного имени.
+[features]
+internals = []
+
+# Интеграционные тесты сверяют состояние живого ядра (имена виджетов,
+# идентичность, индекс окна), поэтому смотрят и на `forma_sys`. Публичный API
+# `forma` его не реэкспортирует.
+[dev-dependencies]
+forma-sys = { path = "../forma-sys", version = "1.0.0", features = [] }
+
+# Прямые вызовы ядра (`forma_window_find_widget`, `forma_box_create`) требуют
+# `forma::raw`, поэтому собираются только под `--features internals`:
+# `cargo test --features internals`. Остальные цели обнаруживаются автоматически.
+[[test]]
+name = "imperative"
+required-features = ["internals"]
+
+[[test]]
+name = "naming"
+required-features = ["internals"]
+
+[[test]]
+name = "handle_cost"
+required-features = ["internals"]
+
+# Визуальная приёмка эквивалентности C API и безопасного слоя: readback кадра
+# (тот же метод, что `tests/vqlab` ядра) + побитовая сверка с C-двойником.
+[[test]]
+name = "vqlab_parity"
+required-features = ["internals"]

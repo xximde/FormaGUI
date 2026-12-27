@@ -4,7 +4,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef uint64_t FormaObjectId;
+#include <forma/forma_types.h>
+
+/* FormaObjectId — публичный тип (forma_types.h); определение здесь отсутствует
+ * намеренно: внутренний и публичный домены идентификатора обязаны оставаться
+ * одним и тем же типом. */
 
 typedef struct {
 	FormaObjectId id;

@@ -10,6 +10,7 @@ extern int forma_test_entry_test_dynamic_tree(int argc, char **argv);
 extern int forma_test_entry_test_image(int argc, char **argv);
 extern int forma_test_entry_test_keyboard_widgets(int argc, char **argv);
 extern int forma_test_entry_test_label_wrap(int argc, char **argv);
+extern int forma_test_entry_test_name_contract(int argc, char **argv);
 extern int forma_test_entry_test_slider_thumb_round(int argc, char **argv);
 extern int forma_test_entry_test_spinner_border_inset(int argc, char **argv);
 extern int forma_test_entry_test_spinner_virtual(int argc, char **argv);
@@ -20,6 +21,7 @@ extern int forma_test_entry_test_tree_tail(int argc, char **argv);
 extern int forma_test_entry_test_widget_bounds(int argc, char **argv);
 extern int forma_test_entry_test_widget_disabled_dim(int argc, char **argv);
 extern int forma_test_entry_test_widget_dispatch_release(int argc, char **argv);
+extern int forma_test_entry_test_widget_identity(int argc, char **argv);
 extern int forma_test_entry_test_widget_names(int argc, char **argv);
 extern int forma_test_entry_test_widgets_text(int argc, char **argv);
 extern int forma_test_entry_test_zero_size(int argc, char **argv);
@@ -30,6 +32,7 @@ const forma_test_scenario forma_suite_scenarios[] = {
     {"test_image", forma_test_entry_test_image, 0, NULL},
     {"test_keyboard_widgets", forma_test_entry_test_keyboard_widgets, 0, NULL},
     {"test_label_wrap", forma_test_entry_test_label_wrap, 0, NULL},
+    {"test_name_contract", forma_test_entry_test_name_contract, 0, NULL},
     {"test_slider_thumb_round", forma_test_entry_test_slider_thumb_round, 0, NULL},
     {"test_spinner_border_inset", forma_test_entry_test_spinner_border_inset, 0, NULL},
     {"test_spinner_virtual", forma_test_entry_test_spinner_virtual, 0, NULL},
@@ -40,6 +43,7 @@ const forma_test_scenario forma_suite_scenarios[] = {
     {"test_widget_bounds", forma_test_entry_test_widget_bounds, 0, NULL},
     {"test_widget_disabled_dim", forma_test_entry_test_widget_disabled_dim, 0, NULL},
     {"test_widget_dispatch_release", forma_test_entry_test_widget_dispatch_release, 0, NULL},
+    {"test_widget_identity", forma_test_entry_test_widget_identity, 0, NULL},
     {"test_widget_names", forma_test_entry_test_widget_names, 0, NULL},
     {"test_widgets_text", forma_test_entry_test_widgets_text, 0, NULL},
     {"test_zero_size", forma_test_entry_test_zero_size, 0, NULL},

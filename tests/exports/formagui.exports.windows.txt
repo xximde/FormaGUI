@@ -201,6 +201,7 @@ forma_widget_get_constraints
 forma_widget_get_font
 forma_widget_get_font_size
 forma_widget_get_dimensions
+forma_widget_get_id
 forma_widget_get_name
 forma_widget_get_pivot
 forma_widget_get_position
@@ -215,6 +216,7 @@ forma_widget_off
 forma_widget_on
 forma_widget_reorder
 forma_widget_reparent
+forma_widget_resolve
 forma_widget_set_background
 forma_widget_set_constraints
 forma_widget_set_draggable

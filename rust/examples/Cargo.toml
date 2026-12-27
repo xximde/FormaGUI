@@ -1,0 +1,109 @@
+[package]
+name = "forma-examples"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "Пользовательские примеры SDK: 25 сценариев на Rust, каждому соответствует C-двойник в tests/rust_twins"
+
+[dependencies]
+forma = { path = "../forma", version = "1.0.0" }
+
+[[example]]
+name = "ex01_login"
+path = "ex01_login.rs"
+
+[[example]]
+name = "ex02_recycler"
+path = "ex02_recycler.rs"
+
+[[example]]
+name = "ex03_toolbar_menu"
+path = "ex03_toolbar_menu.rs"
+
+[[example]]
+name = "ex04_settings"
+path = "ex04_settings.rs"
+
+[[example]]
+name = "ex05_progress_tasks"
+path = "ex05_progress_tasks.rs"
+
+[[example]]
+name = "ex06_rebuild_tabs"
+path = "ex06_rebuild_tabs.rs"
+
+[[example]]
+name = "ex07_popup_panel"
+path = "ex07_popup_panel.rs"
+
+[[example]]
+name = "ex08_floatwin_inspector"
+path = "ex08_floatwin_inspector.rs"
+
+[[example]]
+name = "ex09_dynamic_children"
+path = "ex09_dynamic_children.rs"
+
+[[example]]
+name = "ex10_drop_files"
+path = "ex10_drop_files.rs"
+
+[[example]]
+name = "ex11_input_formats"
+path = "ex11_input_formats.rs"
+
+[[example]]
+name = "ex12_tooltips"
+path = "ex12_tooltips.rs"
+
+[[example]]
+name = "ex13_theming"
+path = "ex13_theming.rs"
+
+[[example]]
+name = "ex14_images"
+path = "ex14_images.rs"
+
+[[example]]
+name = "ex15_fonts_unicode"
+path = "ex15_fonts_unicode.rs"
+
+[[example]]
+name = "ex16_table_multi"
+path = "ex16_table_multi.rs"
+
+[[example]]
+name = "ex17_constraints"
+path = "ex17_constraints.rs"
+
+[[example]]
+name = "ex18_scrolling"
+path = "ex18_scrolling.rs"
+
+[[example]]
+name = "ex19_clipping"
+path = "ex19_clipping.rs"
+
+[[example]]
+name = "ex20_keyboard_focus"
+path = "ex20_keyboard_focus.rs"
+
+[[example]]
+name = "ex21_tray_sysinfo"
+path = "ex21_tray_sysinfo.rs"
+
+[[example]]
+name = "ex22_window_lifecycle"
+path = "ex22_window_lifecycle.rs"
+
+[[example]]
+name = "ex23_multi_window"
+path = "ex23_multi_window.rs"
+
+[[example]]
+name = "ex24_manual_loop"
+path = "ex24_manual_loop.rs"
+
+[[example]]
+name = "ex25_components_reuse"
+path = "ex25_components_reuse.rs"

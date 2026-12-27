@@ -1,0 +1,11 @@
+[package]
+name = "forma-macros"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "ui! для FormaGUI (proc-macro, только std::proc_macro без внешних зависимостей)"
+
+[lib]
+proc-macro = true
+
+[dependencies]

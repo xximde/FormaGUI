@@ -38,6 +38,12 @@ option(FORMA_REQUIRE_SDK_DEPS_CHECK "Fail configuration if the runtime-deps chec
 # (включена в configure-пресетах windows-*).
 option(FORMA_BUILD_VQLAB "Build the local Visual Quality Lab (developer-only, never used in CI/CD)" OFF)
 
+# C-двойники Rust-примеров SDK (tests/rust_twins): та же последовательность
+# вызовов публичного C API, что в rust/examples, для приёмки эквивалентности
+# C↔Rust. По умолчанию OFF — это контур SDK, а не регрессия ядра; включает его
+# владелец прогоном Rust-батареи (rust/tools/run_examples.py --twins).
+option(FORMA_RUST_TWINS "Build the C twins of the Rust SDK examples (parity acceptance)" OFF)
+
 # --- Минимизация размера конечного приложения -----------------------------
 #
 # Интеграция рычагов исследования binary-size-2026-12-17 (приёмка владельца

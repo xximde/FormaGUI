@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["forma", "forma-sys", "forma-macros", "examples"]
+
+# Только сами crates: ни одной внешней зависимости в дереве. Гейт
+# `tools/check_deps.py` читает Cargo.lock и требует, чтобы в нём были ровно
+# четыре пакета workspace.
+
+[profile.release]
+opt-level = 3
+lto = false
+debug = false
