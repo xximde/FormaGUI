@@ -41,6 +41,7 @@ typedef struct {
     int intercept_calls;
     int regular_begin_calls;
     int frame_end_calls;
+    int frame_end_idle_gap_seen; /* §0.4: idle_gap=true хотя бы в одном вызове */
     int destroy_begin_calls;
     /* order log: 'r' regular_draw_begin, 'c' command_intercept,
      * 'f' frame_end, 'd' device_destroy_begin */
@@ -56,10 +57,12 @@ static ContractState g_state;
 static bool cb_intercept(void *ud, const struct nk_draw_command *cmd,
                          float scale_x, float scale_y,
                          int framebuffer_w, int framebuffer_h,
+                         int frame_x, int frame_y,
                          bool srgb_backbuffer) {
     ContractState *st = (ContractState *)ud;
     (void)cmd; (void)scale_x; (void)scale_y;
     (void)framebuffer_w; (void)framebuffer_h; (void)srgb_backbuffer;
+    (void)frame_x; (void)frame_y;
     st->intercept_calls++;
     st->userdata_seen = ud;
     if (st->log_n < CONTRACT_LOG_CAP) st->log[st->log_n++] = 'c';
@@ -79,9 +82,10 @@ static void cb_regular_begin(void *ud) {
     if (st->log_n < CONTRACT_LOG_CAP) st->log[st->log_n++] = 'r';
 }
 
-static void cb_frame_end(void *ud) {
+static void cb_frame_end(void *ud, bool idle_gap) {
     ContractState *st = (ContractState *)ud;
     st->frame_end_calls++;
+    if (idle_gap) st->frame_end_idle_gap_seen++;
     st->userdata_seen = ud;
     if (st->log_n < CONTRACT_LOG_CAP) st->log[st->log_n++] = 'f';
 }
@@ -216,6 +220,9 @@ int main(int argc, char **argv) {
         CK(bare_rs >= 1); /* loop-end 'r' closes the frame */
         CK(g_state.regular_begin_calls == g_state.intercept_calls + bare_rs);
         CK(g_state.frame_end_calls == 1);
+        /* §0.4: frame_target_begin (the settle clock anchor) is not driven
+         * here, and a back-to-back frame must not report an idle gap. */
+        CK(g_state.frame_end_idle_gap_seen == 0);
         CK(g_state.userdata_seen == &g_state);
         CK(g_state.log[0] == 'c');
         CK(log_ends_with("rrf", 3));

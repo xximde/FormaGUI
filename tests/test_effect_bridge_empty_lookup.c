@@ -36,9 +36,9 @@ int forma_test_entry_test_effect_bridge_empty_lookup(int argc, char **argv) {
 
 	/* Первый lookup: sorted == false, count == 0 - старый код вызывал
 	 * qsort с NULL-базой. */
-	if (forma_nuklear_effect_bridge_draw(NULL, &cmd, 1.0f, 1.0f, 100, 100, false)) return 1;
+	if (forma_nuklear_effect_bridge_draw(NULL, &cmd, 1.0f, 1.0f, 100, 100, 0, 0, false)) return 1;
 	/* Повторный lookup: sorted уже true, путь сортировки не проходит. */
-	if (forma_nuklear_effect_bridge_draw(NULL, &cmd, 1.0f, 1.0f, 100, 100, false)) return 2;
+	if (forma_nuklear_effect_bridge_draw(NULL, &cmd, 1.0f, 1.0f, 100, 100, 0, 0, false)) return 2;
 
 	forma_nuklear_effect_bridge_destroy(NULL);
 	printf("test_effect_bridge_empty_lookup: PASS\n");

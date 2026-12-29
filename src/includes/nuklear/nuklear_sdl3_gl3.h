@@ -218,11 +218,16 @@ enum nk_sdl3_clip_role {
  *   - command_intercept: для каждой draw-команды (elem_count > 0) ДО
  *     обычного рендера; возврат true означает «команда перехвачена», бэкенд
  *     пропускает её обычный путь и сдвигает index offset;
+ *   - iso_pad: для каждой draw-команды предскана изоляции — запрос выноса
+ *     содержимого за геометрию команды (радиус размытия, этапы 2–4);
  *   - regular_draw_begin: перед каждым обычным draw (после command_intercept
  *     с false), перед каждым сбросом аналитического батча (RD-13: flush —
  *     тоже draw бэкенда, T4-семантика poison-cleanup обязана покрывать его)
  *     и один раз после draw-цикла (перед восстановлением GL-состояния);
  *   - frame_end: в точке очистки кадра (в т.ч. при отказе nk_convert);
+ *     второй параметр — событийная пауза кадра (§0.4): true, когда кадр
+ *     начался не раньше NK_SDL3_IDLE_SETTLE_MS после предыдущего; расширение
+ *     обязано считать свои streak-гистерезисы усадки выдержанными.
  *   - device_destroy_begin: в начале удаления GL-устройства, до разрушения
  *     шейдеров/буферов.
  * Все хуки получают userdata, заданный вместе с таблицей. Хуки могут менять
@@ -235,11 +240,23 @@ struct nk_sdl3_hooks {
      * (основной §5.1 либо фоллбек §5.6). Определяет домен содержимого
      * кадрового буфера в момент вызова: sRGB-кодированные байты либо
      * линейный premul float — эффекты-перехватчики обязаны копировать и
-     * интерпретировать регион в правильном домене. */
+     * интерпретировать регион в правильном домене.
+     * Этап 1 (IA-01): framebuffer_w/h — размер ТЕКУЩЕЙ цели растеризации
+     * (поверхность региона открытого изолированного прохода либо кадр);
+     * frame_x/frame_y — левый верхний угол этой цели в физических px окна
+     * (0,0 для кадра). Координаты команды остаются оконными логическими:
+     * перехватчик переводит их в локальные координаты цели сам. */
     bool (*command_intercept)(void *userdata, const struct nk_draw_command *cmd,
                               float scale_x, float scale_y,
                               int framebuffer_w, int framebuffer_h,
+                              int frame_x, int frame_y,
                               bool srgb_backbuffer);
+    /* Этап 1 (IA-01): расширение bbox поддерева под вынос содержимого за
+     * геометрию команды (радиус размытия). Вызывается в предскане изоляции
+     * на каждую draw-команду; возврат true с *pad > 0 в ЛОГИЧЕСКИХ
+     * px добавляет pad ко всем сторонам геометрии команды. false / нулевой
+     * pad — без расширения. */
+    bool (*iso_pad)(void *userdata, const struct nk_draw_command *cmd, float *pad);
     void (*regular_draw_begin)(void *userdata);
     /* clipping §4.2 п.5: разрешение clip_shape_id команды в слои маски.
      * Вызывается бэкендом один раз на изменение id за кадр (кэш). resolver
@@ -265,7 +282,7 @@ struct nk_sdl3_hooks {
                                 unsigned int floor_slot,
                                 const struct FormaClipLayer **layers, size_t *count,
                                 unsigned int *role, float *bg_alpha);
-    void (*frame_end)(void *userdata);
+    void (*frame_end)(void *userdata, bool idle_gap);
     void (*device_destroy_begin)(void *userdata);
     /* GFX-03: heap-only counterpart device_destroy_begin, вызывается из
      * nk_sdl3_device_release_heap (отказной teardown без контекста); обязан
@@ -425,9 +442,37 @@ struct nk_sdl3_iso_pass {
 	int level;
 };
 
-/* Потолок одновременных изолированных уровней вложенности. Группа глубже —
- * остаётся прямой (полный путь D9), корректность не теряется. */
-#define NK_SDL3_ISO_MAX_LEVELS 4
+/* Изолированные уровни не ограничены сверху: поверхность уровня создаётся при
+ * открытии прохода и живёт, пока регион кадра её вмещает (IA-23). Ёмкость
+ * массива имён растёт по требованию, как iso_plan. */
+#define NK_SDL3_ISO_LEVEL_INIT 4
+/* Квант региона изоляции (физ. px). Регион кадра = выровненное по сетке
+ * объединение bbox всех изолированных проходов. Выравнивание держит размер
+ * поверхностей устойчивым к дрейфу содержимого: растеризация не меняется,
+ * потому что регион только СДВИГАЕТ viewport, не масштабируя его. */
+#define NK_SDL3_ISO_GRAIN 64
+/* Гистерезис сокращения: поверхности отпускаются, когда регион меньше
+ * выделенного NK_SDL3_ISO_SHRINK_FRAMES кадров подряд (IA-02). */
+#define NK_SDL3_ISO_SHRINK_FRAMES 30
+/* Событийный сон (приёмка §0.4): streak усадки считается выдержанным, если
+ * между началом последнего и предпоследнего кадров прошло не меньше этого
+ * окна. Счёт остаётся кадровым (детерминизм стенда с фиксированным числом
+ * кадров), но приложение, stopped на событийном ожидании, освобождает
+ * удержанное первым кадром после пробуждения, а не ещё через 30 кадров.
+ * 500 мс = ~30 кадров при 60 Гц; кадр длиннее окна в живом рендере —
+ * аномалия, для гистерезиса она равна паузе. */
+#define NK_SDL3_IDLE_SETTLE_MS 500
+
+/* Регион изоляции кадра в физических px окна. fb_y = display_height - (y+h):
+ * нижний край региона в gl-координатах framebuffer (bottom-up). on = 0 —
+ * регион совпадает с окном, все производные равны прежнему full-window
+ * поведению побитово. */
+struct nk_sdl3_iso_region {
+    int on;
+    int x, y;
+    int w, h;
+    int fb_y;
+};
 
 /*
  * Устройство backend: один SDL window + Nuklear context + GL 3.3 core
@@ -526,10 +571,12 @@ struct nk_sdl3_device {
     bool transparent_present;
     GLuint linear_fbo, linear_tex, blit_prog, blit_vert, blit_frag, blit_vao;
     GLuint blit2_prog, blit2_vert, blit2_frag;
-    /* REG-02: uv-масштаб активной области ёмкости (ёмкость grow-only и после
-     * сжатия окна шире фактического кадра). */
+    /* REG-02: uv-масштаб активной области ёмкости (ёмкость может быть шире
+     * фактического кадра: рост мгновенный, сжатие — дебаунс, см.
+     * nk_sdl3_linear_capacity). */
     GLint blit_region_loc, blit2_region_loc;
     int linear_capacity_w, linear_capacity_h;
+    int linear_small_frames; /* IA-24: streak кадров с квантованной потребностью меньше ёмкости */
 
     /* R03 RD-12/13: аналитический side-car путь. Программа рисует
      * скруглённые rect'ы/кольца/круги из инстанс-payload'а (64 Б/примитив,
@@ -588,7 +635,7 @@ struct nk_sdl3_device {
     unsigned int clip_tex;
     int clip_tex_h;
     GLint uniform_mask_n, uniform_mask_role, uniform_mask_bg, uniform_mask_rect,
-          uniform_mask_r, uniform_mask_tex, uniform_view_h;
+          uniform_mask_r, uniform_mask_tex, uniform_view_h, uniform_org;
     GLint shape_uniform_mask_n, shape_uniform_mask_role, shape_uniform_mask_bg,
           shape_uniform_mask_rect, shape_uniform_mask_r, shape_uniform_mask_tex;
 
@@ -599,16 +646,33 @@ struct nk_sdl3_device {
     GLuint iso_prog, iso_vert, iso_frag;
     GLuint iso_vao, iso_vbo;
     GLint iso_uniform_proj, iso_uniform_buf, iso_uniform_res, iso_uniform_view_h,
-          iso_uniform_bbox, iso_uniform_mask_n, iso_uniform_mask_role,
+          iso_uniform_bbox, iso_uniform_org, iso_uniform_uvoff,
+          iso_uniform_mask_n, iso_uniform_mask_role,
           iso_uniform_mask_bg, iso_uniform_mask_rect, iso_uniform_mask_r,
           iso_uniform_mask_tex;
-    struct nk_sdl3_iso_pass iso_stack[NK_SDL3_ISO_MAX_LEVELS];
+    struct nk_sdl3_iso_pass *iso_stack;
+    int iso_stack_cap;
     int iso_depth;
     unsigned int iso_cur_floor;
     int iso_enabled;
+    /* Регион кадра (считается в iso_scan) + размер выделенных поверхностей и
+     * счётчик кадров, чтобы сокращение требовало подтверждение серией. */
+    struct nk_sdl3_iso_region iso_rgn;
+    int iso_frame_on; /* 1 = текущая цель — регион (открытый проход уровня) */
+    int iso_small_frames;
+    unsigned int iso_alloc_fails;
+    /* Тестовая инъекция: если > 0, следующие N обращений к аллокации уровня
+     * возвращают отказ (счётчик падает). В production всегда 0. */
+    int iso_fail_inject;
+    /* Кадровые часы (§0.4): settle_gap = 1, когда кадр начался не раньше,
+     * чем NK_SDL3_IDLE_SETTLE_MS после начала предыдущего. Обновляется раз
+     * за кадр в nk_sdl3_device_frame_target_begin; потребляют streak-сайты
+     * iso/linear и хук frame_end. */
+    Uint64 settle_last_ms;
+    int settle_gap;
     struct {
-        GLuint tex[NK_SDL3_ISO_MAX_LEVELS];
-        GLuint fbo[NK_SDL3_ISO_MAX_LEVELS];
+        GLuint *tex, *fbo;
+        int cap;
         int w, h;
     } iso_pool;
     /* Предскан кадра: плоского списка проходов в порядке открытия
@@ -785,13 +849,28 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     if (dev->iso_prog) glDeleteProgram(dev->iso_prog);
     if (dev->iso_vbo) glDeleteBuffers(1, &dev->iso_vbo);
     if (dev->iso_vao) glDeleteVertexArrays(1, &dev->iso_vao);
-    for (int i = 0; i < NK_SDL3_ISO_MAX_LEVELS; i++) {
+    for (int i = 0; i < dev->iso_pool.cap; i++) {
         if (dev->iso_pool.fbo[i]) glDeleteFramebuffers(1, &dev->iso_pool.fbo[i]);
         if (dev->iso_pool.tex[i]) glDeleteTextures(1, &dev->iso_pool.tex[i]);
         dev->iso_pool.fbo[i] = 0;
         dev->iso_pool.tex[i] = 0;
     }
+    free(dev->iso_pool.tex);
+    free(dev->iso_pool.fbo);
+    dev->iso_pool.tex = dev->iso_pool.fbo = NULL;
+    dev->iso_pool.cap = 0;
     dev->iso_pool.w = dev->iso_pool.h = 0;
+    free(dev->iso_stack);
+    dev->iso_stack = NULL;
+    dev->iso_stack_cap = 0;
+    dev->iso_small_frames = 0;
+    dev->iso_frame_on = 0;
+    dev->iso_alloc_fails = 0;
+    dev->settle_last_ms = 0;
+    dev->settle_gap = 0;
+    dev->iso_rgn.on = 0;
+    dev->iso_rgn.x = dev->iso_rgn.y = dev->iso_rgn.w = dev->iso_rgn.h = 0;
+    dev->iso_rgn.fb_y = 0;
     dev->iso_prog = dev->iso_vert = dev->iso_frag = 0;
     dev->iso_vao = dev->iso_vbo = 0;
     dev->iso_depth = 0;
@@ -830,7 +909,7 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     nk_sdl3_group_unregister(dev);
 
     if (dev->hooks.frame_end)
-        dev->hooks.frame_end(dev->hooks.userdata);
+        dev->hooks.frame_end(dev->hooks.userdata, false);
     nk_buffer_free(&dev->cmds);
     nk_buffer_free(&dev->vertices);
     nk_buffer_free(&dev->elements);
@@ -848,6 +927,7 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     dev->blit2_prog = dev->blit2_vert = dev->blit2_frag = 0;
     dev->blit_region_loc = dev->blit2_region_loc = -1;
     dev->linear_capacity_w = dev->linear_capacity_h = 0;
+    dev->linear_small_frames = 0;
     dev->shape_prog = dev->shape_vert = dev->shape_frag = 0;
     dev->shape_uniform_proj = 0;
     dev->shape_uniform_scale = -1;
@@ -856,7 +936,7 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
      * кэш цепи — вместе с состоянием устройства. */
     dev->uniform_mask_n = dev->uniform_mask_role = dev->uniform_mask_bg = -1;
     dev->uniform_mask_rect = dev->uniform_mask_r = dev->uniform_view_h = -1;
-    dev->uniform_mask_tex = -1;
+    dev->uniform_mask_tex = dev->uniform_org = -1;
     dev->shape_uniform_mask_n = dev->shape_uniform_mask_role = -1;
     dev->shape_uniform_mask_bg = dev->shape_uniform_mask_rect = -1;
     dev->shape_uniform_mask_r = dev->shape_uniform_mask_tex = -1;
@@ -873,6 +953,7 @@ NK_API void nk_sdl3_device_destroy(struct nk_sdl3_device *dev) {
     dev->shape_vao = dev->shape_vbo = dev->shape_inst_vbo = 0;
     dev->iso_uniform_proj = dev->iso_uniform_buf = dev->iso_uniform_res = -1;
     dev->iso_uniform_view_h = dev->iso_uniform_bbox = -1;
+    dev->iso_uniform_org = dev->iso_uniform_uvoff = -1;
     dev->iso_uniform_mask_n = dev->iso_uniform_mask_role = -1;
     dev->iso_uniform_mask_bg = dev->iso_uniform_mask_rect = -1;
     dev->iso_uniform_mask_r = dev->iso_uniform_mask_tex = -1;
@@ -1212,6 +1293,7 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
     static const GLchar *fragment_shader =
         "uniform sampler2D Texture;\n"
         "uniform float u_view_h;\n"
+        "uniform vec2 u_org;\n"
         "in vec2 Frag_UV;\n"
         "in vec4 Frag_Color;\n"
         "out vec4 Out_Color;\n"
@@ -1225,7 +1307,7 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
          * (over-оператор в premul-домене; blend исполняется в линейном
          * свете кодирующего кадрового буфера). */
         "   vec4 tex = texture(Texture, Frag_UV.st);\n"
-        "   vec2 pc = vec2(gl_FragCoord.x, u_view_h - gl_FragCoord.y);\n"
+        "   vec2 pc = vec2(gl_FragCoord.x + u_org.x, u_view_h - gl_FragCoord.y + u_org.y);\n"
         "   vec2 p0 = pc - 0.5, p1 = pc + 0.5;\n"
         "   vec2 cov = clip_compose(Frag_Color.a, tex.a, p0, p1, p0, p1);\n"
         "   Out_Color = vec4(Frag_Color.rgb * tex.rgb * (Frag_Color.a * cov.x), cov.y);\n"
@@ -1287,6 +1369,9 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
     dev->uniform_mask_r = glGetUniformLocation(dev->prog, "u_mask_r");
     dev->uniform_mask_tex = glGetUniformLocation(dev->prog, "u_mask_tex");
     dev->uniform_view_h = glGetUniformLocation(dev->prog, "u_view_h");
+    /* Регион изоляции: u_org переводит сдвинутый gl_FragCoord обратно в
+     * окно, чтобы маски/градиенты оставались в оконных координатах. */
+    dev->uniform_org = glGetUniformLocation(dev->prog, "u_org");
 
     if (dev->uniform_tex < 0 || dev->uniform_proj < 0 || dev->attrib_pos < 0 || dev->attrib_uv < 0 || dev->attrib_col < 0) goto fail;
 
@@ -1482,10 +1567,15 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
             "uniform sampler2D u_buf;\n"
             "uniform vec2 u_res;\n"
             "uniform float u_view_h;\n"
+            "uniform vec2 u_org;\n"
+            "uniform vec2 u_uvoff;\n"
             "out vec4 Out_Color;\n"
             "void main(){\n"
-            "   vec4 buf = texture(u_buf, gl_FragCoord.xy / u_res);\n"
-            "   vec2 pc = vec2(gl_FragCoord.x, u_view_h - gl_FragCoord.y);\n"
+            /* u_uvoff = origin цели - origin содержимого (gl-координаты
+             * framebuffer): регион читается теми же текселями, что записан,
+             * при совпадении цели и региона сдвиг нулевой. */
+            "   vec4 buf = texture(u_buf, (gl_FragCoord.xy + u_uvoff) / u_res);\n"
+            "   vec2 pc = vec2(gl_FragCoord.x + u_org.x, u_view_h - gl_FragCoord.y + u_org.y);\n"
             "   float m = chain_area(pc - 0.5, pc + 0.5, pc - 0.5, pc + 0.5);\n"
             "   Out_Color = vec4(buf.rgb * m, buf.a * m);\n"
             "}\n";
@@ -1515,6 +1605,8 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
         dev->iso_uniform_buf = glGetUniformLocation(dev->iso_prog, "u_buf");
         dev->iso_uniform_res = glGetUniformLocation(dev->iso_prog, "u_res");
         dev->iso_uniform_view_h = glGetUniformLocation(dev->iso_prog, "u_view_h");
+        dev->iso_uniform_org = glGetUniformLocation(dev->iso_prog, "u_org");
+        dev->iso_uniform_uvoff = glGetUniformLocation(dev->iso_prog, "u_uvoff");
         dev->iso_uniform_mask_n = glGetUniformLocation(dev->iso_prog, "u_mask_n");
         dev->iso_uniform_mask_role = glGetUniformLocation(dev->iso_prog, "u_mask_role");
         dev->iso_uniform_mask_bg = glGetUniformLocation(dev->iso_prog, "u_mask_bg_alpha");
@@ -1523,7 +1615,8 @@ NK_API bool nk_sdl3_device_create(struct nk_sdl3_device *dev, bool force_linear_
         dev->iso_uniform_mask_tex = glGetUniformLocation(dev->iso_prog, "u_mask_tex");
         if (dev->iso_uniform_proj < 0 || dev->iso_uniform_bbox < 0 ||
             dev->iso_uniform_buf < 0 || dev->iso_uniform_res < 0 ||
-            dev->iso_uniform_view_h < 0) goto fail;
+            dev->iso_uniform_view_h < 0 || dev->iso_uniform_org < 0 ||
+            dev->iso_uniform_uvoff < 0) goto fail;
         /* Сэмплеры фиксируются на блоках: буфер — 0, слои цепи — 1. */
         glUseProgram(dev->iso_prog);
         glUniform1i(dev->iso_uniform_buf, 0);
@@ -1806,6 +1899,68 @@ NK_INTERN void nk_sdl3_clip_apply(struct nk_sdl3_device *dev, unsigned int id, i
     nk_sdl3_clip_blend(dev, lock);
 }
 
+/*
+ * Региональные поверхности изоляции (IA-01, IA-02, IA-23, IA-24).
+ *
+ * Один регион на кадр: объединение bbox всех изолированных проходов,
+ * выровненное наружу по сетке NK_SDL3_ISO_GRAIN и расширенное до размера
+ * выделенных поверхностей. Растеризация внутри региона — это растеризация
+ * окна со СДВИНУТЫМ началом отсчёта: viewport (-x, -fb_y, W, H) сохраняет
+ * масштаб и все арифметические операции над координатами побитовыми, поэтому
+ * u_view_h/u_org переводят gl_FragCoord обратно в оконные координаты и данные
+ * команд (вершины, маски, scissor-клипы) не переводятся вовсе.
+ */
+NK_INTERN struct nk_sdl3_iso_region nk_sdl3_frame_window(int win_w, int win_h) {
+    struct nk_sdl3_iso_region f;
+    f.on = 0;
+    f.x = f.y = 0;
+    f.w = win_w;
+    f.h = win_h;
+    f.fb_y = 0;
+    return f;
+}
+
+/* Текущая цель растеризации: регион открытого прохода либо окно. */
+NK_INTERN struct nk_sdl3_iso_region nk_sdl3_frame_current(const struct nk_sdl3_device *dev,
+                                                          int win_w, int win_h) {
+    if (dev->iso_frame_on && dev->iso_rgn.on) return dev->iso_rgn;
+    return nk_sdl3_frame_window(win_w, win_h);
+}
+
+NK_INTERN void nk_sdl3_frame_viewport(const struct nk_sdl3_iso_region *f,
+                                      int win_w, int win_h) {
+    if (f->on) glViewport(-f->x, -f->fb_y, win_w, win_h);
+    else glViewport(0, 0, win_w, win_h);
+}
+
+/* Прямоугольник клипа кадра (левый верх, физ. px, y-вниз) -> scissor цели
+ * (bottom-up). Для окна формула совпадает с прежней побитово. */
+NK_INTERN void nk_sdl3_frame_scissor(const struct nk_sdl3_iso_region *f, int win_h,
+                                     int left, int top, int right, int bottom) {
+    const int dx = f->on ? f->x : 0;
+    const int dy = f->on ? f->fb_y : 0;
+    glScissor(left - dx, win_h - bottom - dy, right - left, bottom - top);
+}
+
+/* Scissor текущей цели растеризации (регион открытого прохода либо окно). */
+NK_INTERN void nk_sdl3_iso_scissor(const struct nk_sdl3_device *dev, int display_height,
+                                   int left, int top, int right, int bottom) {
+    const int on = (dev->iso_frame_on && dev->iso_rgn.on);
+    const int dx = on ? dev->iso_rgn.x : 0;
+    const int dy = on ? dev->iso_rgn.fb_y : 0;
+    glScissor(left - dx, display_height - bottom - dy, right - left, bottom - top);
+}
+
+/* Uniform-состояние main-программы для цели f (loc'ы нулевые не фатальны:
+ * без u_org регион недоступен, см. nk_sdl3_iso_region_plan). */
+NK_INTERN void nk_sdl3_frame_uniforms(struct nk_sdl3_device *dev,
+                                      const struct nk_sdl3_iso_region *f) {
+    if (dev->uniform_view_h >= 0)
+        glUniform1f(dev->uniform_view_h, (GLfloat)f->h);
+    if (dev->uniform_org >= 0)
+        glUniform2f(dev->uniform_org, (GLfloat)f->x, (GLfloat)f->y);
+}
+
 /* Конвертирует command queue Nuklear и рисует её через OpenGL.
  * GFX-13: false = кадр не эмитирован целиком (см. декларацию); буферы после
  * отказа сохраняют согласованное состояние (очистка в clear-ветке штатная),
@@ -1829,7 +1984,7 @@ NK_INTERN void nk_sdl3_shape_flush(struct nk_sdl3_device *dev, GLfloat (*ortho)[
     glBindBuffer(GL_ARRAY_BUFFER, dev->shape_inst_vbo);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)count * 64),
         dev->shape_scratch, GL_STREAM_DRAW);
-    glScissor(left, display_height - bottom, right - left, bottom - top);
+    nk_sdl3_iso_scissor(dev, display_height, left, top, right, bottom);
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)count);
     dev->stats_live.draw_calls++;
     glUseProgram(dev->prog);
@@ -1848,10 +2003,12 @@ NK_INTERN void nk_sdl3_shape_flush(struct nk_sdl3_device *dev, GLfloat (*ortho)[
  * (K1-K10 модели: худший случай владельца 55.49 -> 2.40 уровня 8-бит).
  *
  * Группа остаётся прямой (полный путь D9) при: bgless/сgpu-only фоне
- * (bg_alpha = 0), одной draw-команде в поддереве, глубже NK_SDL3_ISO_MAX_LEVELS,
- * отказе пула/скретчей, отсутствии scoped-хуков, FORMA_TEST_CLIP_ISOLATE=0.
+ * (bg_alpha = 0), одной draw-команде в поддереве, отказе пула/скретчей,
+ * отсутствии scoped-хуков, FORMA_TEST_CLIP_ISOLATE=0. Потолка глубины нет:
+ * поверхность уровня создаётся при открытии прохода (IA-23).
  * Отказ любого звена деградирует в штатный однопроходный рендер —
- * корректность не теряется, уходит только выгода нормировки.
+ * корректность не теряется, уходит только выгода нормировки. Отказ
+ * выделения — транзитный: на следующий кадр попытка повторяется.
  *
  * Предскан (два прохода по командам, CPU): проход 1 собирает группы в список
  * (стек слотов), считает draw-команды поддерева, решает изоляцию по
@@ -1876,50 +2033,93 @@ struct nk_sdl3_iso_group {
     int decided;             /* bg > 0 && draws >= 2 */
     int ctx;                 /* уровень прохода окружающего контекста */
     int level;               /* назначенный уровень (ctx + 1) */
-    int isolated;            /* decided && level <= NK_SDL3_ISO_MAX_LEVELS */
+    int isolated;            /* decided; потолка глубины нет (IA-23) */
 };
 
-/* Ёмкость пула уровня: RGBA16F, NEAREST (композит читает точные тексели через
- * gl_FragCoord/u_res). Grow-only по размеру окна, как linear_capacity. */
-NK_INTERN bool nk_sdl3_iso_pool_ensure(struct nk_sdl3_device *dev, int w, int h) {
+
+/* Размер поверхностей меняется — имена уровней сбрасываются, аллокация
+ * ленивая (следующее открытие прохода создаст нужный уровень). */
+NK_INTERN void nk_sdl3_iso_pool_reset(struct nk_sdl3_device *dev, int w, int h) {
     int i;
-    if (dev->iso_pool.w >= w && dev->iso_pool.h >= h) return true;
-    for (i = 0; i < NK_SDL3_ISO_MAX_LEVELS; i++) {
+    for (i = 0; i < dev->iso_pool.cap; i++) {
         if (dev->iso_pool.fbo[i]) { glDeleteFramebuffers(1, &dev->iso_pool.fbo[i]); dev->iso_pool.fbo[i] = 0; }
         if (dev->iso_pool.tex[i]) { glDeleteTextures(1, &dev->iso_pool.tex[i]); dev->iso_pool.tex[i] = 0; }
     }
-    dev->iso_pool.w = dev->iso_pool.h = 0;
-    for (i = 0; i < NK_SDL3_ISO_MAX_LEVELS; i++) {
-        GLuint tex = 0, fbo = 0;
-        glGenTextures(1, &tex);
-        if (!tex) goto fail;
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        while (glGetError() != GL_NO_ERROR) {}
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
-        if (glGetError() != GL_NO_ERROR) { glDeleteTextures(1, &tex); goto fail; }
-        glGenFramebuffers(1, &fbo);
-        if (!fbo) { glDeleteTextures(1, &tex); goto fail; }
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-            glDeleteFramebuffers(1, &fbo);
-            glDeleteTextures(1, &tex);
-            goto fail;
-        }
-        dev->iso_pool.tex[i] = tex;
-        dev->iso_pool.fbo[i] = fbo;
-    }
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     dev->iso_pool.w = w;
     dev->iso_pool.h = h;
-    return true;
-fail:
+}
+
+/* Ёмкость массива имён уровней: растёт по требованию, новые слоты нулевые. */
+NK_INTERN bool nk_sdl3_iso_pool_reserve(struct nk_sdl3_device *dev, int cap) {
+    if (cap <= dev->iso_pool.cap) return true;
+    {
+        int ncap = dev->iso_pool.cap ? dev->iso_pool.cap : NK_SDL3_ISO_LEVEL_INIT;
+        GLuint *nt, *nf;
+        while (ncap < cap) ncap *= 2;
+        nt = (GLuint *)realloc(dev->iso_pool.tex, (size_t)ncap * sizeof(GLuint));
+        if (!nt) return false;
+        dev->iso_pool.tex = nt;
+        nf = (GLuint *)realloc(dev->iso_pool.fbo, (size_t)ncap * sizeof(GLuint));
+        if (!nf) return false;
+        dev->iso_pool.fbo = nf;
+        {
+            int i;
+            for (i = dev->iso_pool.cap; i < ncap; i++) {
+                dev->iso_pool.tex[i] = 0;
+                dev->iso_pool.fbo[i] = 0;
+            }
+        }
+        dev->iso_pool.cap = ncap;
+        return true;
+    }
+}
+
+/*
+ * Поверхность уровня `level` (1-based): RGBA16F, NEAREST (композит читает
+ * точные тексели), размер = регион кадра. Создаётся при первом открытии
+ * прохода уровня — глубина вложенности больше не ограничена сверху и
+ * неиспользованные уровни не аллоцируются. Отказ выделения транзитный:
+ * поверхность остаётся несозданной, проход в этом кадре рисуется прямым
+ * путём, в следующем кадре попытка повторяется (latch отсутствует).
+ */
+NK_INTERN bool nk_sdl3_iso_pool_level(struct nk_sdl3_device *dev, int w, int h, int level) {
+    GLuint tex = 0, fbo = 0;
+    if (level < 1) return false;
+    if (w <= 0 || h <= 0) return false;
+    if (dev->iso_pool.w != w || dev->iso_pool.h != h)
+        nk_sdl3_iso_pool_reset(dev, w, h);
+    if (dev->iso_fail_inject > 0) { dev->iso_fail_inject--; dev->iso_alloc_fails++; return false; }
+    if (!nk_sdl3_iso_pool_reserve(dev, level)) { dev->iso_alloc_fails++; return false; }
+    if (dev->iso_pool.tex[level - 1] && dev->iso_pool.fbo[level - 1]) return true;
+    glGenTextures(1, &tex);
+    if (!tex) { dev->iso_alloc_fails++; return false; }
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    while (glGetError() != GL_NO_ERROR) {}
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
+    if (glGetError() != GL_NO_ERROR) {
+        glDeleteTextures(1, &tex);
+        dev->iso_alloc_fails++;
+        return false;
+    }
+    glGenFramebuffers(1, &fbo);
+    if (!fbo) { glDeleteTextures(1, &tex); dev->iso_alloc_fails++; return false; }
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        glDeleteFramebuffers(1, &fbo);
+        glDeleteTextures(1, &tex);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        dev->iso_alloc_fails++;
+        return false;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    return false;
+    dev->iso_pool.tex[level - 1] = tex;
+    dev->iso_pool.fbo[level - 1] = fbo;
+    return true;
 }
 
 /* Проход 1, закрытие группы: решение об изоляции + перенос счётчика поддерева
@@ -2039,6 +2239,16 @@ NK_INTERN bool nk_sdl3_iso_scan(struct nk_sdl3_device *dev, int n_cmds) {
                 rx = cmd->clip_rect.x; ry = cmd->clip_rect.y;
                 rw = cmd->clip_rect.w; rh = cmd->clip_rect.h;
             }
+            /* Эффект размытия выходит за свою геометрию на радиус: регион
+             * обязан накрывать размытую кайму, иначе она обрежется по краю
+             * поверхности (тот же расчёт расширения, что в gaussian-мосту). */
+            if (dev->hooks.iso_pad) {
+                float ep = 0.0f;
+                if (dev->hooks.iso_pad(dev->hooks.userdata, cmd, &ep) &&
+                    ep > 0.0f && ep < 1e6f) {
+                    rx -= ep; ry -= ep; rw += 2.0f * ep; rh += 2.0f * ep;
+                }
+            }
             for (k = 0; k < sp; k++) {
                 float *b = groups[stack[k]].bbox;
                 if (rw <= 0.0f || rh <= 0.0f) continue;
@@ -2065,7 +2275,7 @@ NK_INTERN bool nk_sdl3_iso_scan(struct nk_sdl3_device *dev, int n_cmds) {
                 : (groups[g->parent].isolated ? groups[g->parent].level
                                               : groups[g->parent].ctx);
             g->level = g->ctx + 1;
-            g->isolated = (g->decided && g->level <= NK_SDL3_ISO_MAX_LEVELS) ? 1 : 0;
+            g->isolated = g->decided;
         }
     }
 
@@ -2139,9 +2349,116 @@ done:
     return ok;
 }
 
-/* Открытие прохода: пул уровня, снап bbox в физ. px, скиссор-очистка региона
- * (blend выключен, цвет 0). Scissor после очистки не восстанавливается:
- * каждая следующая draw задаёт свой клип. */
+/* Стек активных проходов кадра: ёмкость по числу проходов плана (глубина
+ * вложенности не превосходит их количества), роста потолка уровней нет. */
+NK_INTERN bool nk_sdl3_iso_stack_reserve(struct nk_sdl3_device *dev, int cap) {
+    if (cap <= dev->iso_stack_cap) return true;
+    {
+        int ncap = dev->iso_stack_cap ? dev->iso_stack_cap : NK_SDL3_ISO_LEVEL_INIT;
+        struct nk_sdl3_iso_pass *ns;
+        while (ncap < cap) ncap *= 2;
+        ns = (struct nk_sdl3_iso_pass *)realloc(dev->iso_stack, (size_t)ncap * sizeof(*ns));
+        if (!ns) return false;
+        dev->iso_stack = ns;
+        dev->iso_stack_cap = ncap;
+        return true;
+    }
+}
+
+/*
+ * Регион кадра (IA-01, IA-02): выравнивание объединённого bbox по сетке
+ * наружу + гистерезис размера поверхностей. Регион никогда не меньше
+ * выделенных поверхностей (композит читает текстуру 1:1 по размеру региона),
+ * поэтому сокращение — это либо рост региона до выделенного размера, либо
+ * пересборка пула после NK_SDL3_ISO_SHRINK_FRAMES кадров меньшего региона
+ * (первым же кадром после событийной паузы >= NK_SDL3_IDLE_SETTLE_MS).
+ * Полнооконный случай даёт on = 0 — побитово прежний путь.
+ */
+NK_INTERN void nk_sdl3_iso_region_plan(struct nk_sdl3_device *dev, int win_w, int win_h,
+                                       float scale_x, float scale_y) {
+    int i, left, top, right, bottom, gw, gh;
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f, pad = 2.0f;
+    struct nk_sdl3_iso_region r = nk_sdl3_frame_window(win_w, win_h);
+
+    for (i = 0; i < dev->iso_plan_count; i++) {
+        const float *b = dev->iso_plan[i].bbox;
+        if (b[2] <= 0.0f || b[3] <= 0.0f) continue;
+        if (b[0] - pad < x0) x0 = b[0] - pad;
+        if (b[1] - pad < y0) y0 = b[1] - pad;
+        if (b[0] + b[2] + pad > x1) x1 = b[0] + b[2] + pad;
+        if (b[1] + b[3] + pad > y1) y1 = b[1] + b[3] + pad;
+    }
+    if (x1 <= x0 || y1 <= y0) {
+        /* нет изолированных проходов: отпускаем пул по тому же гистерезису;
+         * событийная пауза засчитывает streak целиком (§0.4) */
+        if (dev->iso_pool.w > 0) {
+            dev->iso_small_frames +=
+                dev->settle_gap ? NK_SDL3_ISO_SHRINK_FRAMES : 1;
+            if (dev->iso_small_frames >= NK_SDL3_ISO_SHRINK_FRAMES)
+                nk_sdl3_iso_pool_reset(dev, 0, 0);
+        }
+        dev->iso_small_frames = (dev->iso_pool.w > 0) ? dev->iso_small_frames : 0;
+        dev->iso_rgn = r;
+        return;
+    }
+    if (x0 < 0.0f) x0 = 0.0f;
+    if (y0 < 0.0f) y0 = 0.0f;
+    if (x1 > (float)win_w / scale_x) x1 = (float)win_w / scale_x;
+    if (y1 > (float)win_h / scale_y) y1 = (float)win_h / scale_y;
+    left = (int)floorf(x0 * scale_x);
+    top = (int)floorf(y0 * scale_y);
+    right = (int)ceilf(x1 * scale_x);
+    bottom = (int)ceilf(y1 * scale_y);
+    if (left < 0) left = 0;
+    if (top < 0) top = 0;
+    if (right > win_w) right = win_w;
+    if (bottom > win_h) bottom = win_h;
+    left = (left / NK_SDL3_ISO_GRAIN) * NK_SDL3_ISO_GRAIN;
+    top = (top / NK_SDL3_ISO_GRAIN) * NK_SDL3_ISO_GRAIN;
+    right = ((right + NK_SDL3_ISO_GRAIN - 1) / NK_SDL3_ISO_GRAIN) * NK_SDL3_ISO_GRAIN;
+    bottom = ((bottom + NK_SDL3_ISO_GRAIN - 1) / NK_SDL3_ISO_GRAIN) * NK_SDL3_ISO_GRAIN;
+    if (right > win_w) right = win_w;
+    if (bottom > win_h) bottom = win_h;
+    if (right - left >= win_w && bottom - top >= win_h) {
+        dev->iso_small_frames = 0;
+        dev->iso_rgn = r;
+        return;
+    }
+    gw = right - left;
+    gh = bottom - top;
+    if (dev->iso_pool.w > 0 && (dev->iso_pool.w >= gw && dev->iso_pool.h >= gh)) {
+        if (dev->iso_pool.w != gw || dev->iso_pool.h != gh) {
+            dev->iso_small_frames +=
+                dev->settle_gap ? NK_SDL3_ISO_SHRINK_FRAMES : 1;
+            if (dev->iso_small_frames < NK_SDL3_ISO_SHRINK_FRAMES) {
+                /* держим выделенный размер: регион расширяем наружу от левого
+                 * верхнего угла, сдвигом начала в пределы окна */
+                gw = dev->iso_pool.w;
+                gh = dev->iso_pool.h;
+                if (left + gw > win_w) left = win_w - gw;
+                if (top + gh > win_h) top = win_h - gh;
+            } else {
+                dev->iso_small_frames = 0;
+            }
+        } else {
+            dev->iso_small_frames = 0;
+        }
+    } else {
+        dev->iso_small_frames = 0;
+    }
+    r.on = (dev->uniform_org >= 0); /* без u_org регион недоступен */
+    if (!r.on) { dev->iso_small_frames = 0; dev->iso_rgn = r; return; }
+    r.x = left;
+    r.y = top;
+    r.w = gw;
+    r.h = gh;
+    r.fb_y = win_h - top - gh;
+    dev->iso_rgn = r;
+}
+
+/* Открытие прохода: поверхность уровня по размеру региона, снап bbox в физ.
+ * px, скиссор-очистка региона (blend выключен, цвет 0). Scissor после
+ * очистки не восстанавливается: каждая следующая draw задаёт свой клип. */
 NK_INTERN bool nk_sdl3_iso_pass_open(struct nk_sdl3_device *dev,
                                      const struct nk_sdl3_iso_pass *p,
                                      int display_width, int display_height,
@@ -2149,9 +2466,13 @@ NK_INTERN bool nk_sdl3_iso_pass_open(struct nk_sdl3_device *dev,
     GLfloat old_clear[4];
     float pad = 2.0f;
     int left, top, right, bottom;
-    if (p->level < 1 || p->level > NK_SDL3_ISO_MAX_LEVELS) return false;
+    struct nk_sdl3_iso_region f;
+    if (p->level < 1) return false;
     if (p->bbox[2] <= 0.0f || p->bbox[3] <= 0.0f) return false;
-    if (!nk_sdl3_iso_pool_ensure(dev, display_width, display_height)) return false;
+    /* Регион недоступен (целое окно, нет u_org) — поверхность во весь кадр. */
+    f = dev->iso_rgn;
+    if (!f.on) { f.w = display_width; f.h = display_height; }
+    if (!nk_sdl3_iso_pool_level(dev, f.w, f.h, p->level)) return false;
     glGetFloatv(GL_COLOR_CLEAR_VALUE, old_clear);
     left = nk_sdl3_coord_narrow(floorf((p->bbox[0] - pad) * scale_x));
     top = nk_sdl3_coord_narrow(floorf((p->bbox[1] - pad) * scale_y));
@@ -2165,11 +2486,18 @@ NK_INTERN bool nk_sdl3_iso_pass_open(struct nk_sdl3_device *dev,
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glDisable(GL_BLEND);
     glBindFramebuffer(GL_FRAMEBUFFER, dev->iso_pool.fbo[p->level - 1]);
-    glScissor(left, display_height - bottom, right - left, bottom - top);
+    nk_sdl3_frame_viewport(&f, display_width, display_height);
+    if (dev->iso_rgn.on)
+        dev->iso_frame_on = 1;
+    nk_sdl3_frame_scissor(&f, display_height, left, top, right, bottom);
     glClear(GL_COLOR_BUFFER_BIT);
     glClearColor(old_clear[0], old_clear[1], old_clear[2], old_clear[3]);
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    /* Uniform-состояние main-программы переводится на цель прохода: следующие
+     * draw этого прохода читают маски/градиенты в оконных координатах, а
+     * gl_FragCoord — со сдвигом региона. */
+    nk_sdl3_frame_uniforms(dev, &f);
     dev->clip_alpha_lock = 0;
     return true;
 }
@@ -2185,7 +2513,11 @@ NK_INTERN void nk_sdl3_iso_composite(struct nk_sdl3_device *dev,
                                      float scale_x, float scale_y) {
     int left, top, right, bottom;
     float x0f, y0f, x1f, y1f;
+    struct nk_sdl3_iso_region pf;
     if (p->bbox[2] <= 0.0f || p->bbox[3] <= 0.0f) return;
+    /* Цель композита = кадр, восстановленный вызывающим (iso_frame_on уже
+     * пересчитан по стеку проходов), содержимое = регион прохода. */
+    pf = nk_sdl3_frame_current(dev, display_width, display_height);
     x0f = p->bbox[0] * scale_x;
     y0f = p->bbox[1] * scale_y;
     x1f = (p->bbox[0] + p->bbox[2]) * scale_x;
@@ -2207,8 +2539,11 @@ NK_INTERN void nk_sdl3_iso_composite(struct nk_sdl3_device *dev,
     glUseProgram(dev->iso_prog);
     glUniformMatrix4fv(dev->iso_uniform_proj, 1, GL_FALSE, &ortho[0][0]);
     glUniform1i(dev->iso_uniform_buf, 0);
-    glUniform2f(dev->iso_uniform_res, (GLfloat)display_width, (GLfloat)display_height);
-    glUniform1f(dev->iso_uniform_view_h, (GLfloat)display_height);
+    glUniform2f(dev->iso_uniform_res, (GLfloat)dev->iso_rgn.w, (GLfloat)dev->iso_rgn.h);
+    glUniform1f(dev->iso_uniform_view_h, (GLfloat)pf.h);
+    glUniform2f(dev->iso_uniform_org, (GLfloat)pf.x, (GLfloat)pf.y);
+    glUniform2f(dev->iso_uniform_uvoff, (GLfloat)(pf.x - dev->iso_rgn.x),
+                (GLfloat)(pf.fb_y - dev->iso_rgn.fb_y));
     glUniform4f(dev->iso_uniform_bbox, p->bbox[0], p->bbox[1], p->bbox[2], p->bbox[3]);
     if (dev->clip_up[2] != dev->clip_id || dev->clip_up_floor[2] != dev->clip_floor) {
         dev->clip_up[2] = dev->clip_id;
@@ -2218,7 +2553,8 @@ NK_INTERN void nk_sdl3_iso_composite(struct nk_sdl3_device *dev,
     glBindVertexArray(dev->iso_vao);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, dev->iso_pool.tex[p->level - 1]);
-    glScissor(left, display_height - bottom, right - left, bottom - top);
+    nk_sdl3_frame_viewport(&pf, display_width, display_height);
+    nk_sdl3_frame_scissor(&pf, display_height, left, top, right, bottom);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     dev->stats_live.draw_calls++;
     dev->clip_id = 0;
@@ -2229,6 +2565,8 @@ NK_INTERN void nk_sdl3_iso_composite(struct nk_sdl3_device *dev,
     glUseProgram(dev->prog);
     glBindVertexArray(dev->vao);
     glBindBuffer(GL_ARRAY_BUFFER, dev->vbo);
+    /* Дальше идёт родительский проход: его цель и uniform'ы уже выставлены. */
+    nk_sdl3_frame_uniforms(dev, &pf);
 }
 
 NK_INTERN void nk_sdl3_iso_pass_close(struct nk_sdl3_device *dev,
@@ -2240,6 +2578,9 @@ NK_INTERN void nk_sdl3_iso_pass_close(struct nk_sdl3_device *dev,
     if (dev->iso_depth <= 0) return;
     p = &dev->iso_stack[--dev->iso_depth];
     dev->iso_cur_floor = (dev->iso_depth > 0) ? dev->iso_stack[dev->iso_depth - 1].floor_slot : 0;
+    /* Цель родителя: активный проход уровня >= 1 — регион, иначе окно. */
+    dev->iso_frame_on = (dev->iso_depth > 0 && dev->iso_stack[dev->iso_depth - 1].level > 0 &&
+                         dev->iso_rgn.on);
     if (p->level <= 0) return; /* открытый неудачно проход: поддерево прямое */
     /* Цель композита: пул родительского прохода (level >= 1) либо кадровый
      * буфер кадра — включая случай dummy-родителя (неудавшийся проход:
@@ -2369,6 +2710,9 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
                        dev->hooks.clip_resolve && dev->hooks.clip_resolve_scoped;
     dev->iso_depth = 0;
     dev->iso_cur_floor = 0;
+    dev->iso_frame_on = 0;
+    dev->iso_alloc_fails = 0;
+    dev->iso_rgn = nk_sdl3_frame_window(display_width, display_height);
     if (dev->iso_enabled) {
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &iso_fb_draw);
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &iso_fb_read);
@@ -2396,6 +2740,7 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
      * примитива, пиксель восстанавливается из gl_FragCoord переворотом по
      * высоте вьюпорта (физ. px, y-вниз - та же система, что и у слоя). */
     if (dev->uniform_view_h >= 0) glUniform1f(dev->uniform_view_h, (GLfloat)display_height);
+    if (dev->uniform_org >= 0) glUniform2f(dev->uniform_org, 0.0f, 0.0f);
     nk_sdl3_clip_state_reset(dev);
 
     const struct nk_draw_command *cmd;
@@ -2484,6 +2829,14 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
         int n_cmds = 0;
         nk_draw_foreach(cmd, &dev->ctx, &dev->cmds) n_cmds++;
         if (!nk_sdl3_iso_scan(dev, n_cmds)) dev->iso_enabled = 0;
+        else {
+            nk_sdl3_iso_region_plan(dev, display_width, display_height, scale.x, scale.y);
+            /* Глубина вложенности не ограничена сверху: место под стек
+             * проходов берётся заранее; отказ = кадр без изоляции, и в
+             * следующем кадре попытка повторяется (латча нет). */
+            if (!nk_sdl3_iso_stack_reserve(dev, dev->iso_plan_count + 1))
+                dev->iso_enabled = 0;
+        }
     }
 
     glBindVertexArray(dev->vao);
@@ -2527,8 +2880,7 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
                                         shape_sr, shape_sb, shape_id, display_height);
                     shape_count = 0;
                 }
-                if (dev->iso_depth < NK_SDL3_ISO_MAX_LEVELS &&
-                    nk_sdl3_iso_pass_open(dev, pp, display_width, display_height,
+                if (nk_sdl3_iso_pass_open(dev, pp, display_width, display_height,
                                           scale.x, scale.y)) {
                     dev->iso_stack[dev->iso_depth++] = *pp;
                     /* Этаж прохода: резолвы поддерева останавливаются перед
@@ -2633,9 +2985,13 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
                                 shape_sr, shape_sb, shape_id, display_height);
             shape_count = 0;
         }
+        /* Цели перехвата = текущая поверхность растеризации: регион открытого
+         * прохода либо кадр (этап 1, IA-01). */
+        const struct nk_sdl3_iso_region tgt =
+            nk_sdl3_frame_current(dev, display_width, display_height);
         if (dev->hooks.command_intercept &&
             dev->hooks.command_intercept(dev->hooks.userdata, cmd, scale.x, scale.y,
-                                        display_width, display_height,
+                                        tgt.w, tgt.h, tgt.x, tgt.y,
                                         /* Проход изолированной композиции: цель —
                                          * линейный RGBA16F, домен совпадает с
                                          * фоллбеком (srgb=false), независимо от
@@ -2677,7 +3033,7 @@ NK_API bool nk_sdl3_render(struct nk_sdl3_device *dev, enum nk_anti_aliasing AA)
         if (dev->hooks.regular_draw_begin)
             dev->hooks.regular_draw_begin(dev->hooks.userdata);
         glBindTexture(GL_TEXTURE_2D, (GLuint)cmd->texture.id);
-        glScissor(left, display_height - bottom, right - left, bottom - top);
+        nk_sdl3_iso_scissor(dev, display_height, left, top, right, bottom);
         /* D2: scissor остаётся обязательным; маска добавляется к нему и
          * действует только в полосе контура. */
         nk_sdl3_clip_apply(dev, cmd->clip_shape_id, 0, scale.x);
@@ -2760,7 +3116,7 @@ cleanup:
 
 clear:
     if (dev->hooks.frame_end)
-        dev->hooks.frame_end(dev->hooks.userdata);
+        dev->hooks.frame_end(dev->hooks.userdata, dev->settle_gap != 0);
     nk_clear(&dev->ctx);
     nk_buffer_clear(&dev->cmds);
     nk_buffer_clear(&dev->vertices);
@@ -3114,12 +3470,34 @@ NK_INTERN bool nk_sdl3_linear_capacity(struct nk_sdl3_device *dev, int width, in
             return false;
         }
     }
-    if (width <= dev->linear_capacity_w && height <= dev->linear_capacity_h) return true;
+    /* Этап 1 (IA-24): линейная цель — квант 256 px по обеим сторонам
+     * (интерактивный resize не гоняет пересоздание на каждый пиксель),
+     * возврат избытка — после дебаунса streak (тот же порог, что у
+     * региона изоляции). */
+    const int Q = 256;
+    int qw = ((width + Q - 1) / Q) * Q;
+    int qh = ((height + Q - 1) / Q) * Q;
+    if (width <= dev->linear_capacity_w && height <= dev->linear_capacity_h) {
+        if (qw >= Q && qw < dev->linear_capacity_w &&
+            qh >= Q && qh < dev->linear_capacity_h) {
+            /* событийная пауза выдерживает дебаунс без дополнительных кадров
+             * (§0.4): сжатие — первым кадром после пробуждения */
+            if (!dev->settle_gap &&
+                dev->linear_small_frames < NK_SDL3_ISO_SHRINK_FRAMES - 1) {
+                dev->linear_small_frames++;
+                return true;
+            }
+        } else {
+            dev->linear_small_frames = 0;
+            return true;
+        }
+    } else {
+        dev->linear_small_frames = 0;
+    }
     GLint maximum = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
     if (width > maximum || height > maximum) return false;
-    int w = dev->linear_capacity_w > width ? dev->linear_capacity_w : width;
-    int h = dev->linear_capacity_h > height ? dev->linear_capacity_h : height;
+    int w = qw, h = qh;
     GLuint texture = 0, fbo = 0;
     glGenTextures(1, &texture);
     if (!texture) return false;
@@ -3148,6 +3526,7 @@ NK_INTERN bool nk_sdl3_linear_capacity(struct nk_sdl3_device *dev, int width, in
     dev->linear_fbo = fbo;
     dev->linear_capacity_w = w;
     dev->linear_capacity_h = h;
+    dev->linear_small_frames = 0;
     return true;
 }
 
@@ -3159,6 +3538,15 @@ NK_INTERN bool nk_sdl3_linear_capacity(struct nk_sdl3_device *dev, int width, in
  * premul (frame_target_end), домен backbuffer-энкода для него не годится. */
 NK_API bool nk_sdl3_device_frame_target_begin(struct nk_sdl3_device *dev) {
     if (!dev) return false;
+    /* Кадровые часы §0.4: снимок в начале кадра (платформа вызывает эту
+     * точку на каждом кадре до любых streak-решений: linear здесь, iso и
+     * хук frame_end — в nk_sdl3_render тем же флагом). */
+    {
+        Uint64 now_ms = SDL_GetTicks();
+        dev->settle_gap = (dev->settle_last_ms != 0 &&
+            now_ms - dev->settle_last_ms >= NK_SDL3_IDLE_SETTLE_MS) ? 1 : 0;
+        dev->settle_last_ms = now_ms;
+    }
     if (dev->srgb_backbuffer && !dev->transparent_present) return true;
     int width = 0, height = 0;
     if (!SDL_GetWindowSizeInPixels(dev->win, &width, &height) ||

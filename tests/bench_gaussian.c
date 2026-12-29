@@ -343,7 +343,7 @@ static int matrix_scenario(FormaGaussianGL *dev, GLuint old_prog, GLuint quad_pr
 		FormaGaussianRect clip = s->clip[0] < 0.0f
 			? (FormaGaussianRect){ 0.0f, 0.0f, (float)FB, (float)FB }
 			: (FormaGaussianRect){ s->clip[0], s->clip[1], s->clip[2], s->clip[3] };
-		forma_gaussian_gl_render_in_run(dev, &marker, clip, scale, FB, FB, false);
+		forma_gaussian_gl_render_in_run(dev, &marker, clip, scale, FB, FB, 0, 0, false);
 		float maxdiff = tex_maxdiff(fbo_work, t0, dev->blur_textures[0], w, h);
 		printf("  matrix %s step %zu: region=%dx%d r=%.0f maxdiff=%.1f %s\n",
 			name, i, w, h, s->radius, maxdiff, maxdiff <= 2.0f ? "ok" : "MISMATCH");

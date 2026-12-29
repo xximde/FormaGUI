@@ -85,11 +85,18 @@ static int forma_effect_marker_addr_cmp(const void *left, const void *right) {
     return (ia > ib) - (ia < ib);
 }
 
-void forma_nuklear_effect_bridge_clear(void *userdata) {
+void forma_nuklear_effect_bridge_clear(void *userdata, bool idle_gap) {
     /* GFX-06: кадровый тик устройства — окно экспоненциального backoff
-     * транзитных отказов протикает только на frame_end. */
+     * транзитных отказов протикает только на frame_end.
+     * §0.4: событийная пауза выдерживает streak усадки blur-ёмкости
+     * целиком — пересоздание под квант происходит следующим кадром. */
     FormaGaussianGL *dev = forma_effect_device_for(userdata, false);
-    if (dev && dev->blur_backoff_frames) dev->blur_backoff_frames--;
+    if (dev) {
+        if (idle_gap)
+            dev->blur_small_frames = FORMA_GAUSS_SHRINK_FRAMES;
+        else if (dev->blur_backoff_frames)
+            dev->blur_backoff_frames--;
+    }
     for (struct forma_effect_marker_chunk *chunk = forma_effect_chunks; chunk; chunk = chunk->next)
         chunk->used = 0;
     forma_effect_index_count = 0;
@@ -163,7 +170,7 @@ bool forma_effect_marker_gauss(struct nk_context *nk, struct nk_rect bounds, flo
     return true;
 }
 
-bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_command *cmd, float scale_x, float scale_y, int framebuffer_w, int framebuffer_h, bool srgb_backbuffer) {
+bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_command *cmd, float scale_x, float scale_y, int framebuffer_w, int framebuffer_h, int frame_x, int frame_y, bool srgb_backbuffer) {
     if (!cmd) return false;
     const struct forma_effect_marker *marker = forma_effect_marker_lookup(cmd->userdata);
     if (!marker) return false;
@@ -184,7 +191,20 @@ bool forma_nuklear_effect_bridge_draw(void *userdata, const struct nk_draw_comma
      * quad остаётся запасной заливкой региона вместо «ничего вместо
      * исходной отрисовки». RD-09: srgb_backbuffer — домен текущего
      * кадрового буфера, задаёт формат copy_texture. */
-    return forma_gaussian_gl_render_in_run(dev, &bounds, clip, scale, framebuffer_w, framebuffer_h, srgb_backbuffer);
+    return forma_gaussian_gl_render_in_run(dev, &bounds, clip, scale, framebuffer_w, framebuffer_h, frame_x, frame_y, srgb_backbuffer);
+}
+
+/* Этап 1 (IA-01): размытие выходит за геометрию маркера на свой радиус —
+ * регион изоляции обязан накрывать кайму. pad логический: физический радиус
+ * ceil(radius*scale) покрывается им с запасом округления предскана. */
+bool forma_nuklear_effect_bridge_iso_pad(void *userdata, const struct nk_draw_command *cmd, float *pad) {
+    const struct forma_effect_marker *marker;
+    (void)userdata;
+    if (!cmd || !pad) return false;
+    marker = forma_effect_marker_lookup(cmd->userdata);
+    if (!marker || !(marker->blur_radius > 0.0f)) return false;
+    *pad = marker->blur_radius;
+    return true;
 }
 
 /* R5 (GFX-05) test seam: чистый lookup членства (тот же индекс, что у

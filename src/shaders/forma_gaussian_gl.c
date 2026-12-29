@@ -144,22 +144,55 @@ fail:
     return false;
 }
 
-/* Только увеличение capacity. При сбое сохраняем старые валидные ресурсы.
- * B2: пара FBO с постоянным attach к текстурам; полнота проверяется один
- * раз на изменение ёмкости, а не на каждый проход каждого эффекта.
+/* Рост — мгновенный (иначе кадр не влезет), сжатие — по дебаунсу: ёмкость
+ * квантуется сеткой (тот же grain, что у региона изоляции), и пересоздание
+ * под меньшую квантованную ёмкость происходит только после N подряд идущих
+ * кадров, которым хватает ёмкости на grain-шаг меньше (IA-24, этап 1).
+ * Формат copy_texture задаётся source_srgb только при пересоздании — как и
+ * раньше (смена домена на живом устройстве не происходит).
  * RD-09: copy_texture — цель glCopyTexSubImage2D; формат задаётся доменом
  * источника (source_srgb): основной пайплайн (sRGB-кадровый буфер) —
  * SRGB8_ALPHA8 (robust к обеим семантикам копирования драйвера: raw-байты
  * и decode+encode дают одинаковый результат на u8-решётке, HW-декод на
  * сэмплинге), фоллбек (linear 16F FBO) — RGBA16F. Рабочая пара — RGBA16F
  * linear premul без квантования. */
+#define FORMA_GAUSS_GRAIN 64
+/* FORMA_GAUSS_SHRINK_FRAMES — в forma_gaussian_gl_internal.h (читает мост). */
+
 static bool forma_gl_blur_capacity(FormaGaussianGL *dev, int width, int height, bool source_srgb) {
-    if (width <= dev->blur_capacity_w && height <= dev->blur_capacity_h) return true;
+    bool shrink = false;
+    if (width <= dev->blur_capacity_w && height <= dev->blur_capacity_h) {
+        int qw = ((width + FORMA_GAUSS_GRAIN - 1) / FORMA_GAUSS_GRAIN) * FORMA_GAUSS_GRAIN;
+        int qh = ((height + FORMA_GAUSS_GRAIN - 1) / FORMA_GAUSS_GRAIN) * FORMA_GAUSS_GRAIN;
+        if (qw >= FORMA_GAUSS_GRAIN && qw < dev->blur_capacity_w &&
+            qh >= FORMA_GAUSS_GRAIN && qh < dev->blur_capacity_h) {
+            /* одна сетка с регионом изоляции: квантованная ёмкость,
+             * лежащая под текущей, = кандидат на удержание/сжатие */
+            if (dev->blur_small_frames < FORMA_GAUSS_SHRINK_FRAMES - 1) {
+                dev->blur_small_frames++;
+                return true;
+            }
+            width = qw > width ? qw : width;
+            height = qh > height ? qh : height;
+            shrink = true;
+        } else {
+            dev->blur_small_frames = 0;
+            return true;
+        }
+    } else {
+        dev->blur_small_frames = 0;
+    }
     GLint maximum = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
     if (width > maximum || height > maximum) return false;
-    int w = dev->blur_capacity_w > width ? dev->blur_capacity_w : width;
-    int h = dev->blur_capacity_h > height ? dev->blur_capacity_h : height;
+    /* Рост: держим большую сторону по каждому измерению (осцилляция окна не
+     * должна гонять пересоздание). Сжатие: ровно квантованный размер. */
+    int w = shrink ? width : (dev->blur_capacity_w > width ? dev->blur_capacity_w : width);
+    int h = shrink ? height : (dev->blur_capacity_h > height ? dev->blur_capacity_h : height);
+    if (w == dev->blur_capacity_w && h == dev->blur_capacity_h && dev->copy_texture) {
+        dev->blur_small_frames = 0;
+        return true;
+    }
     GLuint copy_texture = 0;
     GLuint textures[2] = {0,0};
     GLuint fbo_a = 0, fbo_b = 0;
@@ -205,6 +238,7 @@ static bool forma_gl_blur_capacity(FormaGaussianGL *dev, int width, int height, 
     dev->fbo_b = fbo_b;
     dev->blur_capacity_w=w;
     dev->blur_capacity_h=h;
+    dev->blur_small_frames=0;
     return true;
 fail:
     if (copy_texture) glDeleteTextures(1,&copy_texture);
@@ -343,20 +377,24 @@ static void forma_gl_blur_retry_note(FormaGaussianGL *dev) {
 bool forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
     const FormaGaussianBounds *marker, FormaGaussianRect clip,
     FormaGaussianScale scale, int framebuffer_w, int framebuffer_h,
-    bool source_srgb) {
+    int frame_x, int frame_y, bool source_srgb) {
     if (!dev) return false;
     if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return false;
     /* GFX-06: в окне backoff GL не вызывается вовсе — эффект молча
      * пропускается, suppression не объявляется (GFX-05 fall-through). */
     if (dev->blur_backoff_frames) return false;
     /* H02: конверсии через forma_coord_narrow - валидная геометрия даёт
-     * координаты за диапазоном int до отсечения framebuffer. */
-    int bx0=forma_coord_narrow(floorf(marker->bounds.x*scale.x));
-    int by0=forma_coord_narrow(floorf(marker->bounds.y*scale.y));
-    int bx1=forma_coord_narrow(ceilf((marker->bounds.x+marker->bounds.w)*scale.x));
-    int by1=forma_coord_narrow(ceilf((marker->bounds.y+marker->bounds.h)*scale.y));
-    int cx0=forma_coord_narrow(floorf(clip.x*scale.x)), cy0=forma_coord_narrow(floorf(clip.y*scale.y));
-    int cx1=forma_coord_narrow(ceilf((clip.x+clip.w)*scale.x)), cy1=forma_coord_narrow(ceilf((clip.y+clip.h)*scale.y));
+     * координаты за диапазоном int до отсечения framebuffer.
+     * RD-14 (этап 1): регион растеризации может быть меньше окна (цель
+     * изолированного прохода) - начало региона вычитается здесь, дальше все
+     * координаты локальные, viewport/scissor/copy работают с framebuffer_w/h
+     * цели без изменений. */
+    int bx0=forma_coord_narrow(floorf(marker->bounds.x*scale.x - (float)frame_x));
+    int by0=forma_coord_narrow(floorf(marker->bounds.y*scale.y - (float)frame_y));
+    int bx1=forma_coord_narrow(ceilf((marker->bounds.x+marker->bounds.w)*scale.x - (float)frame_x));
+    int by1=forma_coord_narrow(ceilf((marker->bounds.y+marker->bounds.h)*scale.y - (float)frame_y));
+    int cx0=forma_coord_narrow(floorf(clip.x*scale.x - (float)frame_x)), cy0=forma_coord_narrow(floorf(clip.y*scale.y - (float)frame_y));
+    int cx1=forma_coord_narrow(ceilf((clip.x+clip.w)*scale.x - (float)frame_x)), cy1=forma_coord_narrow(ceilf((clip.y+clip.h)*scale.y - (float)frame_y));
     int left=bx0>cx0?bx0:cx0, top=by0>cy0?by0:cy0;
     int right=bx1<cx1?bx1:cx1, bottom=by1<cy1?by1:cy1;
     if(left<0)left=0;
@@ -430,7 +468,9 @@ bool forma_gaussian_gl_render_in_run(FormaGaussianGL *dev,
     glUniform2f(dev->composite_origin,(float)x0,(float)(framebuffer_h-y1));
     glUniform2f(dev->composite_extent,(float)w,(float)h);
     glUniform2f(dev->composite_capacity,(float)dev->blur_capacity_w,(float)dev->blur_capacity_h);
-    glUniform2f(dev->composite_shape_origin,marker->bounds.x, (float)framebuffer_h/scale.y-(marker->bounds.y+marker->bounds.h));
+    glUniform2f(dev->composite_shape_origin,
+                marker->bounds.x - (float)frame_x/scale.x,
+                ((float)frame_y + (float)framebuffer_h)/scale.y - (marker->bounds.y + marker->bounds.h));
     glUniform2f(dev->composite_shape_extent,marker->bounds.w,marker->bounds.h);
     glUniform1f(dev->composite_corner_radius,marker->corner_radius);
     glUniform2f(dev->composite_scale,scale.x,scale.y);
@@ -468,13 +508,14 @@ void forma_gaussian_gl_run_end(FormaGaussianGL *dev) {
 
 /* Полная одиночная версия: render + restore. Совместима с прежним
  * поведением (bench_gaussian вызывает её напрямую); серию открывает
- * лениво сам render_in_run. Возвращает результат render_in_run (GFX-05). */
+ * лениво сам render_in_run. Возвращает результат render_in_run (GFX-05).
+ * Цель — весь кадровый буфер: начало региона растеризации (0,0). */
 bool forma_gaussian_gl_render(FormaGaussianGL *dev,
     const FormaGaussianBounds *marker, FormaGaussianRect clip,
     FormaGaussianScale scale, int framebuffer_w, int framebuffer_h,
     bool source_srgb) {
     if (!marker || !isfinite(marker->blur_radius) || marker->blur_radius <= 0.0f) return false;
-    bool drew = forma_gaussian_gl_render_in_run(dev, marker, clip, scale, framebuffer_w, framebuffer_h, source_srgb);
+    bool drew = forma_gaussian_gl_render_in_run(dev, marker, clip, scale, framebuffer_w, framebuffer_h, 0, 0, source_srgb);
     forma_gaussian_gl_run_end(dev);
     return drew;
 }

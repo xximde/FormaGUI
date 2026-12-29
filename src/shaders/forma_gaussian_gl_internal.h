@@ -60,6 +60,11 @@ typedef struct FormaGaussianGL {
     unsigned blur_retry_count;      /* подряд транзитных отказов init/capacity/weights */
     unsigned blur_backoff_frames;   /* кадров до следующей попытки */
     bool blur_retry_reported;       /* latch journal-записи до успеха/сброса */
+    /* IA-24 (этап 1): streak кадров, когда квантованная потребность обеих
+     * сторон строго меньше ёмкости; по достижении порога — сжатие.
+     * §0.4: мост засчитывает streak выдержанным при событийной паузе
+     * (frame_end с idle_gap) — освобождение не ждёт ещё 30 кадров. */
+    unsigned blur_small_frames;
 } FormaGaussianGL;
 
 /* Потолок физического ядра размытия в пикселях. 512 = логический максимум
@@ -68,6 +73,11 @@ typedef struct FormaGaussianGL {
  * Явная политика за границей: эффект пропускается целиком - обрезать радиус
  * нельзя, это меняет вид без ведома пользователя. */
 #define FORMA_GAUSS_MAX_PHYSICAL_RADIUS 512
+
+/* Порог дебаунса усадки blur-ёмкости (кадров подряд). Мост выставляет
+ * streak выдержанным при событийной паузе (§0.4), поэтому константа
+ * объявлена здесь — её читает forma_nuklear_effect_bridge.c. */
+#define FORMA_GAUSS_SHRINK_FRAMES 30
 
 /* Физический радиус ядра (ceil, минимум 1) либо 0 вне поддерживаемого
  * диапазона или при невалидном входе. */
@@ -85,9 +95,13 @@ bool forma_gaussian_gl_render(FormaGaussianGL *dev, const FormaGaussianBounds *m
 /* B2: серия эффектов — состояние сохраняется/восстанавливается один раз:
  * render_in_run лениво открывает серию (run_begin) при первом эффекте,
  * прошедшем геометрию, и не делает save/restore на последующих; run_end
- * вызывается перед первой обычной draw-командой и в конце кадра. */
+ * вызывается перед первой обычной draw-командой и в конце кадра.
+ * RD-14 (этап 1): framebuffer_w/h — размер текущей цели растеризации
+ * (регион изолированного прохода либо кадр), frame_x/frame_y — её левый
+ * верхний угол в физических px окна (top-origin); маркер и клип приходят
+ * в оконных логических координатах и переводятся в локальные здесь. */
 void forma_gaussian_gl_run_begin(FormaGaussianGL *dev);
 void forma_gaussian_gl_run_end(FormaGaussianGL *dev);
-bool forma_gaussian_gl_render_in_run(FormaGaussianGL *dev, const FormaGaussianBounds *marker, FormaGaussianRect clip, FormaGaussianScale scale, int framebuffer_w, int framebuffer_h, bool source_srgb);
+bool forma_gaussian_gl_render_in_run(FormaGaussianGL *dev, const FormaGaussianBounds *marker, FormaGaussianRect clip, FormaGaussianScale scale, int framebuffer_w, int framebuffer_h, int frame_x, int frame_y, bool source_srgb);
 
 #endif

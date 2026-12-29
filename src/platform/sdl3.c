@@ -1247,6 +1247,7 @@ FormaPlatformWindow *forma_platform_window_create(const FormaWindowConfig *confi
 	struct nk_sdl3_hooks hooks = {0};
 	hooks.userdata = window;
 	hooks.command_intercept = forma_nuklear_effect_bridge_draw;
+	hooks.iso_pad = forma_nuklear_effect_bridge_iso_pad;
 	hooks.regular_draw_begin = forma_nuklear_effect_bridge_before_regular;
 	hooks.frame_end = forma_nuklear_effect_bridge_clear;
 	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;
@@ -1548,6 +1549,7 @@ FormaPlatformWindow *forma_platform_window_create_satellite(FormaPlatformWindow 
 	struct nk_sdl3_hooks hooks = {0};
 	hooks.userdata = window;
 	hooks.command_intercept = forma_nuklear_effect_bridge_draw;
+	hooks.iso_pad = forma_nuklear_effect_bridge_iso_pad;
 	hooks.regular_draw_begin = forma_nuklear_effect_bridge_before_regular;
 	hooks.frame_end = forma_nuklear_effect_bridge_clear;
 	hooks.device_destroy_begin = forma_nuklear_effect_bridge_destroy;

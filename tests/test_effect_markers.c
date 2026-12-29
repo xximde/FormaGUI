@@ -95,7 +95,7 @@ static int run_frame(int markers, int foreign, size_t *recognized, nk_handle *se
 		if (getenv("EFFECT_MARKERS_DEBUG"))
 			fprintf(stderr, "cmd[%d] elems=%u userdata=%p\n", idx++, cmd->elem_count, cmd->userdata.ptr);
 		bool marker = forma_nuklear_effect_bridge_recognize(cmd);
-		if (forma_nuklear_effect_bridge_draw(NULL, cmd, 0.0f, 0.0f, 100, 100, false)) return 17;
+		if (forma_nuklear_effect_bridge_draw(NULL, cmd, 0.0f, 0.0f, 100, 100, 0, 0, false)) return 17;
 		if (marker) {
 			if (found < seen_cap) seen[found] = cmd->userdata;
 			found++;
