@@ -693,30 +693,6 @@ enum nk_symbol_type {
  */
 NK_API nk_bool nk_init_default(struct nk_context*, const struct nk_user_font*);
 #endif
-/**
- * # nk_init_fixed
- * Initializes a `nk_context` struct from single fixed size memory block
- * Should be used if you want complete control over nuklear's memory management.
- * Especially recommended for system with little memory or systems with virtual memory.
- * For the later case you can just allocate for example 16MB of virtual memory
- * and only the required amount of memory will actually be committed.
- *
- * ```c
- * nk_bool nk_init_fixed(struct nk_context *ctx, void *memory, nk_size size, const struct nk_user_font *font);
- * ```
- *
- * \warning Make sure the passed memory block is aligned correctly for `nk_draw_commands`.
- *
- * Parameter   | Description
- * ------------|--------------------------------------------------------------
- * \param[in] ctx     | Must point to an either stack or heap allocated `nk_context` struct
- * \param[in] memory  | Must point to a previously allocated memory block
- * \param[in] size    | Must contain the total size of memory
- * \param[in] font    | Must point to a previously initialized font handle for more info look at font documentation
- *
- * \returns either `false(0)` on failure or `true(1)` on success.
- */
-NK_API nk_bool nk_init_fixed(struct nk_context*, void *memory, nk_size size, const struct nk_user_font*);
 
 /**
  * # nk_init
@@ -1396,24 +1372,6 @@ NK_API nk_flags nk_convert(struct nk_context*, struct nk_buffer *cmds, struct nk
  */
 NK_API const struct nk_draw_command* nk__draw_begin(const struct nk_context*, const struct nk_buffer*);
 
-/**
-
- * # # nk__draw_end
- * \returns the vertex draw command at the end of the vertex draw command buffer
- *
- * ```c
- * const struct nk_draw_command* nk__draw_end(const struct nk_context *ctx, const struct nk_buffer *buf);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct at the end of a frame
- * \param[in] buf     | Must point to an previously by `nk_convert` filled out vertex draw command buffer
- *
- * \returns vertex draw command pointer pointing to the end of the last vertex draw command inside the vertex draw command buffer
-
- */
-NK_API const struct nk_draw_command* nk__draw_end(const struct nk_context*, const struct nk_buffer*);
 
 /**
  * # # nk__draw_next
@@ -1698,99 +1656,10 @@ NK_API void nk_end(struct nk_context *ctx);
  */
 NK_API struct nk_window *nk_window_find(const struct nk_context *ctx, const char *name);
 
-/**
- * # # nk_window_get_bounds
- * \returns a rectangle with screen position and size of the currently processed window
- *
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`.
- *
- * ```c
- * struct nk_rect nk_window_get_bounds(const struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns a `nk_rect` struct with window upper left window position and size
 
- */
-NK_API struct nk_rect nk_window_get_bounds(const struct nk_context *ctx);
 
-/**
- * # # nk_window_get_position
- * \returns the position of the currently processed window.
- *
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`.
- *
- * ```c
- * struct nk_vec2 nk_window_get_position(const struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns a `nk_vec2` struct with window upper left position
 
- */
-NK_API struct nk_vec2 nk_window_get_position(const struct nk_context *ctx);
 
-/**
- * # # nk_window_get_size
- * \returns the size with width and height of the currently processed window.
- *
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`.
- *
- * ```c
- * struct nk_vec2 nk_window_get_size(const struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns a `nk_vec2` struct with window width and height
-
- */
-NK_API struct nk_vec2 nk_window_get_size(const struct nk_context *ctx);
-
-/**
- * nk_window_get_width
- * \returns the width of the currently processed window.
- *
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`.
- *
- * ```c
- * float nk_window_get_width(const struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns the current window width
- */
-NK_API float nk_window_get_width(const struct nk_context *ctx);
-
-/**
- * # # nk_window_get_height
- * \returns the height of the currently processed window.
- *
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`.
- *
- * ```c
- * float nk_window_get_height(const struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns the current window height
-
- */
-NK_API float nk_window_get_height(const struct nk_context* ctx);
 
 /**
  * # # nk_window_get_panel
@@ -1915,41 +1784,7 @@ NK_API struct nk_vec2 nk_window_get_content_region_size(const struct nk_context 
  */
 NK_API struct nk_command_buffer* nk_window_get_canvas(const struct nk_context* ctx);
 
-/**
- * # # nk_window_get_scroll
- * Gets the scroll offset for the current window
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`
- *
- * ```c
- * void nk_window_get_scroll(struct nk_context *ctx, nk_uint *offset_x, nk_uint *offset_y);
- * ```
- *
- * Parameter    | Description
- * -------------|-----------------------------------------------------------
- * \param[in] ctx      | Must point to an previously initialized `nk_context` struct
- * \param[in] offset_x | A pointer to the x offset output (or NULL to ignore)
- * \param[in] offset_y | A pointer to the y offset output (or NULL to ignore)
 
- */
-NK_API void nk_window_get_scroll(const struct nk_context *ctx, nk_uint *offset_x, nk_uint *offset_y);
-
-/**
- * # # nk_window_has_focus
- * \returns if the currently processed window is currently active
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`.
- *
- * ```c
- * nk_bool nk_window_has_focus(const struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns `false(0)` if current window is not active or `true(1)` if it is
-
- */
-NK_API nk_bool nk_window_has_focus(const struct nk_context *ctx);
 
 /**
  * # # nk_window_is_hovered
@@ -1969,169 +1804,15 @@ NK_API nk_bool nk_window_has_focus(const struct nk_context *ctx);
  */
 NK_API nk_bool nk_window_is_hovered(const struct nk_context *ctx);
 
-/**
- * # # nk_window_is_collapsed
- * \returns if the window with given name is currently minimized/collapsed
- * ```c
- * nk_bool nk_window_is_collapsed(struct nk_context *ctx, const char *name);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of window you want to check if it is collapsed
- *
- * \returns `true(1)` if current window is minimized and `false(0)` if window not
- * found or is not minimized
 
- */
-NK_API nk_bool nk_window_is_collapsed(const struct nk_context *ctx, const char *name);
 
-/**
- * # # nk_window_is_closed
- * \returns if the window with given name was closed by calling `nk_close`
- * ```c
- * nk_bool nk_window_is_closed(struct nk_context *ctx, const char *name);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of window you want to check if it is closed
- *
- * \returns `true(1)` if current window was closed or `false(0)` window not found or not closed
 
- */
-NK_API nk_bool nk_window_is_closed(const struct nk_context *ctx, const char* name);
 
-/**
- * # # nk_window_is_hidden
- * \returns if the window with given name is hidden
- * ```c
- * nk_bool nk_window_is_hidden(struct nk_context *ctx, const char *name);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of window you want to check if it is hidden
- *
- * \returns `true(1)` if current window is hidden or `false(0)` window not found or visible
 
- */
-NK_API nk_bool nk_window_is_hidden(const struct nk_context *ctx, const char* name);
 
-/**
- * # # nk_window_is_active
- * Same as nk_window_has_focus for some reason
- * ```c
- * nk_bool nk_window_is_active(struct nk_context *ctx, const char *name);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of window you want to check if it is active
- *
- * \returns `true(1)` if current window is active or `false(0)` window not found or not active
- */
-NK_API nk_bool nk_window_is_active(const struct nk_context *ctx, const char* name);
 
-/**
- * # # nk_window_is_any_hovered
- * \returns if the any window is being hovered
- * ```c
- * nk_bool nk_window_is_any_hovered(struct nk_context*);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns `true(1)` if any window is hovered or `false(0)` otherwise
- */
-NK_API nk_bool nk_window_is_any_hovered(const struct nk_context *ctx);
 
-/**
- * # # nk_item_is_any_active
- * \returns if the any window is being hovered or any widget is currently active.
- * Can be used to decide if input should be processed by UI or your specific input handling.
- * Example could be UI and 3D camera to move inside a 3D space.
- * ```c
- * nk_bool nk_item_is_any_active(struct nk_context*);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns `true(1)` if any window is hovered or any item is active or `false(0)` otherwise
 
- */
-NK_API nk_bool nk_item_is_any_active(const struct nk_context *ctx);
-
-/**
- * # # nk_window_set_bounds
- * Updates position and size of window with passed in name
- * ```c
- * void nk_window_set_bounds(struct nk_context*, const char *name, struct nk_rect bounds);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of the window to modify both position and size
- * \param[in] bounds  | Must point to a `nk_rect` struct with the new position and size
-
- */
-NK_API void nk_window_set_bounds(struct nk_context *ctx, const char *name, struct nk_rect bounds);
-
-/**
- * # # nk_window_set_position
- * Updates position of window with passed name
- * ```c
- * void nk_window_set_position(struct nk_context*, const char *name, struct nk_vec2 pos);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of the window to modify both position
- * \param[in] pos     | Must point to a `nk_vec2` struct with the new position
-
- */
-NK_API void nk_window_set_position(struct nk_context *ctx, const char *name, struct nk_vec2 pos);
-
-/**
- * # # nk_window_set_size
- * Updates size of window with passed in name
- * ```c
- * void nk_window_set_size(struct nk_context*, const char *name, struct nk_vec2);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of the window to modify both window size
- * \param[in] size    | Must point to a `nk_vec2` struct with new window size
-
- */
-NK_API void nk_window_set_size(struct nk_context *ctx, const char *name, struct nk_vec2 size);
-
-/**
- * # # nk_window_set_focus
- * Sets the window with given name as active
- * ```c
- * void nk_window_set_focus(struct nk_context*, const char *name);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of the window to set focus on
-
- */
-NK_API void nk_window_set_focus(struct nk_context *ctx, const char *name);
 
 /**
  * # # nk_window_set_scroll
@@ -2166,85 +1847,10 @@ NK_API void nk_window_set_scroll(struct nk_context *ctx, nk_uint offset_x, nk_ui
  */
 NK_API void nk_window_close(struct nk_context *ctx, const char *name);
 
-/**
- * # # nk_window_collapse
- * Updates collapse state of a window with given name
- * ```c
- * void nk_window_collapse(struct nk_context*, const char *name, enum nk_collapse_states state);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of the window to close
- * \param[in] state   | value out of nk_collapse_states section
 
- */
-NK_API void nk_window_collapse(struct nk_context *ctx, const char *name, enum nk_collapse_states state);
 
-/**
- * # # nk_window_collapse_if
- * Updates collapse state of a window with given name if given condition is met
- * ```c
- * void nk_window_collapse_if(struct nk_context*, const char *name, enum nk_collapse_states, int cond);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of the window to either collapse or maximize
- * \param[in] state   | value out of nk_collapse_states section the window should be put into
- * \param[in] cond    | condition that has to be met to actually commit the collapse state change
 
- */
-NK_API void nk_window_collapse_if(struct nk_context *ctx, const char *name, enum nk_collapse_states state, int cond);
 
-/**
- * # # nk_window_show
- * updates visibility state of a window with given name
- * ```c
- * void nk_window_show(struct nk_context*, const char *name, enum nk_show_states);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of the window to either collapse or maximize
- * \param[in] state   | state with either visible or hidden to modify the window with
- */
-NK_API void nk_window_show(struct nk_context *ctx, const char *name, enum nk_show_states state);
-
-/**
- * # # nk_window_show_if
- * Updates visibility state of a window with given name if a given condition is met
- * ```c
- * void nk_window_show_if(struct nk_context*, const char *name, enum nk_show_states, int cond);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of the window to either hide or show
- * \param[in] state   | state with either visible or hidden to modify the window with
- * \param[in] cond    | condition that has to be met to actually commit the visibility state change
-
- */
-NK_API void nk_window_show_if(struct nk_context *ctx, const char *name, enum nk_show_states state, int cond);
-
-/**
- * # # nk_window_show_if
- * Line for visual separation. Draws a line with thickness determined by the current row height.
- * ```c
- * void nk_rule_horizontal(struct nk_context *ctx, struct nk_color color, nk_bool rounding)
- * ```
- *
- * Parameter       | Description
- * ----------------|-------------------------------------------------------
- * \param[in] ctx         | Must point to an previously initialized `nk_context` struct
- * \param[in] color       | Color of the horizontal line
- * \param[in] rounding    | Whether or not to make the line round
- */
-NK_API void nk_rule_horizontal(struct nk_context *ctx, struct nk_color color, nk_bool rounding);
 
 /* =============================================================================
  *
@@ -2554,34 +2160,7 @@ NK_API void nk_layout_set_min_row_height(struct nk_context*, float height);
  */
 NK_API void nk_layout_reset_min_row_height(struct nk_context*);
 
-/**
- * \brief Returns the width of the next row allocate by one of the layouting functions
- *
- * \details
- * ```c
- * struct nk_rect nk_layout_widget_bounds(struct nk_context*);
- * ```
- *
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- *
- * \return `nk_rect` with both position and size of the next row
- */
-NK_API struct nk_rect nk_layout_widget_bounds(const struct nk_context *ctx);
 
-/**
- * \brief Utility functions to calculate window ratio from pixel size
- *
- * \details
- * ```c
- * float nk_layout_ratio_from_pixel(struct nk_context*, float pixel_width);
- * ```
- *
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- * \param[in] pixel   | Pixel_width to convert to window ratio
- *
- * \returns `nk_rect` with both position and size of the next row
- */
-NK_API float nk_layout_ratio_from_pixel(const struct nk_context *ctx, float pixel_width);
 
 /**
  * \brief Sets current row layout to share horizontal space
@@ -2616,129 +2195,14 @@ NK_API void nk_layout_row_dynamic(struct nk_context *ctx, float height, int cols
  */
 NK_API void nk_layout_row_static(struct nk_context *ctx, float height, int item_width, int cols);
 
-/**
- * \brief Starts a new dynamic or fixed row with given height and columns.
- *
- * \details
- * ```c
- * void nk_layout_row_begin(struct nk_context *ctx, enum nk_layout_format fmt, float row_height, int cols);
- * ```
- *
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- * \param[in] fmt     | either `NK_DYNAMIC` for window ratio or `NK_STATIC` for fixed size columns
- * \param[in] height  | holds height of each widget in row or zero for auto layouting
- * \param[in] columns | Number of widget inside row
- */
-NK_API void nk_layout_row_begin(struct nk_context *ctx, enum nk_layout_format fmt, float row_height, int cols);
 
-/**
- * \breif Specifies either window ratio or width of a single column
- *
- * \details
- * ```c
- * void nk_layout_row_push(struct nk_context*, float value);
- * ```
- *
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- * \param[in] value   | either a window ratio or fixed width depending on @fmt in previous `nk_layout_row_begin` call
- */
-NK_API void nk_layout_row_push(struct nk_context*, float value);
 
-/**
- * \brief Finished previously started row
- *
- * \details
- * ```c
- * void nk_layout_row_end(struct nk_context*);
- * ```
- *
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- */
-NK_API void nk_layout_row_end(struct nk_context*);
 
-/**
- * \brief Specifies row columns in array as either window ratio or size
- *
- * \details
- * ```c
- * void nk_layout_row(struct nk_context*, enum nk_layout_format, float height, int cols, const float *ratio);
- * ```
- *
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- * \param[in] fmt     | Either `NK_DYNAMIC` for window ratio or `NK_STATIC` for fixed size columns
- * \param[in] height  | Holds height of each widget in row or zero for auto layouting
- * \param[in] columns | Number of widget inside row
- */
-NK_API void nk_layout_row(struct nk_context*, enum nk_layout_format, float height, int cols, const float *ratio);
 
-/**
- * # # nk_layout_row_template_begin
- * Begins the row template declaration
- * ```c
- * void nk_layout_row_template_begin(struct nk_context*, float row_height);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- * \param[in] height  | Holds height of each widget in row or zero for auto layouting
- */
-NK_API void nk_layout_row_template_begin(struct nk_context*, float row_height);
 
-/**
- * # # nk_layout_row_template_push_dynamic
- * Adds a dynamic column that dynamically grows and can go to zero if not enough space
- * ```c
- * void nk_layout_row_template_push_dynamic(struct nk_context*);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- * \param[in] height  | Holds height of each widget in row or zero for auto layouting
- */
-NK_API void nk_layout_row_template_push_dynamic(struct nk_context*);
 
-/**
- * # # nk_layout_row_template_push_variable
- * Adds a variable column that dynamically grows but does not shrink below specified pixel width
- * ```c
- * void nk_layout_row_template_push_variable(struct nk_context*, float min_width);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- * \param[in] width   | Holds the minimum pixel width the next column must always be
- */
-NK_API void nk_layout_row_template_push_variable(struct nk_context*, float min_width);
 
-/**
- * # # nk_layout_row_template_push_static
- * Adds a static column that does not grow and will always have the same size
- * ```c
- * void nk_layout_row_template_push_static(struct nk_context*, float width);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- * \param[in] width   | Holds the absolute pixel width value the next column must be
- */
-NK_API void nk_layout_row_template_push_static(struct nk_context*, float width);
 
-/**
- * # # nk_layout_row_template_end
- * Marks the end of the row template
- * ```c
- * void nk_layout_row_template_end(struct nk_context*);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- */
-NK_API void nk_layout_row_template_end(struct nk_context*);
 
 /**
  * # # nk_layout_space_begin
@@ -2783,84 +2247,10 @@ NK_API void nk_layout_space_push(struct nk_context*, struct nk_rect bounds);
  */
 NK_API void nk_layout_space_end(struct nk_context*);
 
-/**
- * # # nk_layout_space_bounds
- * Utility function to calculate total space allocated for `nk_layout_space`
- * ```c
- * struct nk_rect nk_layout_space_bounds(struct nk_context*);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_layout_space_begin`
- *
- * \returns `nk_rect` holding the total space allocated
- */
-NK_API struct nk_rect nk_layout_space_bounds(const struct nk_context *ctx);
 
-/**
- * # # nk_layout_space_to_screen
- * Converts vector from nk_layout_space coordinate space into screen space
- * ```c
- * struct nk_vec2 nk_layout_space_to_screen(struct nk_context*, struct nk_vec2);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_layout_space_begin`
- * \param[in] vec     | Position to convert from layout space into screen coordinate space
- *
- * \returns transformed `nk_vec2` in screen space coordinates
- */
-NK_API struct nk_vec2 nk_layout_space_to_screen(const struct nk_context* ctx, struct nk_vec2 vec);
 
-/**
- * # # nk_layout_space_to_local
- * Converts vector from layout space into screen space
- * ```c
- * struct nk_vec2 nk_layout_space_to_local(struct nk_context*, struct nk_vec2);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_layout_space_begin`
- * \param[in] vec     | Position to convert from screen space into layout coordinate space
- *
- * \returns transformed `nk_vec2` in layout space coordinates
- */
-NK_API struct nk_vec2 nk_layout_space_to_local(const struct nk_context *ctx, struct nk_vec2 vec);
 
-/**
- * # # nk_layout_space_rect_to_screen
- * Converts rectangle from screen space into layout space
- * ```c
- * struct nk_rect nk_layout_space_rect_to_screen(struct nk_context*, struct nk_rect);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_layout_space_begin`
- * \param[in] bounds  | Rectangle to convert from layout space into screen space
- *
- * \returns transformed `nk_rect` in screen space coordinates
- */
-NK_API struct nk_rect nk_layout_space_rect_to_screen(const struct nk_context *ctx, struct nk_rect bounds);
 
-/**
- * # # nk_layout_space_rect_to_local
- * Converts rectangle from layout space into screen space
- * ```c
- * struct nk_rect nk_layout_space_rect_to_local(struct nk_context*, struct nk_rect);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_layout_space_begin`
- * \param[in] bounds  | Rectangle to convert from layout space into screen space
- *
- * \returns transformed `nk_rect` in layout space coordinates
- */
-NK_API struct nk_rect nk_layout_space_rect_to_local(const struct nk_context *ctx, struct nk_rect bounds);
 
 /**
  * # # nk_spacer
@@ -2966,21 +2356,6 @@ NK_API void nk_spacer(struct nk_context *ctx);
  * \ref nk_group_set_scroll             | Sets the scroll offset for the given group
  */
 
-/**
- * \brief Starts a new widget group. Requires a previous layouting function to specify a pos/size.
- * ```c
- * nk_bool nk_group_begin(struct nk_context*, const char *title, nk_flags);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] title   | Must be an unique identifier for this group that is also used for the group header
- * \param[in] flags   | Window flags defined in the nk_panel_flags section with a number of different group behaviors
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
-NK_API nk_bool nk_group_begin(struct nk_context*, const char *title, nk_flags);
 
 /**
  * \brief Starts a new widget group. Requires a previous layouting function to specify a pos/size.
@@ -3030,24 +2405,6 @@ NK_API void nk_group_end(struct nk_context*);
  */
 NK_API nk_bool nk_group_scrolled_offset_begin(struct nk_context*, nk_uint *x_offset, nk_uint *y_offset, const char *title, nk_flags flags);
 
-/**
- * # # nk_group_scrolled_begin
- * Starts a new widget group. requires a previous
- * layouting function to specify a size. Does not keep track of scrollbar.
- * ```c
- * nk_bool nk_group_scrolled_begin(struct nk_context*, struct nk_scroll *off, const char *title, nk_flags);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] off     | Both x- and y- scroll offset. Allows for manual scrollbar control
- * \param[in] title   | Window unique group title used to both identify and display in the group header
- * \param[in] flags   | Window flags from nk_panel_flags section
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
-NK_API nk_bool nk_group_scrolled_begin(struct nk_context*, struct nk_scroll *off, const char *title, nk_flags);
 
 /**
  * # # nk_group_scrolled_end
@@ -3062,37 +2419,7 @@ NK_API nk_bool nk_group_scrolled_begin(struct nk_context*, struct nk_scroll *off
  */
 NK_API void nk_group_scrolled_end(struct nk_context*);
 
-/**
- * # # nk_group_get_scroll
- * Gets the scroll position of the given group.
- * ```c
- * void nk_group_get_scroll(struct nk_context*, const char *id, nk_uint *x_offset, nk_uint *y_offset);
- * ```
- *
- * Parameter    | Description
- * -------------|-----------------------------------------------------------
- * \param[in] ctx      | Must point to an previously initialized `nk_context` struct
- * \param[in] id       | The id of the group to get the scroll position of
- * \param[in] x_offset | A pointer to the x offset output (or NULL to ignore)
- * \param[in] y_offset | A pointer to the y offset output (or NULL to ignore)
- */
-NK_API void nk_group_get_scroll(struct nk_context*, const char *id, nk_uint *x_offset, nk_uint *y_offset);
 
-/**
- * # # nk_group_set_scroll
- * Sets the scroll position of the given group.
- * ```c
- * void nk_group_set_scroll(struct nk_context*, const char *id, nk_uint x_offset, nk_uint y_offset);
- * ```
- *
- * Parameter    | Description
- * -------------|-----------------------------------------------------------
- * \param[in] ctx      | Must point to an previously initialized `nk_context` struct
- * \param[in] id       | The id of the group to scroll
- * \param[in] x_offset | The x offset to scroll to
- * \param[in] y_offset | The y offset to scroll to
- */
-NK_API void nk_group_set_scroll(struct nk_context*, const char *id, nk_uint x_offset, nk_uint y_offset);
 
 /* =============================================================================
  *
@@ -3249,7 +2576,6 @@ NK_API nk_bool nk_tree_push_hashed(struct nk_context*, enum nk_tree_type, const 
  *
  * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
  */
-#define nk_tree_image_push(ctx, type, img, title, state) nk_tree_image_push_hashed(ctx, type, img, title, state, NK_FILE_LINE,nk_strlen(NK_FILE_LINE),__LINE__)
 
 /**
  * # # nk_tree_image_push_id
@@ -3271,30 +2597,7 @@ NK_API nk_bool nk_tree_push_hashed(struct nk_context*, enum nk_tree_type, const 
  *
  * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
  */
-#define nk_tree_image_push_id(ctx, type, img, title, state, id) nk_tree_image_push_hashed(ctx, type, img, title, state, NK_FILE_LINE,nk_strlen(NK_FILE_LINE),id)
 
-/**
- * # # nk_tree_image_push_hashed
- * Start a collapsible UI section with internal state management with full
- * control over internal unique ID used to store state
- * ```c
- * nk_bool nk_tree_image_push_hashed(struct nk_context*, enum nk_tree_type, struct nk_image, const char *title, enum nk_collapse_states initial_state, const char *hash, int len,int seed);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
- * \param[in] img     | Image to display inside the header on the left of the label
- * \param[in] title   | Label printed in the tree header
- * \param[in] state   | Initial tree state value out of nk_collapse_states
- * \param[in] hash    | Memory block or string to generate the ID from
- * \param[in] len     | Size of passed memory block or string in __hash__
- * \param[in] seed    | Seeding value if this function is called in a loop or default to `0`
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
-NK_API nk_bool nk_tree_image_push_hashed(struct nk_context*, enum nk_tree_type, struct nk_image, const char *title, enum nk_collapse_states initial_state, const char *hash, int len,int seed);
 
 /**
  * # # nk_tree_pop
@@ -3309,42 +2612,7 @@ NK_API nk_bool nk_tree_image_push_hashed(struct nk_context*, enum nk_tree_type, 
  */
 NK_API void nk_tree_pop(struct nk_context*);
 
-/**
- * # # nk_tree_state_push
- * Start a collapsible UI section with external state management
- * ```c
- * nk_bool nk_tree_state_push(struct nk_context*, enum nk_tree_type, const char *title, enum nk_collapse_states *state);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after calling `nk_tree_xxx_push_xxx`
- * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
- * \param[in] title   | Label printed in the tree header
- * \param[in] state   | Persistent state to update
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
-NK_API nk_bool nk_tree_state_push(struct nk_context*, enum nk_tree_type, const char *title, enum nk_collapse_states *state);
 
-/**
- * # # nk_tree_state_image_push
- * Start a collapsible UI section with image and label header and external state management
- * ```c
- * nk_bool nk_tree_state_image_push(struct nk_context*, enum nk_tree_type, struct nk_image, const char *title, enum nk_collapse_states *state);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after calling `nk_tree_xxx_push_xxx`
- * \param[in] img     | Image to display inside the header on the left of the label
- * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
- * \param[in] title   | Label printed in the tree header
- * \param[in] state   | Persistent state to update
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
-NK_API nk_bool nk_tree_state_image_push(struct nk_context*, enum nk_tree_type, struct nk_image, const char *title, enum nk_collapse_states *state);
 
 /**
  * # # nk_tree_state_pop
@@ -3362,7 +2630,6 @@ NK_API void nk_tree_state_pop(struct nk_context*);
 #define nk_tree_element_push(ctx, type, title, state, sel) nk_tree_element_push_hashed(ctx, type, title, state, sel, NK_FILE_LINE,nk_strlen(NK_FILE_LINE),__LINE__)
 #define nk_tree_element_push_id(ctx, type, title, state, sel, id) nk_tree_element_push_hashed(ctx, type, title, state, sel, NK_FILE_LINE,nk_strlen(NK_FILE_LINE),id)
 NK_API nk_bool nk_tree_element_push_hashed(struct nk_context*, enum nk_tree_type, const char *title, enum nk_collapse_states initial_state, nk_bool *selected, const char *hash, int len, int seed);
-NK_API nk_bool nk_tree_element_image_push_hashed(struct nk_context*, enum nk_tree_type, struct nk_image, const char *title, enum nk_collapse_states initial_state, nk_bool *selected, const char *hash, int len,int seed);
 NK_API void nk_tree_element_pop(struct nk_context*);
 
 /* =============================================================================
@@ -3379,8 +2646,6 @@ struct nk_list_view {
 	nk_uint *scroll_pointer;
 	nk_uint scroll_value;
 };
-NK_API nk_bool nk_list_view_begin(struct nk_context*, struct nk_list_view *out, const char *id, nk_flags, int row_height, int row_count);
-NK_API void nk_list_view_end(struct nk_list_view*);
 /* =============================================================================
  *
  *                                  WIDGET
@@ -3405,13 +2670,6 @@ enum nk_widget_states {
 NK_API enum nk_widget_layout_states nk_widget(struct nk_rect*, const struct nk_context*);
 NK_API enum nk_widget_layout_states nk_widget_fitting(struct nk_rect*, const struct nk_context*, struct nk_vec2);
 NK_API struct nk_rect nk_widget_bounds(const struct nk_context*);
-NK_API struct nk_vec2 nk_widget_position(const struct nk_context*);
-NK_API struct nk_vec2 nk_widget_size(const struct nk_context*);
-NK_API float nk_widget_width(const struct nk_context*);
-NK_API float nk_widget_height(const struct nk_context*);
-NK_API nk_bool nk_widget_is_hovered(const struct nk_context*);
-NK_API nk_bool nk_widget_is_mouse_clicked(const struct nk_context*, enum nk_buttons);
-NK_API nk_bool nk_widget_has_mouse_click_down(const struct nk_context*, enum nk_buttons, nk_bool down);
 NK_API void nk_spacing(struct nk_context*, int cols);
 NK_API void nk_widget_disable_begin(struct nk_context* ctx);
 NK_API void nk_widget_disable_end(struct nk_context* ctx);
@@ -3435,31 +2693,8 @@ enum nk_text_alignment {
 };
 NK_API void nk_text(struct nk_context*, const char*, int, nk_flags);
 NK_API void nk_text_colored(struct nk_context*, const char*, int, nk_flags, struct nk_color);
-NK_API void nk_text_wrap(struct nk_context*, const char*, int);
-NK_API void nk_text_wrap_colored(struct nk_context*, const char*, int, struct nk_color);
 NK_API void nk_label(struct nk_context*, const char*, nk_flags align);
-NK_API void nk_label_colored(struct nk_context*, const char*, nk_flags align, struct nk_color);
-NK_API void nk_label_wrap(struct nk_context*, const char*);
-NK_API void nk_label_colored_wrap(struct nk_context*, const char*, struct nk_color);
 NK_API void nk_image(struct nk_context*, struct nk_image);
-NK_API void nk_image_color(struct nk_context*, struct nk_image, struct nk_color);
-#ifdef NK_INCLUDE_STANDARD_VARARGS
-NK_API void nk_labelf(struct nk_context*, nk_flags, NK_PRINTF_FORMAT_STRING const char*, ...) NK_PRINTF_VARARG_FUNC(3);
-NK_API void nk_labelf_colored(struct nk_context*, nk_flags, struct nk_color, NK_PRINTF_FORMAT_STRING const char*,...) NK_PRINTF_VARARG_FUNC(4);
-NK_API void nk_labelf_wrap(struct nk_context*, NK_PRINTF_FORMAT_STRING const char*,...) NK_PRINTF_VARARG_FUNC(2);
-NK_API void nk_labelf_colored_wrap(struct nk_context*, struct nk_color, NK_PRINTF_FORMAT_STRING const char*,...) NK_PRINTF_VARARG_FUNC(3);
-NK_API void nk_labelfv(struct nk_context*, nk_flags, NK_PRINTF_FORMAT_STRING const char*, va_list) NK_PRINTF_VALIST_FUNC(3);
-NK_API void nk_labelfv_colored(struct nk_context*, nk_flags, struct nk_color, NK_PRINTF_FORMAT_STRING const char*, va_list) NK_PRINTF_VALIST_FUNC(4);
-NK_API void nk_labelfv_wrap(struct nk_context*, NK_PRINTF_FORMAT_STRING const char*, va_list) NK_PRINTF_VALIST_FUNC(2);
-NK_API void nk_labelfv_colored_wrap(struct nk_context*, struct nk_color, NK_PRINTF_FORMAT_STRING const char*, va_list) NK_PRINTF_VALIST_FUNC(3);
-NK_API void nk_value_bool(struct nk_context*, const char *prefix, int);
-NK_API void nk_value_int(struct nk_context*, const char *prefix, int);
-NK_API void nk_value_uint(struct nk_context*, const char *prefix, unsigned int);
-NK_API void nk_value_float(struct nk_context*, const char *prefix, float);
-NK_API void nk_value_color_byte(struct nk_context*, const char *prefix, struct nk_color);
-NK_API void nk_value_color_float(struct nk_context*, const char *prefix, struct nk_color);
-NK_API void nk_value_color_hex(struct nk_context*, const char *prefix, struct nk_color);
-#endif
 /* =============================================================================
  *
  *                                  BUTTON
@@ -3467,89 +2702,24 @@ NK_API void nk_value_color_hex(struct nk_context*, const char *prefix, struct nk
  * ============================================================================= */
 NK_API nk_bool nk_button_text(struct nk_context*, const char *title, int len);
 NK_API nk_bool nk_button_label(struct nk_context*, const char *title);
-NK_API nk_bool nk_button_color(struct nk_context*, struct nk_color);
-NK_API nk_bool nk_button_symbol(struct nk_context*, enum nk_symbol_type);
-NK_API nk_bool nk_button_image(struct nk_context*, struct nk_image img);
-NK_API nk_bool nk_button_symbol_label(struct nk_context*, enum nk_symbol_type, const char*, nk_flags text_alignment);
-NK_API nk_bool nk_button_symbol_text(struct nk_context*, enum nk_symbol_type, const char*, int, nk_flags alignment);
-NK_API nk_bool nk_button_image_label(struct nk_context*, struct nk_image img, const char*, nk_flags text_alignment);
-NK_API nk_bool nk_button_image_text(struct nk_context*, struct nk_image img, const char*, int, nk_flags alignment);
 NK_API nk_bool nk_button_text_styled(struct nk_context*, const struct nk_style_button*, const char *title, int len);
-NK_API nk_bool nk_button_label_styled(struct nk_context*, const struct nk_style_button*, const char *title);
-NK_API nk_bool nk_button_symbol_styled(struct nk_context*, const struct nk_style_button*, enum nk_symbol_type);
-NK_API nk_bool nk_button_image_styled(struct nk_context*, const struct nk_style_button*, struct nk_image img);
-NK_API nk_bool nk_button_symbol_text_styled(struct nk_context*,const struct nk_style_button*, enum nk_symbol_type, const char*, int, nk_flags alignment);
-NK_API nk_bool nk_button_symbol_label_styled(struct nk_context *ctx, const struct nk_style_button *style, enum nk_symbol_type symbol, const char *title, nk_flags align);
-NK_API nk_bool nk_button_image_label_styled(struct nk_context*,const struct nk_style_button*, struct nk_image img, const char*, nk_flags text_alignment);
-NK_API nk_bool nk_button_image_text_styled(struct nk_context*,const struct nk_style_button*, struct nk_image img, const char*, int, nk_flags alignment);
-NK_API void nk_button_set_behavior(struct nk_context*, enum nk_button_behavior);
-NK_API nk_bool nk_button_push_behavior(struct nk_context*, enum nk_button_behavior);
-NK_API nk_bool nk_button_pop_behavior(struct nk_context*);
 /* =============================================================================
  *
  *                                  CHECKBOX
  *
  * ============================================================================= */
-NK_API nk_bool nk_check_label(struct nk_context*, const char*, nk_bool active);
 NK_API nk_bool nk_check_text(struct nk_context*, const char*, int, nk_bool active);
-NK_API nk_bool nk_check_text_align(struct nk_context*, const char*, int, nk_bool active, nk_flags widget_alignment, nk_flags text_alignment);
-NK_API unsigned nk_check_flags_label(struct nk_context*, const char*, unsigned int flags, unsigned int value);
-NK_API unsigned nk_check_flags_text(struct nk_context*, const char*, int, unsigned int flags, unsigned int value);
 NK_API nk_bool nk_checkbox_label(struct nk_context*, const char*, nk_bool *active);
-NK_API nk_bool nk_checkbox_label_align(struct nk_context *ctx, const char *label, nk_bool *active, nk_flags widget_alignment, nk_flags text_alignment);
 NK_API nk_bool nk_checkbox_text(struct nk_context*, const char*, int, nk_bool *active);
-NK_API nk_bool nk_checkbox_text_align(struct nk_context *ctx, const char *text, int len, nk_bool *active, nk_flags widget_alignment, nk_flags text_alignment);
-NK_API nk_bool nk_checkbox_flags_label(struct nk_context*, const char*, unsigned int *flags, unsigned int value);
-NK_API nk_bool nk_checkbox_flags_text(struct nk_context*, const char*, int, unsigned int *flags, unsigned int value);
-/* =============================================================================
- *
- *                                  RADIO BUTTON
- *
- * ============================================================================= */
-NK_API nk_bool nk_radio_label(struct nk_context*, const char*, nk_bool *active);
-NK_API nk_bool nk_radio_label_align(struct nk_context *ctx, const char *label, nk_bool *active, nk_flags widget_alignment, nk_flags text_alignment);
-NK_API nk_bool nk_radio_text(struct nk_context*, const char*, int, nk_bool *active);
-NK_API nk_bool nk_radio_text_align(struct nk_context *ctx, const char *text, int len, nk_bool *active, nk_flags widget_alignment, nk_flags text_alignment);
-NK_API nk_bool nk_option_label(struct nk_context*, const char*, nk_bool active);
-NK_API nk_bool nk_option_label_align(struct nk_context *ctx, const char *label, nk_bool active, nk_flags widget_alignment, nk_flags text_alignment);
-NK_API nk_bool nk_option_text(struct nk_context*, const char*, int, nk_bool active);
-NK_API nk_bool nk_option_text_align(struct nk_context *ctx, const char *text, int len, nk_bool is_active, nk_flags widget_alignment, nk_flags text_alignment);
-/* =============================================================================
- *
- *                                  SELECTABLE
- *
- * ============================================================================= */
-NK_API nk_bool nk_selectable_label(struct nk_context*, const char*, nk_flags align, nk_bool *value);
-NK_API nk_bool nk_selectable_text(struct nk_context*, const char*, int, nk_flags align, nk_bool *value);
-NK_API nk_bool nk_selectable_image_label(struct nk_context*,struct nk_image,  const char*, nk_flags align, nk_bool *value);
-NK_API nk_bool nk_selectable_image_text(struct nk_context*,struct nk_image, const char*, int, nk_flags align, nk_bool *value);
-NK_API nk_bool nk_selectable_symbol_label(struct nk_context*,enum nk_symbol_type,  const char*, nk_flags align, nk_bool *value);
-NK_API nk_bool nk_selectable_symbol_text(struct nk_context*,enum nk_symbol_type, const char*, int, nk_flags align, nk_bool *value);
 
-NK_API nk_bool nk_select_label(struct nk_context*, const char*, nk_flags align, nk_bool value);
-NK_API nk_bool nk_select_text(struct nk_context*, const char*, int, nk_flags align, nk_bool value);
-NK_API nk_bool nk_select_image_label(struct nk_context*, struct nk_image,const char*, nk_flags align, nk_bool value);
-NK_API nk_bool nk_select_image_text(struct nk_context*, struct nk_image,const char*, int, nk_flags align, nk_bool value);
-NK_API nk_bool nk_select_symbol_label(struct nk_context*,enum nk_symbol_type,  const char*, nk_flags align, nk_bool value);
-NK_API nk_bool nk_select_symbol_text(struct nk_context*,enum nk_symbol_type, const char*, int, nk_flags align, nk_bool value);
 
 /* =============================================================================
  *
  *                                  SLIDER
  *
  * ============================================================================= */
-NK_API float nk_slide_float(struct nk_context*, float min, float val, float max, float step);
-NK_API int nk_slide_int(struct nk_context*, int min, int val, int max, int step);
 NK_API nk_bool nk_slider_float(struct nk_context*, float min, float *val, float max, float step);
-NK_API nk_bool nk_slider_int(struct nk_context*, int min, int *val, int max, int step);
 
-/* =============================================================================
- *
- *                                   KNOB
- *
- * ============================================================================= */
-NK_API nk_bool nk_knob_float(struct nk_context*, float min, float *val, float max, float step, enum nk_heading zero_direction, float dead_zone_degrees);
-NK_API nk_bool nk_knob_int(struct nk_context*, int min, int *val, int max, int step, enum nk_heading zero_direction, float dead_zone_degrees);
 
 /* =============================================================================
  *
@@ -3557,228 +2727,17 @@ NK_API nk_bool nk_knob_int(struct nk_context*, int min, int *val, int max, int s
  *
  * ============================================================================= */
 NK_API nk_bool nk_progress(struct nk_context*, nk_size *cur, nk_size max, nk_bool modifyable);
-NK_API nk_size nk_prog(struct nk_context*, nk_size cur, nk_size max, nk_bool modifyable);
 
-/* =============================================================================
- *
- *                                  COLOR PICKER
- *
- * ============================================================================= */
-NK_API struct nk_colorf nk_color_picker(struct nk_context*, struct nk_colorf, enum nk_color_format);
-NK_API nk_bool nk_color_pick(struct nk_context*, struct nk_colorf*, enum nk_color_format);
 /* =============================================================================
  *
  *                                  PROPERTIES
  *
  * =============================================================================*/
-/**
- * \page Properties
- * Properties are the main value modification widgets in Nuklear. Changing a value
- * can be achieved by dragging, adding/removing incremental steps on button click
- * or by directly typing a number.
- *
- * # Usage
- * Each property requires a unique name for identification that is also used for
- * displaying a label. If you want to use the same name multiple times make sure
- * add a '#' before your name. The '#' will not be shown but will generate a
- * unique ID. Each property also takes in a minimum and maximum value. If you want
- * to make use of the complete number range of a type just use the provided
- * type limits from `limits.h`. For example `INT_MIN` and `INT_MAX` for
- * `nk_property_int` and `nk_propertyi`. In additional each property takes in
- * a increment value that will be added or subtracted if either the increment
- * decrement button is clicked. Finally there is a value for increment per pixel
- * dragged that is added or subtracted from the value.
- *
- * ```c
- * int value = 0;
- * struct nk_context ctx;
- * nk_init_xxx(&ctx, ...);
- * while (1) {
- *     // Input
- *     Event evt;
- *     nk_input_begin(&ctx);
- *     while (GetEvent(&evt)) {
- *         if (evt.type == MOUSE_MOVE)
- *             nk_input_motion(&ctx, evt.motion.x, evt.motion.y);
- *         else if (evt.type == [...]) {
- *             nk_input_xxx(...);
- *         }
- *     }
- *     nk_input_end(&ctx);
- *     //
- *     // Window
- *     if (nk_begin_xxx(...) {
- *         // Property
- *         nk_layout_row_dynamic(...);
- *         nk_property_int(ctx, "ID", INT_MIN, &value, INT_MAX, 1, 1);
- *     }
- *     nk_end(ctx);
- *     //
- *     // Draw
- *     const struct nk_command *cmd = 0;
- *     nk_foreach(cmd, &ctx) {
- *     switch (cmd->type) {
- *     case NK_COMMAND_LINE:
- *         your_draw_line_function(...)
- *         break;
- *     case NK_COMMAND_RECT
- *         your_draw_rect_function(...)
- *         break;
- *     case ...:
- *         // [...]
- *     }
- *     nk_clear(&ctx);
- * }
- * nk_free(&ctx);
- * ```
- *
- * # Reference
- * Function            | Description
- * --------------------|-------------------------------------------
- * \ref nk_property_int     | Integer property directly modifying a passed in value
- * \ref nk_property_float   | Float property directly modifying a passed in value
- * \ref nk_property_double  | Double property directly modifying a passed in value
- * \ref nk_propertyi        | Integer property returning the modified int value
- * \ref nk_propertyf        | Float property returning the modified float value
- * \ref nk_propertyd        | Double property returning the modified double value
- *
 
- * # # nk_property_int
- * Integer property directly modifying a passed in value
- * \warning To generate a unique property ID using the same label make sure to insert
- *     a `#` at the beginning. It will not be shown but guarantees correct behavior.
- *
- * ```c
- * nk_bool nk_property_int(struct nk_context *ctx, const char *name, int min, int *val, int max, int step, float inc_per_pixel);
- * ```
- *
- * Parameter           | Description
- * --------------------|-----------------------------------------------------------
- * \param[in] ctx             | Must point to an previously initialized `nk_context` struct after calling a layouting function
- * \param[in] name            | String used both as a label as well as a unique identifier
- * \param[in] min             | Minimum value not allowed to be underflown
- * \param[in] val             | Integer pointer to be modified
- * \param[in] max             | Maximum value not allowed to be overflown
- * \param[in] step            | Increment added and subtracted on increment and decrement button
- * \param[in] inc_per_pixel   | Value per pixel added or subtracted on dragging
- *
- * \returns `true(1)` if the value changed
- */
-NK_API nk_bool nk_property_int(struct nk_context*, const char *name, int min, int *val, int max, int step, float inc_per_pixel);
 
-/**
- * # # nk_property_float
- * Float property directly modifying a passed in value
- * \warning To generate a unique property ID using the same label make sure to insert
- *     a `#` at the beginning. It will not be shown but guarantees correct behavior.
- *
- * ```c
- * nk_bool nk_property_float(struct nk_context *ctx, const char *name, float min, float *val, float max, float step, float inc_per_pixel);
- * ```
- *
- * Parameter           | Description
- * --------------------|-----------------------------------------------------------
- * \param[in] ctx             | Must point to an previously initialized `nk_context` struct after calling a layouting function
- * \param[in] name            | String used both as a label as well as a unique identifier
- * \param[in] min             | Minimum value not allowed to be underflown
- * \param[in] val             | Float pointer to be modified
- * \param[in] max             | Maximum value not allowed to be overflown
- * \param[in] step            | Increment added and subtracted on increment and decrement button
- * \param[in] inc_per_pixel   | Value per pixel added or subtracted on dragging
- *
- * \returns `true(1)` if the value changed
- */
-NK_API nk_bool nk_property_float(struct nk_context*, const char *name, float min, float *val, float max, float step, float inc_per_pixel);
 
-/**
- * # # nk_property_double
- * Double property directly modifying a passed in value
- * \warning To generate a unique property ID using the same label make sure to insert
- *     a `#` at the beginning. It will not be shown but guarantees correct behavior.
- *
- * ```c
- * nk_bool nk_property_double(struct nk_context *ctx, const char *name, double min, double *val, double max, double step, double inc_per_pixel);
- * ```
- *
- * Parameter           | Description
- * --------------------|-----------------------------------------------------------
- * \param[in] ctx             | Must point to an previously initialized `nk_context` struct after calling a layouting function
- * \param[in] name            | String used both as a label as well as a unique identifier
- * \param[in] min             | Minimum value not allowed to be underflown
- * \param[in] val             | Double pointer to be modified
- * \param[in] max             | Maximum value not allowed to be overflown
- * \param[in] step            | Increment added and subtracted on increment and decrement button
- * \param[in] inc_per_pixel   | Value per pixel added or subtracted on dragging
- *
- * \returns `true(1)` if the value changed
- */
-NK_API nk_bool nk_property_double(struct nk_context*, const char *name, double min, double *val, double max, double step, float inc_per_pixel);
 
-/**
- * # # nk_propertyi
- * Integer property modifying a passed in value and returning the new value
- * \warning To generate a unique property ID using the same label make sure to insert
- *     a `#` at the beginning. It will not be shown but guarantees correct behavior.
- *
- * ```c
- * int nk_propertyi(struct nk_context *ctx, const char *name, int min, int val, int max, int step, float inc_per_pixel);
- * ```
- *
- * \param[in] ctx              Must point to an previously initialized `nk_context` struct after calling a layouting function
- * \param[in] name             String used both as a label as well as a unique identifier
- * \param[in] min              Minimum value not allowed to be underflown
- * \param[in] val              Current integer value to be modified and returned
- * \param[in] max              Maximum value not allowed to be overflown
- * \param[in] step             Increment added and subtracted on increment and decrement button
- * \param[in] inc_per_pixel    Value per pixel added or subtracted on dragging
- *
- * \returns the new modified integer value
- */
-NK_API int nk_propertyi(struct nk_context*, const char *name, int min, int val, int max, int step, float inc_per_pixel);
 
-/**
- * # # nk_propertyf
- * Float property modifying a passed in value and returning the new value
- * \warning To generate a unique property ID using the same label make sure to insert
- *     a `#` at the beginning. It will not be shown but guarantees correct behavior.
- *
- * ```c
- * float nk_propertyf(struct nk_context *ctx, const char *name, float min, float val, float max, float step, float inc_per_pixel);
- * ```
- *
- * \param[in] ctx              Must point to an previously initialized `nk_context` struct after calling a layouting function
- * \param[in] name             String used both as a label as well as a unique identifier
- * \param[in] min              Minimum value not allowed to be underflown
- * \param[in] val              Current float value to be modified and returned
- * \param[in] max              Maximum value not allowed to be overflown
- * \param[in] step             Increment added and subtracted on increment and decrement button
- * \param[in] inc_per_pixel    Value per pixel added or subtracted on dragging
- *
- * \returns the new modified float value
- */
-NK_API float nk_propertyf(struct nk_context*, const char *name, float min, float val, float max, float step, float inc_per_pixel);
-
-/**
- * # # nk_propertyd
- * Float property modifying a passed in value and returning the new value
- * \warning To generate a unique property ID using the same label make sure to insert
- *     a `#` at the beginning. It will not be shown but guarantees correct behavior.
- *
- * ```c
- * float nk_propertyd(struct nk_context *ctx, const char *name, double min, double val, double max, double step, double inc_per_pixel);
- * ```
- *
- * \param[in] ctx              Must point to an previously initialized `nk_context` struct after calling a layouting function
- * \param[in] name             String used both as a label as well as a unique identifier
- * \param[in] min              Minimum value not allowed to be underflown
- * \param[in] val              Current double value to be modified and returned
- * \param[in] max              Maximum value not allowed to be overflown
- * \param[in] step             Increment added and subtracted on increment and decrement button
- * \param[in] inc_per_pixel    Value per pixel added or subtracted on dragging
- *
- * \returns the new modified double value
- */
-NK_API double nk_propertyd(struct nk_context*, const char *name, double min, double val, double max, double step, float inc_per_pixel);
 
 /* =============================================================================
  *
@@ -3817,9 +2776,7 @@ enum nk_edit_events {
 #define NK_EDIT_COMMITED NK_EDIT_COMMITTED
 
 NK_API nk_flags nk_edit_string(struct nk_context*, nk_flags, char *buffer, int *len, int max, nk_plugin_filter);
-NK_API nk_flags nk_edit_string_zero_terminated(struct nk_context*, nk_flags, char *buffer, int max, nk_plugin_filter);
 NK_API nk_flags nk_edit_buffer(struct nk_context*, nk_flags, struct nk_text_edit*, nk_plugin_filter);
-NK_API void nk_edit_focus(struct nk_context*, nk_flags flags);
 NK_API void nk_edit_unfocus(struct nk_context*);
 /* FormaGUI fork: keyed editor identity. The ordinal-based identity of
  * nk_edit_string (win->edit.seq++) shifts when sibling edit widgets are
@@ -3843,15 +2800,8 @@ NK_API void nk_edit_focus_keyed(struct nk_context*, nk_flags flags, nk_hash key)
  *                                  CHART
  *
  * ============================================================================= */
-NK_API nk_bool nk_chart_begin(struct nk_context*, enum nk_chart_type, int num, float min, float max);
-NK_API nk_bool nk_chart_begin_colored(struct nk_context*, enum nk_chart_type, struct nk_color, struct nk_color active, int num, float min, float max);
-NK_API void nk_chart_add_slot(struct nk_context *ctx, const enum nk_chart_type, int count, float min_value, float max_value);
-NK_API void nk_chart_add_slot_colored(struct nk_context *ctx, const enum nk_chart_type, struct nk_color, struct nk_color active, int count, float min_value, float max_value);
-NK_API nk_flags nk_chart_push(struct nk_context*, float);
 NK_API nk_flags nk_chart_push_slot(struct nk_context*, float, int);
 NK_API void nk_chart_end(struct nk_context*);
-NK_API void nk_plot(struct nk_context*, enum nk_chart_type, const float *values, int count, int offset);
-NK_API void nk_plot_function(struct nk_context*, enum nk_chart_type, void *userdata, float(*value_getter)(void* user, int index), int count, int offset);
 /* =============================================================================
  *
  *                                  POPUP
@@ -3860,21 +2810,13 @@ NK_API void nk_plot_function(struct nk_context*, enum nk_chart_type, void *userd
 NK_API nk_bool nk_popup_begin(struct nk_context*, enum nk_popup_type, const char*, nk_flags, struct nk_rect bounds);
 NK_API void nk_popup_close(struct nk_context*);
 NK_API void nk_popup_end(struct nk_context*);
-NK_API void nk_popup_get_scroll(const struct nk_context*, nk_uint *offset_x, nk_uint *offset_y);
-NK_API void nk_popup_set_scroll(struct nk_context*, nk_uint offset_x, nk_uint offset_y);
 /* =============================================================================
  *
  *                                  COMBOBOX
  *
  * ============================================================================= */
 NK_API int nk_combo(struct nk_context*, const char *const *items, int count, int selected, int item_height, struct nk_vec2 size);
-NK_API int nk_combo_separator(struct nk_context*, const char *items_separated_by_separator, int separator, int selected, int count, int item_height, struct nk_vec2 size);
-NK_API int nk_combo_string(struct nk_context*, const char *items_separated_by_zeros, int selected, int count, int item_height, struct nk_vec2 size);
 NK_API int nk_combo_callback(struct nk_context*, void(*item_getter)(void*, int, const char**), void *userdata, int selected, int count, int item_height, struct nk_vec2 size);
-NK_API nk_bool nk_combobox(struct nk_context*, const char *const *items, int count, int *selected, int item_height, struct nk_vec2 size);
-NK_API nk_bool nk_combobox_string(struct nk_context*, const char *items_separated_by_zeros, int *selected, int count, int item_height, struct nk_vec2 size);
-NK_API nk_bool nk_combobox_separator(struct nk_context*, const char *items_separated_by_separator, int separator, int *selected, int count, int item_height, struct nk_vec2 size);
-NK_API nk_bool nk_combobox_callback(struct nk_context*, void(*item_getter)(void*, int, const char**), void*, int *selected, int count, int item_height, struct nk_vec2 size);
 /* =============================================================================
  *
  *                                  ABSTRACT COMBOBOX
@@ -3882,20 +2824,7 @@ NK_API nk_bool nk_combobox_callback(struct nk_context*, void(*item_getter)(void*
  * ============================================================================= */
 NK_API nk_bool nk_combo_begin_text(struct nk_context*, const char *selected, int, struct nk_vec2 size);
 NK_API nk_bool nk_combo_begin_label(struct nk_context*, const char *selected, struct nk_vec2 size);
-NK_API nk_bool nk_combo_begin_color(struct nk_context*, struct nk_color color, struct nk_vec2 size);
-NK_API nk_bool nk_combo_begin_symbol(struct nk_context*,  enum nk_symbol_type,  struct nk_vec2 size);
-NK_API nk_bool nk_combo_begin_symbol_label(struct nk_context*, const char *selected, enum nk_symbol_type, struct nk_vec2 size);
-NK_API nk_bool nk_combo_begin_symbol_text(struct nk_context*, const char *selected, int, enum nk_symbol_type, struct nk_vec2 size);
-NK_API nk_bool nk_combo_begin_image(struct nk_context*, struct nk_image img,  struct nk_vec2 size);
-NK_API nk_bool nk_combo_begin_image_label(struct nk_context*, const char *selected, struct nk_image, struct nk_vec2 size);
-NK_API nk_bool nk_combo_begin_image_text(struct nk_context*,  const char *selected, int, struct nk_image, struct nk_vec2 size);
 NK_API nk_bool nk_combo_item_label(struct nk_context*, const char*, nk_flags alignment);
-NK_API nk_bool nk_combo_item_text(struct nk_context*, const char*,int, nk_flags alignment);
-NK_API nk_bool nk_combo_item_image_label(struct nk_context*, struct nk_image, const char*, nk_flags alignment);
-NK_API nk_bool nk_combo_item_image_text(struct nk_context*, struct nk_image, const char*, int,nk_flags alignment);
-NK_API nk_bool nk_combo_item_symbol_label(struct nk_context*, enum nk_symbol_type, const char*, nk_flags alignment);
-NK_API nk_bool nk_combo_item_symbol_text(struct nk_context*, enum nk_symbol_type, const char*, int, nk_flags alignment);
-NK_API void nk_combo_close(struct nk_context*);
 NK_API void nk_combo_end(struct nk_context*);
 /* =============================================================================
  *
@@ -3905,51 +2834,17 @@ NK_API void nk_combo_end(struct nk_context*);
 NK_API nk_bool nk_contextual_begin(struct nk_context*, nk_flags, struct nk_vec2, struct nk_rect trigger_bounds);
 NK_API nk_bool nk_contextual_item_text(struct nk_context*, const char*, int,nk_flags align);
 NK_API nk_bool nk_contextual_item_label(struct nk_context*, const char*, nk_flags align);
-NK_API nk_bool nk_contextual_item_image_label(struct nk_context*, struct nk_image, const char*, nk_flags alignment);
-NK_API nk_bool nk_contextual_item_image_text(struct nk_context*, struct nk_image, const char*, int len, nk_flags alignment);
-NK_API nk_bool nk_contextual_item_symbol_label(struct nk_context*, enum nk_symbol_type, const char*, nk_flags alignment);
-NK_API nk_bool nk_contextual_item_symbol_text(struct nk_context*, enum nk_symbol_type, const char*, int, nk_flags alignment);
 NK_API void nk_contextual_close(struct nk_context*);
 NK_API void nk_contextual_end(struct nk_context*);
-/* =============================================================================
- *
- *                                  TOOLTIP
- *
- * ============================================================================= */
-NK_API void nk_tooltip(struct nk_context*, const char*);
-NK_API void nk_tooltip_offset(struct nk_context *ctx, const char *text, enum nk_tooltip_pos position, struct nk_vec2 offset);
 #ifdef NK_INCLUDE_STANDARD_VARARGS
-NK_API void nk_tooltipf(struct nk_context*, NK_PRINTF_FORMAT_STRING const char*, ...) NK_PRINTF_VARARG_FUNC(2);
-NK_API void nk_tooltipfv(struct nk_context*, NK_PRINTF_FORMAT_STRING const char*, va_list) NK_PRINTF_VALIST_FUNC(2);
-NK_API void nk_tooltipf_offset(struct nk_context*, enum nk_tooltip_pos, struct nk_vec2, NK_PRINTF_FORMAT_STRING const char*, ...) NK_PRINTF_VARARG_FUNC(4);
-NK_API void nk_tooltipfv_offset(struct nk_context*, enum nk_tooltip_pos, struct nk_vec2, NK_PRINTF_FORMAT_STRING const char*, va_list) NK_PRINTF_VALIST_FUNC(4);
 #endif
 NK_API nk_bool nk_tooltip_begin(struct nk_context*, float width);
 NK_API nk_bool nk_tooltip_begin_offset(struct nk_context*, float, enum nk_tooltip_pos, struct nk_vec2);
 NK_API void nk_tooltip_end(struct nk_context*);
-/* =============================================================================
- *
- *                                  MENU
- *
- * ============================================================================= */
-NK_API void nk_menubar_begin(struct nk_context*);
-NK_API void nk_menubar_end(struct nk_context*);
 NK_API nk_bool nk_menu_begin_text(struct nk_context*, const char* title, int title_len, nk_flags align, struct nk_vec2 size);
 NK_API nk_bool nk_menu_begin_label(struct nk_context*, const char*, nk_flags align, struct nk_vec2 size);
-NK_API nk_bool nk_menu_begin_image(struct nk_context*, const char*, struct nk_image, struct nk_vec2 size);
-NK_API nk_bool nk_menu_begin_image_text(struct nk_context*, const char*, int,nk_flags align,struct nk_image, struct nk_vec2 size);
-NK_API nk_bool nk_menu_begin_image_label(struct nk_context*, const char*, nk_flags align,struct nk_image, struct nk_vec2 size);
-NK_API nk_bool nk_menu_begin_symbol(struct nk_context*, const char*, enum nk_symbol_type, struct nk_vec2 size);
-NK_API nk_bool nk_menu_begin_symbol_text(struct nk_context*, const char*, int,nk_flags align,enum nk_symbol_type, struct nk_vec2 size);
-NK_API nk_bool nk_menu_begin_symbol_label(struct nk_context*, const char*, nk_flags align,enum nk_symbol_type, struct nk_vec2 size);
-NK_API nk_bool nk_menu_item_text(struct nk_context*, const char*, int,nk_flags align);
 NK_API nk_bool nk_menu_item_label(struct nk_context*, const char*, nk_flags alignment);
-NK_API nk_bool nk_menu_item_image_label(struct nk_context*, struct nk_image, const char*, nk_flags alignment);
-NK_API nk_bool nk_menu_item_image_text(struct nk_context*, struct nk_image, const char*, int len, nk_flags alignment);
-NK_API nk_bool nk_menu_item_symbol_text(struct nk_context*, enum nk_symbol_type, const char*, int, nk_flags alignment);
-NK_API nk_bool nk_menu_item_symbol_label(struct nk_context*, enum nk_symbol_type, const char*, nk_flags alignment);
 NK_API void nk_menu_close(struct nk_context*);
-NK_API void nk_menu_end(struct nk_context*);
 /* =============================================================================
  *
  *                                  STYLE
@@ -4005,22 +2900,14 @@ enum nk_style_cursor {
 };
 NK_API void nk_style_default(struct nk_context*);
 NK_API void nk_style_from_table(struct nk_context*, const struct nk_color*);
-NK_API void nk_style_load_cursor(struct nk_context*, enum nk_style_cursor, const struct nk_cursor*);
-NK_API void nk_style_load_all_cursors(struct nk_context*, const struct nk_cursor*);
-NK_API const char* nk_style_get_color_by_name(enum nk_style_colors);
 NK_API void nk_style_set_font(struct nk_context*, const struct nk_user_font*);
-NK_API nk_bool nk_style_set_cursor(struct nk_context*, enum nk_style_cursor);
-NK_API void nk_style_show_cursor(struct nk_context*);
-NK_API void nk_style_hide_cursor(struct nk_context*);
 
-NK_API nk_bool nk_style_push_font(struct nk_context*, const struct nk_user_font*);
 NK_API nk_bool nk_style_push_float(struct nk_context*, float*, float);
 NK_API nk_bool nk_style_push_vec2(struct nk_context*, struct nk_vec2*, struct nk_vec2);
 NK_API nk_bool nk_style_push_style_item(struct nk_context*, struct nk_style_item*, struct nk_style_item);
 NK_API nk_bool nk_style_push_flags(struct nk_context*, nk_flags*, nk_flags);
 NK_API nk_bool nk_style_push_color(struct nk_context*, struct nk_color*, struct nk_color);
 
-NK_API nk_bool nk_style_pop_font(struct nk_context*);
 NK_API nk_bool nk_style_pop_float(struct nk_context*);
 NK_API nk_bool nk_style_pop_vec2(struct nk_context*);
 NK_API nk_bool nk_style_pop_style_item(struct nk_context*);
@@ -4032,64 +2919,22 @@ NK_API nk_bool nk_style_pop_color(struct nk_context*);
  *
  * ============================================================================= */
 NK_API struct nk_color nk_rgb(int r, int g, int b);
-NK_API struct nk_color nk_rgb_iv(const int *rgb);
-NK_API struct nk_color nk_rgb_bv(const nk_byte* rgb);
 NK_API struct nk_color nk_rgb_f(float r, float g, float b);
-NK_API struct nk_color nk_rgb_fv(const float *rgb);
-NK_API struct nk_color nk_rgb_cf(struct nk_colorf c);
-NK_API struct nk_color nk_rgb_hex(const char *rgb);
 NK_API struct nk_color nk_rgb_factor(struct nk_color col, float factor);
 
 NK_API struct nk_color nk_rgba(int r, int g, int b, int a);
-NK_API struct nk_color nk_rgba_u32(nk_uint);
-NK_API struct nk_color nk_rgba_iv(const int *rgba);
-NK_API struct nk_color nk_rgba_bv(const nk_byte *rgba);
 NK_API struct nk_color nk_rgba_f(float r, float g, float b, float a);
-NK_API struct nk_color nk_rgba_fv(const float *rgba);
-NK_API struct nk_color nk_rgba_cf(struct nk_colorf c);
-NK_API struct nk_color nk_rgba_hex(const char *rgb);
 
-NK_API struct nk_colorf nk_hsva_colorf(float h, float s, float v, float a);
-NK_API struct nk_colorf nk_hsva_colorfv(const float *c);
-NK_API void nk_colorf_hsva_f(float *out_h, float *out_s, float *out_v, float *out_a, struct nk_colorf in);
-NK_API void nk_colorf_hsva_fv(float *hsva, struct nk_colorf in);
 
-NK_API struct nk_color nk_hsv(int h, int s, int v);
-NK_API struct nk_color nk_hsv_iv(const int *hsv);
-NK_API struct nk_color nk_hsv_bv(const nk_byte *hsv);
-NK_API struct nk_color nk_hsv_f(float h, float s, float v);
-NK_API struct nk_color nk_hsv_fv(const float *hsv);
 
-NK_API struct nk_color nk_hsva(int h, int s, int v, int a);
-NK_API struct nk_color nk_hsva_iv(const int *hsva);
-NK_API struct nk_color nk_hsva_bv(const nk_byte *hsva);
-NK_API struct nk_color nk_hsva_f(float h, float s, float v, float a);
-NK_API struct nk_color nk_hsva_fv(const float *hsva);
 
 /* color (conversion nuklear --> user) */
 NK_API void nk_color_f(float *r, float *g, float *b, float *a, struct nk_color);
 NK_API void nk_color_fv(float *rgba_out, struct nk_color);
-NK_API struct nk_colorf nk_color_cf(struct nk_color);
-NK_API void nk_color_d(double *r, double *g, double *b, double *a, struct nk_color);
-NK_API void nk_color_dv(double *rgba_out, struct nk_color);
 
-NK_API nk_uint nk_color_u32(struct nk_color);
-NK_API void nk_color_hex_rgba(char *output, struct nk_color);
 NK_API void nk_color_hex_rgb(char *output, struct nk_color);
 
-NK_API void nk_color_hsv_i(int *out_h, int *out_s, int *out_v, struct nk_color);
-NK_API void nk_color_hsv_b(nk_byte *out_h, nk_byte *out_s, nk_byte *out_v, struct nk_color);
-NK_API void nk_color_hsv_iv(int *hsv_out, struct nk_color);
-NK_API void nk_color_hsv_bv(nk_byte *hsv_out, struct nk_color);
-NK_API void nk_color_hsv_f(float *out_h, float *out_s, float *out_v, struct nk_color);
-NK_API void nk_color_hsv_fv(float *hsv_out, struct nk_color);
 
-NK_API void nk_color_hsva_i(int *h, int *s, int *v, int *a, struct nk_color);
-NK_API void nk_color_hsva_b(nk_byte *h, nk_byte *s, nk_byte *v, nk_byte *a, struct nk_color);
-NK_API void nk_color_hsva_iv(int *hsva_out, struct nk_color);
-NK_API void nk_color_hsva_bv(nk_byte *hsva_out, struct nk_color);
-NK_API void nk_color_hsva_f(float *out_h, float *out_s, float *out_v, float *out_a, struct nk_color);
-NK_API void nk_color_hsva_fv(float *hsva_out, struct nk_color);
 /* =============================================================================
  *
  *                                  IMAGE
@@ -4097,25 +2942,9 @@ NK_API void nk_color_hsva_fv(float *hsva_out, struct nk_color);
  * ============================================================================= */
 NK_API nk_handle nk_handle_ptr(void*);
 NK_API nk_handle nk_handle_id(int);
-NK_API struct nk_image nk_image_handle(nk_handle);
-NK_API struct nk_image nk_image_ptr(void*);
 NK_API struct nk_image nk_image_id(int);
 NK_API nk_bool nk_image_is_subimage(const struct nk_image* img);
-NK_API struct nk_image nk_subimage_ptr(void*, nk_ushort w, nk_ushort h, struct nk_rect sub_region);
 NK_API struct nk_image nk_subimage_id(int, nk_ushort w, nk_ushort h, struct nk_rect sub_region);
-NK_API struct nk_image nk_subimage_handle(nk_handle, nk_ushort w, nk_ushort h, struct nk_rect sub_region);
-/* =============================================================================
- *
- *                                  9-SLICE
- *
- * ============================================================================= */
-NK_API struct nk_nine_slice nk_nine_slice_handle(nk_handle, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b);
-NK_API struct nk_nine_slice nk_nine_slice_ptr(void*, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b);
-NK_API struct nk_nine_slice nk_nine_slice_id(int, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b);
-NK_API int nk_nine_slice_is_sub9slice(const struct nk_nine_slice* img);
-NK_API struct nk_nine_slice nk_sub9slice_ptr(void*, nk_ushort w, nk_ushort h, struct nk_rect sub_region, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b);
-NK_API struct nk_nine_slice nk_sub9slice_id(int, nk_ushort w, nk_ushort h, struct nk_rect sub_region, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b);
-NK_API struct nk_nine_slice nk_sub9slice_handle(nk_handle, nk_ushort w, nk_ushort h, struct nk_rect sub_region, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b);
 /* =============================================================================
  *
  *                                  MATH
@@ -4125,36 +2954,15 @@ NK_API nk_hash nk_murmur_hash(const void *key, int len, nk_hash seed);
 NK_API void nk_triangle_from_direction(struct nk_vec2 *result, struct nk_rect r, float pad_x, float pad_y, enum nk_heading);
 
 NK_API struct nk_vec2 nk_vec2(float x, float y);
-NK_API struct nk_vec2 nk_vec2i(int x, int y);
-NK_API struct nk_vec2 nk_vec2v(const float *xy);
-NK_API struct nk_vec2 nk_vec2iv(const int *xy);
 
-NK_API struct nk_rect nk_get_null_rect(void);
 NK_API struct nk_rect nk_rect(float x, float y, float w, float h);
-NK_API struct nk_rect nk_recti(int x, int y, int w, int h);
-NK_API struct nk_rect nk_recta(struct nk_vec2 pos, struct nk_vec2 size);
-NK_API struct nk_rect nk_rectv(const float *xywh);
-NK_API struct nk_rect nk_rectiv(const int *xywh);
-NK_API struct nk_vec2 nk_rect_pos(struct nk_rect);
-NK_API struct nk_vec2 nk_rect_size(struct nk_rect);
 /* =============================================================================
  *
  *                                  STRING
  *
  * ============================================================================= */
 NK_API int nk_strlen(const char *str);
-NK_API int nk_stricmp(const char *s1, const char *s2);
 NK_API int nk_stricmpn(const char *s1, const char *s2, int n);
-NK_API int nk_strtoi(const char *str, char **endptr);
-NK_API float nk_strtof(const char *str, char **endptr);
-#ifndef NK_STRTOD
-#define NK_STRTOD nk_strtod
-#define NK_STRTOD_NEEDED
-NK_API double nk_strtod(const char *str, char **endptr);
-#endif
-NK_API int nk_strfilter(const char *text, const char *regexp);
-NK_API int nk_strmatch_fuzzy_string(char const *str, char const *pattern, int *out_score);
-NK_API int nk_strmatch_fuzzy_text(const char *txt, int txt_len, const char *pattern, int *out_score);
 /* =============================================================================
  *
  *                                  UTF-8
@@ -4163,7 +2971,6 @@ NK_API int nk_strmatch_fuzzy_text(const char *txt, int txt_len, const char *patt
 NK_API int nk_utf_decode(const char*, nk_rune*, int);
 NK_API int nk_utf_encode(nk_rune, char*, int);
 NK_API int nk_utf_len(const char*, int byte_len);
-NK_API const char* nk_utf_at(const char *buffer, int length, int index, nk_rune *unicode, int *len);
 /* ===============================================================
  *
  *                          FONT
@@ -4435,9 +3242,6 @@ struct nk_font_atlas {
 
 /** some language glyph codepoint ranges */
 NK_API const nk_rune *nk_font_default_glyph_ranges(void);
-NK_API const nk_rune *nk_font_chinese_glyph_ranges(void);
-NK_API const nk_rune *nk_font_cyrillic_glyph_ranges(void);
-NK_API const nk_rune *nk_font_korean_glyph_ranges(void);
 
 #ifdef NK_INCLUDE_DEFAULT_ALLOCATOR
 NK_API void nk_font_atlas_init_default(struct nk_font_atlas*);
@@ -4543,8 +3347,6 @@ NK_API void nk_buffer_init_default(struct nk_buffer*);
 #endif
 NK_API void nk_buffer_init(struct nk_buffer*, const struct nk_allocator*, nk_size size);
 NK_API void nk_buffer_init_fixed(struct nk_buffer*, void *memory, nk_size size);
-NK_API void nk_buffer_info(struct nk_memory_status*, const struct nk_buffer*);
-NK_API void nk_buffer_push(struct nk_buffer*, enum nk_buffer_allocation_type type, const void *memory, nk_size size, nk_size align);
 NK_API void nk_buffer_mark(struct nk_buffer*, enum nk_buffer_allocation_type type);
 NK_API void nk_buffer_reset(struct nk_buffer*, enum nk_buffer_allocation_type type);
 NK_API void nk_buffer_clear(struct nk_buffer*);
@@ -4568,43 +3370,29 @@ struct nk_str {
 	int len; /**!< in codepoints/runes/glyphs */
 };
 
-#ifdef NK_INCLUDE_DEFAULT_ALLOCATOR
-NK_API void nk_str_init_default(struct nk_str*);
-#endif
 NK_API void nk_str_init(struct nk_str*, const struct nk_allocator*, nk_size size);
 NK_API void nk_str_init_fixed(struct nk_str*, void *memory, nk_size size);
-NK_API void nk_str_clear(struct nk_str*);
 NK_API void nk_str_free(struct nk_str*);
 
 NK_API int nk_str_append_text_char(struct nk_str*, const char*, int);
 NK_API int nk_str_append_str_char(struct nk_str*, const char*);
 NK_API int nk_str_append_text_utf8(struct nk_str*, const char*, int);
-NK_API int nk_str_append_str_utf8(struct nk_str*, const char*);
-NK_API int nk_str_append_text_runes(struct nk_str*, const nk_rune*, int);
-NK_API int nk_str_append_str_runes(struct nk_str*, const nk_rune*);
 
 NK_API int nk_str_insert_at_char(struct nk_str*, int pos, const char*, int);
 NK_API int nk_str_insert_at_rune(struct nk_str*, int pos, const char*, int);
 
 NK_API int nk_str_insert_text_char(struct nk_str*, int pos, const char*, int);
-NK_API int nk_str_insert_str_char(struct nk_str*, int pos, const char*);
 NK_API int nk_str_insert_text_utf8(struct nk_str*, int pos, const char*, int);
-NK_API int nk_str_insert_str_utf8(struct nk_str*, int pos, const char*);
 NK_API int nk_str_insert_text_runes(struct nk_str*, int pos, const nk_rune*, int);
-NK_API int nk_str_insert_str_runes(struct nk_str*, int pos, const nk_rune*);
 
 NK_API void nk_str_remove_chars(struct nk_str*, int len);
-NK_API void nk_str_remove_runes(struct nk_str *str, int len);
 NK_API void nk_str_delete_chars(struct nk_str*, int pos, int len);
 NK_API void nk_str_delete_runes(struct nk_str*, int pos, int len);
 
-NK_API char *nk_str_at_char(struct nk_str*, int pos);
 NK_API char *nk_str_at_rune(struct nk_str*, int pos, nk_rune *unicode, int *len);
 NK_API nk_rune nk_str_rune_at(const struct nk_str*, int pos);
-NK_API const char *nk_str_at_char_const(const struct nk_str*, int pos);
 NK_API const char *nk_str_at_const(const struct nk_str*, int pos, nk_rune *unicode, int *len);
 
-NK_API char *nk_str_get(struct nk_str*);
 NK_API const char *nk_str_get_const(const struct nk_str*);
 NK_API int nk_str_len(const struct nk_str*);
 NK_API int nk_str_len_char(const struct nk_str*);
@@ -4708,14 +3496,7 @@ NK_API nk_bool nk_filter_ascii(const struct nk_text_edit*, nk_rune unicode);
 NK_API nk_bool nk_filter_float(const struct nk_text_edit*, nk_rune unicode);
 NK_API nk_bool nk_filter_decimal(const struct nk_text_edit*, nk_rune unicode);
 NK_API nk_bool nk_filter_hex(const struct nk_text_edit*, nk_rune unicode);
-NK_API nk_bool nk_filter_oct(const struct nk_text_edit*, nk_rune unicode);
-NK_API nk_bool nk_filter_binary(const struct nk_text_edit*, nk_rune unicode);
 
-/** text editor */
-#ifdef NK_INCLUDE_DEFAULT_ALLOCATOR
-NK_API void nk_textedit_init_default(struct nk_text_edit*);
-#endif
-NK_API void nk_textedit_init(struct nk_text_edit*, const struct nk_allocator*, nk_size size);
 NK_API void nk_textedit_init_fixed(struct nk_text_edit*, void *memory, nk_size size);
 NK_API void nk_textedit_free(struct nk_text_edit*);
 NK_API void nk_textedit_text(struct nk_text_edit*, const char*, int total_len);
@@ -4981,7 +3762,6 @@ NK_API void nk_stroke_line(struct nk_command_buffer *b, float x0, float y0, floa
 NK_API void nk_stroke_curve(struct nk_command_buffer*, float, float, float, float, float, float, float, float, float line_thickness, struct nk_color);
 NK_API void nk_stroke_rect(struct nk_command_buffer*, struct nk_rect, float rounding, float line_thickness, struct nk_color);
 NK_API void nk_stroke_circle(struct nk_command_buffer*, struct nk_rect, float line_thickness, struct nk_color);
-NK_API void nk_stroke_arc(struct nk_command_buffer*, float cx, float cy, float radius, float a_min, float a_max, float line_thickness, struct nk_color);
 NK_API void nk_stroke_triangle(struct nk_command_buffer*, float, float, float, float, float, float, float line_thichness, struct nk_color);
 NK_API void nk_stroke_polyline(struct nk_command_buffer*, const float *points, int point_count, float line_thickness, struct nk_color col);
 NK_API void nk_stroke_polygon(struct nk_command_buffer*, const float *points, int point_count, float line_thickness, struct nk_color);
@@ -5006,7 +3786,6 @@ NK_API void nk_push_scissor(struct nk_command_buffer*, struct nk_rect);
  * а не замена rect. Нулевой id = цепи нет; вызывающий обязан восстановить
  * родительский id при выходе из контейнера. Форк id не интерпретирует. */
 NK_API void nk_push_scissor_clipped(struct nk_command_buffer*, struct nk_rect, unsigned int clip_shape_id);
-NK_API void nk_push_custom(struct nk_command_buffer*, struct nk_rect, nk_command_custom_callback, nk_handle usr);
 
 /* ===============================================================
  *
@@ -5062,13 +3841,10 @@ struct nk_input {
 	struct nk_mouse mouse;
 };
 
-NK_API nk_bool nk_input_has_mouse_click(const struct nk_input*, enum nk_buttons);
 NK_API nk_bool nk_input_has_mouse_click_in_rect(const struct nk_input*, enum nk_buttons, struct nk_rect);
 NK_API nk_bool nk_input_has_mouse_click_in_button_rect(const struct nk_input*, enum nk_buttons, struct nk_rect);
 NK_API nk_bool nk_input_has_mouse_click_down_in_rect(const struct nk_input*, enum nk_buttons, struct nk_rect, nk_bool down);
 NK_API nk_bool nk_input_is_mouse_click_in_rect(const struct nk_input*, enum nk_buttons, struct nk_rect);
-NK_API nk_bool nk_input_is_mouse_click_down_in_rect(const struct nk_input *i, enum nk_buttons id, struct nk_rect b, nk_bool down);
-NK_API nk_bool nk_input_any_mouse_click_in_rect(const struct nk_input*, struct nk_rect);
 NK_API nk_bool nk_input_is_mouse_prev_hovering_rect(const struct nk_input*, struct nk_rect);
 NK_API nk_bool nk_input_is_mouse_hovering_rect(const struct nk_input*, struct nk_rect);
 NK_API nk_bool nk_input_is_mouse_moved(const struct nk_input*);
@@ -5077,8 +3853,6 @@ NK_API nk_bool nk_input_is_mouse_down(const struct nk_input*, enum nk_buttons);
 NK_API nk_bool nk_input_is_mouse_pressed(const struct nk_input*, enum nk_buttons);
 NK_API nk_bool nk_input_is_mouse_released(const struct nk_input*, enum nk_buttons);
 NK_API nk_bool nk_input_is_key_pressed(const struct nk_input*, enum nk_keys);
-NK_API nk_bool nk_input_is_key_released(const struct nk_input*, enum nk_keys);
-NK_API nk_bool nk_input_is_key_down(const struct nk_input*, enum nk_keys);
 
 /* ===============================================================
  *
@@ -5229,7 +4003,6 @@ NK_API const struct nk_draw_command* nk__draw_list_end(const struct nk_draw_list
 /* path */
 NK_API void nk_draw_list_path_clear(struct nk_draw_list*);
 NK_API void nk_draw_list_path_line_to(struct nk_draw_list*, struct nk_vec2 pos);
-NK_API void nk_draw_list_path_arc_to_fast(struct nk_draw_list*, struct nk_vec2 center, float radius, int a_min, int a_max);
 NK_API void nk_draw_list_path_arc_to(struct nk_draw_list*, struct nk_vec2 center, float radius, float a_min, float a_max, unsigned int segments);
 NK_API void nk_draw_list_path_rect_to(struct nk_draw_list*, struct nk_vec2 a, struct nk_vec2 b, float rounding);
 NK_API void nk_draw_list_path_curve_to(struct nk_draw_list*, struct nk_vec2 p2, struct nk_vec2 p3, struct nk_vec2 p4, unsigned int num_segments);
@@ -5776,8 +4549,6 @@ struct nk_style {
 };
 
 NK_API struct nk_style_item nk_style_item_color(struct nk_color);
-NK_API struct nk_style_item nk_style_item_image(struct nk_image img);
-NK_API struct nk_style_item nk_style_item_nine_slice(struct nk_nine_slice slice);
 NK_API struct nk_style_item nk_style_item_hide(void);
 
 /*==============================================================
@@ -6364,16 +5135,6 @@ NK_LIB float nk_sin(float x);
 #define NK_COS_NEEDED
 NK_LIB float nk_cos(float x);
 #endif
-#ifndef NK_ATAN
-#define NK_ATAN nk_atan
-#define NK_ATAN_NEEDED
-NK_LIB float nk_atan(float x);
-#endif
-#ifndef NK_ATAN2
-#define NK_ATAN2 nk_atan2
-#define NK_ATAN2_NEEDED
-NK_LIB float nk_atan2(float y, float x);
-#endif
 NK_LIB nk_uint nk_round_up_pow2(nk_uint v);
 NK_LIB struct nk_rect nk_shrink_rect(struct nk_rect r, float amount);
 NK_LIB struct nk_rect nk_pad_rect(struct nk_rect r, struct nk_vec2 pad);
@@ -6384,10 +5145,6 @@ NK_LIB float nk_roundf(float x);
 
 /* util */
 enum {NK_DO_NOT_STOP_ON_NEW_LINE, NK_STOP_ON_NEW_LINE};
-NK_LIB nk_bool nk_is_lower(int c);
-NK_LIB nk_bool nk_is_upper(int c);
-NK_LIB int nk_to_upper(int c);
-NK_LIB int nk_to_lower(int c);
 
 #ifndef NK_MEMCPY
 #define NK_MEMCPY nk_memcopy
@@ -6400,28 +5157,13 @@ NK_LIB void* nk_memcopy(void *dst, const void *src, nk_size n);
 NK_LIB void nk_memset(void *ptr, int c0, nk_size size);
 #endif
 NK_LIB void nk_zero(void *ptr, nk_size size);
-NK_LIB char *nk_itoa(char *s, long n);
-NK_LIB int nk_string_float_limit(char *string, int prec);
-#ifndef NK_DTOA
-#define NK_DTOA nk_dtoa
-#define NK_DTOA_NEEDED
-NK_LIB char *nk_dtoa(char *s, double n);
-#endif
 NK_API int nk_text_clamp(const struct nk_user_font *font, const char *text, int text_len, float space, int *glyphs, float *text_width, nk_rune *sep_list, int sep_count);
 NK_LIB struct nk_vec2 nk_text_calculate_text_bounds(const struct nk_user_font *font, const char *begin, int byte_len, float row_height, const char **remaining, struct nk_vec2 *out_offset, int *glyphs, int op);
-#ifdef NK_INCLUDE_STANDARD_VARARGS
-NK_LIB int nk_strfmt(char *buf, int buf_size, const char *fmt, va_list args);
-#endif
 #ifdef NK_INCLUDE_STANDARD_IO
 NK_LIB char *nk_file_load(const char* path, nk_size* siz, const struct nk_allocator *alloc);
 #endif
 
 /* math helpers that are only used by nk_dtoa */
-#ifdef NK_DTOA_NEEDED
-NK_LIB double nk_pow(double x, int n);
-NK_LIB int nk_ifloord(double x);
-NK_LIB int nk_log10(double n);
-#endif
 
 /* buffer */
 #ifdef NK_INCLUDE_DEFAULT_ALLOCATOR
@@ -6518,7 +5260,6 @@ struct nk_text {
 };
 
 NK_LIB void nk_widget_text(struct nk_command_buffer *o, struct nk_rect b, const char *string, int len, const struct nk_text *t, nk_flags a, const struct nk_user_font *f);
-NK_LIB void nk_widget_text_wrap(struct nk_command_buffer *o, struct nk_rect b, const char *string, int len, const struct nk_text *t, const struct nk_user_font *f);
 
 /* button */
 NK_LIB nk_bool nk_button_behavior(nk_flags *state, struct nk_rect r, const struct nk_input *i, enum nk_button_behavior behavior);
@@ -6528,12 +5269,6 @@ NK_LIB void nk_draw_button_text(struct nk_command_buffer *out, const struct nk_r
 NK_LIB nk_bool nk_do_button_text(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, const char *string, int len, nk_flags align, enum nk_button_behavior behavior, const struct nk_style_button *style, const struct nk_input *in, const struct nk_user_font *font);
 NK_LIB void nk_draw_button_symbol(struct nk_command_buffer *out, const struct nk_rect *bounds, const struct nk_rect *content, nk_flags state, const struct nk_style_button *style, enum nk_symbol_type type, const struct nk_user_font *font);
 NK_LIB nk_bool nk_do_button_symbol(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, enum nk_symbol_type symbol, enum nk_button_behavior behavior, const struct nk_style_button *style, const struct nk_input *in, const struct nk_user_font *font);
-NK_LIB void nk_draw_button_image(struct nk_command_buffer *out, const struct nk_rect *bounds, const struct nk_rect *content, nk_flags state, const struct nk_style_button *style, const struct nk_image *img);
-NK_LIB nk_bool nk_do_button_image(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, struct nk_image img, enum nk_button_behavior b, const struct nk_style_button *style, const struct nk_input *in);
-NK_LIB void nk_draw_button_text_symbol(struct nk_command_buffer *out, const struct nk_rect *bounds, const struct nk_rect *label, const struct nk_rect *symbol, nk_flags state, const struct nk_style_button *style, const char *str, int len, enum nk_symbol_type type, const struct nk_user_font *font);
-NK_LIB nk_bool nk_do_button_text_symbol(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, enum nk_symbol_type symbol, const char *str, int len, nk_flags align, enum nk_button_behavior behavior, const struct nk_style_button *style, const struct nk_user_font *font, const struct nk_input *in);
-NK_LIB void nk_draw_button_text_image(struct nk_command_buffer *out, const struct nk_rect *bounds, const struct nk_rect *label, const struct nk_rect *image, nk_flags state, const struct nk_style_button *style, const char *str, int len, const struct nk_user_font *font, const struct nk_image *img);
-NK_LIB nk_bool nk_do_button_text_image(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, struct nk_image img, const char* str, int len, nk_flags align, enum nk_button_behavior behavior, const struct nk_style_button *style, const struct nk_user_font *font, const struct nk_input *in);
 
 /* toggle */
 enum nk_toggle_type {
@@ -6579,10 +5314,6 @@ NK_LIB nk_bool nk_do_selectable_image(nk_flags *state, struct nk_command_buffer 
 NK_LIB void nk_edit_draw_text(struct nk_command_buffer *out, const struct nk_style_edit *style, float pos_x, float pos_y, float x_offset, const char *text, int byte_len, float row_height, const struct nk_user_font *font, struct nk_color background, struct nk_color foreground, nk_bool is_selected);
 NK_LIB nk_flags nk_do_edit(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, nk_flags flags, nk_plugin_filter filter, struct nk_text_edit *edit, const struct nk_style_edit *style, struct nk_input *in, const struct nk_user_font *font);
 
-/* color-picker */
-NK_LIB nk_bool nk_color_picker_behavior(nk_flags *state, const struct nk_rect *bounds, const struct nk_rect *matrix, const struct nk_rect *hue_bar, const struct nk_rect *alpha_bar, struct nk_colorf *color, const struct nk_input *in);
-NK_LIB void nk_draw_color_picker(struct nk_command_buffer *o, const struct nk_rect *matrix, const struct nk_rect *hue_bar, const struct nk_rect *alpha_bar, struct nk_colorf col);
-NK_LIB nk_bool nk_do_color_picker(nk_flags *state, struct nk_command_buffer *out, struct nk_colorf *col, enum nk_color_format fmt, struct nk_rect bounds, struct nk_vec2 padding, const struct nk_input *in, const struct nk_user_font *font);
 
 /* property */
 enum nk_property_status {
@@ -6612,15 +5343,7 @@ struct nk_property_variant {
 	union nk_property step;
 };
 
-NK_LIB struct nk_property_variant nk_property_variant_int(int value, int min_value, int max_value, int step);
-NK_LIB struct nk_property_variant nk_property_variant_float(float value, float min_value, float max_value, float step);
-NK_LIB struct nk_property_variant nk_property_variant_double(double value, double min_value, double max_value, double step);
 
-NK_LIB void nk_drag_behavior(nk_flags *state, const struct nk_input *in, struct nk_rect drag, struct nk_property_variant *variant, float inc_per_pixel);
-NK_LIB void nk_property_behavior(nk_flags *ws, const struct nk_input *in, struct nk_rect property,  struct nk_rect label, struct nk_rect edit, struct nk_rect empty, int *state, struct nk_property_variant *variant, float inc_per_pixel);
-NK_LIB void nk_draw_property(struct nk_command_buffer *out, const struct nk_style_property *style, const struct nk_rect *bounds, const struct nk_rect *label, nk_flags state, const char *name, int len, const struct nk_user_font *font);
-NK_LIB void nk_do_property(nk_flags *ws, struct nk_command_buffer *out, struct nk_rect property, const char *name, struct nk_property_variant *variant, float inc_per_pixel, char *buffer, int *len, int *state, int *cursor, int *select_begin, int *select_end, const struct nk_style_property *style, enum nk_property_filter filter, struct nk_input *in, const struct nk_user_font *font, struct nk_text_edit *text_edit, enum nk_button_behavior behavior);
-NK_LIB void nk_property(struct nk_context *ctx, const char *name, struct nk_property_variant *variant, float inc_per_pixel, const enum nk_property_filter filter);
 
 #ifdef NK_INCLUDE_FONT_BAKING
 
@@ -6740,48 +5463,6 @@ NK_LIB float nk_cos(float x)
 	return a0 + x*(a1 + x*(a2 + x*(a3 + x*(a4 + x*(a5 + x*(a6 + x*(a7 + x*a8)))))));
 }
 #endif
-#ifdef NK_ATAN_NEEDED
-NK_LIB float nk_atan(float x)
-{
-	/* ./lolremez --progress --float -d 9 -r "0:pi*2" "atan(x)" */
-	float u = -1.0989005e-05f;
-	NK_ASSERT(x >= 0.0f && "TODO support negative floats");
-	u = u * x + 0.00034117949f;
-	u = u * x + -0.0044932296f;
-	u = u * x + 0.032596264f;
-	u = u * x + -0.14088021f;
-	u = u * x + 0.36040401f;
-	u = u * x + -0.47017866f;
-	u = u * x + 0.00050198776f;
-	u = u * x + 1.0077682f;
-	u = u * x + -0.0004765437f;
-	return u;
-}
-#endif
-#ifdef NK_ATAN2_NEEDED
-NK_LIB float nk_atan2(float y, float x)
-{
-	float ax = NK_ABS(x),
-	ay = NK_ABS(y);
-	/* 0 = +y +x    1 = -y +x
-	   2 = +y -x    3 = -y -x */
-	nk_uint signs = (y < 0) | ((x < 0) << 1);
-
-	float a;
-	if(y == 0.0 && x == 0.0) return 0.0f;
-	a = (ay > ax)
-	? NK_PI_HALF - NK_ATAN(ax / ay)
-	: NK_ATAN(ay / ax);
-
-	switch(signs){
-		case 0: return a;
-		case 1: return -a;
-		case 2: return -a + NK_PI;
-		case 3: return a - NK_PI;
-	}
-	return 0.0f; /* prevents warning */
-}
-#endif
 NK_LIB nk_uint nk_round_up_pow2(nk_uint v)
 {
 	v--;
@@ -6793,29 +5474,6 @@ NK_LIB nk_uint nk_round_up_pow2(nk_uint v)
 	v++;
 	return v;
 }
-#ifdef NK_DTOA_NEEDED
-NK_LIB double nk_pow(double x, int n)
-{
-	/*  check the sign of n */
-	double r = 1;
-	int plus = n >= 0;
-	n = (plus) ? n : -n;
-	while (n > 0) {
-		if ((n & 1) == 1)
-			r *= x;
-		n /= 2;
-		x *= x;
-	}
-	return plus ? r : 1.0 / r;
-}
-#endif
-#ifdef NK_DTOA_NEEDED
-NK_LIB int nk_ifloord(double x)
-{
-	x = (double)((int)x - ((x < 0.0) ? 1 : 0));
-	return (int)x;
-}
-#endif
 NK_LIB int nk_ifloorf(float x)
 {
 	x = (float)((int)x - ((x < 0.0f) ? 1 : 0));
@@ -6833,32 +5491,11 @@ NK_LIB int nk_iceilf(float x)
 		return (r > 0.0f) ? t+1: t;
 	}
 }
-#ifdef NK_DTOA_NEEDED
-NK_LIB int nk_log10(double n)
-{
-	int neg;
-	int ret;
-	int exp = 0;
-
-	neg = (n < 0) ? 1 : 0;
-	ret = (neg) ? (int)-n : (int)n;
-	while ((ret / 10) > 0) {
-		ret /= 10;
-		exp++;
-	}
-	if (neg) exp = -exp;
-	return exp;
-}
-#endif
 NK_LIB float nk_roundf(float x)
 {
 	return (x >= 0.0f) ? (float)nk_ifloorf(x + 0.5f) : (float)nk_iceilf(x - 0.5f);
 }
 
-NK_API struct nk_rect nk_get_null_rect(void)
-{
-	return nk_null_rect;
-}
 
 NK_API struct nk_rect nk_rect(float x, float y, float w, float h)
 {
@@ -6868,44 +5505,11 @@ NK_API struct nk_rect nk_rect(float x, float y, float w, float h)
 	return r;
 }
 
-NK_API struct nk_rect nk_recti(int x, int y, int w, int h)
-{
-	struct nk_rect r;
-	r.x = (float)x;
-	r.y = (float)y;
-	r.w = (float)w;
-	r.h = (float)h;
-	return r;
-}
 
-NK_API struct nk_rect nk_recta(struct nk_vec2 pos, struct nk_vec2 size)
-{
-	return nk_rect(pos.x, pos.y, size.x, size.y);
-}
 
-NK_API struct nk_rect nk_rectv(const float *r)
-{
-	return nk_rect(r[0], r[1], r[2], r[3]);
-}
 
-NK_API struct nk_rect nk_rectiv(const int *r)
-{
-	return nk_recti(r[0], r[1], r[2], r[3]);
-}
 
-NK_API struct nk_vec2 nk_rect_pos(struct nk_rect r)
-{
-	struct nk_vec2 ret;
-	ret.x = r.x; ret.y = r.y;
-	return ret;
-}
 
-NK_API struct nk_vec2 nk_rect_size(struct nk_rect r)
-{
-	struct nk_vec2 ret;
-	ret.x = r.w; ret.y = r.h;
-	return ret;
-}
 
 NK_LIB struct nk_rect nk_shrink_rect(struct nk_rect r, float amount)
 {
@@ -6936,23 +5540,8 @@ NK_API struct nk_vec2 nk_vec2(float x, float y)
 	return ret;
 }
 
-NK_API struct nk_vec2 nk_vec2i(int x, int y)
-{
-	struct nk_vec2 ret;
-	ret.x = (float)x;
-	ret.y = (float)y;
-	return ret;
-}
 
-NK_API struct nk_vec2 nk_vec2v(const float *v)
-{
-	return nk_vec2(v[0], v[1]);
-}
 
-NK_API struct nk_vec2 nk_vec2iv(const int *v)
-{
-	return nk_vec2i(v[0], v[1]);
-}
 
 NK_LIB void nk_unify(struct nk_rect *clip, const struct nk_rect *a, float x0, float y0, float x1, float y1)
 {
@@ -7001,17 +5590,6 @@ NK_API void nk_triangle_from_direction(struct nk_vec2 *result, struct nk_rect r,
 	}
 }
 
-/* ===============================================================
- *
- *                              UTIL
- *
- * ===============================================================*/
-NK_INTERN int nk_str_match_here(const char *regexp, const char *text);
-NK_INTERN int nk_str_match_star(int c, const char *regexp, const char *text);
-NK_LIB nk_bool nk_is_lower(int c) {return (c >= 'a' && c <= 'z') || (c >= 0xE0 && c <= 0xFF);}
-NK_LIB nk_bool nk_is_upper(int c){return (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDF);}
-NK_LIB int nk_to_upper(int c) {return (c >= 'a' && c <= 'z') ? (c - ('a' - 'A')) : c;}
-NK_LIB int nk_to_lower(int c) {return (c >= 'A' && c <= 'Z') ? (c - ('a' + 'A')) : c;}
 
 #ifdef NK_MEMCPY_NEEDED
 #include <string.h>
@@ -7044,117 +5622,7 @@ NK_API int nk_strlen(const char *str)
 	return siz;
 }
 
-NK_API int nk_strtoi(const char *str, char **endptr)
-{
-	int neg = 1;
-	const char *p = str;
-	int value = 0;
 
-	NK_ASSERT(str);
-	if (!str) return 0;
-
-	/* skip whitespace */
-	while (*p == ' ') p++;
-	if (*p == '-') {
-		neg = -1;
-		p++;
-	}
-	while (*p && *p >= '0' && *p <= '9') {
-		value = value * 10 + (int) (*p - '0');
-		p++;
-	}
-	if (endptr)
-		*endptr = (char *)p;
-	return neg*value;
-}
-#ifdef NK_STRTOD_NEEDED
-NK_API double nk_strtod(const char *str, char **endptr)
-{
-	double m;
-	double neg = 1.0;
-	char *p = (char *)str;
-	double value = 0;
-	double number = 0;
-
-	NK_ASSERT(str);
-	if (!str) return 0;
-
-	/* skip whitespace */
-	while (*p == ' ') p++;
-	if (*p == '-') {
-		neg = -1.0;
-		p++;
-	}
-
-	while (*p && *p != '.' && *p != 'e') {
-		value = value * 10.0 + (double) (*p - '0');
-		p++;
-	}
-
-	if (*p == '.') {
-		p++;
-		for(m = 0.1; *p && *p != 'e'; p++ ) {
-			value = value + (double) (*p - '0') * m;
-			m *= 0.1;
-		}
-	}
-	if (*p == 'e') {
-		int i, pow, div;
-		p++;
-		if (*p == '-') {
-			div = nk_true;
-			p++;
-		} else if (*p == '+') {
-			div = nk_false;
-			p++;
-		} else div = nk_false;
-
-		for (pow = 0; *p; p++)
-			pow = pow * 10 + (int) (*p - '0');
-
-		for (m = 1.0, i = 0; i < pow; i++)
-			m *= 10.0;
-
-		if (div)
-			value /= m;
-		else value *= m;
-	}
-	number = value * neg;
-	if (endptr)
-		*endptr = (char *)p;
-	return number;
-}
-#endif
-NK_API float nk_strtof(const char *str, char **endptr)
-{
-	float float_value;
-	double double_value;
-	double_value = NK_STRTOD(str, endptr);
-	float_value = (float)double_value;
-	return float_value;
-}
-
-NK_API int nk_stricmp(const char *s1, const char *s2)
-{
-	nk_int c1,c2,d;
-	do {
-		c1 = *s1++;
-		c2 = *s2++;
-		d = c1 - c2;
-		while (d) {
-			if (c1 <= 'Z' && c1 >= 'A') {
-				d += ('a' - 'A');
-				if (!d) break;
-			}
-			if (c2 <= 'Z' && c2 >= 'A') {
-				d -= ('a' - 'A');
-				if (!d) break;
-			}
-			return ((d >= 0) << 1) - 1;
-		}
-	} while (c1);
-	return 0;
-}
 
 NK_API int nk_stricmpn(const char *s1, const char *s2, int n)
 {
@@ -7181,640 +5649,16 @@ NK_API int nk_stricmpn(const char *s1, const char *s2, int n)
 	return 0;
 }
 
-NK_INTERN int nk_str_match_here(const char *regexp, const char *text)
-{
-	if (regexp[0] == '\0')
-		return 1;
-	if (regexp[1] == '*')
-		return nk_str_match_star(regexp[0], regexp+2, text);
-	if (regexp[0] == '$' && regexp[1] == '\0')
-		return *text == '\0';
-	if (*text!='\0' && (regexp[0]=='.' || regexp[0]==*text))
-		return nk_str_match_here(regexp+1, text+1);
-	return 0;
-}
 
-NK_INTERN int nk_str_match_star(int c, const char *regexp, const char *text)
-{
-	do {/* a '* matches zero or more instances */
-		if (nk_str_match_here(regexp, text))
-			return 1;
-	} while (*text != '\0' && (*text++ == c || c == '.'));
-	return 0;
-}
 
-NK_API int nk_strfilter(const char *text, const char *regexp)
-{
-	/*
-	c    matches any literal character c
-	.    matches any single character
-	^    matches the beginning of the input string
-	$    matches the end of the input string
-	*    matches zero or more occurrences of the previous character*/
-	if (regexp[0] == '^')
-		return nk_str_match_here(regexp+1, text);
-	do {    /* must look even if string is empty */
-		if (nk_str_match_here(regexp, text))
-			return 1;
-	} while (*text++ != '\0');
-	return 0;
-}
 
-NK_API int nk_strmatch_fuzzy_text(const char *str, int str_len, const char *pattern, int *out_score)
-{
-	/* Returns true if each character in pattern is found sequentially within str
-	 * if found then out_score is also set. Score value has no intrinsic meaning.
-	 * Range varies with pattern. Can only compare scores with same search pattern. */
 
-	/* bonus for adjacent matches */
-	#define NK_ADJACENCY_BONUS 5
-	/* bonus if match occurs after a separator */
-	#define NK_SEPARATOR_BONUS 10
-	/* bonus if match is uppercase and prev is lower */
-	#define NK_CAMEL_BONUS 10
-	/* penalty applied for every letter in str before the first match */
-	#define NK_LEADING_LETTER_PENALTY (-3)
-	/* maximum penalty for leading letters */
-	#define NK_MAX_LEADING_LETTER_PENALTY (-9)
-	/* penalty for every letter that doesn't matter */
-	#define NK_UNMATCHED_LETTER_PENALTY (-1)
 
-	/* loop variables */
-	int score = 0;
-	char const * pattern_iter = pattern;
-	int str_iter = 0;
-	int prev_matched = nk_false;
-	int prev_lower = nk_false;
-	/* true so if first letter match gets separator bonus*/
-	int prev_separator = nk_true;
 
-	/* use "best" matched letter if multiple string letters match the pattern */
-	char const * best_letter = 0;
-	int best_letter_score = 0;
 
-	/* loop over strings */
-	NK_ASSERT(str);
-	NK_ASSERT(pattern);
-	if (!str || !str_len || !pattern) return 0;
-	while (str_iter < str_len)
-	{
-		const char pattern_letter = *pattern_iter;
-		const char str_letter = str[str_iter];
-
-		int next_match = *pattern_iter != '\0' &&
-			nk_to_lower(pattern_letter) == nk_to_lower(str_letter);
-		int rematch = best_letter && nk_to_upper(*best_letter) == nk_to_upper(str_letter);
-
-		int advanced = next_match && best_letter;
-		int pattern_repeat = best_letter && *pattern_iter != '\0';
-		pattern_repeat = pattern_repeat &&
-			nk_to_lower(*best_letter) == nk_to_lower(pattern_letter);
-
-		if (advanced || pattern_repeat) {
-			score += best_letter_score;
-			best_letter = 0;
-			best_letter_score = 0;
-		}
-
-		if (next_match || rematch)
-		{
-			int new_score = 0;
-			/* Apply penalty for each letter before the first pattern match */
-			if (pattern_iter == pattern) {
-				int count = (int)(&str[str_iter] - str);
-				int penalty = NK_LEADING_LETTER_PENALTY * count;
-				if (penalty < NK_MAX_LEADING_LETTER_PENALTY)
-					penalty = NK_MAX_LEADING_LETTER_PENALTY;
-
-				score += penalty;
-			}
-
-			/* apply bonus for consecutive bonuses */
-			if (prev_matched)
-				new_score += NK_ADJACENCY_BONUS;
-
-			/* apply bonus for matches after a separator */
-			if (prev_separator)
-				new_score += NK_SEPARATOR_BONUS;
-
-			/* apply bonus across camel case boundaries */
-			if (prev_lower && nk_is_upper(str_letter))
-				new_score += NK_CAMEL_BONUS;
-
-			/* update pattern iter IFF the next pattern letter was matched */
-			if (next_match)
-				++pattern_iter;
-
-			/* update best letter in str which may be for a "next" letter or a rematch */
-			if (new_score >= best_letter_score) {
-				/* apply penalty for now skipped letter */
-				if (best_letter != 0)
-					score += NK_UNMATCHED_LETTER_PENALTY;
-
-				best_letter = &str[str_iter];
-				best_letter_score = new_score;
-			}
-			prev_matched = nk_true;
-		} else {
-			score += NK_UNMATCHED_LETTER_PENALTY;
-			prev_matched = nk_false;
-		}
-
-		/* separators should be more easily defined */
-		prev_lower = nk_is_lower(str_letter) != 0;
-		prev_separator = str_letter == '_' || str_letter == ' ';
-
-		++str_iter;
-	}
-
-	/* apply score for last match */
-	if (best_letter)
-		score += best_letter_score;
-
-	/* did not match full pattern */
-	if (*pattern_iter != '\0')
-		return nk_false;
-
-	if (out_score)
-		*out_score = score;
-	return nk_true;
-}
-
-NK_API int nk_strmatch_fuzzy_string(char const *str, char const *pattern, int *out_score)
-{
-	return nk_strmatch_fuzzy_text(str, nk_strlen(str), pattern, out_score);
-}
-
-NK_LIB int nk_string_float_limit(char *string, int prec)
-{
-	int dot = 0;
-	char *c = string;
-	while (*c) {
-		if (*c == '.') {
-			dot = 1;
-			c++;
-			continue;
-		}
-		if (dot == (prec+1)) {
-			*c = 0;
-			break;
-		}
-		if (dot > 0) dot++;
-		c++;
-	}
-	return (int)(c - string);
-}
-
-NK_INTERN void nk_strrev_ascii(char *s)
-{
-	int len = nk_strlen(s);
-	int end = len / 2;
-	int i = 0;
-	char t;
-	for (; i < end; ++i) {
-		t = s[i];
-		s[i] = s[len - 1 - i];
-		s[len -1 - i] = t;
-	}
-}
-
-NK_LIB char* nk_itoa(char *s, long n)
-{
-	long i = 0;
-	if (n == 0) {
-		s[i++] = '0';
-		s[i] = 0;
-		return s;
-	}
-	if (n < 0) {
-		s[i++] = '-';
-		n = -n;
-	}
-	while (n > 0) {
-		s[i++] = (char)('0' + (n % 10));
-		n /= 10;
-	}
-	s[i] = 0;
-	if (s[0] == '-')
-		++s;
-
-	nk_strrev_ascii(s);
-	return s;
-}
-#ifdef NK_DTOA_NEEDED
-NK_LIB char* nk_dtoa(char *s, double n)
-{
-	int useExp = 0;
-	int digit = 0, m = 0, m1 = 0;
-	char *c = s;
-	int neg = 0;
-
-	NK_ASSERT(s);
-	if (!s) return 0;
-
-	if (n == 0.0) {
-		s[0] = '0'; s[1] = '\0';
-		return s;
-	}
-
-	neg = (n < 0);
-	if (neg) n = -n;
-
-	/* calculate magnitude */
-	m = nk_log10(n);
-	useExp = (m >= 14 || (neg && m >= 9) || m <= -9);
-	if (neg) *(c++) = '-';
-
-	/* set up for scientific notation */
-	if (useExp) {
-		if (m < 0)
-			m -= 1;
-		n = n / (double)nk_pow(10.0, m);
-		m1 = m;
-		m = 0;
-	}
-	if (m < 1.0) {
-		m = 0;
-	}
-
-	/* convert the number */
-	while (n > NK_FLOAT_PRECISION || m >= 0) {
-		double weight = nk_pow(10.0, m);
-		if (weight > 0) {
-			double t = (double)n / weight;
-			digit = nk_ifloord(t);
-			n -= ((double)digit * weight);
-			*(c++) = (char)('0' + (char)digit);
-		}
-		if (m == 0 && n > 0)
-			*(c++) = '.';
-		m--;
-	}
-
-	if (useExp) {
-		/* convert the exponent */
-		int i, j;
-		*(c++) = 'e';
-		if (m1 > 0) {
-			*(c++) = '+';
-		} else {
-			*(c++) = '-';
-			m1 = -m1;
-		}
-		m = 0;
-		while (m1 > 0) {
-			*(c++) = (char)('0' + (char)(m1 % 10));
-			m1 /= 10;
-			m++;
-		}
-		c -= m;
-		for (i = 0, j = m-1; i<j; i++, j--) {
-			/* swap without temporary */
-			c[i] ^= c[j];
-			c[j] ^= c[i];
-			c[i] ^= c[j];
-		}
-		c += m;
-	}
-	*(c) = '\0';
-	return s;
-}
-#endif
 #ifdef NK_INCLUDE_STANDARD_VARARGS
 #ifndef NK_INCLUDE_STANDARD_IO
-NK_INTERN int nk_vsnprintf(char *buf, int buf_size, const char *fmt, va_list args)
-{
-	enum nk_arg_type {
-		NK_ARG_TYPE_CHAR,
-		NK_ARG_TYPE_SHORT,
-		NK_ARG_TYPE_DEFAULT,
-		NK_ARG_TYPE_LONG
-	};
-	enum nk_arg_flags {
-		NK_ARG_FLAG_LEFT = 0x01,
-		NK_ARG_FLAG_PLUS = 0x02,
-		NK_ARG_FLAG_SPACE = 0x04,
-		NK_ARG_FLAG_NUM = 0x10,
-		NK_ARG_FLAG_ZERO = 0x20
-	};
-
-	char number_buffer[NK_MAX_NUMBER_BUFFER];
-	enum nk_arg_type arg_type = NK_ARG_TYPE_DEFAULT;
-	int precision = NK_DEFAULT;
-	int width = NK_DEFAULT;
-	nk_flags flag = 0;
-
-	int len = 0;
-	int result = -1;
-	const char *iter = fmt;
-
-	NK_ASSERT(buf);
-	NK_ASSERT(buf_size);
-	if (!buf || !buf_size || !fmt) return 0;
-	for (iter = fmt; *iter && len < buf_size; iter++) {
-		/* copy all non-format characters */
-		while (*iter && (*iter != '%') && (len < buf_size))
-			buf[len++] = *iter++;
-		if (!(*iter) || len >= buf_size) break;
-		iter++;
-
-		/* flag arguments */
-		while (*iter) {
-			if (*iter == '-') flag |= NK_ARG_FLAG_LEFT;
-			else if (*iter == '+') flag |= NK_ARG_FLAG_PLUS;
-			else if (*iter == ' ') flag |= NK_ARG_FLAG_SPACE;
-			else if (*iter == '#') flag |= NK_ARG_FLAG_NUM;
-			else if (*iter == '0') flag |= NK_ARG_FLAG_ZERO;
-			else break;
-			iter++;
-		}
-
-		/* width argument */
-		width = NK_DEFAULT;
-		if (*iter >= '1' && *iter <= '9') {
-			char *end;
-			width = nk_strtoi(iter, &end);
-			if (end == iter)
-				width = -1;
-			else iter = end;
-		} else if (*iter == '*') {
-			width = va_arg(args, int);
-			iter++;
-		}
-
-		/* precision argument */
-		precision = NK_DEFAULT;
-		if (*iter == '.') {
-			iter++;
-			if (*iter == '*') {
-				precision = va_arg(args, int);
-				iter++;
-			} else {
-				char *end;
-				precision = nk_strtoi(iter, &end);
-				if (end == iter)
-					precision = -1;
-				else iter = end;
-			}
-		}
-
-		/* length modifier */
-		if (*iter == 'h') {
-			if (*(iter+1) == 'h') {
-				arg_type = NK_ARG_TYPE_CHAR;
-				iter++;
-			} else arg_type = NK_ARG_TYPE_SHORT;
-			iter++;
-		} else if (*iter == 'l') {
-			arg_type = NK_ARG_TYPE_LONG;
-			iter++;
-		} else arg_type = NK_ARG_TYPE_DEFAULT;
-
-		/* specifier */
-		if (*iter == '%') {
-			NK_ASSERT(arg_type == NK_ARG_TYPE_DEFAULT);
-			NK_ASSERT(precision == NK_DEFAULT);
-			NK_ASSERT(width == NK_DEFAULT);
-			if (len < buf_size)
-				buf[len++] = '%';
-		} else if (*iter == 's') {
-			/* string  */
-			const char *str = va_arg(args, const char*);
-			NK_ASSERT(str != buf && "buffer and argument are not allowed to overlap!");
-			NK_ASSERT(arg_type == NK_ARG_TYPE_DEFAULT);
-			NK_ASSERT(precision == NK_DEFAULT);
-			NK_ASSERT(width == NK_DEFAULT);
-			if (str == buf) return -1;
-			while (str && *str && len < buf_size)
-				buf[len++] = *str++;
-		} else if (*iter == 'n') {
-			/* current length callback */
-			signed int *n = va_arg(args, int*);
-			NK_ASSERT(arg_type == NK_ARG_TYPE_DEFAULT);
-			NK_ASSERT(precision == NK_DEFAULT);
-			NK_ASSERT(width == NK_DEFAULT);
-			if (n) *n = len;
-		} else if (*iter == 'c' || *iter == 'i' || *iter == 'd') {
-			/* signed integer */
-			long value = 0;
-			const char *num_iter;
-			int num_len, num_print, padding;
-			int cur_precision = NK_MAX(precision, 1);
-			int cur_width = NK_MAX(width, 0);
-
-			/* retrieve correct value type */
-			if (arg_type == NK_ARG_TYPE_CHAR)
-				value = (signed char)va_arg(args, int);
-			else if (arg_type == NK_ARG_TYPE_SHORT)
-				value = (signed short)va_arg(args, int);
-			else if (arg_type == NK_ARG_TYPE_LONG)
-				value = va_arg(args, signed long);
-			else if (*iter == 'c')
-				value = (unsigned char)va_arg(args, int);
-			else value = va_arg(args, signed int);
-
-			/* convert number to string */
-			nk_itoa(number_buffer, value);
-			num_len = nk_strlen(number_buffer);
-			padding = NK_MAX(cur_width - NK_MAX(cur_precision, num_len), 0);
-			if ((flag & NK_ARG_FLAG_PLUS) || (flag & NK_ARG_FLAG_SPACE))
-				padding = NK_MAX(padding-1, 0);
-
-			/* fill left padding up to a total of `width` characters */
-			if (!(flag & NK_ARG_FLAG_LEFT)) {
-				while (padding-- > 0 && (len < buf_size)) {
-					if ((flag & NK_ARG_FLAG_ZERO) && (precision == NK_DEFAULT))
-						buf[len++] = '0';
-					else buf[len++] = ' ';
-				}
-			}
-
-			/* copy string value representation into buffer */
-			if ((flag & NK_ARG_FLAG_PLUS) && value >= 0 && len < buf_size)
-				buf[len++] = '+';
-			else if ((flag & NK_ARG_FLAG_SPACE) && value >= 0 && len < buf_size)
-				buf[len++] = ' ';
-
-			/* fill up to precision number of digits with '0' */
-			num_print = NK_MAX(cur_precision, num_len);
-			while (precision && (num_print > num_len) && (len < buf_size)) {
-				buf[len++] = '0';
-				num_print--;
-			}
-
-			/* copy string value representation into buffer */
-			num_iter = number_buffer;
-			while (precision && *num_iter && len < buf_size)
-				buf[len++] = *num_iter++;
-
-			/* fill right padding up to width characters */
-			if (flag & NK_ARG_FLAG_LEFT) {
-				while ((padding-- > 0) && (len < buf_size))
-					buf[len++] = ' ';
-			}
-		} else if (*iter == 'o' || *iter == 'x' || *iter == 'X' || *iter == 'u') {
-			/* unsigned integer */
-			unsigned long value = 0;
-			int num_len = 0, num_print, padding = 0;
-			int cur_precision = NK_MAX(precision, 1);
-			int cur_width = NK_MAX(width, 0);
-			unsigned int base = (*iter == 'o') ? 8: (*iter == 'u')? 10: 16;
-
-			/* print oct/hex/dec value */
-			const char *upper_output_format = "0123456789ABCDEF";
-			const char *lower_output_format = "0123456789abcdef";
-			const char *output_format = (*iter == 'x') ?
-				lower_output_format: upper_output_format;
-
-			/* retrieve correct value type */
-			if (arg_type == NK_ARG_TYPE_CHAR)
-				value = (unsigned char)va_arg(args, int);
-			else if (arg_type == NK_ARG_TYPE_SHORT)
-				value = (unsigned short)va_arg(args, int);
-			else if (arg_type == NK_ARG_TYPE_LONG)
-				value = va_arg(args, unsigned long);
-			else value = va_arg(args, unsigned int);
-
-			do {
-				/* convert decimal number into hex/oct number */
-				int digit = output_format[value % base];
-				if (num_len < NK_MAX_NUMBER_BUFFER)
-					number_buffer[num_len++] = (char)digit;
-				value /= base;
-			} while (value > 0);
-
-			num_print = NK_MAX(cur_precision, num_len);
-			padding = NK_MAX(cur_width - NK_MAX(cur_precision, num_len), 0);
-			if (flag & NK_ARG_FLAG_NUM)
-				padding = NK_MAX(padding-1, 0);
-
-			/* fill left padding up to a total of `width` characters */
-			if (!(flag & NK_ARG_FLAG_LEFT)) {
-				while ((padding-- > 0) && (len < buf_size)) {
-					if ((flag & NK_ARG_FLAG_ZERO) && (precision == NK_DEFAULT))
-						buf[len++] = '0';
-					else buf[len++] = ' ';
-				}
-			}
-
-			/* fill up to precision number of digits */
-			if (num_print && (flag & NK_ARG_FLAG_NUM)) {
-				if ((*iter == 'o') && (len < buf_size)) {
-					buf[len++] = '0';
-				} else if ((*iter == 'x') && ((len+1) < buf_size)) {
-					buf[len++] = '0';
-					buf[len++] = 'x';
-				} else if ((*iter == 'X') && ((len+1) < buf_size)) {
-					buf[len++] = '0';
-					buf[len++] = 'X';
-				}
-			}
-			while (precision && (num_print > num_len) && (len < buf_size)) {
-				buf[len++] = '0';
-				num_print--;
-			}
-
-			/* reverse number direction */
-			while (num_len > 0) {
-				if (precision && (len < buf_size))
-					buf[len++] = number_buffer[num_len-1];
-				num_len--;
-			}
-
-			/* fill right padding up to width characters */
-			if (flag & NK_ARG_FLAG_LEFT) {
-				while ((padding-- > 0) && (len < buf_size))
-					buf[len++] = ' ';
-			}
-		} else if (*iter == 'f') {
-			/* floating point */
-			const char *num_iter;
-			int cur_precision = (precision < 0) ? 6: precision;
-			int prefix, cur_width = NK_MAX(width, 0);
-			double value = va_arg(args, double);
-			int num_len = 0, frac_len = 0, dot = 0;
-			int padding = 0;
-
-			NK_ASSERT(arg_type == NK_ARG_TYPE_DEFAULT);
-			NK_DTOA(number_buffer, value);
-			num_len = nk_strlen(number_buffer);
-
-			/* calculate padding */
-			num_iter = number_buffer;
-			while (*num_iter && *num_iter != '.')
-				num_iter++;
-
-			prefix = (*num_iter == '.')?(int)(num_iter - number_buffer)+1:0;
-			padding = NK_MAX(cur_width - (prefix + NK_MIN(cur_precision, num_len - prefix)) , 0);
-			if ((flag & NK_ARG_FLAG_PLUS) || (flag & NK_ARG_FLAG_SPACE))
-				padding = NK_MAX(padding-1, 0);
-
-			/* fill left padding up to a total of `width` characters */
-			if (!(flag & NK_ARG_FLAG_LEFT)) {
-				while (padding-- > 0 && (len < buf_size)) {
-					if (flag & NK_ARG_FLAG_ZERO)
-						buf[len++] = '0';
-					else buf[len++] = ' ';
-				}
-			}
-
-			/* copy string value representation into buffer */
-			num_iter = number_buffer;
-			if ((flag & NK_ARG_FLAG_PLUS) && (value >= 0) && (len < buf_size))
-				buf[len++] = '+';
-			else if ((flag & NK_ARG_FLAG_SPACE) && (value >= 0) && (len < buf_size))
-				buf[len++] = ' ';
-			while (*num_iter) {
-				if (dot) frac_len++;
-				if (len < buf_size)
-					buf[len++] = *num_iter;
-				if (*num_iter == '.') dot = 1;
-				if (frac_len >= cur_precision) break;
-				num_iter++;
-			}
-
-			/* fill number up to precision */
-			while (frac_len < cur_precision) {
-				if (!dot && len < buf_size) {
-					buf[len++] = '.';
-					dot = 1;
-				}
-				if (len < buf_size)
-					buf[len++] = '0';
-				frac_len++;
-			}
-
-			/* fill right padding up to width characters */
-			if (flag & NK_ARG_FLAG_LEFT) {
-				while ((padding-- > 0) && (len < buf_size))
-					buf[len++] = ' ';
-			}
-		} else {
-			/* Specifier not supported: g,G,e,E,p,z */
-			NK_ASSERT(0 && "specifier is not supported!");
-			return result;
-		}
-	}
-	buf[(len >= buf_size)?(buf_size-1):len] = 0;
-	result = (len >= buf_size)?-1:len;
-	return result;
-}
 #endif
-NK_LIB int nk_strfmt(char *buf, int buf_size, const char *fmt, va_list args)
-{
-	int result = -1;
-	NK_ASSERT(buf);
-	NK_ASSERT(buf_size);
-	if (!buf || !buf_size || !fmt) return 0;
-#ifdef NK_INCLUDE_STANDARD_IO
-	result = NK_VSNPRINTF(buf, (nk_size)buf_size, fmt, args);
-	result = (result >= buf_size) ? -1: result;
-	buf[buf_size-1] = 0;
-#else
-	result = nk_vsnprintf(buf, buf_size, fmt, args);
-#endif
-	return result;
-}
 #endif
 NK_API nk_hash nk_murmur_hash(const void * key, int len, nk_hash seed)
 {
@@ -8111,26 +5955,6 @@ NK_LIB struct nk_vec2 nk_text_calculate_text_bounds(const struct nk_user_font *f
 	return text_size;
 }
 
-/* ==============================================================
- *
- *                          COLOR
- *
- * ===============================================================*/
-NK_INTERN int nk_parse_hex(const char *p, int length)
-{
-	int i = 0;
-	int len = 0;
-	while (len < length) {
-		i <<= 4;
-		if (p[len] >= 'a' && p[len] <= 'f')
-			i += ((p[len] - 'a') + 10);
-		else if (p[len] >= 'A' && p[len] <= 'F')
-			i += ((p[len] - 'A') + 10);
-		else i += (p[len] - '0');
-		len++;
-	}
-	return i;
-}
 
 /* Q2: точный кусочный sRGB-перенос (IEC 61966-2-1, RD-06). Двойная точность
  * внутри — bit-в-бит совпадает с forma_color_decode/forma_color_encode_u8
@@ -8166,12 +5990,6 @@ NK_INTERN nk_byte nk_srgb_encode_u8(float c)
 	if (e >= 254.5) return 255;
 	return (nk_byte)(e + 0.5); /* round-half-away = lround для положительных */
 }
-NK_INTERN nk_byte nk_alpha_u8(float a)
-{
-	if (!(a > 0.0f)) return 0;
-	if (a >= 1.0f) return 255;
-	return (nk_byte)(a * 255.0f + 0.5f);
-}
 
 NK_API struct nk_color nk_rgb_factor(struct nk_color col, float factor)
 {
@@ -8195,50 +6013,8 @@ NK_API struct nk_color nk_rgba(int r, int g, int b, int a)
 	return ret;
 }
 
-NK_API struct nk_color nk_rgb_hex(const char *rgb)
-{
-	struct nk_color col;
-	const char *c = rgb;
-	if (*c == '#') c++;
-	col.r = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c, 2));
-	col.g = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c+2, 2));
-	col.b = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c+4, 2));
-	col.a = 1.0f;
-	return col;
-}
 
-NK_API struct nk_color nk_rgba_hex(const char *rgb)
-{
-	struct nk_color col;
-	const char *c = rgb;
-	if (*c == '#') c++;
-	col.r = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c, 2));
-	col.g = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c+2, 2));
-	col.b = nk_srgb_decode_u8((nk_byte)nk_parse_hex(c+4, 2));
-	col.a = (float)nk_parse_hex(c+6, 2) / 255.0f;
-	return col;
-}
 
-NK_API void nk_color_hex_rgba(char *output, struct nk_color col)
-{
-	#define NK_TO_HEX(i) ((i) <= 9 ? '0' + (i): 'A' - 10 + (i))
-	{
-		nk_byte r = nk_srgb_encode_u8(col.r);
-		nk_byte g = nk_srgb_encode_u8(col.g);
-		nk_byte b = nk_srgb_encode_u8(col.b);
-		nk_byte a = nk_alpha_u8(col.a);
-		output[0] = (char)NK_TO_HEX((r & 0xF0) >> 4);
-		output[1] = (char)NK_TO_HEX((r & 0x0F));
-		output[2] = (char)NK_TO_HEX((g & 0xF0) >> 4);
-		output[3] = (char)NK_TO_HEX((g & 0x0F));
-		output[4] = (char)NK_TO_HEX((b & 0xF0) >> 4);
-		output[5] = (char)NK_TO_HEX((b & 0x0F));
-		output[6] = (char)NK_TO_HEX((a & 0xF0) >> 4);
-		output[7] = (char)NK_TO_HEX((a & 0x0F));
-	}
-	output[8] = '\0';
-	#undef NK_TO_HEX
-}
 
 NK_API void nk_color_hex_rgb(char *output, struct nk_color col)
 {
@@ -8258,15 +6034,7 @@ NK_API void nk_color_hex_rgb(char *output, struct nk_color col)
 	#undef NK_TO_HEX
 }
 
-NK_API struct nk_color nk_rgba_iv(const int *c)
-{
-	return nk_rgba(c[0], c[1], c[2], c[3]);
-}
 
-NK_API struct nk_color nk_rgba_bv(const nk_byte *c)
-{
-	return nk_rgba(c[0], c[1], c[2], c[3]);
-}
 
 NK_API struct nk_color nk_rgb(int r, int g, int b)
 {
@@ -8278,26 +6046,8 @@ NK_API struct nk_color nk_rgb(int r, int g, int b)
 	return ret;
 }
 
-NK_API struct nk_color nk_rgb_iv(const int *c)
-{
-	return nk_rgb(c[0], c[1], c[2]);
-}
 
-NK_API struct nk_color nk_rgb_bv(const nk_byte* c)
-{
-	return nk_rgb(c[0], c[1], c[2]);
-}
 
-NK_API struct nk_color nk_rgba_u32(nk_uint in)
-{
-	struct nk_color ret;
-	/* Q2: u32-упаковка — sRGB-домен (как byte-конструкторы). */
-	ret.r = nk_srgb_decode_u8((nk_byte)(in & 0xFF));
-	ret.g = nk_srgb_decode_u8((nk_byte)((in >> 8) & 0xFF));
-	ret.b = nk_srgb_decode_u8((nk_byte)((in >> 16) & 0xFF));
-	ret.a = (float)((in >> 24) & 0xFF) / 255.0f;
-	return ret;
-}
 
 NK_API struct nk_color nk_rgba_f(float r, float g, float b, float a)
 {
@@ -8351,15 +6101,7 @@ NK_API struct nk_color nk_rgba_f(float r, float g, float b, float a)
 	return ret;
 }
 
-NK_API struct nk_color nk_rgba_fv(const float *c)
-{
-	return nk_rgba_f(c[0], c[1], c[2], c[3]);
-}
 
-NK_API struct nk_color nk_rgba_cf(struct nk_colorf c)
-{
-	return nk_rgba_f(c.r, c.g, c.b, c.a);
-}
 
 NK_API struct nk_color nk_rgb_f(float r, float g, float b)
 {
@@ -8371,115 +6113,20 @@ NK_API struct nk_color nk_rgb_f(float r, float g, float b)
 	return ret;
 }
 
-NK_API struct nk_color nk_rgb_fv(const float *c)
-{
-	return nk_rgb_f(c[0], c[1], c[2]);
-}
 
-NK_API struct nk_color nk_rgb_cf(struct nk_colorf c)
-{
-	return nk_rgb_f(c.r, c.g, c.b);
-}
 
-NK_API struct nk_color nk_hsv(int h, int s, int v)
-{
-	return nk_hsva(h, s, v, 255);
-}
 
-NK_API struct nk_color nk_hsv_iv(const int *c)
-{
-	return nk_hsv(c[0], c[1], c[2]);
-}
 
-NK_API struct nk_color nk_hsv_bv(const nk_byte *c)
-{
-	return nk_hsv(c[0], c[1], c[2]);
-}
 
-NK_API struct nk_color nk_hsv_f(float h, float s, float v)
-{
-	return nk_hsva_f(h, s, v, 1.0f);
-}
 
-NK_API struct nk_color nk_hsv_fv(const float *c)
-{
-	return nk_hsv_f(c[0], c[1], c[2]);
-}
 
-NK_API struct nk_color nk_hsva(int h, int s, int v, int a)
-{
-	float hf = ((float)NK_CLAMP(0, h, 255)) / 255.0f;
-	float sf = ((float)NK_CLAMP(0, s, 255)) / 255.0f;
-	float vf = ((float)NK_CLAMP(0, v, 255)) / 255.0f;
-	float af = ((float)NK_CLAMP(0, a, 255)) / 255.0f;
-	return nk_hsva_f(hf, sf, vf, af);
-}
 
-NK_API struct nk_color nk_hsva_iv(const int *c)
-{
-	return nk_hsva(c[0], c[1], c[2], c[3]);
-}
 
-NK_API struct nk_color nk_hsva_bv(const nk_byte *c)
-{
-	return nk_hsva(c[0], c[1], c[2], c[3]);
-}
 
-NK_API struct nk_colorf nk_hsva_colorf(float h, float s, float v, float a)
-{
-	int i;
-	float p, q, t, f;
-	struct nk_colorf out = {0,0,0,0};
-	if (s <= 0.0f) {
-		out.r = v; out.g = v; out.b = v; out.a = a;
-		return out;
-	}
-	h = h / (60.0f/360.0f);
-	i = (int)h;
-	f = h - (float)i;
-	p = v * (1.0f - s);
-	q = v * (1.0f - (s * f));
-	t = v * (1.0f - s * (1.0f - f));
 
-	switch (i) {
-	case 0: default: out.r = v; out.g = t; out.b = p; break;
-	case 1: out.r = q; out.g = v; out.b = p; break;
-	case 2: out.r = p; out.g = v; out.b = t; break;
-	case 3: out.r = p; out.g = q; out.b = v; break;
-	case 4: out.r = t; out.g = p; out.b = v; break;
-	case 5: out.r = v; out.g = p; out.b = q; break;}
-	out.a = a;
-	return out;
-}
 
-NK_API struct nk_colorf nk_hsva_colorfv(const float *c)
-{
-	return nk_hsva_colorf(c[0], c[1], c[2], c[3]);
-}
 
-NK_API struct nk_color nk_hsva_f(float h, float s, float v, float a)
-{
-	/* Q2: HSV-float конверторы работают в sRGB-домене (как и byte-варианты),
-	 * поэтому результат проходит через nk_rgba_f с декодированием. */
-	struct nk_colorf c = nk_hsva_colorf(h, s, v, a);
-	return nk_rgba_f(c.r, c.g, c.b, c.a);
-}
 
-NK_API struct nk_color nk_hsva_fv(const float *c)
-{
-	return nk_hsva_f(c[0], c[1], c[2], c[3]);
-}
-
-NK_API nk_uint nk_color_u32(struct nk_color in)
-{
-	/* Q2: выход в sRGB-домене u32 (обратен nk_rgba_u32); внутренних
-	 * потребителей нет — вершины пишутся напрямую float-полями. */
-	nk_uint out = (nk_uint)nk_srgb_encode_u8(in.r);
-	out |= ((nk_uint)nk_srgb_encode_u8(in.g) << 8);
-	out |= ((nk_uint)nk_srgb_encode_u8(in.b) << 16);
-	out |= ((nk_uint)nk_alpha_u8(in.a) << 24);
-	return out;
-}
 
 NK_API void nk_color_f(float *r, float *g, float *b, float *a, struct nk_color in)
 {
@@ -8496,138 +6143,22 @@ NK_API void nk_color_fv(float *c, struct nk_color in)
 	nk_color_f(&c[0], &c[1], &c[2], &c[3], in);
 }
 
-NK_API struct nk_colorf nk_color_cf(struct nk_color in)
-{
-	struct nk_colorf o;
-	nk_color_f(&o.r, &o.g, &o.b, &o.a, in);
-	return o;
-}
 
-NK_API void nk_color_d(double *r, double *g, double *b, double *a, struct nk_color in)
-{
-	*r = (double)nk_srgb_encode_f(in.r);
-	*g = (double)nk_srgb_encode_f(in.g);
-	*b = (double)nk_srgb_encode_f(in.b);
-	*a = (double)in.a;
-}
 
-NK_API void nk_color_dv(double *c, struct nk_color in)
-{
-	nk_color_d(&c[0], &c[1], &c[2], &c[3], in);
-}
 
-NK_API void nk_color_hsv_f(float *out_h, float *out_s, float *out_v, struct nk_color in)
-{
-	float a;
-	nk_color_hsva_f(out_h, out_s, out_v, &a, in);
-}
 
-NK_API void nk_color_hsv_fv(float *out, struct nk_color in)
-{
-	float a;
-	nk_color_hsva_f(&out[0], &out[1], &out[2], &a, in);
-}
 
-NK_API void nk_colorf_hsva_f(float *out_h, float *out_s, float *out_v, float *out_a, struct nk_colorf in)
-{
-	float chroma;
-	float K = 0.0f;
-	if (in.g < in.b) {
-		const float t = in.g; in.g = in.b; in.b = t;
-		K = -1.f;
-	}
-	if (in.r < in.g) {
-		const float t = in.r; in.r = in.g; in.g = t;
-		K = -2.f/6.0f - K;
-	}
-	chroma = in.r - ((in.g < in.b) ? in.g: in.b);
-	*out_h = NK_ABS(K + (in.g - in.b)/(6.0f * chroma + 1e-20f));
-	*out_s = chroma / (in.r + 1e-20f);
-	*out_v = in.r;
-	*out_a = in.a;
 
-}
 
-NK_API void nk_colorf_hsva_fv(float *hsva, struct nk_colorf in)
-{
-	nk_colorf_hsva_f(&hsva[0], &hsva[1], &hsva[2], &hsva[3], in);
-}
 
-NK_API void nk_color_hsva_f(float *out_h, float *out_s, float *out_v, float *out_a, struct nk_color in)
-{
-	struct nk_colorf col;
-	nk_color_f(&col.r,&col.g,&col.b,&col.a, in);
-	nk_colorf_hsva_f(out_h, out_s, out_v, out_a, col);
-}
 
-NK_API void nk_color_hsva_fv(float *out, struct nk_color in)
-{
-	nk_color_hsva_f(&out[0], &out[1], &out[2], &out[3], in);
-}
 
-NK_API void nk_color_hsva_i(int *out_h, int *out_s, int *out_v, int *out_a, struct nk_color in)
-{
-	float h,s,v,a;
-	nk_color_hsva_f(&h, &s, &v, &a, in);
-	*out_h = (nk_byte)(h * 255.0f);
-	*out_s = (nk_byte)(s * 255.0f);
-	*out_v = (nk_byte)(v * 255.0f);
-	*out_a = (nk_byte)(a * 255.0f);
-}
 
-NK_API void nk_color_hsva_iv(int *out, struct nk_color in)
-{
-	nk_color_hsva_i(&out[0], &out[1], &out[2], &out[3], in);
-}
 
-NK_API void nk_color_hsva_bv(nk_byte *out, struct nk_color in)
-{
-	int tmp[4];
-	nk_color_hsva_i(&tmp[0], &tmp[1], &tmp[2], &tmp[3], in);
-	out[0] = (nk_byte)tmp[0];
-	out[1] = (nk_byte)tmp[1];
-	out[2] = (nk_byte)tmp[2];
-	out[3] = (nk_byte)tmp[3];
-}
 
-NK_API void nk_color_hsva_b(nk_byte *h, nk_byte *s, nk_byte *v, nk_byte *a, struct nk_color in)
-{
-	int tmp[4];
-	nk_color_hsva_i(&tmp[0], &tmp[1], &tmp[2], &tmp[3], in);
-	*h = (nk_byte)tmp[0];
-	*s = (nk_byte)tmp[1];
-	*v = (nk_byte)tmp[2];
-	*a = (nk_byte)tmp[3];
-}
 
-NK_API void nk_color_hsv_i(int *out_h, int *out_s, int *out_v, struct nk_color in)
-{
-	int a;
-	nk_color_hsva_i(out_h, out_s, out_v, &a, in);
-}
 
-NK_API void nk_color_hsv_b(nk_byte *out_h, nk_byte *out_s, nk_byte *out_v, struct nk_color in)
-{
-	int tmp[4];
-	nk_color_hsva_i(&tmp[0], &tmp[1], &tmp[2], &tmp[3], in);
-	*out_h = (nk_byte)tmp[0];
-	*out_s = (nk_byte)tmp[1];
-	*out_v = (nk_byte)tmp[2];
-}
 
-NK_API void nk_color_hsv_iv(int *out, struct nk_color in)
-{
-	nk_color_hsv_i(&out[0], &out[1], &out[2], in);
-}
-
-NK_API void nk_color_hsv_bv(nk_byte *out, struct nk_color in)
-{
-	int tmp[4];
-	nk_color_hsv_i(&tmp[0], &tmp[1], &tmp[2], in);
-	out[0] = (nk_byte)tmp[0];
-	out[1] = (nk_byte)tmp[1];
-	out[2] = (nk_byte)tmp[2];
-}
 
 /* ===============================================================
  *
@@ -8732,41 +6263,6 @@ NK_API int nk_utf_len(const char *str, int len)
 	return glyphs;
 }
 
-NK_API const char* nk_utf_at(const char *buffer, int length, int index, nk_rune *unicode, int *len)
-{
-	int i = 0;
-	int src_len = 0;
-	int glyph_len = 0;
-	const char *text;
-	int text_len;
-
-	NK_ASSERT(buffer);
-	NK_ASSERT(unicode);
-	NK_ASSERT(len);
-
-	if (!buffer || !unicode || !len) return 0;
-	if (index < 0) {
-		*unicode = NK_UTF_INVALID;
-		*len = 0;
-		return 0;
-	}
-
-	text = buffer;
-	text_len = length;
-	glyph_len = nk_utf_decode(text, unicode, text_len);
-	while (glyph_len) {
-		if (i == index) {
-			*len = glyph_len;
-			break;
-		}
-
-		i++;
-		src_len = src_len + glyph_len;
-		glyph_len = nk_utf_decode(text + src_len, unicode, text_len - src_len);
-	}
-	if (i != index) return 0;
-	return buffer + src_len;
-}
 
 /* ==============================================================
  *
@@ -8985,12 +6481,6 @@ NK_LIB void nk_buffer_shrink_last(struct nk_buffer *b, nk_size bytes)
 	b->needed -= bytes;
 }
 
-NK_API void nk_buffer_push(struct nk_buffer *b, enum nk_buffer_allocation_type type, const void *memory, nk_size size, nk_size align)
-{
-	void *mem = nk_buffer_alloc(b, type, size, align);
-	if (!mem) return;
-	NK_MEMCPY(mem, memory, size);
-}
 
 NK_API void nk_buffer_mark(struct nk_buffer *buffer, enum nk_buffer_allocation_type type)
 {
@@ -9043,17 +6533,6 @@ NK_API void nk_buffer_free(struct nk_buffer *b)
 	b->pool.free(b->pool.userdata, b->memory.ptr);
 }
 
-NK_API void nk_buffer_info(struct nk_memory_status *s, const struct nk_buffer *b)
-{
-	NK_ASSERT(b);
-	NK_ASSERT(s);
-	if (!s || !b) return;
-	s->allocated = b->allocated;
-	s->size =  b->memory.size;
-	s->needed = b->needed;
-	s->memory = b->memory.ptr;
-	s->calls = b->calls;
-}
 
 NK_API void* nk_buffer_memory(struct nk_buffer *buffer)
 {
@@ -9082,15 +6561,6 @@ NK_API nk_size nk_buffer_total(const struct nk_buffer *buffer)
  *
  * ===============================================================*/
 #ifdef NK_INCLUDE_DEFAULT_ALLOCATOR
-NK_API void nk_str_init_default(struct nk_str *str)
-{
-	struct nk_allocator alloc;
-	alloc.userdata.ptr = 0;
-	alloc.alloc = nk_malloc;
-	alloc.free = nk_mfree;
-	nk_buffer_init(&str->buffer, &alloc, 32);
-	str->len = 0;
-}
 #endif
 
 NK_API void nk_str_init(struct nk_str *str, const struct nk_allocator *alloc, nk_size size)
@@ -9141,54 +6611,8 @@ NK_API int nk_str_append_text_utf8(struct nk_str *str, const char *text, int len
 	return nk_utf_len(text, len);
 }
 
-NK_API int nk_str_append_str_utf8(struct nk_str *str, const char *text)
-{
-	int byte_len = 0;
-	int num_runes = 0;
-	int glyph_len = 0;
-	nk_rune unicode;
-	if (!str || !text) return 0;
 
-	glyph_len = byte_len = nk_utf_decode(text+byte_len, &unicode, 4);
-	while (unicode != '\0' && glyph_len) {
-		glyph_len = nk_utf_decode(text+byte_len, &unicode, 4);
-		byte_len += glyph_len;
-		num_runes++;
-	}
-	nk_str_append_text_char(str, text, byte_len);
-	return num_runes;
-}
 
-NK_API int nk_str_append_text_runes(struct nk_str *str, const nk_rune *text, int len)
-{
-	int i = 0;
-	int byte_len = 0;
-	nk_glyph glyph;
-
-	NK_ASSERT(str);
-	if (!str || !text || !len) return 0;
-	for (i = 0; i < len; ++i) {
-		byte_len = nk_utf_encode(text[i], glyph, NK_UTF_SIZE);
-		if (!byte_len) break;
-		nk_str_append_text_char(str, glyph, byte_len);
-	}
-	return len;
-}
-
-NK_API int nk_str_append_str_runes(struct nk_str *str, const nk_rune *runes)
-{
-	int i = 0;
-	nk_glyph glyph;
-	int byte_len;
-	NK_ASSERT(str);
-	if (!str || !runes) return 0;
-	while (runes[i] != '\0') {
-		byte_len = nk_utf_encode(runes[i], glyph, NK_UTF_SIZE);
-		nk_str_append_text_char(str, glyph, byte_len);
-		i++;
-	}
-	return i;
-}
 
 NK_API int nk_str_insert_at_char(struct nk_str *s, int pos, const char *str, int len)
 {
@@ -9249,11 +6673,6 @@ NK_API int nk_str_insert_text_char(struct nk_str *str, int pos, const char *text
 	return nk_str_insert_text_utf8(str, pos, text, len);
 }
 
-NK_API int nk_str_insert_str_char(struct nk_str *str, int pos, const char *text)
-{
-	if (!text) return 0;
-	return nk_str_insert_text_utf8(str, pos, text, nk_strlen(text));
-}
 
 NK_API int nk_str_insert_text_utf8(struct nk_str *str, int pos, const char *text, int len)
 {
@@ -9275,23 +6694,6 @@ NK_API int nk_str_insert_text_utf8(struct nk_str *str, int pos, const char *text
 	return rune_count;
 }
 
-NK_API int nk_str_insert_str_utf8(struct nk_str *str, int pos, const char *text)
-{
-	int byte_len = 0;
-	int num_runes = 0;
-	int glyph_len = 0;
-	nk_rune unicode;
-	if (!str || !text) return 0;
-
-	glyph_len = byte_len = nk_utf_decode(text+byte_len, &unicode, 4);
-	while (unicode != '\0' && glyph_len) {
-		glyph_len = nk_utf_decode(text+byte_len, &unicode, 4);
-		byte_len += glyph_len;
-		num_runes++;
-	}
-	nk_str_insert_at_rune(str, pos, text, byte_len);
-	return num_runes;
-}
 
 NK_API int nk_str_insert_text_runes(struct nk_str *str, int pos, const nk_rune *runes, int len)
 {
@@ -9309,20 +6711,6 @@ NK_API int nk_str_insert_text_runes(struct nk_str *str, int pos, const nk_rune *
 	return len;
 }
 
-NK_API int nk_str_insert_str_runes(struct nk_str *str, int pos, const nk_rune *runes)
-{
-	int i = 0;
-	nk_glyph glyph;
-	int byte_len;
-	NK_ASSERT(str);
-	if (!str || !runes) return 0;
-	while (runes[i] != '\0') {
-		byte_len = nk_utf_encode(runes[i], glyph, NK_UTF_SIZE);
-		nk_str_insert_at_rune(str, pos+i, glyph, byte_len);
-		i++;
-	}
-	return i;
-}
 
 NK_API void nk_str_remove_chars(struct nk_str *s, int len)
 {
@@ -9334,26 +6722,6 @@ NK_API void nk_str_remove_chars(struct nk_str *s, int len)
 	s->len = nk_utf_len((char *)s->buffer.memory.ptr, (int)s->buffer.allocated);
 }
 
-NK_API void nk_str_remove_runes(struct nk_str *str, int len)
-{
-	int index;
-	const char *begin;
-	const char *end;
-	nk_rune unicode;
-
-	NK_ASSERT(str);
-	NK_ASSERT(len >= 0);
-	if (!str || len < 0) return;
-	if (len >= str->len) {
-		str->len = 0;
-		return;
-	}
-
-	index = str->len - len;
-	begin = nk_str_at_rune(str, index, &unicode, &len);
-	end = (const char*)str->buffer.memory.ptr + str->buffer.allocated;
-	nk_str_remove_chars(str, (int)(end-begin)+1);
-}
 
 NK_API void nk_str_delete_chars(struct nk_str *s, int pos, int len)
 {
@@ -9396,12 +6764,6 @@ NK_API void nk_str_delete_runes(struct nk_str *s, int pos, int len)
 	nk_str_delete_chars(s, (int)(begin - temp), (int)(end - begin));
 }
 
-NK_API char* nk_str_at_char(struct nk_str *s, int pos)
-{
-	NK_ASSERT(s);
-	if (!s || pos > (int)s->buffer.allocated) return 0;
-	return nk_ptr_add(char, s->buffer.memory.ptr, pos);
-}
 
 NK_API char* nk_str_at_rune(struct nk_str *str, int pos, nk_rune *unicode, int *len)
 {
@@ -9439,12 +6801,6 @@ NK_API char* nk_str_at_rune(struct nk_str *str, int pos, nk_rune *unicode, int *
 	return text + src_len;
 }
 
-NK_API const char* nk_str_at_char_const(const struct nk_str *s, int pos)
-{
-	NK_ASSERT(s);
-	if (!s || pos > (int)s->buffer.allocated) return 0;
-	return nk_ptr_add(char, s->buffer.memory.ptr, pos);
-}
 
 NK_API const char* nk_str_at_const(const struct nk_str *str, int pos, nk_rune *unicode, int *len)
 {
@@ -9501,12 +6857,6 @@ NK_API nk_rune nk_str_rune_at(const struct nk_str *str, int pos)
 	return unicode;
 }
 
-NK_API char* nk_str_get(struct nk_str *s)
-{
-	NK_ASSERT(s);
-	if (!s || !s->len || !s->buffer.allocated) return 0;
-	return (char*)s->buffer.memory.ptr;
-}
 
 NK_API const char* nk_str_get_const(const struct nk_str *s)
 {
@@ -9529,12 +6879,6 @@ NK_API int nk_str_len_char(const struct nk_str *s)
 	return (int)s->buffer.allocated;
 }
 
-NK_API void nk_str_clear(struct nk_str *str)
-{
-	NK_ASSERT(str);
-	nk_buffer_clear(&str->buffer);
-	str->len = 0;
-}
 
 NK_API void nk_str_free(struct nk_str *str)
 {
@@ -9790,21 +7134,6 @@ NK_API void nk_fill_circle(struct nk_command_buffer *b, struct nk_rect r, struct
 	cmd->color = c;
 }
 
-NK_API void nk_stroke_arc(struct nk_command_buffer *b, float cx, float cy, float radius, float a_min, float a_max, float line_thickness, struct nk_color c)
-{
-	struct nk_command_arc *cmd;
-	if (!b || c.a == 0 || line_thickness <= 0) return;
-	cmd = (struct nk_command_arc*)
-		nk_command_buffer_push(b, NK_COMMAND_ARC, sizeof(*cmd));
-	if (!cmd) return;
-	cmd->line_thickness = line_thickness;
-	cmd->cx = cx;
-	cmd->cy = cy;
-	cmd->r = radius;
-	cmd->a[0] = a_min;
-	cmd->a[1] = a_max;
-	cmd->color = c;
-}
 
 NK_API void nk_fill_arc(struct nk_command_buffer *b, float cx, float cy, float radius, float a_min, float a_max, struct nk_color c)
 {
@@ -10041,27 +7370,6 @@ NK_API void nk_draw_nine_slice(struct nk_command_buffer *b, struct nk_rect r, co
 #undef IMG_RGN
 }
 
-NK_API void nk_push_custom(struct nk_command_buffer *b, struct nk_rect r, nk_command_custom_callback cb, nk_handle usr)
-{
-	struct nk_command_custom *cmd;
-	NK_ASSERT(b);
-	if (!b) return;
-	if (b->use_clipping) {
-		const struct nk_rect *c = &b->clip;
-		if (c->w == 0 || c->h == 0 || !NK_INTERSECT(r.x, r.y, r.w, r.h, c->x, c->y, c->w, c->h))
-			return;
-	}
-
-	cmd = (struct nk_command_custom*)
-		nk_command_buffer_push(b, NK_COMMAND_CUSTOM, sizeof(*cmd));
-	if (!cmd) return;
-	cmd->x = r.x;
-	cmd->y = r.y;
-	cmd->w = NK_MAX(0, r.w);
-	cmd->h = NK_MAX(0, r.h);
-	cmd->callback_data = usr;
-	cmd->callback = cb;
-}
 
 /* B02: внутренний вариант nk_draw_text с уже известной шириной строки.
  * text_width < 0 означает "не измерена" - измеряется внутри. Известная
@@ -11070,20 +8378,6 @@ NK_API void nk_draw_list_path_line_to(struct nk_draw_list *list, struct nk_vec2 
 	points[0] = pos;
 }
 
-NK_API void nk_draw_list_path_arc_to_fast(struct nk_draw_list *list, struct nk_vec2 center, float radius, int a_min, int a_max)
-{
-	int a = 0;
-	NK_ASSERT(list);
-	if (!list) return;
-	if (a_min <= a_max) {
-		for (a = a_min; a <= a_max; a++) {
-			const struct nk_vec2 c = list->circle_vtx[(nk_size)a % NK_LEN(list->circle_vtx)];
-			const float x = center.x + c.x * radius;
-			const float y = center.y + c.y * radius;
-			nk_draw_list_path_line_to(list, nk_vec2(x, y));
-		}
-	}
-}
 
 NK_API void nk_draw_list_path_arc_to(struct nk_draw_list *list, struct nk_vec2 center, float radius, float a_min, float a_max, unsigned int segments)
 {
@@ -11853,10 +9147,6 @@ NK_API const struct nk_draw_command* nk__draw_begin(const struct nk_context *ctx
 	return nk__draw_list_begin(&ctx->draw_list, buffer);
 }
 
-NK_API const struct nk_draw_command* nk__draw_end(const struct nk_context *ctx, const struct nk_buffer *buffer)
-{
-	return nk__draw_list_end(&ctx->draw_list, buffer);
-}
 
 NK_API const struct nk_draw_command* nk__draw_next(const struct nk_draw_command *cmd, const struct nk_buffer *buffer, const struct nk_context *ctx)
 {
@@ -12016,9 +9306,7 @@ STBRP_DEF void stbrp_init_target (stbrp_context *context, int width, int height,
 STBRP_DEF void stbrp_setup_allow_out_of_mem (stbrp_context *context, int allow_out_of_mem);
 /*  Optionally call this function after init but before doing any packing to */
 /*  change the handling of the out-of-temp-memory scenario, described above. */
-/*  If you call init again, this will be reset to the default (false). */
 
-STBRP_DEF void stbrp_setup_heuristic (stbrp_context *context, int heuristic);
 /*  Optionally select which packing heuristic the library should use. Different */
 /*  heuristics will produce better/worse results for different data sets. */
 /*  If you call init again, this will be reset to the default. */
@@ -12089,17 +9377,6 @@ enum
 	STBRP__INIT_skyline = 1
 };
 
-STBRP_DEF void stbrp_setup_heuristic(stbrp_context *context, int heuristic)
-{
-	switch (context->init_mode) {
-		case STBRP__INIT_skyline:
-			STBRP_ASSERT(heuristic == STBRP_HEURISTIC_Skyline_BL_sortHeight || heuristic == STBRP_HEURISTIC_Skyline_BF_sortHeight);
-			context->heuristic = heuristic;
-			break;
-		default:
-			STBRP_ASSERT(0);
-	}
-}
 
 STBRP_DEF void stbrp_setup_allow_out_of_mem(stbrp_context *context, int allow_out_of_mem)
 {
@@ -12761,50 +10038,6 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 /*  */
 /*   Incomplete text-in-3d-api example, which draws quads properly aligned to be lossless. */
 /*   See "tests/truetype_demo_win32.c" for a complete version. */
-#if 0
-#define STB_TRUETYPE_IMPLEMENTATION  /*  force following include to generate implementation */
-#include "stb_truetype.h"
-
-unsigned char ttf_buffer[1<<20];
-unsigned char temp_bitmap[512*512];
-
-stbtt_bakedchar cdata[96]; /*  ASCII 32..126 is 95 glyphs */
-GLuint ftex;
-
-void my_stbtt_initfont(void)
-{
-	fread(ttf_buffer, 1, 1<<20, fopen("c:/windows/fonts/times.ttf", "rb"));
-	stbtt_BakeFontBitmap(ttf_buffer,0, 32.0, temp_bitmap,512,512, 32,96, cdata); /*  no guarantee this fits! */
-	/*  can free ttf_buffer at this point */
-	glGenTextures(1, &ftex);
-	glBindTexture(GL_TEXTURE_2D, ftex);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_ALPHA, 512,512, 0, GL_ALPHA, GL_UNSIGNED_BYTE, temp_bitmap);
-	/*  can free temp_bitmap at this point */
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-}
-
-void my_stbtt_print(float x, float y, char *text)
-{
-	/*  assume orthographic projection with units = screen pixels, origin at top left */
-	glEnable(GL_BLEND);
-	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	glEnable(GL_TEXTURE_2D);
-	glBindTexture(GL_TEXTURE_2D, ftex);
-	glBegin(GL_QUADS);
-	while (*text) {
-		if (*text >= 32 && *text < 128) {
-			stbtt_aligned_quad q;
-			stbtt_GetBakedQuad(cdata, 512,512, *text-32, &x,&y,&q,1);/* 1=opengl & d3d10+,0=d3d9 */
-			glTexCoord2f(q.s0,q.t0); glVertex2f(q.x0,q.y0);
-			glTexCoord2f(q.s1,q.t0); glVertex2f(q.x1,q.y0);
-			glTexCoord2f(q.s1,q.t1); glVertex2f(q.x1,q.y1);
-			glTexCoord2f(q.s0,q.t1); glVertex2f(q.x0,q.y1);
-		}
-		++text;
-	}
-	glEnd();
-}
-#endif
 /*  */
 /*  */
 /* //////////////////////////////////////////////////////////////////////////// */
@@ -13023,7 +10256,6 @@ typedef struct
 	float xoff,yoff,xadvance;
 } stbtt_bakedchar;
 
-STBTT_DEF int stbtt_BakeFontBitmap(const unsigned char *data, int offset,  /*  font location (use offset=0 for plain .ttf) */  float pixel_height,  /*  height of font in pixels */  unsigned char *pixels, int pw, int ph,  /*  bitmap to be filled in */  int first_char, int num_chars,  /*  characters to bake */  stbtt_bakedchar *chardata);  /*  you allocate this, it's num_chars long */
 /*  if return is positive, the first unused row of the bitmap */
 /*  if return is negative, returns the negative of the number of characters that fit */
 /*  if return is 0, no characters fit and no rows were used */
@@ -13035,7 +10267,6 @@ typedef struct
 	float x1,y1,s1,t1; /*  bottom-right */
 } stbtt_aligned_quad;
 
-STBTT_DEF void stbtt_GetBakedQuad(const stbtt_bakedchar *chardata, int pw, int ph,  /*  same data as above */  int char_index,  /*  character to display */  float *xpos, float *ypos,  /*  pointers to current position in screen pixel space */  stbtt_aligned_quad *q,  /*  output: quad to draw */  int opengl_fillrule);  /*  true if opengl fill rule; false if DX9 or earlier */
 /*  Call GetBakedQuad with char_index = 'character - first_char', and it */
 /*  creates the quad you need to draw and advances the current position. */
 /*  */
@@ -13044,9 +10275,7 @@ STBTT_DEF void stbtt_GetBakedQuad(const stbtt_bakedchar *chardata, int pw, int p
 /*  Characters will extend both above and below the current position; */
 /*  see discussion of "BASELINE" above. */
 /*  */
-/*  It's inefficient; you might want to c&p it and optimize it. */
 
-STBTT_DEF void stbtt_GetScaledFontVMetrics(const unsigned char *fontdata, int index, float size, float *ascent, float *descent, float *lineGap);
 /*  Query the font vertical metrics without having to create a font first. */
 
 /* //////////////////////////////////////////////////////////////////////////// */
@@ -13085,7 +10314,6 @@ STBTT_DEF void stbtt_PackEnd  (stbtt_pack_context *spc);
 
 #define STBTT_POINT_SIZE(x)   (-(x))
 
-STBTT_DEF int stbtt_PackFontRange(stbtt_pack_context *spc, const unsigned char *fontdata, int font_index, float font_size, int first_unicode_char_in_range, int num_chars_in_range, stbtt_packedchar *chardata_for_range);
 /*  Creates character bitmaps from the font_index'th font found in fontdata (use */
 /*  font_index=0 if you don't know what that is). It creates num_chars_in_range */
 /*  bitmaps for characters with unicode values starting at first_unicode_char_in_range */
@@ -13109,7 +10337,6 @@ typedef struct
 	unsigned char h_oversample, v_oversample; /*  don't set these, they're used internally */
 } stbtt_pack_range;
 
-STBTT_DEF int  stbtt_PackFontRanges(stbtt_pack_context *spc, const unsigned char *fontdata, int font_index, stbtt_pack_range *ranges, int num_ranges);
 /*  Creates character bitmaps from multiple ranges of characters stored in */
 /*  ranges. This will usually create a better-packed bitmap than multiple */
 /*  calls to stbtt_PackFontRange. Note that you can call this multiple */
@@ -13129,9 +10356,7 @@ STBTT_DEF void stbtt_PackSetOversampling(stbtt_pack_context *spc, unsigned int h
 /*  stb/tests/oversample for information about oversampled fonts */
 /*  */
 /*  To use with PackFontRangesGather etc., you must set it before calls */
-/*  call to PackFontRangesGatherRects. */
 
-STBTT_DEF void stbtt_PackSetSkipMissingCodepoints(stbtt_pack_context *spc, int skip);
 /*  If skip != 0, this tells stb_truetype to skip any codepoints for which */
 /*  there is no corresponding glyph. If skip=0, which is the default, then */
 /*  codepoints without a glyph recived the font's "missing character" glyph, */
@@ -13140,7 +10365,6 @@ STBTT_DEF void stbtt_PackSetSkipMissingCodepoints(stbtt_pack_context *spc, int s
 STBTT_DEF void stbtt_GetPackedQuad(const stbtt_packedchar *chardata, int pw, int ph,  /*  same data as above */  int char_index,  /*  character to display */  float *xpos, float *ypos,  /*  pointers to current position in screen pixel space */  stbtt_aligned_quad *q,  /*  output: quad to draw */  int align_to_integer);
 
 STBTT_DEF int  stbtt_PackFontRangesGatherRects(stbtt_pack_context *spc, const stbtt_fontinfo *info, stbtt_pack_range *ranges, int num_ranges, stbrp_rect *rects);
-STBTT_DEF void stbtt_PackFontRangesPackRects(stbtt_pack_context *spc, stbrp_rect *rects, int num_rects);
 STBTT_DEF int  stbtt_PackFontRangesRenderIntoRects(stbtt_pack_context *spc, const stbtt_fontinfo *info, stbtt_pack_range *ranges, int num_ranges, stbrp_rect *rects);
 /*  Calling these functions in sequence is roughly equivalent to calling */
 /*  stbtt_PackFontRanges(). If you more control over the packing of multiple */
@@ -13173,7 +10397,6 @@ struct stbtt_pack_context {
 /*  */
 /*  */
 
-STBTT_DEF int stbtt_GetNumberOfFonts(const unsigned char *data);
 /*  This function will determine the number of fonts in a font file.  TrueType */
 /*  collection (.ttc) files may contain multiple fonts, while TrueType font */
 /*  (.ttf) files only contain one font. The number of fonts can be used for */
@@ -13266,26 +10489,18 @@ STBTT_DEF void stbtt_GetFontVMetrics(const stbtt_fontinfo *info, int *ascent, in
 /*  lineGap is the spacing between one row's descent and the next row's ascent... */
 /*  so you should advance the vertical position by "*ascent - *descent + *lineGap" */
 /*    these are expressed in unscaled coordinates, so you must multiply by */
-/*    the scale factor for a given size */
 
-STBTT_DEF int  stbtt_GetFontVMetricsOS2(const stbtt_fontinfo *info, int *typoAscent, int *typoDescent, int *typoLineGap);
 /*  analogous to GetFontVMetrics, but returns the "typographic" values from the OS/2 */
 /*  table (specific to MS/Windows TTF files). */
 /*  */
-/*  Returns 1 on success (table present), 0 on failure. */
 
-STBTT_DEF void stbtt_GetFontBoundingBox(const stbtt_fontinfo *info, int *x0, int *y0, int *x1, int *y1);
-/*  the bounding box around all possible characters */
 
-STBTT_DEF void stbtt_GetCodepointHMetrics(const stbtt_fontinfo *info, int codepoint, int *advanceWidth, int *leftSideBearing);
 /*  leftSideBearing is the offset from the current horizontal position to the left edge of the character */
 /*  advanceWidth is the offset from the current horizontal position to the next horizontal position */
 /*    these are expressed in unscaled coordinates */
 
 STBTT_DEF int  stbtt_GetCodepointKernAdvance(const stbtt_fontinfo *info, int ch1, int ch2);
-/*  an additional amount to add to the 'advance' value between ch1 and ch2 */
 
-STBTT_DEF int stbtt_GetCodepointBox(const stbtt_fontinfo *info, int codepoint, int *x0, int *y0, int *x1, int *y1);
 /*  Gets the bounding box of the visible part of the glyph, in unscaled coordinates */
 
 STBTT_DEF void stbtt_GetGlyphHMetrics(const stbtt_fontinfo *info, int glyph_index, int *advanceWidth, int *leftSideBearing);
@@ -13300,8 +10515,6 @@ typedef struct stbtt_kerningentry
 	int advance;
 } stbtt_kerningentry;
 
-STBTT_DEF int  stbtt_GetKerningTableLength(const stbtt_fontinfo *info);
-STBTT_DEF int  stbtt_GetKerningTable(const stbtt_fontinfo *info, stbtt_kerningentry* table, int table_length);
 /*  Retrieves a complete list of all of the kerning pairs provided by the font */
 /*  stbtt_GetKerningTable never writes more than table_length entries and returns how many entries it did write. */
 /*  The table will be sorted by (a.glyph1 == b.glyph1)?(a.glyph2 < b.glyph2):(a.glyph1 < b.glyph1) */
@@ -13331,10 +10544,7 @@ typedef struct
 } stbtt_vertex;
 #endif
 
-STBTT_DEF int stbtt_IsGlyphEmpty(const stbtt_fontinfo *info, int glyph_index);
-/*  returns non-zero if nothing is drawn for this glyph */
 
-STBTT_DEF int stbtt_GetCodepointShape(const stbtt_fontinfo *info, int unicode_codepoint, stbtt_vertex **vertices);
 STBTT_DEF int stbtt_GetGlyphShape(const stbtt_fontinfo *info, int glyph_index, stbtt_vertex **vertices);
 /*  returns # of vertices and fills *vertices with the pointer to them */
 /*    these are expressed in "unscaled" coordinates */
@@ -13344,14 +10554,8 @@ STBTT_DEF int stbtt_GetGlyphShape(const stbtt_fontinfo *info, int glyph_index, s
 /*  STBTT_lineto and STBTT_curveto segments. A lineto */
 /*  draws a line from previous endpoint to its x,y; a curveto */
 /*  draws a quadratic bezier from previous endpoint to */
-/*  its x,y, using cx,cy as the bezier control point. */
 
-STBTT_DEF void stbtt_FreeShape(const stbtt_fontinfo *info, stbtt_vertex *vertices);
-/*  frees the data allocated above */
 
-STBTT_DEF unsigned char *stbtt_FindSVGDoc(const stbtt_fontinfo *info, int gl);
-STBTT_DEF int stbtt_GetCodepointSVG(const stbtt_fontinfo *info, int unicode_codepoint, const char **svg);
-STBTT_DEF int stbtt_GetGlyphSVG(const stbtt_fontinfo *info, int gl, const char **svg);
 /*  fills svg with the character's SVG data. */
 /*  returns data size or 0 if SVG not found. */
 
@@ -13360,54 +10564,36 @@ STBTT_DEF int stbtt_GetGlyphSVG(const stbtt_fontinfo *info, int gl, const char *
 /*  BITMAP RENDERING */
 /*  */
 
-STBTT_DEF void stbtt_FreeBitmap(unsigned char *bitmap, void *userdata);
-/*  frees the bitmap allocated below */
 
-STBTT_DEF unsigned char *stbtt_GetCodepointBitmap(const stbtt_fontinfo *info, float scale_x, float scale_y, int codepoint, int *width, int *height, int *xoff, int *yoff);
 /*  allocates a large-enough single-channel 8bpp bitmap and renders the */
 /*  specified character/glyph at the specified scale into it, with */
 /*  antialiasing. 0 is no coverage (transparent), 255 is fully covered (opaque). */
 /*  *width & *height are filled out with the width & height of the bitmap, */
 /*  which is stored left-to-right, top-to-bottom. */
 /*  */
-/*  xoff/yoff are the offset it pixel space from the glyph origin to the top-left of the bitmap */
 
-STBTT_DEF unsigned char *stbtt_GetCodepointBitmapSubpixel(const stbtt_fontinfo *info, float scale_x, float scale_y, float shift_x, float shift_y, int codepoint, int *width, int *height, int *xoff, int *yoff);
 /*  the same as stbtt_GetCodepoitnBitmap, but you can specify a subpixel */
 /*  shift for the character */
 
-STBTT_DEF void stbtt_MakeCodepointBitmap(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, int codepoint);
 /*  the same as stbtt_GetCodepointBitmap, but you pass in storage for the bitmap */
 /*  in the form of 'output', with row spacing of 'out_stride' bytes. the bitmap */
 /*  is clipped to out_w/out_h bytes. Call stbtt_GetCodepointBitmapBox to get the */
-/*  width and height and positioning info for it first. */
 
-STBTT_DEF void stbtt_MakeCodepointBitmapSubpixel(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, float shift_x, float shift_y, int codepoint);
 /*  same as stbtt_MakeCodepointBitmap, but you can specify a subpixel */
 /*  shift for the character */
 
-STBTT_DEF void stbtt_MakeCodepointBitmapSubpixelPrefilter(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, float shift_x, float shift_y, int oversample_x, int oversample_y, float *sub_x, float *sub_y, int codepoint);
 /*  same as stbtt_MakeCodepointBitmapSubpixel, but prefiltering */
-/*  is performed (see stbtt_PackSetOversampling) */
 
-STBTT_DEF void stbtt_GetCodepointBitmapBox(const stbtt_fontinfo *font, int codepoint, float scale_x, float scale_y, int *ix0, int *iy0, int *ix1, int *iy1);
 /*  get the bbox of the bitmap centered around the glyph origin; so the */
 /*  bitmap width is ix1-ix0, height is iy1-iy0, and location to place */
 /*  the bitmap top left is (leftSideBearing*scale,iy0). */
 /*  (Note that the bitmap uses y-increases-down, but the shape uses */
-/*  y-increases-up, so CodepointBitmapBox and CodepointBox are inverted.) */
 
-STBTT_DEF void stbtt_GetCodepointBitmapBoxSubpixel(const stbtt_fontinfo *font, int codepoint, float scale_x, float scale_y, float shift_x, float shift_y, int *ix0, int *iy0, int *ix1, int *iy1);
 /*  same as stbtt_GetCodepointBitmapBox, but you can specify a subpixel */
 /*  shift for the character */
 
 /*  the following functions are equivalent to the above functions, but operate */
-/*  on glyph indices instead of Unicode codepoints (for efficiency) */
-STBTT_DEF unsigned char *stbtt_GetGlyphBitmap(const stbtt_fontinfo *info, float scale_x, float scale_y, int glyph, int *width, int *height, int *xoff, int *yoff);
-STBTT_DEF unsigned char *stbtt_GetGlyphBitmapSubpixel(const stbtt_fontinfo *info, float scale_x, float scale_y, float shift_x, float shift_y, int glyph, int *width, int *height, int *xoff, int *yoff);
-STBTT_DEF void stbtt_MakeGlyphBitmap(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, int glyph);
 STBTT_DEF void stbtt_MakeGlyphBitmapSubpixel(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, float shift_x, float shift_y, int glyph);
-STBTT_DEF void stbtt_MakeGlyphBitmapSubpixelPrefilter(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, float shift_x, float shift_y, int oversample_x, int oversample_y, float *sub_x, float *sub_y, int glyph);
 STBTT_DEF void stbtt_GetGlyphBitmapBox(const stbtt_fontinfo *font, int glyph, float scale_x, float scale_y, int *ix0, int *iy0, int *ix1, int *iy1);
 STBTT_DEF void stbtt_GetGlyphBitmapBoxSubpixel(const stbtt_fontinfo *font, int glyph, float scale_x, float scale_y,float shift_x, float shift_y, int *ix0, int *iy0, int *ix1, int *iy1);
 
@@ -13423,13 +10609,8 @@ STBTT_DEF void stbtt_Rasterize(stbtt__bitmap *result,  /*  1-channel bitmap to d
 
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
-/*  Signed Distance Function (or Field) rendering */
 
-STBTT_DEF void stbtt_FreeSDF(unsigned char *bitmap, void *userdata);
-/*  frees the SDF bitmap allocated below */
 
-STBTT_DEF unsigned char * stbtt_GetGlyphSDF(const stbtt_fontinfo *info, float scale, int glyph, int padding, unsigned char onedge_value, float pixel_dist_scale, int *width, int *height, int *xoff, int *yoff);
-STBTT_DEF unsigned char * stbtt_GetCodepointSDF(const stbtt_fontinfo *info, float scale, int codepoint, int padding, unsigned char onedge_value, float pixel_dist_scale, int *width, int *height, int *xoff, int *yoff);
 /*  These functions compute a discretized SDF field for a single character, suitable for storing */
 /*  in a single-channel texture, sampling with bilinear filtering, and testing against */
 /*  larger than some threshold to produce scalable fonts. */
@@ -13496,9 +10677,7 @@ STBTT_DEF unsigned char * stbtt_GetCodepointSDF(const stbtt_fontinfo *info, floa
 /*  */
 /*      stbtt_GetFontNameString() lets you get any of the various strings */
 /*              from the file yourself and do your own comparisons on them. */
-/*              You have to have called stbtt_InitFont() first. */
 
-STBTT_DEF int stbtt_FindMatchingFont(const unsigned char *fontdata, const char *name, int flags);
 /*  returns the offset (not index) of the font that matches, or -1 if none */
 /*    if you use STBTT_MACSTYLE_DONTCARE, use a font name like "Arial Bold". */
 /*    if you use any other flag, use a font name like "Arial"; this checks */
@@ -13509,11 +10688,8 @@ STBTT_DEF int stbtt_FindMatchingFont(const unsigned char *fontdata, const char *
 #define STBTT_MACSTYLE_UNDERSCORE   4
 #define STBTT_MACSTYLE_NONE         8   /*  <= not same as 0, this makes us check the bitfield is 0 */
 
-STBTT_DEF int stbtt_CompareUTF8toUTF16_bigendian(const char *s1, int len1, const char *s2, int len2);
 /*  returns 1/0 whether the first string interpreted as utf8 is identical to */
-/*  the second string interpreted as big-endian utf16... useful for strings from next func */
 
-STBTT_DEF const char *stbtt_GetFontNameString(const stbtt_fontinfo *font, int *length, int platformID, int encodingID, int languageID, int nameID);
 /*  returns the string (which may be big-endian double byte, e.g. for unicode) */
 /*  and puts the length in bytes in *length. */
 /*  */
@@ -13815,21 +10991,6 @@ static int stbtt_GetFontOffsetForIndex_internal(unsigned char *font_collection, 
 	return -1;
 }
 
-static int stbtt_GetNumberOfFonts_internal(unsigned char *font_collection)
-{
-	/*  if it's just a font, there's only one valid font */
-	if (stbtt__isfont(font_collection))
-		return 1;
-
-	/*  check if it's a TTC */
-	if (stbtt_tag(font_collection, "ttcf")) {
-		/*  version 1? */
-		if (ttULONG(font_collection+4) == 0x00010000 || ttULONG(font_collection+4) == 0x00020000) {
-			return ttLONG(font_collection+8);
-		}
-	}
-	return 0;
-}
 
 static stbtt__buf stbtt__get_subrs(stbtt__buf cff, stbtt__buf fontdict)
 {
@@ -13844,21 +11005,6 @@ static stbtt__buf stbtt__get_subrs(stbtt__buf cff, stbtt__buf fontdict)
 	return stbtt__cff_get_index(&cff);
 }
 
-/*  since most people won't use this, find this table the first time it's needed */
-static int stbtt__get_svg(stbtt_fontinfo *info)
-{
-	stbtt_uint32 t;
-	if (info->svg < 0) {
-		t = stbtt__find_table(info->data, info->fontstart, "SVG ");
-		if (t) {
-			stbtt_uint32 offset = ttULONG(info->data + t + 2);
-			info->svg = t + offset;
-		} else {
-			info->svg = 0;
-		}
-	}
-	return info->svg;
-}
 
 static int stbtt_InitFont_internal(stbtt_fontinfo *info, unsigned char *data, int fontstart)
 {
@@ -14072,10 +11218,6 @@ STBTT_DEF int stbtt_FindGlyphIndex(const stbtt_fontinfo *info, int unicode_codep
 	return 0;
 }
 
-STBTT_DEF int stbtt_GetCodepointShape(const stbtt_fontinfo *info, int unicode_codepoint, stbtt_vertex **vertices)
-{
-	return stbtt_GetGlyphShape(info, stbtt_FindGlyphIndex(info, unicode_codepoint), vertices);
-}
 
 static void stbtt_setvertex(stbtt_vertex *v, stbtt_uint8 type, stbtt_int32 x, stbtt_int32 y, stbtt_int32 cx, stbtt_int32 cy)
 {
@@ -14124,22 +11266,7 @@ STBTT_DEF int stbtt_GetGlyphBox(const stbtt_fontinfo *info, int glyph_index, int
 	return 1;
 }
 
-STBTT_DEF int stbtt_GetCodepointBox(const stbtt_fontinfo *info, int codepoint, int *x0, int *y0, int *x1, int *y1)
-{
-	return stbtt_GetGlyphBox(info, stbtt_FindGlyphIndex(info,codepoint), x0,y0,x1,y1);
-}
 
-STBTT_DEF int stbtt_IsGlyphEmpty(const stbtt_fontinfo *info, int glyph_index)
-{
-	stbtt_int16 numberOfContours;
-	int g;
-	if (info->cff.size)
-		return stbtt__GetGlyphInfoT2(info, glyph_index, NULL, NULL, NULL, NULL) == 0;
-	g = stbtt__GetGlyfOffset(info, glyph_index);
-	if (g < 0) return 1;
-	numberOfContours = ttSHORT(info->data + g);
-	return numberOfContours == 0;
-}
 
 static int stbtt__close_shape(stbtt_vertex *vertices, int num_vertices, int was_off, int start_off, stbtt_int32 sx, stbtt_int32 sy, stbtt_int32 scx, stbtt_int32 scy, stbtt_int32 cx, stbtt_int32 cy)
 {
@@ -14797,47 +11924,7 @@ STBTT_DEF void stbtt_GetGlyphHMetrics(const stbtt_fontinfo *info, int glyph_inde
 	}
 }
 
-STBTT_DEF int  stbtt_GetKerningTableLength(const stbtt_fontinfo *info)
-{
-	stbtt_uint8 *data = info->data + info->kern;
 
-	/*  we only look at the first table. it must be 'horizontal' and format 0. */
-	if (!info->kern)
-		return 0;
-	if (ttUSHORT(data+2) < 1) /*  number of tables, need at least 1 */
-		return 0;
-	if (ttUSHORT(data+8) != 1) /*  horizontal flag must be set in format */
-		return 0;
-
-	return ttUSHORT(data+10);
-}
-
-STBTT_DEF int stbtt_GetKerningTable(const stbtt_fontinfo *info, stbtt_kerningentry* table, int table_length)
-{
-	stbtt_uint8 *data = info->data + info->kern;
-	int k, length;
-
-	/*  we only look at the first table. it must be 'horizontal' and format 0. */
-	if (!info->kern)
-		return 0;
-	if (ttUSHORT(data+2) < 1) /*  number of tables, need at least 1 */
-		return 0;
-	if (ttUSHORT(data+8) != 1) /*  horizontal flag must be set in format */
-		return 0;
-
-	length = ttUSHORT(data+10);
-	if (table_length < length)
-		length = table_length;
-
-	for (k = 0; k < length; k++)
-	{
-		table[k].glyph1 = ttUSHORT(data+18+(k*6));
-		table[k].glyph2 = ttUSHORT(data+20+(k*6));
-		table[k].advance = ttSHORT(data+22+(k*6));
-	}
-
-	return length;
-}
 
 static int stbtt__GetGlyphKernInfoAdvance(const stbtt_fontinfo *info, int glyph1, int glyph2)
 {
@@ -15169,10 +12256,6 @@ STBTT_DEF int  stbtt_GetCodepointKernAdvance(const stbtt_fontinfo *info, int ch1
 	return stbtt_GetGlyphKernAdvance(info, stbtt_FindGlyphIndex(info,ch1), stbtt_FindGlyphIndex(info,ch2));
 }
 
-STBTT_DEF void stbtt_GetCodepointHMetrics(const stbtt_fontinfo *info, int codepoint, int *advanceWidth, int *leftSideBearing)
-{
-	stbtt_GetGlyphHMetrics(info, stbtt_FindGlyphIndex(info,codepoint), advanceWidth, leftSideBearing);
-}
 
 STBTT_DEF void stbtt_GetFontVMetrics(const stbtt_fontinfo *info, int *ascent, int *descent, int *lineGap)
 {
@@ -15181,24 +12264,7 @@ STBTT_DEF void stbtt_GetFontVMetrics(const stbtt_fontinfo *info, int *ascent, in
 	if (lineGap) *lineGap = ttSHORT(info->data+info->hhea + 8);
 }
 
-STBTT_DEF int  stbtt_GetFontVMetricsOS2(const stbtt_fontinfo *info, int *typoAscent, int *typoDescent, int *typoLineGap)
-{
-	int tab = stbtt__find_table(info->data, info->fontstart, "OS/2");
-	if (!tab)
-		return 0;
-	if (typoAscent ) *typoAscent  = ttSHORT(info->data+tab + 68);
-	if (typoDescent) *typoDescent = ttSHORT(info->data+tab + 70);
-	if (typoLineGap) *typoLineGap = ttSHORT(info->data+tab + 72);
-	return 1;
-}
 
-STBTT_DEF void stbtt_GetFontBoundingBox(const stbtt_fontinfo *info, int *x0, int *y0, int *x1, int *y1)
-{
-	*x0 = ttSHORT(info->data + info->head + 36);
-	*y0 = ttSHORT(info->data + info->head + 38);
-	*x1 = ttSHORT(info->data + info->head + 40);
-	*y1 = ttSHORT(info->data + info->head + 42);
-}
 
 STBTT_DEF float stbtt_ScaleForPixelHeight(const stbtt_fontinfo *info, float height)
 {
@@ -15212,49 +12278,9 @@ STBTT_DEF float stbtt_ScaleForMappingEmToPixels(const stbtt_fontinfo *info, floa
 	return pixels / unitsPerEm;
 }
 
-STBTT_DEF void stbtt_FreeShape(const stbtt_fontinfo *info, stbtt_vertex *v)
-{
-	STBTT_free(v, info->userdata);
-}
 
-STBTT_DEF stbtt_uint8 *stbtt_FindSVGDoc(const stbtt_fontinfo *info, int gl)
-{
-	int i;
-	stbtt_uint8 *data = info->data;
-	stbtt_uint8 *svg_doc_list = data + stbtt__get_svg((stbtt_fontinfo *) info);
 
-	int numEntries = ttUSHORT(svg_doc_list);
-	stbtt_uint8 *svg_docs = svg_doc_list + 2;
 
-	for(i=0; i<numEntries; i++) {
-		stbtt_uint8 *svg_doc = svg_docs + (12 * i);
-		if ((gl >= ttUSHORT(svg_doc)) && (gl <= ttUSHORT(svg_doc + 2)))
-			return svg_doc;
-	}
-	return 0;
-}
-
-STBTT_DEF int stbtt_GetGlyphSVG(const stbtt_fontinfo *info, int gl, const char **svg)
-{
-	stbtt_uint8 *data = info->data;
-	stbtt_uint8 *svg_doc;
-
-	if (info->svg == 0)
-		return 0;
-
-	svg_doc = stbtt_FindSVGDoc(info, gl);
-	if (svg_doc != NULL) {
-		*svg = (char *) data + info->svg + ttULONG(svg_doc + 4);
-		return ttULONG(svg_doc + 8);
-	} else {
-		return 0;
-	}
-}
-
-STBTT_DEF int stbtt_GetCodepointSVG(const stbtt_fontinfo *info, int unicode_codepoint, const char **svg)
-{
-	return stbtt_GetGlyphSVG(info, stbtt_FindGlyphIndex(info, unicode_codepoint), svg);
-}
 
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
@@ -15284,15 +12310,7 @@ STBTT_DEF void stbtt_GetGlyphBitmapBox(const stbtt_fontinfo *font, int glyph, fl
 	stbtt_GetGlyphBitmapBoxSubpixel(font, glyph, scale_x, scale_y,0.0f,0.0f, ix0, iy0, ix1, iy1);
 }
 
-STBTT_DEF void stbtt_GetCodepointBitmapBoxSubpixel(const stbtt_fontinfo *font, int codepoint, float scale_x, float scale_y, float shift_x, float shift_y, int *ix0, int *iy0, int *ix1, int *iy1)
-{
-	stbtt_GetGlyphBitmapBoxSubpixel(font, stbtt_FindGlyphIndex(font,codepoint), scale_x, scale_y,shift_x,shift_y, ix0,iy0,ix1,iy1);
-}
 
-STBTT_DEF void stbtt_GetCodepointBitmapBox(const stbtt_fontinfo *font, int codepoint, float scale_x, float scale_y, int *ix0, int *iy0, int *ix1, int *iy1)
-{
-	stbtt_GetCodepointBitmapBoxSubpixel(font, codepoint, scale_x, scale_y,0.0f,0.0f, ix0,iy0,ix1,iy1);
-}
 
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
@@ -16251,55 +13269,8 @@ STBTT_DEF void stbtt_Rasterize(stbtt__bitmap *result, float flatness_in_pixels, 
 	}
 }
 
-STBTT_DEF void stbtt_FreeBitmap(unsigned char *bitmap, void *userdata)
-{
-	STBTT_free(bitmap, userdata);
-}
 
-STBTT_DEF unsigned char *stbtt_GetGlyphBitmapSubpixel(const stbtt_fontinfo *info, float scale_x, float scale_y, float shift_x, float shift_y, int glyph, int *width, int *height, int *xoff, int *yoff)
-{
-	int ix0,iy0,ix1,iy1;
-	stbtt__bitmap gbm;
-	stbtt_vertex *vertices;
-	int num_verts = stbtt_GetGlyphShape(info, glyph, &vertices);
 
-	if (scale_x == 0) scale_x = scale_y;
-	if (scale_y == 0) {
-		if (scale_x == 0) {
-			STBTT_free(vertices, info->userdata);
-			return NULL;
-		}
-		scale_y = scale_x;
-	}
-
-	stbtt_GetGlyphBitmapBoxSubpixel(info, glyph, scale_x, scale_y, shift_x, shift_y, &ix0,&iy0,&ix1,&iy1);
-
-	/*  now we get the size */
-	gbm.w = (ix1 - ix0);
-	gbm.h = (iy1 - iy0);
-	gbm.pixels = NULL; /*  in case we error */
-
-	if (width ) *width  = gbm.w;
-	if (height) *height = gbm.h;
-	if (xoff  ) *xoff   = ix0;
-	if (yoff  ) *yoff   = iy0;
-
-	if (gbm.w && gbm.h) {
-		gbm.pixels = (unsigned char *) STBTT_malloc(gbm.w * gbm.h, info->userdata);
-		if (gbm.pixels) {
-			gbm.stride = gbm.w;
-
-			stbtt_Rasterize(&gbm, 0.35f, vertices, num_verts, scale_x, scale_y, shift_x, shift_y, ix0, iy0, 1, info->userdata);
-		}
-	}
-	STBTT_free(vertices, info->userdata);
-	return gbm.pixels;
-}
-
-STBTT_DEF unsigned char *stbtt_GetGlyphBitmap(const stbtt_fontinfo *info, float scale_x, float scale_y, int glyph, int *width, int *height, int *xoff, int *yoff)
-{
-	return stbtt_GetGlyphBitmapSubpixel(info, scale_x, scale_y, 0.0f, 0.0f, glyph, width, height, xoff, yoff);
-}
 
 STBTT_DEF void stbtt_MakeGlyphBitmapSubpixel(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, float shift_x, float shift_y, int glyph)
 {
@@ -16320,104 +13291,18 @@ STBTT_DEF void stbtt_MakeGlyphBitmapSubpixel(const stbtt_fontinfo *info, unsigne
 	STBTT_free(vertices, info->userdata);
 }
 
-STBTT_DEF void stbtt_MakeGlyphBitmap(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, int glyph)
-{
-	stbtt_MakeGlyphBitmapSubpixel(info, output, out_w, out_h, out_stride, scale_x, scale_y, 0.0f,0.0f, glyph);
-}
 
-STBTT_DEF unsigned char *stbtt_GetCodepointBitmapSubpixel(const stbtt_fontinfo *info, float scale_x, float scale_y, float shift_x, float shift_y, int codepoint, int *width, int *height, int *xoff, int *yoff)
-{
-	return stbtt_GetGlyphBitmapSubpixel(info, scale_x, scale_y,shift_x,shift_y, stbtt_FindGlyphIndex(info,codepoint), width,height,xoff,yoff);
-}
 
-STBTT_DEF void stbtt_MakeCodepointBitmapSubpixelPrefilter(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, float shift_x, float shift_y, int oversample_x, int oversample_y, float *sub_x, float *sub_y, int codepoint)
-{
-	stbtt_MakeGlyphBitmapSubpixelPrefilter(info, output, out_w, out_h, out_stride, scale_x, scale_y, shift_x, shift_y, oversample_x, oversample_y, sub_x, sub_y, stbtt_FindGlyphIndex(info,codepoint));
-}
 
-STBTT_DEF void stbtt_MakeCodepointBitmapSubpixel(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, float shift_x, float shift_y, int codepoint)
-{
-	stbtt_MakeGlyphBitmapSubpixel(info, output, out_w, out_h, out_stride, scale_x, scale_y, shift_x, shift_y, stbtt_FindGlyphIndex(info,codepoint));
-}
 
-STBTT_DEF unsigned char *stbtt_GetCodepointBitmap(const stbtt_fontinfo *info, float scale_x, float scale_y, int codepoint, int *width, int *height, int *xoff, int *yoff)
-{
-	return stbtt_GetCodepointBitmapSubpixel(info, scale_x, scale_y, 0.0f,0.0f, codepoint, width,height,xoff,yoff);
-}
 
-STBTT_DEF void stbtt_MakeCodepointBitmap(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, int codepoint)
-{
-	stbtt_MakeCodepointBitmapSubpixel(info, output, out_w, out_h, out_stride, scale_x, scale_y, 0.0f,0.0f, codepoint);
-}
 
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
 /*  bitmap baking */
 /*  */
-/*  This is SUPER-CRAPPY packing to keep source code small */
 
-static int stbtt_BakeFontBitmap_internal(unsigned char *data, int offset,  /*  font location (use offset=0 for plain .ttf) */  float pixel_height,  /*  height of font in pixels */  unsigned char *pixels, int pw, int ph,  /*  bitmap to be filled in */  int first_char, int num_chars,  /*  characters to bake */  stbtt_bakedchar *chardata)
-{
-	float scale;
-	int x,y,bottom_y, i;
-	stbtt_fontinfo f;
-	f.userdata = NULL;
-	if (!stbtt_InitFont(&f, data, offset))
-		return -1;
-	STBTT_memset(pixels, 0, pw*ph); /*  background of 0 around pixels */
-	x=y=1;
-	bottom_y = 1;
 
-	scale = stbtt_ScaleForPixelHeight(&f, pixel_height);
-
-	for (i=0; i < num_chars; ++i) {
-		int advance, lsb, x0,y0,x1,y1,gw,gh;
-		int g = stbtt_FindGlyphIndex(&f, first_char + i);
-		stbtt_GetGlyphHMetrics(&f, g, &advance, &lsb);
-		stbtt_GetGlyphBitmapBox(&f, g, scale,scale, &x0,&y0,&x1,&y1);
-		gw = x1-x0;
-		gh = y1-y0;
-		if (x + gw + 1 >= pw)
-			y = bottom_y, x = 1; /*  advance to next row */
-		if (y + gh + 1 >= ph) /*  check if it fits vertically AFTER potentially moving to next row */
-			return -i;
-		STBTT_assert(x+gw < pw);
-		STBTT_assert(y+gh < ph);
-		stbtt_MakeGlyphBitmap(&f, pixels+x+y*pw, gw,gh,pw, scale,scale, g);
-		chardata[i].x0 = (stbtt_int16) x;
-		chardata[i].y0 = (stbtt_int16) y;
-		chardata[i].x1 = (stbtt_int16) (x + gw);
-		chardata[i].y1 = (stbtt_int16) (y + gh);
-		chardata[i].xadvance = scale * advance;
-		chardata[i].xoff     = (float) x0;
-		chardata[i].yoff     = (float) y0;
-		x = x + gw + 1;
-		if (y+gh+1 > bottom_y)
-			bottom_y = y+gh+1;
-	}
-	return bottom_y;
-}
-
-STBTT_DEF void stbtt_GetBakedQuad(const stbtt_bakedchar *chardata, int pw, int ph, int char_index, float *xpos, float *ypos, stbtt_aligned_quad *q, int opengl_fillrule)
-{
-	float d3d_bias = opengl_fillrule ? 0 : -0.5f;
-	float ipw = 1.0f / pw, iph = 1.0f / ph;
-	const stbtt_bakedchar *b = chardata + char_index;
-	int round_x = STBTT_ifloor((*xpos + b->xoff) + 0.5f);
-	int round_y = STBTT_ifloor((*ypos + b->yoff) + 0.5f);
-
-	q->x0 = round_x + d3d_bias;
-	q->y0 = round_y + d3d_bias;
-	q->x1 = round_x + b->x1 - b->x0 + d3d_bias;
-	q->y1 = round_y + b->y1 - b->y0 + d3d_bias;
-
-	q->s0 = b->x0 * ipw;
-	q->t0 = b->y0 * iph;
-	q->s1 = b->x1 * ipw;
-	q->t1 = b->y1 * iph;
-
-	*xpos += b->xadvance;
-}
 
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
@@ -16544,10 +13429,6 @@ STBTT_DEF void stbtt_PackSetOversampling(stbtt_pack_context *spc, unsigned int h
 		spc->v_oversample = v_oversample;
 }
 
-STBTT_DEF void stbtt_PackSetSkipMissingCodepoints(stbtt_pack_context *spc, int skip)
-{
-	spc->skip_missing = skip;
-}
 
 #define STBTT__OVER_MASK  (STBTT_MAX_OVERSAMPLE-1)
 
@@ -16723,28 +13604,6 @@ STBTT_DEF int stbtt_PackFontRangesGatherRects(stbtt_pack_context *spc, const stb
 	return k;
 }
 
-STBTT_DEF void stbtt_MakeGlyphBitmapSubpixelPrefilter(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, float shift_x, float shift_y, int prefilter_x, int prefilter_y, float *sub_x, float *sub_y, int glyph)
-{
-	stbtt_MakeGlyphBitmapSubpixel(info,
-		output,
-		out_w - (prefilter_x - 1),
-		out_h - (prefilter_y - 1),
-		out_stride,
-		scale_x,
-		scale_y,
-		shift_x,
-		shift_y,
-		glyph);
-
-	if (prefilter_x > 1)
-		stbtt__h_prefilter(output, out_w, out_h, out_stride, prefilter_x);
-
-	if (prefilter_y > 1)
-		stbtt__v_prefilter(output, out_w, out_h, out_stride, prefilter_y);
-
-	*sub_x = stbtt__oversample_shift(prefilter_x);
-	*sub_y = stbtt__oversample_shift(prefilter_y);
-}
 
 /*  rects array must be big enough to accommodate all characters in the given ranges */
 STBTT_DEF int stbtt_PackFontRangesRenderIntoRects(stbtt_pack_context *spc, const stbtt_fontinfo *info, stbtt_pack_range *ranges, int num_ranges, stbrp_rect *rects)
@@ -16836,70 +13695,9 @@ STBTT_DEF int stbtt_PackFontRangesRenderIntoRects(stbtt_pack_context *spc, const
 	return return_value;
 }
 
-STBTT_DEF void stbtt_PackFontRangesPackRects(stbtt_pack_context *spc, stbrp_rect *rects, int num_rects)
-{
-	stbrp_pack_rects((stbrp_context *) spc->pack_info, rects, num_rects);
-}
 
-STBTT_DEF int stbtt_PackFontRanges(stbtt_pack_context *spc, const unsigned char *fontdata, int font_index, stbtt_pack_range *ranges, int num_ranges)
-{
-	stbtt_fontinfo info;
-	int i,j,n, return_value = 1;
-	/* stbrp_context *context = (stbrp_context *) spc->pack_info; */
-	stbrp_rect    *rects;
 
-	/*  flag all characters as NOT packed */
-	for (i=0; i < num_ranges; ++i)
-		for (j=0; j < ranges[i].num_chars; ++j)
-		ranges[i].chardata_for_range[j].x0 =
-	ranges[i].chardata_for_range[j].y0 =
-	ranges[i].chardata_for_range[j].x1 =
-	ranges[i].chardata_for_range[j].y1 = 0;
 
-	n = 0;
-	for (i=0; i < num_ranges; ++i)
-		n += ranges[i].num_chars;
-
-	rects = (stbrp_rect *) STBTT_malloc(sizeof(*rects) * n, spc->user_allocator_context);
-	if (rects == NULL)
-		return 0;
-
-	info.userdata = spc->user_allocator_context;
-	stbtt_InitFont(&info, fontdata, stbtt_GetFontOffsetForIndex(fontdata,font_index));
-
-	n = stbtt_PackFontRangesGatherRects(spc, &info, ranges, num_ranges, rects);
-
-	stbtt_PackFontRangesPackRects(spc, rects, n);
-
-	return_value = stbtt_PackFontRangesRenderIntoRects(spc, &info, ranges, num_ranges, rects);
-
-	STBTT_free(rects, spc->user_allocator_context);
-	return return_value;
-}
-
-STBTT_DEF int stbtt_PackFontRange(stbtt_pack_context *spc, const unsigned char *fontdata, int font_index, float font_size, int first_unicode_codepoint_in_range, int num_chars_in_range, stbtt_packedchar *chardata_for_range)
-{
-	stbtt_pack_range range;
-	range.first_unicode_codepoint_in_range = first_unicode_codepoint_in_range;
-	range.array_of_unicode_codepoints = NULL;
-	range.num_chars                   = num_chars_in_range;
-	range.chardata_for_range          = chardata_for_range;
-	range.font_size                   = font_size;
-	return stbtt_PackFontRanges(spc, fontdata, font_index, &range, 1);
-}
-
-STBTT_DEF void stbtt_GetScaledFontVMetrics(const unsigned char *fontdata, int index, float size, float *ascent, float *descent, float *lineGap)
-{
-	int i_ascent, i_descent, i_lineGap;
-	float scale;
-	stbtt_fontinfo info;
-	stbtt_InitFont(&info, fontdata, stbtt_GetFontOffsetForIndex(fontdata, index));
-	scale = size > 0 ? stbtt_ScaleForPixelHeight(&info, size) : stbtt_ScaleForMappingEmToPixels(&info, -size);
-	stbtt_GetFontVMetrics(&info, &i_ascent, &i_descent, &i_lineGap);
-	*ascent  = (float) i_ascent  * scale;
-	*descent = (float) i_descent * scale;
-	*lineGap = (float) i_lineGap * scale;
-}
 
 STBTT_DEF void stbtt_GetPackedQuad(const stbtt_packedchar *chardata, int pw, int ph, int char_index, float *xpos, float *ypos, stbtt_aligned_quad *q, int align_to_integer)
 {
@@ -16936,571 +13734,44 @@ STBTT_DEF void stbtt_GetPackedQuad(const stbtt_packedchar *chardata, int pw, int
 #define STBTT_min(a,b)  ((a) < (b) ? (a) : (b))
 #define STBTT_max(a,b)  ((a) < (b) ? (b) : (a))
 
-static int stbtt__ray_intersect_bezier(float orig[2], float ray[2], float q0[2], float q1[2], float q2[2], float hits[2][2])
-{
-	float q0perp = q0[1]*ray[0] - q0[0]*ray[1];
-	float q1perp = q1[1]*ray[0] - q1[0]*ray[1];
-	float q2perp = q2[1]*ray[0] - q2[0]*ray[1];
-	float roperp = orig[1]*ray[0] - orig[0]*ray[1];
 
-	float a = q0perp - 2*q1perp + q2perp;
-	float b = q1perp - q0perp;
-	float c = q0perp - roperp;
 
-	float s0 = 0., s1 = 0.;
-	int num_s = 0;
 
-	if (a != 0.0) {
-		float discr = b*b - a*c;
-		if (discr > 0.0) {
-			float rcpna = -1 / a;
-			float d = (float) STBTT_sqrt(discr);
-			s0 = (b+d) * rcpna;
-			s1 = (b-d) * rcpna;
-			if (s0 >= 0.0 && s0 <= 1.0)
-				num_s = 1;
-			if (d > 0.0 && s1 >= 0.0 && s1 <= 1.0) {
-				if (num_s == 0) s0 = s1;
-				++num_s;
-			}
-		}
-	} else {
-		/*  2*b*s + c = 0 */
-		/*  s = -c / (2*b) */
-		s0 = c / (-2 * b);
-		if (s0 >= 0.0 && s0 <= 1.0)
-			num_s = 1;
-	}
 
-	if (num_s == 0)
-		return 0;
-	else {
-		float rcp_len2 = 1 / (ray[0]*ray[0] + ray[1]*ray[1]);
-		float rayn_x = ray[0] * rcp_len2, rayn_y = ray[1] * rcp_len2;
 
-		float q0d =   q0[0]*rayn_x +   q0[1]*rayn_y;
-		float q1d =   q1[0]*rayn_x +   q1[1]*rayn_y;
-		float q2d =   q2[0]*rayn_x +   q2[1]*rayn_y;
-		float rod = orig[0]*rayn_x + orig[1]*rayn_y;
 
-		float q10d = q1d - q0d;
-		float q20d = q2d - q0d;
-		float q0rd = q0d - rod;
 
-		hits[0][0] = q0rd + s0*(2.0f - 2.0f*s0)*q10d + s0*s0*q20d;
-		hits[0][1] = a*s0+b;
-
-		if (num_s > 1) {
-			hits[1][0] = q0rd + s1*(2.0f - 2.0f*s1)*q10d + s1*s1*q20d;
-			hits[1][1] = a*s1+b;
-			return 2;
-		} else {
-			return 1;
-		}
-	}
-}
-
-static int stbtt__equal(float *a, float *b)
-{
-	return (a[0] == b[0] && a[1] == b[1]);
-}
-
-static int stbtt__compute_crossings_x(float x, float y, int nverts, stbtt_vertex *verts)
-{
-	int i;
-	float orig[2], ray[2] = { 1, 0 };
-	float y_frac;
-	int winding = 0;
-
-	/*  make sure y never passes through a vertex of the shape */
-	y_frac = (float) STBTT_fmod(y, 1.0f);
-	if (y_frac < 0.01f)
-		y += 0.01f;
-	else if (y_frac > 0.99f)
-		y -= 0.01f;
-
-	orig[0] = x;
-	orig[1] = y;
-
-	/*  test a ray from (-infinity,y) to (x,y) */
-	for (i=0; i < nverts; ++i) {
-		if (verts[i].type == STBTT_vline) {
-			int x0 = (int) verts[i-1].x, y0 = (int) verts[i-1].y;
-			int x1 = (int) verts[i  ].x, y1 = (int) verts[i  ].y;
-			if (y > STBTT_min(y0,y1) && y < STBTT_max(y0,y1) && x > STBTT_min(x0,x1)) {
-				float x_inter = (y - y0) / (y1 - y0) * (x1-x0) + x0;
-				if (x_inter < x)
-					winding += (y0 < y1) ? 1 : -1;
-			}
-		}
-		if (verts[i].type == STBTT_vcurve) {
-			int x0 = (int) verts[i-1].x , y0 = (int) verts[i-1].y ;
-			int x1 = (int) verts[i  ].cx, y1 = (int) verts[i  ].cy;
-			int x2 = (int) verts[i  ].x , y2 = (int) verts[i  ].y ;
-			int ax = STBTT_min(x0,STBTT_min(x1,x2)), ay = STBTT_min(y0,STBTT_min(y1,y2));
-			int by = STBTT_max(y0,STBTT_max(y1,y2));
-			if (y > ay && y < by && x > ax) {
-				float q0[2],q1[2],q2[2];
-				float hits[2][2];
-				q0[0] = (float)x0;
-				q0[1] = (float)y0;
-				q1[0] = (float)x1;
-				q1[1] = (float)y1;
-				q2[0] = (float)x2;
-				q2[1] = (float)y2;
-				if (stbtt__equal(q0,q1) || stbtt__equal(q1,q2)) {
-					x0 = (int)verts[i-1].x;
-					y0 = (int)verts[i-1].y;
-					x1 = (int)verts[i  ].x;
-					y1 = (int)verts[i  ].y;
-					if (y > STBTT_min(y0,y1) && y < STBTT_max(y0,y1) && x > STBTT_min(x0,x1)) {
-						float x_inter = (y - y0) / (y1 - y0) * (x1-x0) + x0;
-						if (x_inter < x)
-							winding += (y0 < y1) ? 1 : -1;
-					}
-				} else {
-					int num_hits = stbtt__ray_intersect_bezier(orig, ray, q0, q1, q2, hits);
-					if (num_hits >= 1)
-						if (hits[0][0] < 0)
-						winding += (hits[0][1] < 0 ? -1 : 1);
-					if (num_hits >= 2)
-						if (hits[1][0] < 0)
-						winding += (hits[1][1] < 0 ? -1 : 1);
-				}
-			}
-		}
-	}
-	return winding;
-}
-
-static float stbtt__cuberoot( float x )
-{
-	if (x<0)
-		return -(float) STBTT_pow(-x,1.0f/3.0f);
-	else return (float) STBTT_pow( x,1.0f/3.0f);
-}
-
-/*  x^3 + a*x^2 + b*x + c = 0 */
-static int stbtt__solve_cubic(float a, float b, float c, float* r)
-{
-	float s = -a / 3;
-	float p = b - a*a / 3;
-	float q = a * (2*a*a - 9*b) / 27 + c;
-	float p3 = p*p*p;
-	float d = q*q + 4*p3 / 27;
-	if (d >= 0) {
-		float z = (float) STBTT_sqrt(d);
-		float u = (-q + z) / 2;
-		float v = (-q - z) / 2;
-		u = stbtt__cuberoot(u);
-		v = stbtt__cuberoot(v);
-		r[0] = s + u + v;
-		return 1;
-	} else {
-		float u = (float) STBTT_sqrt(-p/3);
-		float v = (float) STBTT_acos(-STBTT_sqrt(-27/p3) * q / 2) / 3; /*  p3 must be negative, since d is negative */
-		float m = (float) STBTT_cos(v);
-		float n = (float) STBTT_cos(v-3.141592/2)*1.732050808f;
-		r[0] = s + u * 2 * m;
-		r[1] = s - u * (m + n);
-		r[2] = s - u * (m - n);
-
-		/* STBTT_assert( STBTT_fabs(((r[0]+a)*r[0]+b)*r[0]+c) < 0.05f);  // these asserts may not be safe at all scales, though they're in bezier t parameter units so maybe? */
-		/* STBTT_assert( STBTT_fabs(((r[1]+a)*r[1]+b)*r[1]+c) < 0.05f); */
-		/* STBTT_assert( STBTT_fabs(((r[2]+a)*r[2]+b)*r[2]+c) < 0.05f); */
-		return 3;
-	}
-}
-
-STBTT_DEF unsigned char * stbtt_GetGlyphSDF(const stbtt_fontinfo *info, float scale, int glyph, int padding, unsigned char onedge_value, float pixel_dist_scale, int *width, int *height, int *xoff, int *yoff)
-{
-	float scale_x = scale, scale_y = scale;
-	int ix0,iy0,ix1,iy1;
-	int w,h;
-	unsigned char *data;
-
-	if (scale == 0) return NULL;
-
-	stbtt_GetGlyphBitmapBoxSubpixel(info, glyph, scale, scale, 0.0f,0.0f, &ix0,&iy0,&ix1,&iy1);
-
-	/*  if empty, return NULL */
-	if (ix0 == ix1 || iy0 == iy1)
-		return NULL;
-
-	ix0 -= padding;
-	iy0 -= padding;
-	ix1 += padding;
-	iy1 += padding;
-
-	w = (ix1 - ix0);
-	h = (iy1 - iy0);
-
-	if (width ) *width  = w;
-	if (height) *height = h;
-	if (xoff  ) *xoff   = ix0;
-	if (yoff  ) *yoff   = iy0;
-
-	/*  invert for y-downwards bitmaps */
-	scale_y = -scale_y;
-
-	{
-		int x,y,i,j;
-		float *precompute;
-		stbtt_vertex *verts;
-		int num_verts = stbtt_GetGlyphShape(info, glyph, &verts);
-		data = (unsigned char *) STBTT_malloc(w * h, info->userdata);
-		precompute = (float *) STBTT_malloc(num_verts * sizeof(float), info->userdata);
-
-		for (i=0,j=num_verts-1; i < num_verts; j=i++) {
-			if (verts[i].type == STBTT_vline) {
-				float x0 = verts[i].x*scale_x, y0 = verts[i].y*scale_y;
-				float x1 = verts[j].x*scale_x, y1 = verts[j].y*scale_y;
-				float dist = (float) STBTT_sqrt((x1-x0)*(x1-x0) + (y1-y0)*(y1-y0));
-				precompute[i] = (dist == 0) ? 0.0f : 1.0f / dist;
-			} else if (verts[i].type == STBTT_vcurve) {
-				float x2 = verts[j].x *scale_x, y2 = verts[j].y *scale_y;
-				float x1 = verts[i].cx*scale_x, y1 = verts[i].cy*scale_y;
-				float x0 = verts[i].x *scale_x, y0 = verts[i].y *scale_y;
-				float bx = x0 - 2*x1 + x2, by = y0 - 2*y1 + y2;
-				float len2 = bx*bx + by*by;
-				if (len2 != 0.0f)
-					precompute[i] = 1.0f / (bx*bx + by*by);
-				else
-					precompute[i] = 0.0f;
-			} else
-			precompute[i] = 0.0f;
-		}
-
-		for (y=iy0; y < iy1; ++y) {
-			for (x=ix0; x < ix1; ++x) {
-				float val;
-				float min_dist = 999999.0f;
-				float sx = (float) x + 0.5f;
-				float sy = (float) y + 0.5f;
-				float x_gspace = (sx / scale_x);
-				float y_gspace = (sy / scale_y);
-
-				int winding = stbtt__compute_crossings_x(x_gspace, y_gspace, num_verts, verts); /*  @OPTIMIZE: this could just be a rasterization, but needs to be line vs. non-tesselated curves so a new path */
-
-				for (i=0; i < num_verts; ++i) {
-					float x0 = verts[i].x*scale_x, y0 = verts[i].y*scale_y;
-
-					if (verts[i].type == STBTT_vline && precompute[i] != 0.0f) {
-						float x1 = verts[i-1].x*scale_x, y1 = verts[i-1].y*scale_y;
-
-						float dist,dist2 = (x0-sx)*(x0-sx) + (y0-sy)*(y0-sy);
-						if (dist2 < min_dist*min_dist)
-							min_dist = (float) STBTT_sqrt(dist2);
-
-						/*  coarse culling against bbox */
-						/* if (sx > STBTT_min(x0,x1)-min_dist && sx < STBTT_max(x0,x1)+min_dist && */
-						/*     sy > STBTT_min(y0,y1)-min_dist && sy < STBTT_max(y0,y1)+min_dist) */
-						dist = (float) STBTT_fabs((x1-x0)*(y0-sy) - (y1-y0)*(x0-sx)) * precompute[i];
-						STBTT_assert(i != 0);
-						if (dist < min_dist) {
-							/*  check position along line */
-							/*  x' = x0 + t*(x1-x0), y' = y0 + t*(y1-y0) */
-							/*  minimize (x'-sx)*(x'-sx)+(y'-sy)*(y'-sy) */
-							float dx = x1-x0, dy = y1-y0;
-							float px = x0-sx, py = y0-sy;
-							/*  minimize (px+t*dx)^2 + (py+t*dy)^2 = px*px + 2*px*dx*t + t^2*dx*dx + py*py + 2*py*dy*t + t^2*dy*dy */
-							/*  derivative: 2*px*dx + 2*py*dy + (2*dx*dx+2*dy*dy)*t, set to 0 and solve */
-							float t = -(px*dx + py*dy) / (dx*dx + dy*dy);
-							if (t >= 0.0f && t <= 1.0f)
-								min_dist = dist;
-						}
-					} else if (verts[i].type == STBTT_vcurve) {
-						float x2 = verts[i-1].x *scale_x, y2 = verts[i-1].y *scale_y;
-						float x1 = verts[i  ].cx*scale_x, y1 = verts[i  ].cy*scale_y;
-						float box_x0 = STBTT_min(STBTT_min(x0,x1),x2);
-						float box_y0 = STBTT_min(STBTT_min(y0,y1),y2);
-						float box_x1 = STBTT_max(STBTT_max(x0,x1),x2);
-						float box_y1 = STBTT_max(STBTT_max(y0,y1),y2);
-						/*  coarse culling against bbox to avoid computing cubic unnecessarily */
-						if (sx > box_x0-min_dist && sx < box_x1+min_dist && sy > box_y0-min_dist && sy < box_y1+min_dist) {
-							int num=0;
-							float ax = x1-x0, ay = y1-y0;
-							float bx = x0 - 2*x1 + x2, by = y0 - 2*y1 + y2;
-							float mx = x0 - sx, my = y0 - sy;
-							float res[3] = {0.f,0.f,0.f};
-							float px,py,t,it,dist2;
-							float a_inv = precompute[i];
-							if (a_inv == 0.0) { /*  if a_inv is 0, it's 2nd degree so use quadratic formula */
-								float a = 3*(ax*bx + ay*by);
-								float b = 2*(ax*ax + ay*ay) + (mx*bx+my*by);
-								float c = mx*ax+my*ay;
-								if (a == 0.0) { /*  if a is 0, it's linear */
-									if (b != 0.0) {
-										res[num++] = -c/b;
-									}
-								} else {
-									float discriminant = b*b - 4*a*c;
-									if (discriminant < 0)
-										num = 0;
-									else {
-										float root = (float) STBTT_sqrt(discriminant);
-										res[0] = (-b - root)/(2*a);
-										res[1] = (-b + root)/(2*a);
-										num = 2; /*  don't bother distinguishing 1-solution case, as code below will still work */
-									}
-								}
-							} else {
-								float b = 3*(ax*bx + ay*by) * a_inv; /*  could precompute this as it doesn't depend on sample point */
-								float c = (2*(ax*ax + ay*ay) + (mx*bx+my*by)) * a_inv;
-								float d = (mx*ax+my*ay) * a_inv;
-								num = stbtt__solve_cubic(b, c, d, res);
-							}
-							dist2 = (x0-sx)*(x0-sx) + (y0-sy)*(y0-sy);
-							if (dist2 < min_dist*min_dist)
-								min_dist = (float) STBTT_sqrt(dist2);
-
-							if (num >= 1 && res[0] >= 0.0f && res[0] <= 1.0f) {
-								t = res[0], it = 1.0f - t;
-								px = it*it*x0 + 2*t*it*x1 + t*t*x2;
-								py = it*it*y0 + 2*t*it*y1 + t*t*y2;
-								dist2 = (px-sx)*(px-sx) + (py-sy)*(py-sy);
-								if (dist2 < min_dist * min_dist)
-									min_dist = (float) STBTT_sqrt(dist2);
-							}
-							if (num >= 2 && res[1] >= 0.0f && res[1] <= 1.0f) {
-								t = res[1], it = 1.0f - t;
-								px = it*it*x0 + 2*t*it*x1 + t*t*x2;
-								py = it*it*y0 + 2*t*it*y1 + t*t*y2;
-								dist2 = (px-sx)*(px-sx) + (py-sy)*(py-sy);
-								if (dist2 < min_dist * min_dist)
-									min_dist = (float) STBTT_sqrt(dist2);
-							}
-							if (num >= 3 && res[2] >= 0.0f && res[2] <= 1.0f) {
-								t = res[2], it = 1.0f - t;
-								px = it*it*x0 + 2*t*it*x1 + t*t*x2;
-								py = it*it*y0 + 2*t*it*y1 + t*t*y2;
-								dist2 = (px-sx)*(px-sx) + (py-sy)*(py-sy);
-								if (dist2 < min_dist * min_dist)
-									min_dist = (float) STBTT_sqrt(dist2);
-							}
-						}
-					}
-				}
-				if (winding == 0)
-					min_dist = -min_dist;  /*  if outside the shape, value is negative */
-				val = onedge_value + pixel_dist_scale * min_dist;
-				if (val < 0)
-					val = 0;
-				else if (val > 255)
-					val = 255;
-				data[(y-iy0)*w+(x-ix0)] = (unsigned char) val;
-			}
-		}
-		STBTT_free(precompute, info->userdata);
-		STBTT_free(verts, info->userdata);
-	}
-	return data;
-}
-
-STBTT_DEF unsigned char * stbtt_GetCodepointSDF(const stbtt_fontinfo *info, float scale, int codepoint, int padding, unsigned char onedge_value, float pixel_dist_scale, int *width, int *height, int *xoff, int *yoff)
-{
-	return stbtt_GetGlyphSDF(info, scale, stbtt_FindGlyphIndex(info, codepoint), padding, onedge_value, pixel_dist_scale, width, height, xoff, yoff);
-}
-
-STBTT_DEF void stbtt_FreeSDF(unsigned char *bitmap, void *userdata)
-{
-	STBTT_free(bitmap, userdata);
-}
 
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
 /*  font name matching -- recommended not to use this */
 /*  */
 
-/*  check if a utf8 string contains a prefix which is the utf16 string; if so return length of matching utf8 string */
-static stbtt_int32 stbtt__CompareUTF8toUTF16_bigendian_prefix(stbtt_uint8 *s1, stbtt_int32 len1, stbtt_uint8 *s2, stbtt_int32 len2)
-{
-	stbtt_int32 i=0;
 
-	/*  convert utf16 to utf8 and compare the results while converting */
-	while (len2) {
-		stbtt_uint16 ch = s2[0]*256 + s2[1];
-		if (ch < 0x80) {
-			if (i >= len1) return -1;
-			if (s1[i++] != ch) return -1;
-		} else if (ch < 0x800) {
-			if (i+1 >= len1) return -1;
-			if (s1[i++] != 0xc0 + (ch >> 6)) return -1;
-			if (s1[i++] != 0x80 + (ch & 0x3f)) return -1;
-		} else if (ch >= 0xd800 && ch < 0xdc00) {
-			stbtt_uint32 c;
-			stbtt_uint16 ch2 = s2[2]*256 + s2[3];
-			if (i+3 >= len1) return -1;
-			c = ((ch - 0xd800) << 10) + (ch2 - 0xdc00) + 0x10000;
-			if (s1[i++] != 0xf0 + (c >> 18)) return -1;
-			if (s1[i++] != 0x80 + ((c >> 12) & 0x3f)) return -1;
-			if (s1[i++] != 0x80 + ((c >>  6) & 0x3f)) return -1;
-			if (s1[i++] != 0x80 + ((c      ) & 0x3f)) return -1;
-			s2 += 2; /*  plus another 2 below */
-			len2 -= 2;
-		} else if (ch >= 0xdc00 && ch < 0xe000) {
-			return -1;
-		} else {
-			if (i+2 >= len1) return -1;
-			if (s1[i++] != 0xe0 + (ch >> 12)) return -1;
-			if (s1[i++] != 0x80 + ((ch >> 6) & 0x3f)) return -1;
-			if (s1[i++] != 0x80 + ((ch     ) & 0x3f)) return -1;
-		}
-		s2 += 2;
-		len2 -= 2;
-	}
-	return i;
-}
-
-static int stbtt_CompareUTF8toUTF16_bigendian_internal(char *s1, int len1, char *s2, int len2)
-{
-	return len1 == stbtt__CompareUTF8toUTF16_bigendian_prefix((stbtt_uint8*) s1, len1, (stbtt_uint8*) s2, len2);
-}
 
 /*  returns results in whatever encoding you request... but note that 2-byte encodings */
-/*  will be BIG-ENDIAN... use stbtt_CompareUTF8toUTF16_bigendian() to compare */
-STBTT_DEF const char *stbtt_GetFontNameString(const stbtt_fontinfo *font, int *length, int platformID, int encodingID, int languageID, int nameID)
-{
-	stbtt_int32 i,count,stringOffset;
-	stbtt_uint8 *fc = font->data;
-	stbtt_uint32 offset = font->fontstart;
-	stbtt_uint32 nm = stbtt__find_table(fc, offset, "name");
-	if (!nm) return NULL;
 
-	count = ttUSHORT(fc+nm+2);
-	stringOffset = nm + ttUSHORT(fc+nm+4);
-	for (i=0; i < count; ++i) {
-		stbtt_uint32 loc = nm + 6 + 12 * i;
-		if (platformID == ttUSHORT(fc+loc+0) && encodingID == ttUSHORT(fc+loc+2)
-			&& languageID == ttUSHORT(fc+loc+4) && nameID == ttUSHORT(fc+loc+6)) {
-			*length = ttUSHORT(fc+loc+8);
-			return (const char *) (fc+stringOffset+ttUSHORT(fc+loc+10));
-		}
-	}
-	return NULL;
-}
 
-static int stbtt__matchpair(stbtt_uint8 *fc, stbtt_uint32 nm, stbtt_uint8 *name, stbtt_int32 nlen, stbtt_int32 target_id, stbtt_int32 next_id)
-{
-	stbtt_int32 i;
-	stbtt_int32 count = ttUSHORT(fc+nm+2);
-	stbtt_int32 stringOffset = nm + ttUSHORT(fc+nm+4);
 
-	for (i=0; i < count; ++i) {
-		stbtt_uint32 loc = nm + 6 + 12 * i;
-		stbtt_int32 id = ttUSHORT(fc+loc+6);
-		if (id == target_id) {
-			/*  find the encoding */
-			stbtt_int32 platform = ttUSHORT(fc+loc+0), encoding = ttUSHORT(fc+loc+2), language = ttUSHORT(fc+loc+4);
-
-			/*  is this a Unicode encoding? */
-			if (platform == 0 || (platform == 3 && encoding == 1) || (platform == 3 && encoding == 10)) {
-				stbtt_int32 slen = ttUSHORT(fc+loc+8);
-				stbtt_int32 off = ttUSHORT(fc+loc+10);
-
-				/*  check if there's a prefix match */
-				stbtt_int32 matchlen = stbtt__CompareUTF8toUTF16_bigendian_prefix(name, nlen, fc+stringOffset+off,slen);
-				if (matchlen >= 0) {
-					/*  check for target_id+1 immediately following, with same encoding & language */
-					if (i+1 < count && ttUSHORT(fc+loc+12+6) == next_id && ttUSHORT(fc+loc+12) == platform && ttUSHORT(fc+loc+12+2) == encoding && ttUSHORT(fc+loc+12+4) == language) {
-						slen = ttUSHORT(fc+loc+12+8);
-						off = ttUSHORT(fc+loc+12+10);
-						if (slen == 0) {
-							if (matchlen == nlen)
-								return 1;
-						} else if (matchlen < nlen && name[matchlen] == ' ') {
-							++matchlen;
-							if (stbtt_CompareUTF8toUTF16_bigendian_internal((char*) (name+matchlen), nlen-matchlen, (char*)(fc+stringOffset+off),slen))
-								return 1;
-						}
-					} else {
-						/*  if nothing immediately following */
-						if (matchlen == nlen)
-							return 1;
-					}
-				}
-			}
-
-			/*  @TODO handle other encodings */
-		}
-	}
-	return 0;
-}
-
-static int stbtt__matches(stbtt_uint8 *fc, stbtt_uint32 offset, stbtt_uint8 *name, stbtt_int32 flags)
-{
-	stbtt_int32 nlen = (stbtt_int32) STBTT_strlen((char *) name);
-	stbtt_uint32 nm,hd;
-	if (!stbtt__isfont(fc+offset)) return 0;
-
-	/*  check italics/bold/underline flags in macStyle... */
-	if (flags) {
-		hd = stbtt__find_table(fc, offset, "head");
-		if ((ttUSHORT(fc+hd+44) & 7) != (flags & 7)) return 0;
-	}
-
-	nm = stbtt__find_table(fc, offset, "name");
-	if (!nm) return 0;
-
-	if (flags) {
-		/*  if we checked the macStyle flags, then just check the family and ignore the subfamily */
-		if (stbtt__matchpair(fc, nm, name, nlen, 16, -1))  return 1;
-		if (stbtt__matchpair(fc, nm, name, nlen,  1, -1))  return 1;
-		if (stbtt__matchpair(fc, nm, name, nlen,  3, -1))  return 1;
-	} else {
-		if (stbtt__matchpair(fc, nm, name, nlen, 16, 17))  return 1;
-		if (stbtt__matchpair(fc, nm, name, nlen,  1,  2))  return 1;
-		if (stbtt__matchpair(fc, nm, name, nlen,  3, -1))  return 1;
-	}
-
-	return 0;
-}
-
-static int stbtt_FindMatchingFont_internal(unsigned char *font_collection, char *name_utf8, stbtt_int32 flags)
-{
-	stbtt_int32 i;
-	for (i=0;;++i) {
-		stbtt_int32 off = stbtt_GetFontOffsetForIndex(font_collection, i);
-		if (off < 0) return off;
-		if (stbtt__matches((stbtt_uint8 *) font_collection, off, (stbtt_uint8*) name_utf8, flags))
-			return off;
-	}
-}
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wcast-qual"
 #endif
 
-STBTT_DEF int stbtt_BakeFontBitmap(const unsigned char *data, int offset, float pixel_height, unsigned char *pixels, int pw, int ph, int first_char, int num_chars, stbtt_bakedchar *chardata)
-{
-	return stbtt_BakeFontBitmap_internal((unsigned char *) data, offset, pixel_height, pixels, pw, ph, first_char, num_chars, chardata);
-}
 
 STBTT_DEF int stbtt_GetFontOffsetForIndex(const unsigned char *data, int index)
 {
 	return stbtt_GetFontOffsetForIndex_internal((unsigned char *) data, index);
 }
 
-STBTT_DEF int stbtt_GetNumberOfFonts(const unsigned char *data)
-{
-	return stbtt_GetNumberOfFonts_internal((unsigned char *) data);
-}
 
 STBTT_DEF int stbtt_InitFont(stbtt_fontinfo *info, const unsigned char *data, int offset)
 {
 	return stbtt_InitFont_internal(info, (unsigned char *) data, offset);
 }
 
-STBTT_DEF int stbtt_FindMatchingFont(const unsigned char *fontdata, const char *name, int flags)
-{
-	return stbtt_FindMatchingFont_internal((unsigned char *) fontdata, (char *) name, flags);
-}
 
-STBTT_DEF int stbtt_CompareUTF8toUTF16_bigendian(const char *s1, int len1, const char *s2, int len2)
-{
-	return stbtt_CompareUTF8toUTF16_bigendian_internal((char *) s1, len1, (char *) s2, len2);
-}
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
@@ -17686,41 +13957,8 @@ NK_API const nk_rune* nk_font_default_glyph_ranges(void)
 	return ranges;
 }
 
-NK_API const nk_rune* nk_font_chinese_glyph_ranges(void)
-{
-	NK_STORAGE const nk_rune ranges[] = {
-		0x0020, 0x00FF,
-		0x3000, 0x30FF,
-		0x31F0, 0x31FF,
-		0xFF00, 0xFFEF,
-		0x4E00, 0x9FAF,
-		0
-	};
-	return ranges;
-}
 
-NK_API const nk_rune* nk_font_cyrillic_glyph_ranges(void)
-{
-	NK_STORAGE const nk_rune ranges[] = {
-		0x0020, 0x00FF,
-		0x0400, 0x052F,
-		0x2DE0, 0x2DFF,
-		0xA640, 0xA69F,
-		0
-	};
-	return ranges;
-}
 
-NK_API const nk_rune* nk_font_korean_glyph_ranges(void)
-{
-	NK_STORAGE const nk_rune ranges[] = {
-		0x0020, 0x00FF,
-		0x3131, 0x3163,
-		0xAC00, 0xD79D,
-		0
-	};
-	return ranges;
-}
 
 NK_INTERN void nk_font_baker_memory(nk_size *temp, int *glyph_count, struct nk_font_config *config_list, int count)
 {
@@ -19288,13 +15526,6 @@ NK_API void nk_input_unicode(struct nk_context *ctx, nk_rune unicode)
 	nk_input_glyph(ctx, rune);
 }
 
-NK_API nk_bool nk_input_has_mouse_click(const struct nk_input *i, enum nk_buttons id)
-{
-	const struct nk_mouse_button *btn;
-	if (!i) return nk_false;
-	btn = &i->mouse.buttons[id];
-	return (btn->clicked && btn->down == nk_false) ? nk_true : nk_false;
-}
 
 NK_API nk_bool nk_input_has_mouse_click_in_rect(const struct nk_input *i, enum nk_buttons id, struct nk_rect b)
 {
@@ -19338,22 +15569,7 @@ NK_API nk_bool nk_input_is_mouse_click_in_rect(const struct nk_input *i, enum nk
 			btn->clicked) ? nk_true : nk_false;
 }
 
-NK_API nk_bool nk_input_is_mouse_click_down_in_rect(const struct nk_input *i, enum nk_buttons id, struct nk_rect b, nk_bool down)
-{
-	const struct nk_mouse_button *btn;
-	if (!i) return nk_false;
-	btn = &i->mouse.buttons[id];
-	return (nk_input_has_mouse_click_down_in_rect(i, id, b, down) &&
-			btn->clicked) ? nk_true : nk_false;
-}
 
-NK_API nk_bool nk_input_any_mouse_click_in_rect(const struct nk_input *in, struct nk_rect b)
-{
-	int i, down = 0;
-	for (i = 0; i < NK_BUTTON_MAX; ++i)
-		down = down || nk_input_is_mouse_click_in_rect(in, (enum nk_buttons)i, b);
-	return down;
-}
 
 NK_API nk_bool nk_input_is_mouse_hovering_rect(const struct nk_input *i, struct nk_rect rect)
 {
@@ -19413,24 +15629,7 @@ NK_API nk_bool nk_input_is_key_pressed(const struct nk_input *i, enum nk_keys ke
 	return nk_false;
 }
 
-NK_API nk_bool nk_input_is_key_released(const struct nk_input *i, enum nk_keys key)
-{
-	const struct nk_key *k;
-	if (!i) return nk_false;
-	k = &i->keyboard.keys[key];
-	if ((!k->down && k->clicked) || (k->down && k->clicked >= 2))
-		return nk_true;
-	return nk_false;
-}
 
-NK_API nk_bool nk_input_is_key_down(const struct nk_input *i, enum nk_keys key)
-{
-	const struct nk_key *k;
-	if (!i) return nk_false;
-	k = &i->keyboard.keys[key];
-	if (k->down) return nk_true;
-	return nk_false;
-}
 
 /* ===============================================================
  *
@@ -19484,10 +15683,6 @@ NK_GLOBAL const char *nk_color_names[NK_COLOR_COUNT] = {
 #undef NK_COLOR
 };
 
-NK_API const char* nk_style_get_color_by_name(enum nk_style_colors c)
-{
-	return nk_color_names[c];
-}
 
 NK_API struct nk_style_item nk_style_item_color(struct nk_color col)
 {
@@ -19497,21 +15692,7 @@ NK_API struct nk_style_item nk_style_item_color(struct nk_color col)
 	return i;
 }
 
-NK_API struct nk_style_item nk_style_item_image(struct nk_image img)
-{
-	struct nk_style_item i;
-	i.type = NK_STYLE_ITEM_IMAGE;
-	i.data.image = img;
-	return i;
-}
 
-NK_API struct nk_style_item nk_style_item_nine_slice(struct nk_nine_slice slice)
-{
-	struct nk_style_item i;
-	i.type = NK_STYLE_ITEM_NINE_SLICE;
-	i.data.slice = slice;
-	return i;
-}
 
 NK_API struct nk_style_item nk_style_item_hide(void)
 {
@@ -20188,43 +16369,7 @@ NK_API void nk_style_set_font(struct nk_context *ctx, const struct nk_user_font 
 		nk_layout_reset_min_row_height(ctx);
 }
 
-NK_API nk_bool nk_style_push_font(struct nk_context *ctx, const struct nk_user_font *font)
-{
-	struct nk_config_stack_user_font *font_stack;
-	struct nk_config_stack_user_font_element *element;
 
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
-
-	font_stack = &ctx->stacks.fonts;
-	NK_ASSERT(font_stack->head < (int)NK_LEN(font_stack->elements));
-	if (font_stack->head >= (int)NK_LEN(font_stack->elements))
-		return 0;
-
-	element = &font_stack->elements[font_stack->head++];
-	element->address = &ctx->style.font;
-	element->old_value = ctx->style.font;
-	ctx->style.font = font;
-	return 1;
-}
-
-NK_API nk_bool nk_style_pop_font(struct nk_context *ctx)
-{
-	struct nk_config_stack_user_font *font_stack;
-	struct nk_config_stack_user_font_element *element;
-
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
-
-	font_stack = &ctx->stacks.fonts;
-	NK_ASSERT(font_stack->head > 0);
-	if (font_stack->head < 1)
-		return 0;
-
-	element = &font_stack->elements[--font_stack->head];
-	*element->address = element->old_value;
-	return 1;
-}
 #define NK_STYLE_PUSH_IMPLEMENATION(prefix, type, stack) \
 nk_style_push_##type(struct nk_context *ctx, prefix##_##type *address, prefix##_##type value)\
 {\
@@ -20270,49 +16415,10 @@ NK_API nk_bool NK_STYLE_POP_IMPLEMENATION(vec2, vectors)
 NK_API nk_bool NK_STYLE_POP_IMPLEMENATION(flags,flags)
 NK_API nk_bool NK_STYLE_POP_IMPLEMENATION(color,colors)
 
-NK_API nk_bool nk_style_set_cursor(struct nk_context *ctx, enum nk_style_cursor c)
-{
-	struct nk_style *style;
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
-	style = &ctx->style;
-	if (style->cursors[c]) {
-		style->cursor_active = style->cursors[c];
-		return 1;
-	}
-	return 0;
-}
 
-NK_API void nk_style_show_cursor(struct nk_context *ctx)
-{
-	ctx->style.cursor_visible = nk_true;
-}
 
-NK_API void nk_style_hide_cursor(struct nk_context *ctx)
-{
-	ctx->style.cursor_visible = nk_false;
-}
 
-NK_API void nk_style_load_cursor(struct nk_context *ctx, enum nk_style_cursor cursor, const struct nk_cursor *c)
-{
-	struct nk_style *style;
-	NK_ASSERT(ctx);
-	if (!ctx) return;
-	style = &ctx->style;
-	style->cursors[cursor] = c;
-}
 
-NK_API void nk_style_load_all_cursors(struct nk_context *ctx, const struct nk_cursor *cursors)
-{
-	int i = 0;
-	struct nk_style *style;
-	NK_ASSERT(ctx);
-	if (!ctx) return;
-	style = &ctx->style;
-	for (i = 0; i < NK_CURSOR_COUNT; ++i)
-		style->cursors[i] = &cursors[i];
-	style->cursor_visible = nk_true;
-}
 
 /* ==============================================================
  *
@@ -20341,16 +16447,6 @@ NK_API nk_bool nk_init_default(struct nk_context *ctx, const struct nk_user_font
 	return nk_init(ctx, &alloc, font);
 }
 #endif
-NK_API nk_bool nk_init_fixed(struct nk_context *ctx, void *memory, nk_size size, const struct nk_user_font *font)
-{
-	NK_ASSERT(memory);
-	if (!memory) return 0;
-	nk_setup(ctx, font);
-	nk_buffer_init_fixed(&ctx->memory, memory, size);
-	if (!ctx->memory.memory.ptr) return 0;
-	ctx->use_pool = nk_false;
-	return 1;
-}
 
 NK_API nk_bool nk_init_custom(struct nk_context *ctx, struct nk_buffer *cmds, struct nk_buffer *pool, const struct nk_user_font *font)
 {
@@ -21832,45 +17928,10 @@ NK_API void nk_end(struct nk_context *ctx)
 	ctx->current = 0;
 }
 
-NK_API struct nk_rect nk_window_get_bounds(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current) return nk_rect(0,0,0,0);
-	return ctx->current->bounds;
-}
 
-NK_API struct nk_vec2 nk_window_get_position(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current) return nk_vec2(0,0);
-	return nk_vec2(ctx->current->bounds.x, ctx->current->bounds.y);
-}
 
-NK_API struct nk_vec2 nk_window_get_size(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current) return nk_vec2(0,0);
-	return nk_vec2(ctx->current->bounds.w, ctx->current->bounds.h);
-}
 
-NK_API float nk_window_get_width(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current) return 0;
-	return ctx->current->bounds.w;
-}
 
-NK_API float nk_window_get_height(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current) return 0;
-	return ctx->current->bounds.h;
-}
 
 NK_API struct nk_rect nk_window_get_content_region(const struct nk_context *ctx)
 {
@@ -21922,28 +17983,7 @@ NK_API struct nk_panel* nk_window_get_panel(const struct nk_context *ctx)
 	return ctx->current->layout;
 }
 
-NK_API void nk_window_get_scroll(const struct nk_context *ctx, nk_uint *offset_x, nk_uint *offset_y)
-{
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current)
-		return ;
-	win = ctx->current;
-	if (offset_x)
-		*offset_x = win->scrollbar.x;
-	if (offset_y)
-		*offset_y = win->scrollbar.y;
-}
 
-NK_API nk_bool nk_window_has_focus(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current) return 0;
-	return ctx->current == ctx->active;
-}
 
 NK_API nk_bool nk_window_is_hovered(const struct nk_context *ctx)
 {
@@ -21960,99 +18000,11 @@ NK_API nk_bool nk_window_is_hovered(const struct nk_context *ctx)
 	}
 }
 
-NK_API nk_bool nk_window_is_any_hovered(const struct nk_context *ctx)
-{
-	struct nk_window *iter;
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
-	iter = ctx->begin;
-	while (iter) {
-		/* check if window is being hovered */
-		if(!(iter->flags & NK_WINDOW_HIDDEN)) {
-			/* check if window popup is being hovered */
-			if (iter->popup.active && iter->popup.win && nk_input_is_mouse_hovering_rect(&ctx->input, iter->popup.win->bounds))
-				return 1;
 
-			if (iter->flags & NK_WINDOW_MINIMIZED) {
-				struct nk_rect header = iter->bounds;
-				header.h = ctx->style.font->height + 2 * ctx->style.window.header.padding.y;
-				if (nk_input_is_mouse_hovering_rect(&ctx->input, header))
-					return 1;
-			} else if (nk_input_is_mouse_hovering_rect(&ctx->input, iter->bounds)) {
-				return 1;
-			}
-		}
-		iter = iter->next;
-	}
-	return 0;
-}
 
-NK_API nk_bool nk_item_is_any_active(const struct nk_context *ctx)
-{
-	int any_hovered = nk_window_is_any_hovered(ctx);
-	int any_active = (ctx->last_widget_state & NK_WIDGET_STATE_MODIFIED);
-	return any_hovered || any_active;
-}
 
-NK_API nk_bool nk_window_is_collapsed(const struct nk_context *ctx, const char *name)
-{
-	int title_len;
-	nk_hash title_hash;
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
 
-	title_len = (int)nk_strlen(name);
-	title_hash = nk_murmur_hash(name, (int)title_len, NK_WINDOW_TITLE);
-	win = nk_find_window(ctx, title_hash, name);
-	if (!win) return 0;
-	return win->flags & NK_WINDOW_MINIMIZED;
-}
 
-NK_API nk_bool nk_window_is_closed(const struct nk_context *ctx, const char *name)
-{
-	int title_len;
-	nk_hash title_hash;
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	if (!ctx) return 1;
-
-	title_len = (int)nk_strlen(name);
-	title_hash = nk_murmur_hash(name, (int)title_len, NK_WINDOW_TITLE);
-	win = nk_find_window(ctx, title_hash, name);
-	if (!win) return 1;
-	return (win->flags & NK_WINDOW_CLOSED);
-}
-
-NK_API nk_bool nk_window_is_hidden(const struct nk_context *ctx, const char *name)
-{
-	int title_len;
-	nk_hash title_hash;
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	if (!ctx) return 1;
-
-	title_len = (int)nk_strlen(name);
-	title_hash = nk_murmur_hash(name, (int)title_len, NK_WINDOW_TITLE);
-	win = nk_find_window(ctx, title_hash, name);
-	if (!win) return 1;
-	return (win->flags & NK_WINDOW_HIDDEN);
-}
-
-NK_API nk_bool nk_window_is_active(const struct nk_context *ctx, const char *name)
-{
-	int title_len;
-	nk_hash title_hash;
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
-
-	title_len = (int)nk_strlen(name);
-	title_hash = nk_murmur_hash(name, (int)title_len, NK_WINDOW_TITLE);
-	win = nk_find_window(ctx, title_hash, name);
-	if (!win) return 0;
-	return win == ctx->active;
-}
 
 NK_API struct nk_window* nk_window_find(const struct nk_context *ctx, const char *name)
 {
@@ -22076,31 +18028,8 @@ NK_API void nk_window_close(struct nk_context *ctx, const char *name)
 	win->flags |= NK_WINDOW_CLOSED;
 }
 
-NK_API void nk_window_set_bounds(struct nk_context *ctx, const char *name, struct nk_rect bounds)
-{
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	if (!ctx) return;
-	win = nk_window_find(ctx, name);
-	if (!win) return;
-	win->bounds = bounds;
-}
 
-NK_API void nk_window_set_position(struct nk_context *ctx, const char *name, struct nk_vec2 pos)
-{
-	struct nk_window *win = nk_window_find(ctx, name);
-	if (!win) return;
-	win->bounds.x = pos.x;
-	win->bounds.y = pos.y;
-}
 
-NK_API void nk_window_set_size(struct nk_context *ctx, const char *name, struct nk_vec2 size)
-{
-	struct nk_window *win = nk_window_find(ctx, name);
-	if (!win) return;
-	win->bounds.w = size.x;
-	win->bounds.h = size.y;
-}
 
 NK_API void nk_window_set_scroll(struct nk_context *ctx, nk_uint offset_x, nk_uint offset_y)
 {
@@ -22114,80 +18043,11 @@ NK_API void nk_window_set_scroll(struct nk_context *ctx, nk_uint offset_x, nk_ui
 	win->scrollbar.y = offset_y;
 }
 
-NK_API void nk_window_collapse(struct nk_context *ctx, const char *name, enum nk_collapse_states c)
-{
-	int title_len;
-	nk_hash title_hash;
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	if (!ctx) return;
 
-	title_len = (int)nk_strlen(name);
-	title_hash = nk_murmur_hash(name, (int)title_len, NK_WINDOW_TITLE);
-	win = nk_find_window(ctx, title_hash, name);
-	if (!win) return;
-	if (c == NK_MINIMIZED)
-		win->flags |= NK_WINDOW_MINIMIZED;
-	else win->flags &= ~(nk_flags)NK_WINDOW_MINIMIZED;
-}
 
-NK_API void nk_window_collapse_if(struct nk_context *ctx, const char *name, enum nk_collapse_states c, int cond)
-{
-	NK_ASSERT(ctx);
-	if (!ctx || !cond) return;
-	nk_window_collapse(ctx, name, c);
-}
 
-NK_API void nk_window_show(struct nk_context *ctx, const char *name, enum nk_show_states s)
-{
-	int title_len;
-	nk_hash title_hash;
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	if (!ctx) return;
 
-	title_len = (int)nk_strlen(name);
-	title_hash = nk_murmur_hash(name, (int)title_len, NK_WINDOW_TITLE);
-	win = nk_find_window(ctx, title_hash, name);
-	if (!win) return;
-	if (s == NK_HIDDEN) {
-		win->flags |= NK_WINDOW_HIDDEN;
-	} else win->flags &= ~(nk_flags)NK_WINDOW_HIDDEN;
-}
 
-NK_API void nk_window_show_if(struct nk_context *ctx, const char *name, enum nk_show_states s, int cond)
-{
-	NK_ASSERT(ctx);
-	if (!ctx || !cond) return;
-	nk_window_show(ctx, name, s);
-}
-
-NK_API void nk_window_set_focus(struct nk_context *ctx, const char *name)
-{
-	int title_len;
-	nk_hash title_hash;
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	if (!ctx) return;
-
-	title_len = (int)nk_strlen(name);
-	title_hash = nk_murmur_hash(name, (int)title_len, NK_WINDOW_TITLE);
-	win = nk_find_window(ctx, title_hash, name);
-	if (win && ctx->end != win) {
-		nk_remove_window(ctx, win);
-		nk_insert_window(ctx, win, NK_INSERT_BACK);
-	}
-	ctx->active = win;
-}
-
-NK_API void nk_rule_horizontal(struct nk_context *ctx, struct nk_color color, nk_bool rounding)
-{
-	struct nk_rect space;
-	enum nk_widget_layout_states state = nk_widget(&space, ctx);
-	struct nk_command_buffer *canvas = nk_window_get_canvas(ctx);
-	if (!state) return;
-	nk_fill_rect(canvas, space, rounding && space.h > 1.5f ? space.h / 2.0f : 0, color);
-}
 
 /* ===============================================================
  *
@@ -22431,37 +18291,7 @@ NK_API void nk_popup_end(struct nk_context *ctx)
 	nk_push_scissor(&win->buffer, win->layout->clip);
 }
 
-NK_API void nk_popup_get_scroll(const struct nk_context *ctx, nk_uint *offset_x, nk_uint *offset_y)
-{
-	struct nk_window *popup;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	popup = ctx->current;
-	if (offset_x)
-		*offset_x = popup->scrollbar.x;
-	if (offset_y)
-		*offset_y = popup->scrollbar.y;
-}
-
-NK_API void nk_popup_set_scroll(struct nk_context *ctx, nk_uint offset_x, nk_uint offset_y)
-{
-	struct nk_window *popup;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	popup = ctx->current;
-	popup->scrollbar.x = offset_x;
-	popup->scrollbar.y = offset_y;
-}
 
 /* ==============================================================
  *
@@ -22565,73 +18395,9 @@ NK_API nk_bool nk_contextual_item_label(struct nk_context *ctx, const char *labe
 	return nk_contextual_item_text(ctx, label, nk_strlen(label), align);
 }
 
-NK_API nk_bool nk_contextual_item_image_text(struct nk_context *ctx, struct nk_image img, const char *text, int len, nk_flags align)
-{
-	struct nk_window *win;
-	const struct nk_input *in;
-	const struct nk_style *style;
 
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
 
-	win = ctx->current;
-	style = &ctx->style;
-	state = nk_widget_fitting(&bounds, ctx, style->contextual_button.padding);
-	if (!state) return nk_false;
-
-	in = (state == NK_WIDGET_ROM || win->layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	if (nk_do_button_text_image(&ctx->last_widget_state, &win->buffer, bounds,
-		img, text, len, align, NK_BUTTON_DEFAULT, &style->contextual_button, style->font, in)){
-		nk_contextual_close(ctx);
-		return nk_true;
-	}
-	return nk_false;
-}
-
-NK_API nk_bool nk_contextual_item_image_label(struct nk_context *ctx, struct nk_image img, const char *label, nk_flags align)
-{
-	return nk_contextual_item_image_text(ctx, img, label, nk_strlen(label), align);
-}
-
-NK_API nk_bool nk_contextual_item_symbol_text(struct nk_context *ctx, enum nk_symbol_type symbol, const char *text, int len, nk_flags align)
-{
-	struct nk_window *win;
-	const struct nk_input *in;
-	const struct nk_style *style;
-
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	style = &ctx->style;
-	state = nk_widget_fitting(&bounds, ctx, style->contextual_button.padding);
-	if (!state) return nk_false;
-
-	in = (state == NK_WIDGET_ROM || win->layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	if (nk_do_button_text_symbol(&ctx->last_widget_state, &win->buffer, bounds,
-		symbol, text, len, align, NK_BUTTON_DEFAULT, &style->contextual_button, style->font, in)) {
-		nk_contextual_close(ctx);
-		return nk_true;
-	}
-	return nk_false;
-}
-
-NK_API nk_bool nk_contextual_item_symbol_label(struct nk_context *ctx, enum nk_symbol_type symbol, const char *text, nk_flags align)
-{
-	return nk_contextual_item_symbol_text(ctx, symbol, text, nk_strlen(text), align);
-}
 
 NK_API void nk_contextual_close(struct nk_context *ctx)
 {
@@ -22679,80 +18445,7 @@ NK_API void nk_contextual_end(struct nk_context *ctx)
 	return;
 }
 
-/* ===============================================================
- *
- *                              MENU
- *
- * ===============================================================*/
-NK_API void nk_menubar_begin(struct nk_context *ctx)
-{
-	struct nk_panel *layout;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
 
-	layout = ctx->current->layout;
-	NK_ASSERT(layout->at_y == layout->bounds.y);
-	/* if this assert triggers you allocated space between nk_begin and nk_menubar_begin.
-	If you want a menubar the first nuklear function after `nk_begin` has to be a
-	`nk_menubar_begin` call. Inside the menubar you then have to allocate space for
-	widgets (also supports multiple rows).
-	Example:
-		if (nk_begin(...)) {
-			nk_menubar_begin(...);
-				nk_layout_xxxx(...);
-				nk_button(...);
-				nk_layout_xxxx(...);
-				nk_button(...);
-			nk_menubar_end(...);
-		}
-		nk_end(...);
-	*/
-	if (layout->flags & NK_WINDOW_HIDDEN || layout->flags & NK_WINDOW_MINIMIZED)
-		return;
-
-	layout->menu.x = layout->at_x;
-	layout->menu.y = layout->at_y + layout->row.height;
-	layout->menu.w = layout->bounds.w;
-	layout->menu.offset.x = *layout->offset_x;
-	layout->menu.offset.y = *layout->offset_y;
-	*layout->offset_y = 0;
-}
-
-NK_API void nk_menubar_end(struct nk_context *ctx)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	struct nk_command_buffer *out;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	out = &win->buffer;
-	layout = win->layout;
-	if (layout->flags & NK_WINDOW_HIDDEN || layout->flags & NK_WINDOW_MINIMIZED)
-		return;
-
-	layout->menu.h  = layout->at_y - layout->menu.y;
-	layout->menu.h += layout->row.height + ctx->style.window.spacing.y;
-
-	layout->bounds.y += layout->menu.h;
-	layout->bounds.h -= layout->menu.h;
-
-	*layout->offset_x = layout->menu.offset.x;
-	*layout->offset_y = layout->menu.offset.y;
-	layout->at_y      = layout->bounds.y - layout->row.height;
-
-	layout->clip.y = layout->bounds.y;
-	layout->clip.h = layout->bounds.h;
-	nk_push_scissor(out, layout->clip);
-}
 
 NK_INTERN int nk_menu_begin(struct nk_context *ctx, struct nk_window *win, const char *id, int is_clicked, struct nk_rect header, struct nk_vec2 size)
 {
@@ -22815,153 +18508,27 @@ NK_API nk_bool nk_menu_begin_label(struct nk_context *ctx, const char *text, nk_
 	return nk_menu_begin_text(ctx, text, nk_strlen(text), align, size);
 }
 
-NK_API nk_bool nk_menu_begin_image(struct nk_context *ctx, const char *id, struct nk_image img, struct nk_vec2 size)
-{
-	struct nk_window *win;
-	struct nk_rect header;
-	const struct nk_input *in;
-	int is_clicked = nk_false;
-	nk_flags state;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
 
-	win = ctx->current;
-	state = nk_widget(&header, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || win->layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	if (nk_do_button_image(&ctx->last_widget_state, &win->buffer, header,
-		img, NK_BUTTON_DEFAULT, &ctx->style.menu_button, in))
-		is_clicked = nk_true;
-	return nk_menu_begin(ctx, win, id, is_clicked, header, size);
-}
 
-NK_API nk_bool nk_menu_begin_symbol(struct nk_context *ctx, const char *id, enum nk_symbol_type sym, struct nk_vec2 size)
-{
-	struct nk_window *win;
-	const struct nk_input *in;
-	struct nk_rect header;
-	int is_clicked = nk_false;
-	nk_flags state;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
 
-	win = ctx->current;
-	state = nk_widget(&header, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || win->layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	if (nk_do_button_symbol(&ctx->last_widget_state,  &win->buffer, header,
-		sym, NK_BUTTON_DEFAULT, &ctx->style.menu_button, in, ctx->style.font))
-		is_clicked = nk_true;
-	return nk_menu_begin(ctx, win, id, is_clicked, header, size);
-}
 
-NK_API nk_bool nk_menu_begin_image_text(struct nk_context *ctx, const char *title, int len, nk_flags align, struct nk_image img, struct nk_vec2 size)
-{
-	struct nk_window *win;
-	struct nk_rect header;
-	const struct nk_input *in;
-	int is_clicked = nk_false;
-	nk_flags state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	state = nk_widget(&header, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || win->layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	if (nk_do_button_text_image(&ctx->last_widget_state, &win->buffer,
-		header, img, title, len, align, NK_BUTTON_DEFAULT, &ctx->style.menu_button,
-		ctx->style.font, in))
-		is_clicked = nk_true;
-	return nk_menu_begin(ctx, win, title, is_clicked, header, size);
-}
-
-NK_API nk_bool nk_menu_begin_image_label(struct nk_context *ctx, const char *title, nk_flags align, struct nk_image img, struct nk_vec2 size)
-{
-	return nk_menu_begin_image_text(ctx, title, nk_strlen(title), align, img, size);
-}
-
-NK_API nk_bool nk_menu_begin_symbol_text(struct nk_context *ctx, const char *title, int len, nk_flags align, enum nk_symbol_type sym, struct nk_vec2 size)
-{
-	struct nk_window *win;
-	struct nk_rect header;
-	const struct nk_input *in;
-	int is_clicked = nk_false;
-	nk_flags state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	state = nk_widget(&header, ctx);
-	if (!state) return 0;
-
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || win->layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	if (nk_do_button_text_symbol(&ctx->last_widget_state, &win->buffer,
-		header, sym, title, len, align, NK_BUTTON_DEFAULT, &ctx->style.menu_button,
-		ctx->style.font, in)) is_clicked = nk_true;
-	return nk_menu_begin(ctx, win, title, is_clicked, header, size);
-}
-
-NK_API nk_bool nk_menu_begin_symbol_label(struct nk_context *ctx, const char *title, nk_flags align, enum nk_symbol_type sym, struct nk_vec2 size )
-{
-	return nk_menu_begin_symbol_text(ctx, title, nk_strlen(title), align,sym,size);
-}
-
-NK_API nk_bool nk_menu_item_text(struct nk_context *ctx, const char *title, int len, nk_flags align)
-{
-	return nk_contextual_item_text(ctx, title, len, align);
-}
 
 NK_API nk_bool nk_menu_item_label(struct nk_context *ctx, const char *label, nk_flags align)
 {
 	return nk_contextual_item_label(ctx, label, align);
 }
 
-NK_API nk_bool nk_menu_item_image_label(struct nk_context *ctx, struct nk_image img, const char *label, nk_flags align)
-{
-	return nk_contextual_item_image_label(ctx, img, label, align);
-}
 
-NK_API nk_bool nk_menu_item_image_text(struct nk_context *ctx, struct nk_image img, const char *text, int len, nk_flags align)
-{
-	return nk_contextual_item_image_text(ctx, img, text, len, align);
-}
 
-NK_API nk_bool nk_menu_item_symbol_text(struct nk_context *ctx, enum nk_symbol_type sym, const char *text, int len, nk_flags align)
-{
-	return nk_contextual_item_symbol_text(ctx, sym, text, len, align);
-}
 
-NK_API nk_bool nk_menu_item_symbol_label(struct nk_context *ctx, enum nk_symbol_type sym, const char *label, nk_flags align)
-{
-	return nk_contextual_item_symbol_label(ctx, sym, label, align);
-}
 
 NK_API void nk_menu_close(struct nk_context *ctx)
 {
 	nk_contextual_close(ctx);
 }
 
-NK_API void nk_menu_end(struct nk_context *ctx)
-{
-	nk_contextual_end(ctx);
-}
 
 /* ===============================================================
  *
@@ -23092,15 +18659,6 @@ NK_LIB void nk_row_layout(struct nk_context *ctx, enum nk_layout_format fmt, flo
 	win->layout->row.item_width = (float)width;
 }
 
-NK_API float nk_layout_ratio_from_pixel(const struct nk_context *ctx, float pixel_width)
-{
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	NK_ASSERT(pixel_width);
-	if (!ctx || !ctx->current || !ctx->current->layout) return 0;
-	win = ctx->current;
-	return NK_CLAMP(0.0f, pixel_width/win->bounds.x, 1.0f);
-}
 
 NK_API void nk_layout_row_dynamic(struct nk_context *ctx, float height, int cols)
 {
@@ -23112,252 +18670,14 @@ NK_API void nk_layout_row_static(struct nk_context *ctx, float height, int item_
 	nk_row_layout(ctx, NK_STATIC, height, cols, item_width);
 }
 
-NK_API void nk_layout_row_begin(struct nk_context *ctx, enum nk_layout_format fmt, float row_height, int cols)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
 
-	win = ctx->current;
-	layout = win->layout;
-	nk_panel_layout(ctx, win, row_height, cols);
-	if (fmt == NK_DYNAMIC)
-		layout->row.type = NK_LAYOUT_DYNAMIC_ROW;
-	else layout->row.type = NK_LAYOUT_STATIC_ROW;
 
-	layout->row.ratio = 0;
-	layout->row.filled = 0;
-	layout->row.item_width = 0;
-	layout->row.item_offset = 0;
-	layout->row.columns = cols;
-}
 
-NK_API void nk_layout_row_push(struct nk_context *ctx, float ratio_or_width)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
 
-	win = ctx->current;
-	layout = win->layout;
-	NK_ASSERT(layout->row.type == NK_LAYOUT_STATIC_ROW || layout->row.type == NK_LAYOUT_DYNAMIC_ROW);
-	if (layout->row.type != NK_LAYOUT_STATIC_ROW && layout->row.type != NK_LAYOUT_DYNAMIC_ROW)
-		return;
 
-	if (layout->row.type == NK_LAYOUT_DYNAMIC_ROW) {
-		float ratio = ratio_or_width;
-		if ((ratio + layout->row.filled) > 1.0f) return;
-		if (ratio > 0.0f)
-			layout->row.item_width = NK_SATURATE(ratio);
-		else layout->row.item_width = 1.0f - layout->row.filled;
-	} else layout->row.item_width = ratio_or_width;
-}
 
-NK_API void nk_layout_row_end(struct nk_context *ctx)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	layout = win->layout;
-	NK_ASSERT(layout->row.type == NK_LAYOUT_STATIC_ROW || layout->row.type == NK_LAYOUT_DYNAMIC_ROW);
-	if (layout->row.type != NK_LAYOUT_STATIC_ROW && layout->row.type != NK_LAYOUT_DYNAMIC_ROW)
-		return;
-	layout->row.item_width = 0;
-	layout->row.item_offset = 0;
-}
-
-NK_API void nk_layout_row(struct nk_context *ctx, enum nk_layout_format fmt, float height, int cols, const float *ratio)
-{
-	int i;
-	int n_undef = 0;
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	layout = win->layout;
-	nk_panel_layout(ctx, win, height, cols);
-	if (fmt == NK_DYNAMIC) {
-		/* calculate width of undefined widget ratios */
-		float r = 0;
-		layout->row.ratio = ratio;
-		for (i = 0; i < cols; ++i) {
-			if (ratio[i] < 0.0f)
-				n_undef++;
-			else r += ratio[i];
-		}
-		r = NK_SATURATE(1.0f - r);
-		layout->row.type = NK_LAYOUT_DYNAMIC;
-		layout->row.item_width = (r > 0 && n_undef > 0) ? (r / (float)n_undef):0;
-	} else {
-		layout->row.ratio = ratio;
-		layout->row.type = NK_LAYOUT_STATIC;
-		layout->row.item_width = 0;
-		layout->row.item_offset = 0;
-	}
-	layout->row.item_offset = 0;
-	layout->row.filled = 0;
-}
-
-NK_API void nk_layout_row_template_begin(struct nk_context *ctx, float height)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	layout = win->layout;
-	nk_panel_layout(ctx, win, height, 1);
-	layout->row.type = NK_LAYOUT_TEMPLATE;
-	layout->row.columns = 0;
-	layout->row.ratio = 0;
-	layout->row.item_width = 0;
-	layout->row.item_height = 0;
-	layout->row.item_offset = 0;
-	layout->row.filled = 0;
-	layout->row.item.x = 0;
-	layout->row.item.y = 0;
-	layout->row.item.w = 0;
-	layout->row.item.h = 0;
-}
-
-NK_API void nk_layout_row_template_push_dynamic(struct nk_context *ctx)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	layout = win->layout;
-	NK_ASSERT(layout->row.type == NK_LAYOUT_TEMPLATE);
-	NK_ASSERT(layout->row.columns < NK_MAX_LAYOUT_ROW_TEMPLATE_COLUMNS);
-	if (layout->row.type != NK_LAYOUT_TEMPLATE) return;
-	if (layout->row.columns >= NK_MAX_LAYOUT_ROW_TEMPLATE_COLUMNS) return;
-	layout->row.templates[layout->row.columns++] = -1.0f;
-}
-
-NK_API void nk_layout_row_template_push_variable(struct nk_context *ctx, float min_width)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	layout = win->layout;
-	NK_ASSERT(layout->row.type == NK_LAYOUT_TEMPLATE);
-	NK_ASSERT(layout->row.columns < NK_MAX_LAYOUT_ROW_TEMPLATE_COLUMNS);
-	if (layout->row.type != NK_LAYOUT_TEMPLATE) return;
-	if (layout->row.columns >= NK_MAX_LAYOUT_ROW_TEMPLATE_COLUMNS) return;
-	layout->row.templates[layout->row.columns++] = -min_width;
-}
-
-NK_API void nk_layout_row_template_push_static(struct nk_context *ctx, float width)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	layout = win->layout;
-	NK_ASSERT(layout->row.type == NK_LAYOUT_TEMPLATE);
-	NK_ASSERT(layout->row.columns < NK_MAX_LAYOUT_ROW_TEMPLATE_COLUMNS);
-	if (layout->row.type != NK_LAYOUT_TEMPLATE) return;
-	if (layout->row.columns >= NK_MAX_LAYOUT_ROW_TEMPLATE_COLUMNS) return;
-	layout->row.templates[layout->row.columns++] = width;
-}
-
-NK_API void nk_layout_row_template_end(struct nk_context *ctx)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	int i = 0;
-	int variable_count = 0;
-	int min_variable_count = 0;
-	float min_fixed_width = 0.0f;
-	float total_fixed_width = 0.0f;
-	float max_variable_width = 0.0f;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	layout = win->layout;
-	NK_ASSERT(layout->row.type == NK_LAYOUT_TEMPLATE);
-	if (layout->row.type != NK_LAYOUT_TEMPLATE) return;
-	for (i = 0; i < layout->row.columns; ++i) {
-		float width = layout->row.templates[i];
-		if (width >= 0.0f) {
-			total_fixed_width += width;
-			min_fixed_width += width;
-		} else if (width < -1.0f) {
-			width = -width;
-			total_fixed_width += width;
-			max_variable_width = NK_MAX(max_variable_width, width);
-			variable_count++;
-		} else {
-			min_variable_count++;
-			variable_count++;
-		}
-	}
-	if (variable_count) {
-		float space = nk_layout_row_calculate_usable_space(&ctx->style, layout->type,
-							layout->bounds.w, layout->row.columns);
-		float var_width = (NK_MAX(space-min_fixed_width,0.0f)) / (float)variable_count;
-		int enough_space = var_width >= max_variable_width;
-		if (!enough_space)
-			var_width = (NK_MAX(space-total_fixed_width,0)) / (float)min_variable_count;
-		for (i = 0; i < layout->row.columns; ++i) {
-			float *width = &layout->row.templates[i];
-			*width = (*width >= 0.0f)? *width: (*width < -1.0f && !enough_space)? -(*width): var_width;
-		}
-	}
-}
 
 NK_API void nk_layout_space_begin(struct nk_context *ctx, enum nk_layout_format fmt, float height, int widget_count)
 {
@@ -23418,107 +18738,11 @@ NK_API void nk_layout_space_push(struct nk_context *ctx, struct nk_rect rect)
 	layout->row.item = rect;
 }
 
-NK_API struct nk_rect nk_layout_space_bounds(const struct nk_context *ctx)
-{
-	struct nk_rect ret;
-	struct nk_window *win;
-	struct nk_panel *layout;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	win = ctx->current;
-	layout = win->layout;
 
-	ret.x = layout->clip.x;
-	ret.y = layout->clip.y;
-	ret.w = layout->clip.w;
-	ret.h = layout->row.height;
-	return ret;
-}
 
-NK_API struct nk_rect nk_layout_widget_bounds(const struct nk_context *ctx)
-{
-	struct nk_rect ret;
-	struct nk_window *win;
-	struct nk_panel *layout;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	win = ctx->current;
-	layout = win->layout;
 
-	ret.x = layout->at_x;
-	ret.y = layout->at_y;
-	ret.w = layout->bounds.w - NK_MAX(layout->at_x - layout->bounds.x,0);
-	ret.h = layout->row.height;
-	return ret;
-}
-
-NK_API struct nk_vec2 nk_layout_space_to_screen(const struct nk_context *ctx, struct nk_vec2 ret)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	win = ctx->current;
-	layout = win->layout;
-
-	ret.x += layout->at_x - (float)*layout->offset_x;
-	ret.y += layout->at_y - (float)*layout->offset_y;
-	return ret;
-}
-
-NK_API struct nk_vec2 nk_layout_space_to_local(const struct nk_context *ctx, struct nk_vec2 ret)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	win = ctx->current;
-	layout = win->layout;
-
-	ret.x += -layout->at_x + (float)*layout->offset_x;
-	ret.y += -layout->at_y + (float)*layout->offset_y;
-	return ret;
-}
-
-NK_API struct nk_rect nk_layout_space_rect_to_screen(const struct nk_context *ctx, struct nk_rect ret)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	win = ctx->current;
-	layout = win->layout;
-
-	ret.x += layout->at_x - (float)*layout->offset_x;
-	ret.y += layout->at_y - (float)*layout->offset_y;
-	return ret;
-}
-
-NK_API struct nk_rect nk_layout_space_rect_to_local(const struct nk_context *ctx, struct nk_rect ret)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	win = ctx->current;
-	layout = win->layout;
-
-	ret.x += -layout->at_x + (float)*layout->offset_x;
-	ret.y += -layout->at_y + (float)*layout->offset_y;
-	return ret;
-}
 
 NK_LIB void nk_panel_alloc_row(const struct nk_context *ctx, struct nk_window *win)
 {
@@ -23862,15 +19086,7 @@ NK_INTERN int nk_tree_base(struct nk_context *ctx, enum nk_tree_type type, struc
 	return nk_tree_state_base(ctx, type, img, title, (enum nk_collapse_states*)state);
 }
 
-NK_API nk_bool nk_tree_state_push(struct nk_context *ctx, enum nk_tree_type type, const char *title, enum nk_collapse_states *state)
-{
-	return nk_tree_state_base(ctx, type, 0, title, state);
-}
 
-NK_API nk_bool nk_tree_state_image_push(struct nk_context *ctx, enum nk_tree_type type, struct nk_image img, const char *title, enum nk_collapse_states *state)
-{
-	return nk_tree_state_base(ctx, type, &img, title, state);
-}
 
 NK_API void nk_tree_state_pop(struct nk_context *ctx)
 {
@@ -23896,10 +19112,6 @@ NK_API nk_bool nk_tree_push_hashed(struct nk_context *ctx, enum nk_tree_type typ
 	return nk_tree_base(ctx, type, 0, title, initial_state, hash, len, line);
 }
 
-NK_API nk_bool nk_tree_image_push_hashed(struct nk_context *ctx, enum nk_tree_type type, struct nk_image img, const char *title, enum nk_collapse_states initial_state, const char *hash, int len,int seed)
-{
-	return nk_tree_base(ctx, type, &img, title, initial_state, hash, len, seed);
-}
 
 NK_API void nk_tree_pop(struct nk_context *ctx)
 {
@@ -24048,10 +19260,6 @@ NK_API nk_bool nk_tree_element_push_hashed(struct nk_context *ctx, enum nk_tree_
 	return nk_tree_element_base(ctx, type, 0, title, initial_state, selected, hash, len, seed);
 }
 
-NK_API nk_bool nk_tree_element_image_push_hashed(struct nk_context *ctx, enum nk_tree_type type, struct nk_image img, const char *title, enum nk_collapse_states initial_state, nk_bool *selected, const char *hash, int len,int seed)
-{
-	return nk_tree_element_base(ctx, type, &img, title, initial_state, selected, hash, len, seed);
-}
 
 NK_API void nk_tree_element_pop(struct nk_context *ctx)
 {
@@ -24176,10 +19384,6 @@ NK_API void nk_group_scrolled_end(struct nk_context *ctx)
 	return;
 }
 
-NK_API nk_bool nk_group_scrolled_begin(struct nk_context *ctx, struct nk_scroll *scroll, const char *title, nk_flags flags)
-{
-	return nk_group_scrolled_offset_begin(ctx, &scroll->x, &scroll->y, title, flags);
-}
 
 NK_API nk_bool nk_group_begin_titled(struct nk_context *ctx, const char *id, const char *title, nk_flags flags)
 {
@@ -24219,173 +19423,15 @@ NK_API nk_bool nk_group_begin_titled(struct nk_context *ctx, const char *id, con
 	return nk_group_scrolled_offset_begin(ctx, x_offset, y_offset, title, flags);
 }
 
-NK_API nk_bool nk_group_begin(struct nk_context *ctx, const char *title, nk_flags flags)
-{
-	return nk_group_begin_titled(ctx, title, title, flags);
-}
 
 NK_API void nk_group_end(struct nk_context *ctx)
 {
 	nk_group_scrolled_end(ctx);
 }
 
-NK_API void nk_group_get_scroll(struct nk_context *ctx, const char *id, nk_uint *x_offset, nk_uint *y_offset)
-{
-	int id_len;
-	nk_hash id_hash;
-	struct nk_window *win;
-	nk_uint *x_offset_ptr;
-	nk_uint *y_offset_ptr;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(id);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || !id)
-		return;
 
-	/* find persistent group scrollbar value */
-	win = ctx->current;
-	id_len = (int)nk_strlen(id);
-	id_hash = nk_murmur_hash(id, (int)id_len, NK_PANEL_GROUP);
-	x_offset_ptr = nk_find_value(win, id_hash);
-	if (!x_offset_ptr) {
-		x_offset_ptr = nk_add_value(ctx, win, id_hash, 0);
-		y_offset_ptr = nk_add_value(ctx, win, id_hash+1, 0);
 
-		NK_ASSERT(x_offset_ptr);
-		NK_ASSERT(y_offset_ptr);
-		if (!x_offset_ptr || !y_offset_ptr) return;
-		*x_offset_ptr = *y_offset_ptr = 0;
-	} else if (!(y_offset_ptr = nk_find_value(win, id_hash+1))) {
-		y_offset_ptr = nk_add_value(ctx, win, id_hash+1, 0);
-		NK_ASSERT(y_offset_ptr);
-		if (!y_offset_ptr) return;
-		*x_offset_ptr = *y_offset_ptr = 0;
-	}
-	if (x_offset)
-		*x_offset = *x_offset_ptr;
-	if (y_offset)
-		*y_offset = *y_offset_ptr;
-}
-
-NK_API void nk_group_set_scroll(struct nk_context *ctx, const char *id, nk_uint x_offset, nk_uint y_offset)
-{
-	int id_len;
-	nk_hash id_hash;
-	struct nk_window *win;
-	nk_uint *x_offset_ptr;
-	nk_uint *y_offset_ptr;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(id);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || !id)
-		return;
-
-	/* find persistent group scrollbar value */
-	win = ctx->current;
-	id_len = (int)nk_strlen(id);
-	id_hash = nk_murmur_hash(id, (int)id_len, NK_PANEL_GROUP);
-	x_offset_ptr = nk_find_value(win, id_hash);
-	if (!x_offset_ptr) {
-		x_offset_ptr = nk_add_value(ctx, win, id_hash, 0);
-		y_offset_ptr = nk_add_value(ctx, win, id_hash+1, 0);
-
-		NK_ASSERT(x_offset_ptr);
-		NK_ASSERT(y_offset_ptr);
-		if (!x_offset_ptr || !y_offset_ptr) return;
-		*x_offset_ptr = *y_offset_ptr = 0;
-	} else if (!(y_offset_ptr = nk_find_value(win, id_hash+1))) {
-		NK_ASSERT(y_offset_ptr);
-		if (!y_offset_ptr) return;
-		*x_offset_ptr = *y_offset_ptr = 0;
-	}
-	*x_offset_ptr = x_offset;
-	*y_offset_ptr = y_offset;
-}
-
-/* ===============================================================
- *
- *                          LIST VIEW
- *
- * ===============================================================*/
-NK_API nk_bool nk_list_view_begin(struct nk_context *ctx, struct nk_list_view *view, const char *title, nk_flags flags, int row_height, int row_count)
-{
-	int title_len;
-	nk_hash title_hash;
-	nk_uint *x_offset;
-	nk_uint *y_offset;
-
-	int result;
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_style *style;
-	struct nk_vec2 item_spacing;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(view);
-	NK_ASSERT(title);
-	if (!ctx || !view || !title) return 0;
-
-	win = ctx->current;
-	style = &ctx->style;
-	item_spacing = style->window.spacing;
-	row_height += NK_MAX(0, (int)item_spacing.y);
-
-	/* find persistent list view scrollbar offset */
-	title_len = (int)nk_strlen(title);
-	title_hash = nk_murmur_hash(title, (int)title_len, NK_PANEL_GROUP);
-	x_offset = nk_find_value(win, title_hash);
-	if (!x_offset) {
-		x_offset = nk_add_value(ctx, win, title_hash, 0);
-		y_offset = nk_add_value(ctx, win, title_hash+1, 0);
-
-		NK_ASSERT(x_offset);
-		NK_ASSERT(y_offset);
-		if (!x_offset || !y_offset) return 0;
-		*x_offset = *y_offset = 0;
-	} else if (!(y_offset = nk_find_value(win, title_hash+1))) {
-		NK_ASSERT(y_offset);
-		if (!y_offset) return 0;
-		*x_offset = *y_offset = 0;
-	}
-	view->scroll_value = *y_offset;
-	view->scroll_pointer = y_offset;
-
-	*y_offset = 0;
-	result = nk_group_scrolled_offset_begin(ctx, x_offset, y_offset, title, flags);
-	win = ctx->current;
-	layout = win->layout;
-
-	view->total_height = row_height * NK_MAX(row_count,1);
-	view->begin = (int)NK_MAX(((float)view->scroll_value / (float)row_height), 0.0f);
-	view->count = (int)NK_MAX(nk_iceilf((layout->clip.h)/(float)row_height),0);
-	view->count = NK_MIN(view->count, row_count - view->begin);
-	view->end = view->begin + view->count;
-	view->ctx = ctx;
-	return result;
-}
-
-NK_API void nk_list_view_end(struct nk_list_view *view)
-{
-	struct nk_context *ctx;
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(view);
-	NK_ASSERT(view->ctx);
-	NK_ASSERT(view->scroll_pointer);
-	if (!view || !view->ctx) return;
-
-	ctx = view->ctx;
-	win = ctx->current;
-	layout = win->layout;
-	layout->at_y = layout->bounds.y + (float)view->total_height;
-	*view->scroll_pointer = *view->scroll_pointer + view->scroll_value;
-	nk_group_end(view->ctx);
-}
 
 /* ===============================================================
  *
@@ -24403,53 +19449,9 @@ NK_API struct nk_rect nk_widget_bounds(const struct nk_context *ctx)
 	return bounds;
 }
 
-NK_API struct nk_vec2 nk_widget_position(const struct nk_context *ctx)
-{
-	struct nk_rect bounds;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current)
-		return nk_vec2(0,0);
 
-	nk_layout_peek(&bounds, ctx);
-	return nk_vec2(bounds.x, bounds.y);
-}
 
-NK_API struct nk_vec2 nk_widget_size(const struct nk_context *ctx)
-{
-	struct nk_rect bounds;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current)
-		return nk_vec2(0,0);
 
-	nk_layout_peek(&bounds, ctx);
-	return nk_vec2(bounds.w, bounds.h);
-}
-
-NK_API float nk_widget_width(const struct nk_context *ctx)
-{
-	struct nk_rect bounds;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current)
-		return 0;
-
-	nk_layout_peek(&bounds, ctx);
-	return bounds.w;
-}
-
-NK_API float nk_widget_height(const struct nk_context *ctx)
-{
-	struct nk_rect bounds;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current)
-		return 0;
-
-	nk_layout_peek(&bounds, ctx);
-	return bounds.h;
-}
 
 /* FormaGUI fork (LAY-15, owner Q1 2026-12-04): единое квантование общих
  * границ прямоугольников для hit-гейтинга движка. Зеркалит
@@ -24477,62 +19479,8 @@ NK_INTERN struct nk_rect nk_widget_gate_clip_snap(const struct nk_context *ctx, 
 	return nk_rect(x0, y0, x1 - x0, y1 - y0);
 }
 
-NK_API nk_bool nk_widget_is_hovered(const struct nk_context *ctx)
-{
-	struct nk_rect c, v;
-	struct nk_rect bounds;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || (ctx->active != ctx->current && !((int)ctx->current->layout->type & (int)NK_PANEL_SET_POPUP)))
-		return 0;
 
-	c = nk_widget_gate_clip_snap(ctx, ctx->current->layout->clip); /* LAY-15 */
 
-	nk_layout_peek(&bounds, ctx);
-	nk_unify(&v, &c, bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h);
-	if (!NK_INTERSECT(c.x, c.y, c.w, c.h, bounds.x, bounds.y, bounds.w, bounds.h))
-		return 0;
-	return nk_input_is_mouse_hovering_rect(&ctx->input, bounds);
-}
-
-NK_API nk_bool nk_widget_is_mouse_clicked(const struct nk_context *ctx, enum nk_buttons btn)
-{
-	struct nk_rect c, v;
-	struct nk_rect bounds;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || (ctx->active != ctx->current && !((int)ctx->current->layout->type & (int)NK_PANEL_SET_POPUP)))
-		return 0;
-
-	c = nk_widget_gate_clip_snap(ctx, ctx->current->layout->clip); /* LAY-15 */
-
-	nk_layout_peek(&bounds, ctx);
-	nk_unify(&v, &c, bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h);
-	if (!NK_INTERSECT(c.x, c.y, c.w, c.h, bounds.x, bounds.y, bounds.w, bounds.h))
-		return 0;
-	return nk_input_mouse_clicked(&ctx->input, btn, bounds);
-}
-
-NK_API nk_bool nk_widget_has_mouse_click_down(const struct nk_context *ctx, enum nk_buttons btn, nk_bool down)
-{
-	struct nk_rect c, v;
-	struct nk_rect bounds;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || (ctx->active != ctx->current && !((int)ctx->current->layout->type & (int)NK_PANEL_SET_POPUP)))
-		return 0;
-
-	c = nk_widget_gate_clip_snap(ctx, ctx->current->layout->clip); /* LAY-15 */
-
-	nk_layout_peek(&bounds, ctx);
-	nk_unify(&v, &c, bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h);
-	if (!NK_INTERSECT(c.x, c.y, c.w, c.h, bounds.x, bounds.y, bounds.w, bounds.h))
-		return 0;
-	return nk_input_has_mouse_click_down_in_rect(&ctx->input, btn, bounds, down);
-}
 
 NK_API enum nk_widget_layout_states nk_widget(struct nk_rect *bounds, const struct nk_context *ctx)
 {
@@ -24818,42 +19766,6 @@ NK_LIB void nk_widget_text(struct nk_command_buffer *o, struct nk_rect b, const 
 	nk_draw_text_inner(o, label, (const char*)string, len, f, t->background, t->text, text_width);
 }
 
-NK_LIB void nk_widget_text_wrap(struct nk_command_buffer *o, struct nk_rect b, const char *string, int len, const struct nk_text *t, const struct nk_user_font *f)
-{
-	float width;
-	int glyphs = 0;
-	int fitting = 0;
-	int done = 0;
-	struct nk_rect line;
-	struct nk_text text;
-	NK_INTERN nk_rune seperator[] = {' '};
-
-	NK_ASSERT(o);
-	NK_ASSERT(t);
-	if (!o || !t) return;
-
-	text.padding = nk_vec2(0,0);
-	text.background = t->background;
-	text.text = t->text;
-
-	b.w = NK_MAX(b.w, 2 * t->padding.x);
-	b.h = NK_MAX(b.h, 2 * t->padding.y);
-	b.h = b.h - 2 * t->padding.y;
-
-	line.x = b.x + t->padding.x;
-	line.y = b.y + t->padding.y;
-	line.w = b.w - 2 * t->padding.x;
-	line.h = 2 * t->padding.y + f->height;
-
-	fitting = nk_text_clamp(f, string, len, line.w, &glyphs, &width, seperator,NK_LEN(seperator));
-	while (done < len) {
-		if (!fitting || line.y + line.h >= (b.y + b.h)) break;
-		nk_widget_text(o, line, &string[done], fitting, &text, NK_TEXT_LEFT, f);
-		done += fitting;
-		line.y += f->height + 2 * t->padding.y;
-		fitting = nk_text_clamp(f, &string[done], len - done, line.w, &glyphs, &width, seperator,NK_LEN(seperator));
-	}
-}
 
 NK_API void nk_text_colored(struct nk_context *ctx, const char *str, int len, nk_flags alignment, struct nk_color color)
 {
@@ -24881,135 +19793,21 @@ NK_API void nk_text_colored(struct nk_context *ctx, const char *str, int len, nk
 	nk_widget_text(&win->buffer, bounds, str, len, &text, alignment, style->font);
 }
 
-NK_API void nk_text_wrap_colored(struct nk_context *ctx, const char *str, int len, struct nk_color color)
-{
-	struct nk_window *win;
-	const struct nk_style *style;
-
-	struct nk_vec2 item_padding;
-	struct nk_rect bounds;
-	struct nk_text text;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout) return;
-
-	win = ctx->current;
-	style = &ctx->style;
-	nk_panel_alloc_space(&bounds, ctx);
-	item_padding = style->text.padding;
-
-	text.padding.x = item_padding.x;
-	text.padding.y = item_padding.y;
-	text.background = style->window.background;
-	text.text = nk_rgb_factor(color, style->text.color_factor);
-	nk_widget_text_wrap(&win->buffer, bounds, str, len, &text, style->font);
-}
 #ifdef NK_INCLUDE_STANDARD_VARARGS
-NK_API void nk_labelf_colored(struct nk_context *ctx, nk_flags flags, struct nk_color color, const char *fmt, ...)
-{
-	va_list args;
-	va_start(args, fmt);
-	nk_labelfv_colored(ctx, flags, color, fmt, args);
-	va_end(args);
-}
 
-NK_API void nk_labelf_colored_wrap(struct nk_context *ctx, struct nk_color color, const char *fmt, ...)
-{
-	va_list args;
-	va_start(args, fmt);
-	nk_labelfv_colored_wrap(ctx, color, fmt, args);
-	va_end(args);
-}
 
-NK_API void nk_labelf(struct nk_context *ctx, nk_flags flags, const char *fmt, ...)
-{
-	va_list args;
-	va_start(args, fmt);
-	nk_labelfv(ctx, flags, fmt, args);
-	va_end(args);
-}
 
-NK_API void nk_labelf_wrap(struct nk_context *ctx, const char *fmt,...)
-{
-	va_list args;
-	va_start(args, fmt);
-	nk_labelfv_wrap(ctx, fmt, args);
-	va_end(args);
-}
 
-NK_API void nk_labelfv_colored(struct nk_context *ctx, nk_flags flags, struct nk_color color, const char *fmt, va_list args)
-{
-	char buf[256];
-	nk_strfmt(buf, NK_LEN(buf), fmt, args);
-	nk_label_colored(ctx, buf, flags, color);
-}
 
-NK_API void nk_labelfv_colored_wrap(struct nk_context *ctx, struct nk_color color, const char *fmt, va_list args)
-{
-	char buf[256];
-	nk_strfmt(buf, NK_LEN(buf), fmt, args);
-	nk_label_colored_wrap(ctx, buf, color);
-}
 
-NK_API void nk_labelfv(struct nk_context *ctx, nk_flags flags, const char *fmt, va_list args)
-{
-	char buf[256];
-	nk_strfmt(buf, NK_LEN(buf), fmt, args);
-	nk_label(ctx, buf, flags);
-}
 
-NK_API void nk_labelfv_wrap(struct nk_context *ctx, const char *fmt, va_list args)
-{
-	char buf[256];
-	nk_strfmt(buf, NK_LEN(buf), fmt, args);
-	nk_label_wrap(ctx, buf);
-}
 
-NK_API void nk_value_bool(struct nk_context *ctx, const char *prefix, int value)
-{
-	nk_labelf(ctx, NK_TEXT_LEFT, "%s: %s", prefix, ((value) ? "true": "false"));
-}
 
-NK_API void nk_value_int(struct nk_context *ctx, const char *prefix, int value)
-{
-	nk_labelf(ctx, NK_TEXT_LEFT, "%s: %d", prefix, value);
-}
 
-NK_API void nk_value_uint(struct nk_context *ctx, const char *prefix, unsigned int value)
-{
-	nk_labelf(ctx, NK_TEXT_LEFT, "%s: %u", prefix, value);
-}
 
-NK_API void nk_value_float(struct nk_context *ctx, const char *prefix, float value)
-{
-	double double_value = (double)value;
-	nk_labelf(ctx, NK_TEXT_LEFT, "%s: %.3f", prefix, double_value);
-}
 
-NK_API void nk_value_color_byte(struct nk_context *ctx, const char *p, struct nk_color c)
-{
-	/* Q2: nk_color несёт линейный float — печатаем sRGB-байты, как до Q2
-	 * (энкод в nk_srgb_encode_u8/nk_alpha_u8), иначе %d принимает float. */
-	nk_labelf(ctx, NK_TEXT_LEFT, "%s: (%d, %d, %d, %d)", p,
-		(int)nk_srgb_encode_u8(c.r), (int)nk_srgb_encode_u8(c.g),
-		(int)nk_srgb_encode_u8(c.b), (int)nk_alpha_u8(c.a));
-}
 
-NK_API void nk_value_color_float(struct nk_context *ctx, const char *p, struct nk_color color)
-{
-	double c[4]; nk_color_dv(c, color);
-	nk_labelf(ctx, NK_TEXT_LEFT, "%s: (%.2f, %.2f, %.2f, %.2f)",
-		p, c[0], c[1], c[2], c[3]);
-}
 
-NK_API void nk_value_color_hex(struct nk_context *ctx, const char *prefix, struct nk_color color)
-{
-	char hex[16];
-	nk_color_hex_rgba(hex, color);
-	nk_labelf(ctx, NK_TEXT_LEFT, "%s: %s", prefix, hex);
-}
 #endif
 NK_API void nk_text(struct nk_context *ctx, const char *str, int len, nk_flags alignment)
 {
@@ -25018,32 +19816,14 @@ NK_API void nk_text(struct nk_context *ctx, const char *str, int len, nk_flags a
 	nk_text_colored(ctx, str, len, alignment, ctx->style.text.color);
 }
 
-NK_API void nk_text_wrap(struct nk_context *ctx, const char *str, int len)
-{
-	NK_ASSERT(ctx);
-	if (!ctx) return;
-	nk_text_wrap_colored(ctx, str, len, ctx->style.text.color);
-}
 
 NK_API void nk_label(struct nk_context *ctx, const char *str, nk_flags alignment)
 {
 	nk_text(ctx, str, nk_strlen(str), alignment);
 }
 
-NK_API void nk_label_colored(struct nk_context *ctx, const char *str, nk_flags align, struct nk_color color)
-{
-	nk_text_colored(ctx, str, nk_strlen(str), align, color);
-}
 
-NK_API void nk_label_wrap(struct nk_context *ctx, const char *str)
-{
-	nk_text_wrap(ctx, str, nk_strlen(str));
-}
 
-NK_API void nk_label_colored_wrap(struct nk_context *ctx, const char *str, struct nk_color color)
-{
-	nk_text_wrap_colored(ctx, str, nk_strlen(str), color);
-}
 
 /* ===============================================================
  *
@@ -25065,18 +19845,6 @@ NK_API nk_handle nk_handle_id(int id)
 	return handle;
 }
 
-NK_API struct nk_image nk_subimage_ptr(void *ptr, nk_ushort w, nk_ushort h, struct nk_rect r)
-{
-	struct nk_image s;
-	nk_zero(&s, sizeof(s));
-	s.handle.ptr = ptr;
-	s.w = w; s.h = h;
-	s.region[0] = (nk_ushort)r.x;
-	s.region[1] = (nk_ushort)r.y;
-	s.region[2] = (nk_ushort)r.w;
-	s.region[3] = (nk_ushort)r.h;
-	return s;
-}
 
 NK_API struct nk_image nk_subimage_id(int id, nk_ushort w, nk_ushort h, struct nk_rect r)
 {
@@ -25091,45 +19859,8 @@ NK_API struct nk_image nk_subimage_id(int id, nk_ushort w, nk_ushort h, struct n
 	return s;
 }
 
-NK_API struct nk_image nk_subimage_handle(nk_handle handle, nk_ushort w, nk_ushort h, struct nk_rect r)
-{
-	struct nk_image s;
-	nk_zero(&s, sizeof(s));
-	s.handle = handle;
-	s.w = w; s.h = h;
-	s.region[0] = (nk_ushort)r.x;
-	s.region[1] = (nk_ushort)r.y;
-	s.region[2] = (nk_ushort)r.w;
-	s.region[3] = (nk_ushort)r.h;
-	return s;
-}
 
-NK_API struct nk_image nk_image_handle(nk_handle handle)
-{
-	struct nk_image s;
-	nk_zero(&s, sizeof(s));
-	s.handle = handle;
-	s.w = 0; s.h = 0;
-	s.region[0] = 0;
-	s.region[1] = 0;
-	s.region[2] = 0;
-	s.region[3] = 0;
-	return s;
-}
 
-NK_API struct nk_image nk_image_ptr(void *ptr)
-{
-	struct nk_image s;
-	nk_zero(&s, sizeof(s));
-	NK_ASSERT(ptr);
-	s.handle.ptr = ptr;
-	s.w = 0; s.h = 0;
-	s.region[0] = 0;
-	s.region[1] = 0;
-	s.region[2] = 0;
-	s.region[3] = 0;
-	return s;
-}
 
 NK_API struct nk_image nk_image_id(int id)
 {
@@ -25165,122 +19896,13 @@ NK_API void nk_image(struct nk_context *ctx, struct nk_image img)
 	nk_draw_image(&win->buffer, bounds, &img, nk_white);
 }
 
-NK_API void nk_image_color(struct nk_context *ctx, struct nk_image img, struct nk_color col)
-{
-	struct nk_window *win;
-	struct nk_rect bounds;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout) return;
 
-	win = ctx->current;
-	if (!nk_widget(&bounds, ctx)) return;
-	nk_draw_image(&win->buffer, bounds, &img, col);
-}
 
-/* ===============================================================
- *
- *                          9-SLICE
- *
- * ===============================================================*/
-NK_API struct nk_nine_slice nk_sub9slice_ptr(void *ptr, nk_ushort w, nk_ushort h, struct nk_rect rgn, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b)
-{
-	struct nk_nine_slice s;
-	struct nk_image *i = &s.img;
-	nk_zero(&s, sizeof(s));
-	i->handle.ptr = ptr;
-	i->w = w; i->h = h;
-	i->region[0] = (nk_ushort)rgn.x;
-	i->region[1] = (nk_ushort)rgn.y;
-	i->region[2] = (nk_ushort)rgn.w;
-	i->region[3] = (nk_ushort)rgn.h;
-	s.l = l; s.t = t; s.r = r; s.b = b;
-	return s;
-}
 
-NK_API struct nk_nine_slice nk_sub9slice_id(int id, nk_ushort w, nk_ushort h, struct nk_rect rgn, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b)
-{
-	struct nk_nine_slice s;
-	struct nk_image *i = &s.img;
-	nk_zero(&s, sizeof(s));
-	i->handle.id = id;
-	i->w = w; i->h = h;
-	i->region[0] = (nk_ushort)rgn.x;
-	i->region[1] = (nk_ushort)rgn.y;
-	i->region[2] = (nk_ushort)rgn.w;
-	i->region[3] = (nk_ushort)rgn.h;
-	s.l = l; s.t = t; s.r = r; s.b = b;
-	return s;
-}
 
-NK_API struct nk_nine_slice nk_sub9slice_handle(nk_handle handle, nk_ushort w, nk_ushort h, struct nk_rect rgn, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b)
-{
-	struct nk_nine_slice s;
-	struct nk_image *i = &s.img;
-	nk_zero(&s, sizeof(s));
-	i->handle = handle;
-	i->w = w; i->h = h;
-	i->region[0] = (nk_ushort)rgn.x;
-	i->region[1] = (nk_ushort)rgn.y;
-	i->region[2] = (nk_ushort)rgn.w;
-	i->region[3] = (nk_ushort)rgn.h;
-	s.l = l; s.t = t; s.r = r; s.b = b;
-	return s;
-}
 
-NK_API struct nk_nine_slice nk_nine_slice_handle(nk_handle handle, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b)
-{
-	struct nk_nine_slice s;
-	struct nk_image *i = &s.img;
-	nk_zero(&s, sizeof(s));
-	i->handle = handle;
-	i->w = 0; i->h = 0;
-	i->region[0] = 0;
-	i->region[1] = 0;
-	i->region[2] = 0;
-	i->region[3] = 0;
-	s.l = l; s.t = t; s.r = r; s.b = b;
-	return s;
-}
 
-NK_API struct nk_nine_slice nk_nine_slice_ptr(void *ptr, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b)
-{
-	struct nk_nine_slice s;
-	struct nk_image *i = &s.img;
-	nk_zero(&s, sizeof(s));
-	NK_ASSERT(ptr);
-	i->handle.ptr = ptr;
-	i->w = 0; i->h = 0;
-	i->region[0] = 0;
-	i->region[1] = 0;
-	i->region[2] = 0;
-	i->region[3] = 0;
-	s.l = l; s.t = t; s.r = r; s.b = b;
-	return s;
-}
-
-NK_API struct nk_nine_slice nk_nine_slice_id(int id, nk_ushort l, nk_ushort t, nk_ushort r, nk_ushort b)
-{
-	struct nk_nine_slice s;
-	struct nk_image *i = &s.img;
-	nk_zero(&s, sizeof(s));
-	i->handle.id = id;
-	i->w = 0; i->h = 0;
-	i->region[0] = 0;
-	i->region[1] = 0;
-	i->region[2] = 0;
-	i->region[3] = 0;
-	s.l = l; s.t = t; s.r = r; s.b = b;
-	return s;
-}
-
-NK_API int nk_nine_slice_is_sub9slice(const struct nk_nine_slice* slice)
-{
-	NK_ASSERT(slice);
-	return !(slice->img.w == 0 && slice->img.h == 0);
-}
 
 /* ==============================================================
  *
@@ -25506,192 +20128,14 @@ NK_LIB nk_bool nk_do_button_symbol(nk_flags *state, struct nk_command_buffer *ou
 	return ret;
 }
 
-NK_LIB void nk_draw_button_image(struct nk_command_buffer *out, const struct nk_rect *bounds, const struct nk_rect *content, nk_flags state, const struct nk_style_button *style, const struct nk_image *img)
-{
-	nk_draw_button(out, bounds, state, style);
-	nk_draw_image(out, *content, img, nk_rgb_factor(nk_white, style->color_factor_background));
-}
 
-NK_LIB nk_bool nk_do_button_image(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, struct nk_image img, enum nk_button_behavior b, const struct nk_style_button *style, const struct nk_input *in)
-{
-	int ret;
-	struct nk_rect content;
 
-	NK_ASSERT(state);
-	NK_ASSERT(style);
-	NK_ASSERT(out);
-	if (!out || !style || !state)
-		return nk_false;
 
-	ret = nk_do_button(state, out, bounds, style, in, b, &content);
-	content.x += style->image_padding.x;
-	content.y += style->image_padding.y;
-	content.w -= 2 * style->image_padding.x;
-	content.h -= 2 * style->image_padding.y;
 
-	if (style->draw_begin) style->draw_begin(out, style->userdata);
-	nk_draw_button_image(out, &bounds, &content, *state, style, &img);
-	if (style->draw_end) style->draw_end(out, style->userdata);
-	return ret;
-}
 
-NK_LIB void nk_draw_button_text_symbol(struct nk_command_buffer *out, const struct nk_rect *bounds, const struct nk_rect *label, const struct nk_rect *symbol, nk_flags state, const struct nk_style_button *style, const char *str, int len, enum nk_symbol_type type, const struct nk_user_font *font)
-{
-	struct nk_color sym;
-	struct nk_text text;
-	const struct nk_style_item *background;
 
-	/* select correct background colors/images */
-	background = nk_draw_button(out, bounds, state, style);
-	if (background->type == NK_STYLE_ITEM_COLOR)
-		text.background = background->data.color;
-	else text.background = style->text_background;
 
-	/* select correct text colors */
-	if (state & NK_WIDGET_STATE_HOVER) {
-		sym = style->text_hover;
-		text.text = style->text_hover;
-	} else if (state & NK_WIDGET_STATE_ACTIVED) {
-		sym = style->text_active;
-		text.text = style->text_active;
-	} else {
-		sym = style->text_normal;
-		text.text = style->text_normal;
-	}
 
-	sym = nk_rgb_factor(sym, style->color_factor_text);
-	text.text = nk_rgb_factor(text.text, style->color_factor_text);
-	text.padding = nk_vec2(0,0);
-	nk_draw_symbol(out, type, *symbol, style->text_background, sym, 0, font);
-	nk_widget_text(out, *label, str, len, &text, NK_TEXT_CENTERED, font);
-}
-
-NK_LIB nk_bool nk_do_button_text_symbol(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, enum nk_symbol_type symbol, const char *str, int len, nk_flags align, enum nk_button_behavior behavior, const struct nk_style_button *style, const struct nk_user_font *font, const struct nk_input *in)
-{
-	int ret;
-	struct nk_rect tri = {0,0,0,0};
-	struct nk_rect content;
-
-	NK_ASSERT(style);
-	NK_ASSERT(out);
-	NK_ASSERT(font);
-	if (!out || !style || !font)
-		return nk_false;
-
-	ret = nk_do_button(state, out, bounds, style, in, behavior, &content);
-	tri.y = content.y + (content.h/2) - font->height/2;
-	tri.w = font->height; tri.h = font->height;
-	if (align & NK_TEXT_ALIGN_LEFT) {
-		tri.x = (content.x + content.w) - (2 * style->padding.x + tri.w);
-		tri.x = NK_MAX(tri.x, 0);
-	} else tri.x = content.x + 2 * style->padding.x;
-
-	/* draw button */
-	if (style->draw_begin) style->draw_begin(out, style->userdata);
-	nk_draw_button_text_symbol(out, &bounds, &content, &tri,
-		*state, style, str, len, symbol, font);
-	if (style->draw_end) style->draw_end(out, style->userdata);
-	return ret;
-}
-
-NK_LIB void nk_draw_button_text_image(struct nk_command_buffer *out, const struct nk_rect *bounds, const struct nk_rect *label, const struct nk_rect *image, nk_flags state, const struct nk_style_button *style, const char *str, int len, const struct nk_user_font *font, const struct nk_image *img)
-{
-	struct nk_text text;
-	const struct nk_style_item *background;
-	background = nk_draw_button(out, bounds, state, style);
-
-	/* select correct colors */
-	if (background->type == NK_STYLE_ITEM_COLOR)
-		text.background = background->data.color;
-	else text.background = style->text_background;
-	if (state & NK_WIDGET_STATE_HOVER)
-		text.text = style->text_hover;
-	else if (state & NK_WIDGET_STATE_ACTIVED)
-		text.text = style->text_active;
-	else text.text = style->text_normal;
-
-	text.text = nk_rgb_factor(text.text, style->color_factor_text);
-	text.padding = nk_vec2(0, 0);
-	nk_widget_text(out, *label, str, len, &text, NK_TEXT_CENTERED, font);
-	nk_draw_image(out, *image, img, nk_rgb_factor(nk_white, style->color_factor_background));
-}
-
-NK_LIB nk_bool nk_do_button_text_image(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, struct nk_image img, const char* str, int len, nk_flags align, enum nk_button_behavior behavior, const struct nk_style_button *style, const struct nk_user_font *font, const struct nk_input *in)
-{
-	int ret;
-	struct nk_rect icon;
-	struct nk_rect content;
-
-	NK_ASSERT(style);
-	NK_ASSERT(state);
-	NK_ASSERT(font);
-	NK_ASSERT(out);
-	if (!out || !font || !style || !str)
-		return nk_false;
-
-	ret = nk_do_button(state, out, bounds, style, in, behavior, &content);
-	icon.y = bounds.y + style->padding.y;
-	icon.w = icon.h = bounds.h - 2 * style->padding.y;
-	if (align & NK_TEXT_ALIGN_LEFT) {
-		icon.x = (bounds.x + bounds.w) - (2 * style->padding.x + icon.w);
-		icon.x = NK_MAX(icon.x, 0);
-	} else icon.x = bounds.x + 2 * style->padding.x;
-
-	icon.x += style->image_padding.x;
-	icon.y += style->image_padding.y;
-	icon.w -= 2 * style->image_padding.x;
-	icon.h -= 2 * style->image_padding.y;
-
-	if (style->draw_begin) style->draw_begin(out, style->userdata);
-	nk_draw_button_text_image(out, &bounds, &content, &icon, *state, style, str, len, font, &img);
-	if (style->draw_end) style->draw_end(out, style->userdata);
-	return ret;
-}
-
-NK_API void nk_button_set_behavior(struct nk_context *ctx, enum nk_button_behavior behavior)
-{
-	NK_ASSERT(ctx);
-	if (!ctx) return;
-	ctx->button_behavior = behavior;
-}
-
-NK_API nk_bool nk_button_push_behavior(struct nk_context *ctx, enum nk_button_behavior behavior)
-{
-	struct nk_config_stack_button_behavior *button_stack;
-	struct nk_config_stack_button_behavior_element *element;
-
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
-
-	button_stack = &ctx->stacks.button_behaviors;
-	NK_ASSERT(button_stack->head < (int)NK_LEN(button_stack->elements));
-	if (button_stack->head >= (int)NK_LEN(button_stack->elements))
-		return 0;
-
-	element = &button_stack->elements[button_stack->head++];
-	element->address = &ctx->button_behavior;
-	element->old_value = ctx->button_behavior;
-	ctx->button_behavior = behavior;
-	return 1;
-}
-
-NK_API nk_bool nk_button_pop_behavior(struct nk_context *ctx)
-{
-	struct nk_config_stack_button_behavior *button_stack;
-	struct nk_config_stack_button_behavior_element *element;
-
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
-
-	button_stack = &ctx->stacks.button_behaviors;
-	NK_ASSERT(button_stack->head > 0);
-	if (button_stack->head < 1)
-		return 0;
-
-	element = &button_stack->elements[--button_stack->head];
-	*element->address = element->old_value;
-	return 1;
-}
 
 NK_API nk_bool nk_button_text_styled(struct nk_context *ctx, const struct nk_style_button *style, const char *title, int len)
 {
@@ -25726,197 +20170,24 @@ NK_API nk_bool nk_button_text(struct nk_context *ctx, const char *title, int len
 	return nk_button_text_styled(ctx, &ctx->style.button, title, len);
 }
 
-NK_API nk_bool nk_button_label_styled(struct nk_context *ctx, const struct nk_style_button *style, const char *title)
-{
-	return nk_button_text_styled(ctx, style, title, nk_strlen(title));
-}
 
 NK_API nk_bool nk_button_label(struct nk_context *ctx, const char *title)
 {
 	return nk_button_text(ctx, title, nk_strlen(title));
 }
 
-NK_API nk_bool nk_button_color(struct nk_context *ctx, struct nk_color color)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
-	struct nk_style_button button;
 
-	int ret = 0;
-	struct nk_rect bounds;
-	struct nk_rect content;
-	enum nk_widget_layout_states state;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
 
-	win = ctx->current;
-	layout = win->layout;
 
-	state = nk_widget(&bounds, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
 
-	button = ctx->style.button;
-	button.normal = nk_style_item_color(color);
-	button.hover = nk_style_item_color(color);
-	button.active = nk_style_item_color(color);
-	ret = nk_do_button(&ctx->last_widget_state, &win->buffer, bounds,
-				&button, in, ctx->button_behavior, &content);
-	nk_draw_button(&win->buffer, &bounds, ctx->last_widget_state, &button);
-	return ret;
-}
 
-NK_API nk_bool nk_button_symbol_styled(struct nk_context *ctx, const struct nk_style_button *style, enum nk_symbol_type symbol)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
 
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
 
-	win = ctx->current;
-	layout = win->layout;
-	state = nk_widget(&bounds, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	return nk_do_button_symbol(&ctx->last_widget_state, &win->buffer, bounds,
-			symbol, ctx->button_behavior, style, in, ctx->style.font);
-}
 
-NK_API nk_bool nk_button_symbol(struct nk_context *ctx, enum nk_symbol_type symbol)
-{
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
-	return nk_button_symbol_styled(ctx, &ctx->style.button, symbol);
-}
 
-NK_API nk_bool nk_button_image_styled(struct nk_context *ctx, const struct nk_style_button *style, struct nk_image img)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
 
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	layout = win->layout;
-
-	state = nk_widget(&bounds, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	return nk_do_button_image(&ctx->last_widget_state, &win->buffer, bounds,
-				img, ctx->button_behavior, style, in);
-}
-
-NK_API nk_bool nk_button_image(struct nk_context *ctx, struct nk_image img)
-{
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
-	return nk_button_image_styled(ctx, &ctx->style.button, img);
-}
-
-NK_API nk_bool nk_button_symbol_text_styled(struct nk_context *ctx, const struct nk_style_button *style, enum nk_symbol_type symbol, const char *text, int len, nk_flags align)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
-
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	layout = win->layout;
-
-	state = nk_widget(&bounds, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	return nk_do_button_text_symbol(&ctx->last_widget_state, &win->buffer, bounds,
-				symbol, text, len, align, ctx->button_behavior,
-				style, ctx->style.font, in);
-}
-
-NK_API nk_bool nk_button_symbol_text(struct nk_context *ctx, enum nk_symbol_type symbol, const char* text, int len, nk_flags align)
-{
-	NK_ASSERT(ctx);
-	if (!ctx) return 0;
-	return nk_button_symbol_text_styled(ctx, &ctx->style.button, symbol, text, len, align);
-}
-
-NK_API nk_bool nk_button_symbol_label(struct nk_context *ctx, enum nk_symbol_type symbol, const char *label, nk_flags align)
-{
-	return nk_button_symbol_text(ctx, symbol, label, nk_strlen(label), align);
-}
-
-NK_API nk_bool nk_button_symbol_label_styled(struct nk_context *ctx, const struct nk_style_button *style, enum nk_symbol_type symbol, const char *title, nk_flags align)
-{
-	return nk_button_symbol_text_styled(ctx, style, symbol, title, nk_strlen(title), align);
-}
-
-NK_API nk_bool nk_button_image_text_styled(struct nk_context *ctx, const struct nk_style_button *style, struct nk_image img, const char *text, int len, nk_flags align)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
-
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	layout = win->layout;
-
-	state = nk_widget(&bounds, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	return nk_do_button_text_image(&ctx->last_widget_state, &win->buffer,
-			bounds, img, text, len, align, ctx->button_behavior,
-			style, ctx->style.font, in);
-}
-
-NK_API nk_bool nk_button_image_text(struct nk_context *ctx, struct nk_image img, const char *text, int len, nk_flags align)
-{
-	return nk_button_image_text_styled(ctx, &ctx->style.button,img, text, len, align);
-}
-
-NK_API nk_bool nk_button_image_label(struct nk_context *ctx, struct nk_image img, const char *label, nk_flags align)
-{
-	return nk_button_image_text(ctx, img, label, nk_strlen(label), align);
-}
-
-NK_API nk_bool nk_button_image_label_styled(struct nk_context *ctx, const struct nk_style_button *style, struct nk_image img, const char *label, nk_flags text_alignment)
-{
-	return nk_button_image_text_styled(ctx, style, img, label, nk_strlen(label), text_alignment);
-}
 
 /* ===============================================================
  *
@@ -26128,46 +20399,7 @@ NK_API nk_bool nk_check_text(struct nk_context *ctx, const char *text, int len, 
 	return active;
 }
 
-NK_API nk_bool nk_check_text_align(struct nk_context *ctx, const char *text, int len, nk_bool active, nk_flags widget_alignment, nk_flags text_alignment)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
-	const struct nk_style *style;
 
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return active;
-
-	win = ctx->current;
-	style = &ctx->style;
-	layout = win->layout;
-
-	state = nk_widget(&bounds, ctx);
-	if (!state) return active;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	nk_do_toggle(&ctx->last_widget_state, &win->buffer, bounds, &active,
-		text, len, NK_TOGGLE_CHECK, &style->checkbox, in, style->font, widget_alignment, text_alignment);
-	return active;
-}
-
-NK_API unsigned int nk_check_flags_text(struct nk_context *ctx, const char *text, int len, unsigned int flags, unsigned int value)
-{
-	int old_active;
-	NK_ASSERT(ctx);
-	NK_ASSERT(text);
-	if (!ctx || !text) return flags;
-	old_active = (int)((flags & value) & value);
-	if (nk_check_text(ctx, text, len, old_active))
-		flags |= value;
-	else flags &= ~value;
-	return flags;
-}
 
 NK_API nk_bool nk_checkbox_text(struct nk_context *ctx, const char *text, int len, nk_bool *active)
 {
@@ -26181,163 +20413,23 @@ NK_API nk_bool nk_checkbox_text(struct nk_context *ctx, const char *text, int le
 	return old_val != *active;
 }
 
-NK_API nk_bool nk_checkbox_text_align(struct nk_context *ctx, const char *text, int len, nk_bool *active, nk_flags widget_alignment, nk_flags text_alignment)
-{
-	int old_val;
-	NK_ASSERT(ctx);
-	NK_ASSERT(text);
-	NK_ASSERT(active);
-	if (!ctx || !text || !active) return 0;
-	old_val = *active;
-	*active = nk_check_text_align(ctx, text, len, *active, widget_alignment, text_alignment);
-	return old_val != *active;
-}
 
-NK_API nk_bool nk_checkbox_flags_text(struct nk_context *ctx, const char *text, int len, unsigned int *flags, unsigned int value)
-{
-	nk_bool active;
-	NK_ASSERT(ctx);
-	NK_ASSERT(text);
-	NK_ASSERT(flags);
-	if (!ctx || !text || !flags) return 0;
 
-	active = (int)((*flags & value) & value);
-	if (nk_checkbox_text(ctx, text, len, &active)) {
-		if (active) *flags |= value;
-		else *flags &= ~value;
-		return 1;
-	}
-	return 0;
-}
 
-NK_API nk_bool nk_check_label(struct nk_context *ctx, const char *label, nk_bool active)
-{
-	return nk_check_text(ctx, label, nk_strlen(label), active);
-}
-
-NK_API unsigned int nk_check_flags_label(struct nk_context *ctx, const char *label, unsigned int flags, unsigned int value)
-{
-	return nk_check_flags_text(ctx, label, nk_strlen(label), flags, value);
-}
 
 NK_API nk_bool nk_checkbox_label(struct nk_context *ctx, const char *label, nk_bool *active)
 {
 	return nk_checkbox_text(ctx, label, nk_strlen(label), active);
 }
 
-NK_API nk_bool nk_checkbox_label_align(struct nk_context *ctx, const char *label, nk_bool *active, nk_flags widget_alignment, nk_flags text_alignment)
-{
-	return nk_checkbox_text_align(ctx, label, nk_strlen(label), active, widget_alignment, text_alignment);
-}
 
-NK_API nk_bool nk_checkbox_flags_label(struct nk_context *ctx, const char *label, unsigned int *flags, unsigned int value)
-{
-	return nk_checkbox_flags_text(ctx, label, nk_strlen(label), flags, value);
-}
-/*----------------------------------------------------------------
- *
- *                          OPTION
- *
- * --------------------------------------------------------------*/
-NK_API nk_bool nk_option_text(struct nk_context *ctx, const char *text, int len, nk_bool is_active)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
-	const struct nk_style *style;
 
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return is_active;
 
-	win = ctx->current;
-	style = &ctx->style;
-	layout = win->layout;
 
-	state = nk_widget(&bounds, ctx);
-	if (!state) return is_active;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	nk_do_toggle(&ctx->last_widget_state, &win->buffer, bounds, &is_active,
-		text, len, NK_TOGGLE_OPTION, &style->option, in, style->font, NK_WIDGET_LEFT, NK_TEXT_LEFT);
-	return is_active;
-}
 
-NK_API nk_bool nk_option_text_align(struct nk_context *ctx, const char *text, int len, nk_bool is_active, nk_flags widget_alignment, nk_flags text_alignment)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
-	const struct nk_style *style;
 
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return is_active;
-
-	win = ctx->current;
-	style = &ctx->style;
-	layout = win->layout;
-
-	state = nk_widget(&bounds, ctx);
-	if (!state) return is_active;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	nk_do_toggle(&ctx->last_widget_state, &win->buffer, bounds, &is_active,
-		text, len, NK_TOGGLE_OPTION, &style->option, in, style->font, widget_alignment, text_alignment);
-	return is_active;
-}
-
-NK_API nk_bool nk_radio_text(struct nk_context *ctx, const char *text, int len, nk_bool *active)
-{
-	int old_value;
-	NK_ASSERT(ctx);
-	NK_ASSERT(text);
-	NK_ASSERT(active);
-	if (!ctx || !text || !active) return 0;
-	old_value = *active;
-	*active = nk_option_text(ctx, text, len, old_value);
-	return old_value != *active;
-}
-
-NK_API nk_bool nk_radio_text_align(struct nk_context *ctx, const char *text, int len, nk_bool *active, nk_flags widget_alignment, nk_flags text_alignment)
-{
-	int old_value;
-	NK_ASSERT(ctx);
-	NK_ASSERT(text);
-	NK_ASSERT(active);
-	if (!ctx || !text || !active) return 0;
-	old_value = *active;
-	*active = nk_option_text_align(ctx, text, len, old_value, widget_alignment, text_alignment);
-	return old_value != *active;
-}
-
-NK_API nk_bool nk_option_label(struct nk_context *ctx, const char *label, nk_bool active)
-{
-	return nk_option_text(ctx, label, nk_strlen(label), active);
-}
-
-NK_API nk_bool nk_option_label_align(struct nk_context *ctx, const char *label, nk_bool active, nk_flags widget_alignment, nk_flags text_alignment)
-{
-	return nk_option_text_align(ctx, label, nk_strlen(label), active, widget_alignment, text_alignment);
-}
-
-NK_API nk_bool nk_radio_label(struct nk_context *ctx, const char *label, nk_bool *active)
-{
-	return nk_radio_text(ctx, label, nk_strlen(label), active);
-}
-
-NK_API nk_bool nk_radio_label_align(struct nk_context *ctx, const char *label, nk_bool *active, nk_flags widget_alignment, nk_flags text_alignment)
-{
-	return nk_radio_text_align(ctx, label, nk_strlen(label), active, widget_alignment, text_alignment);
-}
 
 /* ===============================================================
  *
@@ -26476,178 +20568,18 @@ NK_LIB nk_bool nk_do_selectable_image(nk_flags *state, struct nk_command_buffer 
 	return old_value != *value;
 }
 
-NK_LIB nk_bool nk_do_selectable_symbol(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, const char *str, int len, nk_flags align, nk_bool *value, enum nk_symbol_type sym, const struct nk_style_selectable *style, const struct nk_input *in, const struct nk_user_font *font)
-{
-	int old_value;
-	struct nk_rect touch;
-	struct nk_rect icon;
 
-	NK_ASSERT(state);
-	NK_ASSERT(out);
-	NK_ASSERT(str);
-	NK_ASSERT(len);
-	NK_ASSERT(value);
-	NK_ASSERT(style);
-	NK_ASSERT(font);
 
-	if (!state || !out || !str || !len || !value || !style || !font) return 0;
-	old_value = *value;
 
-	/* toggle behavior */
-	touch.x = bounds.x - style->touch_padding.x;
-	touch.y = bounds.y - style->touch_padding.y;
-	touch.w = bounds.w + style->touch_padding.x * 2;
-	touch.h = bounds.h + style->touch_padding.y * 2;
-	if (nk_button_behavior(state, touch, in, NK_BUTTON_DEFAULT))
-		*value = !(*value);
 
-	icon.y = bounds.y + style->padding.y;
-	icon.w = icon.h = bounds.h - 2 * style->padding.y;
-	if (align & NK_TEXT_ALIGN_LEFT) {
-		icon.x = (bounds.x + bounds.w) - (2 * style->padding.x + icon.w);
-		icon.x = NK_MAX(icon.x, 0);
-	} else icon.x = bounds.x + 2 * style->padding.x;
 
-	icon.x += style->image_padding.x;
-	icon.y += style->image_padding.y;
-	icon.w -= 2 * style->image_padding.x;
-	icon.h -= 2 * style->image_padding.y;
 
-	/* draw selectable */
-	if (style->draw_begin) style->draw_begin(out, style->userdata);
-	nk_draw_selectable(out, *state, style, *value, &bounds, &icon, 0, sym, str, len, align, font);
-	if (style->draw_end) style->draw_end(out, style->userdata);
-	return old_value != *value;
-}
 
-NK_API nk_bool nk_selectable_text(struct nk_context *ctx, const char *str, int len, nk_flags align, nk_bool *value)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
-	const struct nk_style *style;
 
-	enum nk_widget_layout_states state;
-	struct nk_rect bounds;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(value);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || !value)
-		return 0;
 
-	win = ctx->current;
-	layout = win->layout;
-	style = &ctx->style;
 
-	state = nk_widget(&bounds, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	return nk_do_selectable(&ctx->last_widget_state, &win->buffer, bounds,
-				str, len, align, value, &style->selectable, in, style->font);
-}
 
-NK_API nk_bool nk_selectable_image_text(struct nk_context *ctx, struct nk_image img, const char *str, int len, nk_flags align, nk_bool *value)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
-	const struct nk_style *style;
-
-	enum nk_widget_layout_states state;
-	struct nk_rect bounds;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(value);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || !value)
-		return 0;
-
-	win = ctx->current;
-	layout = win->layout;
-	style = &ctx->style;
-
-	state = nk_widget(&bounds, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	return nk_do_selectable_image(&ctx->last_widget_state, &win->buffer, bounds,
-				str, len, align, value, &img, &style->selectable, in, style->font);
-}
-
-NK_API nk_bool nk_selectable_symbol_text(struct nk_context *ctx, enum nk_symbol_type sym, const char *str, int len, nk_flags align, nk_bool *value)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_input *in;
-	const struct nk_style *style;
-
-	enum nk_widget_layout_states state;
-	struct nk_rect bounds;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(value);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || !value)
-		return 0;
-
-	win = ctx->current;
-	layout = win->layout;
-	style = &ctx->style;
-
-	state = nk_widget(&bounds, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	return nk_do_selectable_symbol(&ctx->last_widget_state, &win->buffer, bounds,
-				str, len, align, value, sym, &style->selectable, in, style->font);
-}
-
-NK_API nk_bool nk_selectable_symbol_label(struct nk_context *ctx, enum nk_symbol_type sym, const char *title, nk_flags align, nk_bool *value)
-{
-	return nk_selectable_symbol_text(ctx, sym, title, nk_strlen(title), align, value);
-}
-
-NK_API nk_bool nk_select_text(struct nk_context *ctx, const char *str, int len, nk_flags align, nk_bool value)
-{
-	nk_selectable_text(ctx, str, len, align, &value);return value;
-}
-
-NK_API nk_bool nk_selectable_label(struct nk_context *ctx, const char *str, nk_flags align, nk_bool *value)
-{
-	return nk_selectable_text(ctx, str, nk_strlen(str), align, value);
-}
-
-NK_API nk_bool nk_selectable_image_label(struct nk_context *ctx,struct nk_image img, const char *str, nk_flags align, nk_bool *value)
-{
-	return nk_selectable_image_text(ctx, img, str, nk_strlen(str), align, value);
-}
-
-NK_API nk_bool nk_select_label(struct nk_context *ctx, const char *str, nk_flags align, nk_bool value)
-{
-	nk_selectable_text(ctx, str, nk_strlen(str), align, &value);return value;
-}
-
-NK_API nk_bool nk_select_image_label(struct nk_context *ctx, struct nk_image img, const char *str, nk_flags align, nk_bool value)
-{
-	nk_selectable_image_text(ctx, img, str, nk_strlen(str), align, &value);return value;
-}
-
-NK_API nk_bool nk_select_image_text(struct nk_context *ctx, struct nk_image img, const char *str, int len, nk_flags align, nk_bool value)
-{
-	nk_selectable_image_text(ctx, img, str, len, align, &value);return value;
-}
-
-NK_API nk_bool nk_select_symbol_text(struct nk_context *ctx, enum nk_symbol_type sym, const char *title, int title_len, nk_flags align, nk_bool value)
-{
-	nk_selectable_symbol_text(ctx, sym, title, title_len, align, &value);return value;
-}
-
-NK_API nk_bool nk_select_symbol_label(struct nk_context *ctx, enum nk_symbol_type sym, const char *title, nk_flags align, nk_bool value)
-{
-	return nk_select_symbol_text(ctx, sym, title, nk_strlen(title), align, value);
-}
 
 /* ===============================================================
  *
@@ -26871,264 +20803,14 @@ NK_API nk_bool nk_slider_float(struct nk_context *ctx, float min_value, float *v
 	return (old_value > *value || old_value < *value);
 }
 
-NK_API float nk_slide_float(struct nk_context *ctx, float min, float val, float max, float step)
-{
-	nk_slider_float(ctx, min, &val, max, step); return val;
-}
 
-NK_API int nk_slide_int(struct nk_context *ctx, int min, int val, int max, int step)
-{
-	float value = (float)val;
-	nk_slider_float(ctx, (float)min, &value, (float)max, (float)step);
-	return (int)value;
-}
 
-NK_API nk_bool nk_slider_int(struct nk_context *ctx, int min, int *val, int max, int step)
-{
-	int ret;
-	float value = (float)*val;
-	ret = nk_slider_float(ctx, (float)min, &value, (float)max, (float)step);
-	*val =  (int)value;
-	return ret;
-}
 
-/* ===============================================================
- *
- *                               KNOB
- *
- * ===============================================================*/
 
-NK_LIB float nk_knob_behavior(nk_flags *state, struct nk_input *in, struct nk_rect bounds, float knob_min, float knob_max, float knob_value, float knob_step, float knob_steps, enum nk_heading zero_direction, float dead_zone_percent)
-{
-	struct nk_vec2 origin;
-	float angle = 0.0f;
-	origin.x = bounds.x + (bounds.w / 2);
-	origin.y = bounds.y + (bounds.h / 2);
 
-	nk_widget_state_reset(state);
 
-	/* handle click and drag input */
-	if(in &&
-		in->mouse.buttons[NK_BUTTON_LEFT].down &&
-		nk_input_has_mouse_click_down_in_rect(in, NK_BUTTON_LEFT, bounds, nk_true)){
-		/* calculate angle from origin and rotate */
-		const float direction_rads[4] = {
-			NK_PI * 2.5f, /* 90  NK_UP */
-			NK_PI * 2.0f, /* 0   NK_RIGHT */
-			NK_PI * 1.5f, /* 270 NK_DOWN */
-			NK_PI,        /* 180 NK_LEFT */
-		};
-		*state = NK_WIDGET_STATE_ACTIVE;
 
-		angle = NK_ATAN2(in->mouse.pos.y - origin.y, in->mouse.pos.x - origin.x) + direction_rads[zero_direction];
-		angle -= (angle > NK_PI * 2) ? NK_PI * 3 : NK_PI;
 
-		/* account for dead space applied when drawing */
-		angle *= 1.0f / (1.0f - dead_zone_percent);
-		angle = NK_CLAMP(-NK_PI, angle, NK_PI);
-
-		/* convert -pi -> pi range to 0.0 -> 1.0 */
-		angle = (angle + NK_PI) / (NK_PI * 2);
-
-		/* click to closest step */
-		knob_value = knob_min + ( (int)(angle * knob_steps + (knob_step / 2)) ) * knob_step;
-		knob_value = NK_CLAMP(knob_min, knob_value, knob_max);
-	}
-
-	/* knob widget state */
-	if (nk_input_is_mouse_hovering_rect(in, bounds)){
-		*state |= NK_WIDGET_STATE_HOVERED;
-		/* handle scroll and arrow inputs */
-		if (in->mouse.scroll_delta.y > 0 ||
-			(in->keyboard.keys[NK_KEY_UP].down && in->keyboard.keys[NK_KEY_UP].clicked)) {
-			knob_value += knob_step;
-		}
-
-		if (in->mouse.scroll_delta.y < 0 ||
-			(in->keyboard.keys[NK_KEY_DOWN].down && in->keyboard.keys[NK_KEY_DOWN].clicked)) {
-			knob_value -= knob_step;
-		}
-		/* easiest way to disable scrolling of parent panels..knob eats scrolling */
-		in->mouse.scroll_delta.y = 0;
-		knob_value = NK_CLAMP(knob_min, knob_value, knob_max);
-	}
-	if (*state & NK_WIDGET_STATE_HOVER &&
-		!nk_input_is_mouse_prev_hovering_rect(in, bounds))
-	*state |= NK_WIDGET_STATE_ENTERED;
-	else if (nk_input_is_mouse_prev_hovering_rect(in, bounds))
-		*state |= NK_WIDGET_STATE_LEFT;
-
-	return knob_value;
-}
-
-NK_LIB void nk_draw_knob(struct nk_command_buffer *out, nk_flags state, const struct nk_style_knob *style, const struct nk_rect *bounds, float min, float value, float max, enum nk_heading zero_direction, float dead_zone_percent)
-{
-	const struct nk_style_item *background;
-	struct nk_color knob_color, cursor;
-
-	NK_UNUSED(min);
-	NK_UNUSED(max);
-	NK_UNUSED(value);
-
-	if (state & NK_WIDGET_STATE_ACTIVED) {
-		background = &style->active;
-		knob_color = style->knob_active;
-		cursor = style->cursor_active;
-	} else if (state & NK_WIDGET_STATE_HOVER) {
-		background = &style->hover;
-		knob_color = style->knob_hover;
-		cursor = style->cursor_hover;
-	} else {
-		background = &style->normal;
-		knob_color = style->knob_normal;
-		cursor = style->cursor_normal;
-	}
-
-	/* draw background */
-	switch(background->type) {
-		case NK_STYLE_ITEM_IMAGE:
-			nk_draw_image(out, *bounds, &background->data.image, nk_rgb_factor(nk_white, style->color_factor));
-			break;
-		case NK_STYLE_ITEM_NINE_SLICE:
-			nk_draw_nine_slice(out, *bounds, &background->data.slice, nk_rgb_factor(nk_white, style->color_factor));
-			break;
-		case NK_STYLE_ITEM_COLOR:
-			nk_fill_rect(out, *bounds, 0, nk_rgb_factor(background->data.color, style->color_factor));
-			nk_stroke_rect(out, *bounds, 0, style->border, nk_rgb_factor(style->border_color, style->color_factor));
-			break;
-	}
-
-	/* draw knob */
-	nk_fill_circle(out, *bounds, nk_rgb_factor(knob_color, style->color_factor));
-	if(style->knob_border > 0){
-		struct nk_rect border_bounds = *bounds;
-		border_bounds.x += style->knob_border / 2;
-		border_bounds.y += style->knob_border / 2;
-		border_bounds.w -= style->knob_border;
-		border_bounds.h -= style->knob_border;
-		nk_stroke_circle(out, border_bounds, style->knob_border, nk_rgb_factor(style->knob_border_color, style->color_factor));
-	}
-	{ /* calculate cursor line cords */
-	float half_circle_size = (bounds->w / 2);
-	float angle = (value - min) / (max - min);
-	float alive_zone =  1.0f - dead_zone_percent;
-	struct nk_vec2 cursor_start, cursor_end;
-	const float direction_rads[4] = {
-		NK_PI * 1.5f, /* 90  NK_UP */
-		0.0f,         /* 0   NK_RIGHT */
-		NK_PI * 0.5f, /* 270 NK_DOWN */
-		NK_PI,        /* 180 NK_LEFT */
-	};
-	/* calculate + apply dead zone */
-	angle = (angle * alive_zone) + (dead_zone_percent / 2);
-
-	/* percentage 0.0 -> 1.0 to radians, rads are 0.0 to (2*pi) NOT -pi to pi */
-	angle *= NK_PI * 2;
-
-	/* apply zero angle */
-	angle += direction_rads[zero_direction];
-	if(angle > NK_PI * 2)
-		angle -= NK_PI * 2;
-
-	cursor_start.x = bounds->x + half_circle_size + (angle > NK_PI);
-	cursor_start.y = bounds->y + half_circle_size + (angle < NK_PI_HALF || angle > (NK_PI * 1.5f));
-
-	cursor_end.x = cursor_start.x + (half_circle_size * NK_COS(angle));
-	cursor_end.y = cursor_start.y + (half_circle_size * NK_SIN(angle));
-
-	/* cut off half of the cursor */
-	cursor_start.x = (cursor_start.x + cursor_end.x) / 2;
-	cursor_start.y = (cursor_start.y + cursor_end.y) / 2;
-
-	/* draw cursor */
-	nk_stroke_line(out, cursor_start.x, cursor_start.y, cursor_end.x, cursor_end.y, style->cursor_width, nk_rgb_factor(cursor, style->color_factor));
-	}
-}
-
-NK_LIB float nk_do_knob(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, float min, float val, float max, float step, enum nk_heading zero_direction, float dead_zone_percent, const struct nk_style_knob *style, struct nk_input *in)
-{
-	float knob_range;
-	float knob_min;
-	float knob_max;
-	float knob_value;
-	float knob_steps;
-
-	NK_ASSERT(style);
-	NK_ASSERT(out);
-	if (!out || !style)
-		return 0;
-
-	/* remove padding from knob bounds */
-	bounds.y = bounds.y + style->padding.y;
-	bounds.x = bounds.x + style->padding.x;
-	bounds.h = NK_MAX(bounds.h, 2*style->padding.y);
-	bounds.w = NK_MAX(bounds.w, 2*style->padding.x);
-	bounds.w -= 2 * style->padding.x;
-	bounds.h -= 2 * style->padding.y;
-	if(bounds.h < bounds.w){
-		bounds.x += (bounds.w - bounds.h) / 2;
-		bounds.w = bounds.h;
-	}
-
-	/* make sure the provided values are correct */
-	knob_max = NK_MAX(min, max);
-	knob_min = NK_MIN(min, max);
-	knob_value = NK_CLAMP(knob_min, val, knob_max);
-	knob_range = knob_max - knob_min;
-	knob_steps = knob_range / step;
-
-	knob_value = nk_knob_behavior(state, in, bounds, knob_min, knob_max, knob_value, step, knob_steps, zero_direction, dead_zone_percent);
-
-	/* draw knob */
-	if (style->draw_begin) style->draw_begin(out, style->userdata);
-	nk_draw_knob(out, *state, style, &bounds, knob_min, knob_value, knob_max, zero_direction, dead_zone_percent);
-	if (style->draw_end) style->draw_end(out, style->userdata);
-	return knob_value;
-}
-
-NK_API nk_bool nk_knob_float(struct nk_context *ctx, float min_value, float *value, float max_value, float value_step, enum nk_heading zero_direction, float dead_zone_degrees)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	struct nk_input *in;
-	const struct nk_style *style;
-
-	int ret = 0;
-	float old_value;
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	NK_ASSERT(value);
-	NK_ASSERT(NK_BETWEEN(dead_zone_degrees, 0.0f, 360.0f));
-	if (!ctx || !ctx->current || !ctx->current->layout || !value)
-		return ret;
-
-	win = ctx->current;
-	style = &ctx->style;
-	layout = win->layout;
-
-	state = nk_widget(&bounds, ctx);
-	if (!state) return ret;
-	in = (state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-
-	old_value = *value;
-	*value = nk_do_knob(&ctx->last_widget_state, &win->buffer, bounds, min_value,
-				old_value, max_value, value_step, zero_direction, dead_zone_degrees / 360.0f, &style->knob, in);
-
-	return (old_value > *value || old_value < *value);
-}
-
-NK_API nk_bool nk_knob_int(struct nk_context *ctx, int min, int *val, int max, int step, enum nk_heading zero_direction, float dead_zone_degrees)
-{
-	int ret;
-	float value = (float)*val;
-	ret = nk_knob_float(ctx, (float)min, &value, (float)max, (float)step, zero_direction, dead_zone_degrees);
-	*val =  (int)value;
-	return ret;
-}
 
 /* ===============================================================
  *
@@ -27272,11 +20954,6 @@ NK_API nk_bool nk_progress(struct nk_context *ctx, nk_size *cur, nk_size max, nk
 	return (*cur != old_value);
 }
 
-NK_API nk_size nk_prog(struct nk_context *ctx, nk_size cur, nk_size max, nk_bool modifyable)
-{
-	nk_progress(ctx, &cur, max, modifyable);
-	return cur;
-}
 
 /* ===============================================================
  *
@@ -28644,24 +22321,7 @@ NK_API void nk_textedit_init_fixed(struct nk_text_edit *state, void *memory, nk_
 	nk_str_init_fixed(&state->string, memory, size);
 }
 
-NK_API void nk_textedit_init(struct nk_text_edit *state, const struct nk_allocator *alloc, nk_size size)
-{
-	NK_ASSERT(state);
-	NK_ASSERT(alloc);
-	if (!state || !alloc) return;
-	NK_MEMSET(state, 0, sizeof(struct nk_text_edit));
-	nk_textedit_clear_state(state, NK_TEXT_EDIT_SINGLE_LINE, 0);
-	nk_str_init(&state->string, alloc, size);
-}
 #ifdef NK_INCLUDE_DEFAULT_ALLOCATOR
-NK_API void nk_textedit_init_default(struct nk_text_edit *state)
-{
-	NK_ASSERT(state);
-	if (!state) return;
-	NK_MEMSET(state, 0, sizeof(struct nk_text_edit));
-	nk_textedit_clear_state(state, NK_TEXT_EDIT_SINGLE_LINE, 0);
-	nk_str_init_default(&state->string);
-}
 #endif
 NK_API void nk_textedit_select_all(struct nk_text_edit *state)
 {
@@ -28722,21 +22382,7 @@ NK_API nk_bool nk_filter_hex(const struct nk_text_edit *box, nk_rune unicode)
 	else return nk_true;
 }
 
-NK_API nk_bool nk_filter_oct(const struct nk_text_edit *box, nk_rune unicode)
-{
-	NK_UNUSED(box);
-	if (unicode < '0' || unicode > '7')
-		return nk_false;
-	else return nk_true;
-}
 
-NK_API nk_bool nk_filter_binary(const struct nk_text_edit *box, nk_rune unicode)
-{
-	NK_UNUSED(box);
-	if (unicode != '0' && unicode != '1')
-		return nk_false;
-	else return nk_true;
-}
 
 /* ===============================================================
  *
@@ -29417,22 +23063,6 @@ NK_LIB nk_flags nk_do_edit(nk_flags *state, struct nk_command_buffer *out, struc
 	return ret;
 }
 
-NK_API void nk_edit_focus(struct nk_context *ctx, nk_flags flags)
-{
-	nk_hash hash;
-	struct nk_window *win;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current) return;
-
-	win = ctx->current;
-	hash = win->edit.seq;
-	win->edit.active = nk_true;
-	win->edit.name = hash;
-	if (flags & NK_EDIT_ALWAYS_INSERT_MODE)
-		win->edit.mode = NK_TEXT_EDIT_MODE_INSERT;
-}
 
 NK_API void nk_edit_unfocus(struct nk_context *ctx)
 {
@@ -29723,637 +23353,25 @@ NK_API nk_flags nk_edit_buffer_keyed(struct nk_context *ctx, nk_flags flags, str
 	} return ret_flags;
 }
 
-NK_API nk_flags nk_edit_string_zero_terminated(struct nk_context *ctx, nk_flags flags, char *buffer, int max, nk_plugin_filter filter)
-{
-	nk_flags result;
-	int len = nk_strlen(buffer);
-	result = nk_edit_string(ctx, flags, buffer, &len, max, filter);
-	buffer[NK_MIN(NK_MAX(max-1,0), len)] = '\0';
-	return result;
-}
 
-/* ===============================================================
- *
- *                              PROPERTY
- *
- * ===============================================================*/
-NK_LIB void nk_drag_behavior(nk_flags *state, const struct nk_input *in, struct nk_rect drag, struct nk_property_variant *variant, float inc_per_pixel)
-{
-	int left_mouse_down = in && in->mouse.buttons[NK_BUTTON_LEFT].down;
-	int left_mouse_click_in_cursor = in &&
-		nk_input_has_mouse_click_down_in_rect(in, NK_BUTTON_LEFT, drag, nk_true);
 
-	nk_widget_state_reset(state);
-	if (nk_input_is_mouse_hovering_rect(in, drag))
-		*state = NK_WIDGET_STATE_HOVERED;
 
-	if (left_mouse_down && left_mouse_click_in_cursor) {
-		float delta, pixels;
-		pixels = in->mouse.delta.x;
-		delta = pixels * inc_per_pixel;
-		switch (variant->kind) {
-		default: break;
-		case NK_PROPERTY_INT:
-			variant->value.i = variant->value.i + (int)delta;
-			variant->value.i = NK_CLAMP(variant->min_value.i, variant->value.i, variant->max_value.i);
-			break;
-		case NK_PROPERTY_FLOAT:
-			variant->value.f = variant->value.f + (float)delta;
-			variant->value.f = NK_CLAMP(variant->min_value.f, variant->value.f, variant->max_value.f);
-			break;
-		case NK_PROPERTY_DOUBLE:
-			variant->value.d = variant->value.d + (double)delta;
-			variant->value.d = NK_CLAMP(variant->min_value.d, variant->value.d, variant->max_value.d);
-			break;
-		}
-		*state = NK_WIDGET_STATE_ACTIVE;
-	}
-	if (*state & NK_WIDGET_STATE_HOVER && !nk_input_is_mouse_prev_hovering_rect(in, drag))
-		*state |= NK_WIDGET_STATE_ENTERED;
-	else if (nk_input_is_mouse_prev_hovering_rect(in, drag))
-		*state |= NK_WIDGET_STATE_LEFT;
-}
 
-NK_LIB void nk_property_behavior(nk_flags *ws, const struct nk_input *in, struct nk_rect property, struct nk_rect label, struct nk_rect edit, struct nk_rect empty, int *state, struct nk_property_variant *variant, float inc_per_pixel)
-{
-	nk_widget_state_reset(ws);
-	if (in && *state == NK_PROPERTY_DEFAULT) {
-		if (nk_button_behavior(ws, edit, in, NK_BUTTON_DEFAULT))
-			*state = NK_PROPERTY_EDIT;
-		else if (nk_input_is_mouse_click_down_in_rect(in, NK_BUTTON_LEFT, label, nk_true))
-			*state = NK_PROPERTY_DRAG;
-		else if (nk_input_is_mouse_click_down_in_rect(in, NK_BUTTON_LEFT, empty, nk_true))
-			*state = NK_PROPERTY_DRAG;
-	}
-	if (*state == NK_PROPERTY_DRAG) {
-		nk_drag_behavior(ws, in, property, variant, inc_per_pixel);
-		if (!(*ws & NK_WIDGET_STATE_ACTIVED)) *state = NK_PROPERTY_DEFAULT;
-	}
-}
 
-NK_LIB void nk_draw_property(struct nk_command_buffer *out, const struct nk_style_property *style, const struct nk_rect *bounds, const struct nk_rect *label, nk_flags state, const char *name, int len, const struct nk_user_font *font)
-{
-	struct nk_text text;
-	const struct nk_style_item *background;
 
-	/* select correct background and text color */
-	if (state & NK_WIDGET_STATE_ACTIVED) {
-		background = &style->active;
-		text.text = style->label_active;
-	} else if (state & NK_WIDGET_STATE_HOVER) {
-		background = &style->hover;
-		text.text = style->label_hover;
-	} else {
-		background = &style->normal;
-		text.text = style->label_normal;
-	}
 
-	text.text = nk_rgb_factor(text.text, style->color_factor);
 
-	/* draw background */
-	switch(background->type) {
-		case NK_STYLE_ITEM_IMAGE:
-			text.background = nk_rgba(0, 0, 0, 0);
-			nk_draw_image(out, *bounds, &background->data.image, nk_rgb_factor(nk_white, style->color_factor));
-			break;
-		case NK_STYLE_ITEM_NINE_SLICE:
-			text.background = nk_rgba(0, 0, 0, 0);
-			nk_draw_nine_slice(out, *bounds, &background->data.slice, nk_rgb_factor(nk_white, style->color_factor));
-			break;
-		case NK_STYLE_ITEM_COLOR:
-			text.background = background->data.color;
-			nk_fill_rect(out, *bounds, style->rounding, nk_rgb_factor(background->data.color, style->color_factor));
-			nk_stroke_rect(out, *bounds, style->rounding, style->border, nk_rgb_factor(style->border_color, style->color_factor));
-			break;
-	}
 
-	/* draw label */
-	text.padding = nk_vec2(0,0);
-	if (name && name[0] != '#') {
-		nk_widget_text(out, *label, name, len, &text, NK_TEXT_CENTERED, font);
-	}
-}
 
-NK_INTERN void nk_property_save(struct nk_property_variant *variant, char *buffer, int len)
-{
-	buffer[len] = '\0';
-	switch (variant->kind) {
-	default: break;
-	case NK_PROPERTY_INT:
-		variant->value.i = nk_strtoi(buffer, 0);
-		variant->value.i = NK_CLAMP(variant->min_value.i, variant->value.i, variant->max_value.i);
-		break;
-	case NK_PROPERTY_FLOAT:
-		nk_string_float_limit(buffer, NK_MAX_FLOAT_PRECISION);
-		variant->value.f = nk_strtof(buffer, 0);
-		variant->value.f = NK_CLAMP(variant->min_value.f, variant->value.f, variant->max_value.f);
-		break;
-	case NK_PROPERTY_DOUBLE:
-		nk_string_float_limit(buffer, NK_MAX_FLOAT_PRECISION);
-		variant->value.d = NK_STRTOD(buffer, 0);
-		variant->value.d = NK_CLAMP(variant->min_value.d, variant->value.d, variant->max_value.d);
-		break;
-	}
-}
 
-NK_LIB void nk_do_property(nk_flags *ws, struct nk_command_buffer *out, struct nk_rect property, const char *name, struct nk_property_variant *variant, float inc_per_pixel, char *buffer, int *len, int *state, int *cursor, int *select_begin, int *select_end, const struct nk_style_property *style, enum nk_property_filter filter, struct nk_input *in, const struct nk_user_font *font, struct nk_text_edit *text_edit, enum nk_button_behavior behavior)
-{
-	const nk_plugin_filter filters[] = {
-		nk_filter_decimal,
-		nk_filter_float
-	};
-	nk_bool active, old;
-	int num_len = 0, name_len = 0;
-	char string[NK_MAX_NUMBER_BUFFER];
-	float size;
 
-	char *dst = 0;
-	int *length;
 
-	struct nk_rect left;
-	struct nk_rect right;
-	struct nk_rect label;
-	struct nk_rect edit;
-	struct nk_rect empty;
 
-	/* left decrement button */
-	left.h = font->height;
-	left.w = left.h;
-	left.x = property.x + style->border + style->padding.x;
-	left.y = property.y + style->border + property.h/2.0f - left.h/2;
 
-	/* text label */
-	if (name && name[0] != '#') {
-		name_len = nk_strlen(name);
-	}
-	size = font->width(font->userdata, font->height, name, name_len);
-	label.x = left.x + left.w + style->padding.x;
-	label.w = (float)size + 2 * style->padding.x;
-	label.y = property.y + style->border + style->padding.y;
-	label.h = property.h - (2 * style->border + 2 * style->padding.y);
 
-	/* right increment button */
-	right.y = left.y;
-	right.w = left.w;
-	right.h = left.h;
-	right.x = property.x + property.w - (right.w + style->padding.x);
 
-	/* edit */
-	if (*state == NK_PROPERTY_EDIT) {
-		size = font->width(font->userdata, font->height, buffer, *len);
-		size += style->edit.cursor_size;
-		length = len;
-		dst = buffer;
-	} else {
-		switch (variant->kind) {
-		default: break;
-		case NK_PROPERTY_INT:
-			nk_itoa(string, variant->value.i);
-			num_len = nk_strlen(string);
-			break;
-		case NK_PROPERTY_FLOAT:
-			NK_DTOA(string, (double)variant->value.f);
-			num_len = nk_string_float_limit(string, NK_MAX_FLOAT_PRECISION);
-			break;
-		case NK_PROPERTY_DOUBLE:
-			NK_DTOA(string, variant->value.d);
-			num_len = nk_string_float_limit(string, NK_MAX_FLOAT_PRECISION);
-			break;
-		}
-		size = font->width(font->userdata, font->height, string, num_len);
-		dst = string;
-		length = &num_len;
-	}
 
-	edit.w =  (float)size + 2 * style->padding.x;
-	edit.w = NK_MIN(edit.w, right.x - (label.x + label.w));
-	edit.x = right.x - (edit.w + style->padding.x);
-	edit.y = property.y + style->border;
-	edit.h = property.h - (2 * style->border);
 
-	/* empty left space activator */
-	empty.w = edit.x - (label.x + label.w);
-	empty.x = label.x + label.w;
-	empty.y = property.y;
-	empty.h = property.h;
-
-	/* update property */
-	old = (*state == NK_PROPERTY_EDIT);
-	nk_property_behavior(ws, in, property, label, edit, empty, state, variant, inc_per_pixel);
-
-	/* draw property */
-	if (style->draw_begin) style->draw_begin(out, style->userdata);
-	nk_draw_property(out, style, &property, &label, *ws, name, name_len, font);
-	if (style->draw_end) style->draw_end(out, style->userdata);
-
-	/* execute right button  */
-	if (nk_do_button_symbol(ws, out, left, style->sym_left, behavior, &style->dec_button, in, font)) {
-		switch (variant->kind) {
-		default: break;
-		case NK_PROPERTY_INT:
-			variant->value.i = NK_CLAMP(variant->min_value.i, variant->value.i - variant->step.i, variant->max_value.i); break;
-		case NK_PROPERTY_FLOAT:
-			variant->value.f = NK_CLAMP(variant->min_value.f, variant->value.f - variant->step.f, variant->max_value.f); break;
-		case NK_PROPERTY_DOUBLE:
-			variant->value.d = NK_CLAMP(variant->min_value.d, variant->value.d - variant->step.d, variant->max_value.d); break;
-		}
-	}
-	/* execute left button  */
-	if (nk_do_button_symbol(ws, out, right, style->sym_right, behavior, &style->inc_button, in, font)) {
-		switch (variant->kind) {
-		default: break;
-		case NK_PROPERTY_INT:
-			variant->value.i = NK_CLAMP(variant->min_value.i, variant->value.i + variant->step.i, variant->max_value.i); break;
-		case NK_PROPERTY_FLOAT:
-			variant->value.f = NK_CLAMP(variant->min_value.f, variant->value.f + variant->step.f, variant->max_value.f); break;
-		case NK_PROPERTY_DOUBLE:
-			variant->value.d = NK_CLAMP(variant->min_value.d, variant->value.d + variant->step.d, variant->max_value.d); break;
-		}
-	}
-	if (!old && (*state == NK_PROPERTY_EDIT)) {
-		/* property has been activated so setup buffer */
-		NK_MEMCPY(buffer, dst, (nk_size)*length);
-		*cursor = nk_utf_len(buffer, *length);
-		*len = *length;
-		length = len;
-		dst = buffer;
-		active = 0;
-	} else active = (*state == NK_PROPERTY_EDIT);
-
-	/* execute and run text edit field */
-	nk_textedit_clear_state(text_edit, NK_TEXT_EDIT_SINGLE_LINE, filters[filter]);
-	text_edit->active = (unsigned char)active;
-	text_edit->string.len = *length;
-	text_edit->cursor = NK_CLAMP(0, *cursor, *length);
-	text_edit->select_start = NK_CLAMP(0,*select_begin, *length);
-	text_edit->select_end = NK_CLAMP(0,*select_end, *length);
-	text_edit->string.buffer.allocated = (nk_size)*length;
-	text_edit->string.buffer.memory.size = NK_MAX_NUMBER_BUFFER;
-	text_edit->string.buffer.memory.ptr = dst;
-	text_edit->string.buffer.size = NK_MAX_NUMBER_BUFFER;
-	text_edit->mode = NK_TEXT_EDIT_MODE_INSERT;
-	nk_do_edit(ws, out, edit, (int)NK_EDIT_FIELD|(int)NK_EDIT_AUTO_SELECT,
-		filters[filter], text_edit, &style->edit, (*state == NK_PROPERTY_EDIT) ? in: 0, font);
-
-	*length = text_edit->string.len;
-	*cursor = text_edit->cursor;
-	*select_begin = text_edit->select_start;
-	*select_end = text_edit->select_end;
-	if (text_edit->active && nk_input_is_key_pressed(in, NK_KEY_ENTER))
-		text_edit->active = nk_false;
-
-	if (active && !text_edit->active) {
-		/* property is now not active so convert edit text to value*/
-		*state = NK_PROPERTY_DEFAULT;
-		nk_property_save(variant, buffer, *len);
-	}
-}
-
-NK_LIB struct nk_property_variant nk_property_variant_int(int value, int min_value, int max_value, int step)
-{
-	struct nk_property_variant result;
-	result.kind = NK_PROPERTY_INT;
-	result.value.i = value;
-	result.min_value.i = min_value;
-	result.max_value.i = max_value;
-	result.step.i = step;
-	return result;
-}
-
-NK_LIB struct nk_property_variant nk_property_variant_float(float value, float min_value, float max_value, float step)
-{
-	struct nk_property_variant result;
-	result.kind = NK_PROPERTY_FLOAT;
-	result.value.f = value;
-	result.min_value.f = min_value;
-	result.max_value.f = max_value;
-	result.step.f = step;
-	return result;
-}
-
-NK_LIB struct nk_property_variant nk_property_variant_double(double value, double min_value, double max_value, double step)
-{
-	struct nk_property_variant result;
-	result.kind = NK_PROPERTY_DOUBLE;
-	result.value.d = value;
-	result.min_value.d = min_value;
-	result.max_value.d = max_value;
-	result.step.d = step;
-	return result;
-}
-
-NK_LIB void nk_property(struct nk_context *ctx, const char *name, struct nk_property_variant *variant, float inc_per_pixel, const enum nk_property_filter filter)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	struct nk_input *in;
-	const struct nk_style *style;
-
-	struct nk_rect bounds;
-	enum nk_widget_layout_states s;
-	nk_bool hot;
-
-	int *state = 0;
-	nk_hash hash = 0;
-	char *buffer = 0;
-	int *len = 0;
-	int *cursor = 0;
-	int *select_begin = 0;
-	int *select_end = 0;
-	int old_state;
-	int prev_state;
-
-	char dummy_buffer[NK_MAX_NUMBER_BUFFER];
-	int dummy_state = NK_PROPERTY_DEFAULT;
-	int dummy_length = 0;
-	int dummy_cursor = 0;
-	int dummy_select_begin = 0;
-	int dummy_select_end = 0;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	layout = win->layout;
-	style = &ctx->style;
-	s = nk_widget(&bounds, ctx);
-	if (!s) return;
-
-	/* calculate hash from name */
-	if (name[0] == '#') {
-		hash = nk_murmur_hash(name, (int)nk_strlen(name), win->property.seq++);
-		name++; /* special number hash */
-	} else hash = nk_murmur_hash(name, (int)nk_strlen(name), 42);
-
-	/* check if property is previously hot */
-	if (win->property.prev_state == NK_PROPERTY_EDIT && hash == win->property.prev_name) {
-		nk_property_save(variant, win->property.prev_buffer, win->property.prev_length);
-		win->property.prev_state = NK_PROPERTY_DEFAULT;
-	}
-
-	/* check if property is currently hot item */
-	hot = win->property.active && hash == win->property.name;
-	if (hot) {
-		buffer = win->property.buffer;
-		len = &win->property.length;
-		cursor = &win->property.cursor;
-		state = &win->property.state;
-		select_begin = &win->property.select_start;
-		select_end = &win->property.select_end;
-	} else {
-		buffer = dummy_buffer;
-		len = &dummy_length;
-		cursor = &dummy_cursor;
-		state = &dummy_state;
-		select_begin =  &dummy_select_begin;
-		select_end = &dummy_select_end;
-	}
-
-	/* execute property widget */
-	old_state = *state;
-	prev_state = win->property.state;
-	ctx->text_edit.clip = ctx->clip;
-	in = ((s == NK_WIDGET_ROM && !win->property.active) ||
-		layout->flags & NK_WINDOW_ROM || s == NK_WIDGET_DISABLED) ? 0 : &ctx->input;
-	nk_do_property(&ctx->last_widget_state, &win->buffer, bounds, name,
-		variant, inc_per_pixel, buffer, len, state, cursor, select_begin,
-		select_end, &style->property, filter, in, style->font, &ctx->text_edit,
-		ctx->button_behavior);
-
-	if (in && *state != NK_PROPERTY_DEFAULT && !hot) {
-		/* another property was active */
-		if (win->property.active /* && hash != win->property.name */) {
-			win->property.prev_state = prev_state;
-			win->property.prev_name = win->property.name;
-			win->property.prev_length = win->property.length;
-			NK_MEMCPY(win->property.prev_buffer, win->property.buffer, (nk_size)win->property.length);
-		}
-		/* current property is now hot */
-		win->property.active = 1;
-		NK_MEMCPY(win->property.buffer, buffer, (nk_size)*len);
-		win->property.length = *len;
-		win->property.cursor = *cursor;
-		win->property.state = *state;
-		win->property.name = hash;
-		win->property.select_start = *select_begin;
-		win->property.select_end = *select_end;
-		win->edit.active = nk_true;
-		if (*state == NK_PROPERTY_DRAG) {
-			ctx->input.mouse.grab = nk_true;
-			ctx->input.mouse.grabbed = nk_true;
-		}
-	}
-	/* check if previously active property is now inactive */
-	if (*state == NK_PROPERTY_DEFAULT && old_state != NK_PROPERTY_DEFAULT) {
-		if (old_state == NK_PROPERTY_DRAG) {
-			ctx->input.mouse.grab = nk_false;
-			ctx->input.mouse.grabbed = nk_false;
-			ctx->input.mouse.ungrab = nk_true;
-		}
-		win->property.select_start = 0;
-		win->property.select_end = 0;
-		win->property.active = 0;
-		win->edit.active = nk_false;
-	}
-}
-
-NK_API nk_bool nk_property_int(struct nk_context *ctx, const char *name, int min, int *val, int max, int step, float inc_per_pixel)
-{
-	struct nk_property_variant variant;
-	nk_bool changed;
-	NK_ASSERT(ctx);
-	NK_ASSERT(name);
-	NK_ASSERT(val);
-
-	if (!ctx || !ctx->current || !name || !val) return nk_false;
-	variant = nk_property_variant_int(*val, min, max, step);
-	nk_property(ctx, name, &variant, inc_per_pixel, NK_FILTER_INT);
-	changed = variant.value.i != *val;
-	*val = variant.value.i;
-	return changed;
-}
-
-NK_API nk_bool nk_property_float(struct nk_context *ctx, const char *name, float min, float *val, float max, float step, float inc_per_pixel)
-{
-	struct nk_property_variant variant;
-	nk_bool changed;
-	NK_ASSERT(ctx);
-	NK_ASSERT(name);
-	NK_ASSERT(val);
-
-	if (!ctx || !ctx->current || !name || !val) return nk_false;
-	variant = nk_property_variant_float(*val, min, max, step);
-	nk_property(ctx, name, &variant, inc_per_pixel, NK_FILTER_FLOAT);
-	changed = variant.value.f != *val;
-	*val = variant.value.f;
-	return changed;
-}
-
-NK_API nk_bool nk_property_double(struct nk_context *ctx, const char *name, double min, double *val, double max, double step, float inc_per_pixel)
-{
-	struct nk_property_variant variant;
-	nk_bool changed;
-	NK_ASSERT(ctx);
-	NK_ASSERT(name);
-	NK_ASSERT(val);
-
-	if (!ctx || !ctx->current || !name || !val) return nk_false;
-	variant = nk_property_variant_double(*val, min, max, step);
-	nk_property(ctx, name, &variant, inc_per_pixel, NK_FILTER_FLOAT);
-	changed = variant.value.d != *val;
-	*val = variant.value.d;
-	return changed;
-}
-
-NK_API int nk_propertyi(struct nk_context *ctx, const char *name, int min, int val, int max, int step, float inc_per_pixel)
-{
-	struct nk_property_variant variant;
-	NK_ASSERT(ctx);
-	NK_ASSERT(name);
-
-	if (!ctx || !ctx->current || !name) return val;
-	variant = nk_property_variant_int(val, min, max, step);
-	nk_property(ctx, name, &variant, inc_per_pixel, NK_FILTER_INT);
-	val = variant.value.i;
-	return val;
-}
-
-NK_API float nk_propertyf(struct nk_context *ctx, const char *name, float min, float val, float max, float step, float inc_per_pixel)
-{
-	struct nk_property_variant variant;
-	NK_ASSERT(ctx);
-	NK_ASSERT(name);
-
-	if (!ctx || !ctx->current || !name) return val;
-	variant = nk_property_variant_float(val, min, max, step);
-	nk_property(ctx, name, &variant, inc_per_pixel, NK_FILTER_FLOAT);
-	val = variant.value.f;
-	return val;
-}
-
-NK_API double nk_propertyd(struct nk_context *ctx, const char *name, double min, double val, double max, double step, float inc_per_pixel)
-{
-	struct nk_property_variant variant;
-	NK_ASSERT(ctx);
-	NK_ASSERT(name);
-
-	if (!ctx || !ctx->current || !name) return val;
-	variant = nk_property_variant_double(val, min, max, step);
-	nk_property(ctx, name, &variant, inc_per_pixel, NK_FILTER_FLOAT);
-	val = variant.value.d;
-	return val;
-}
-
-/* ==============================================================
- *
- *                          CHART
- *
- * ===============================================================*/
-NK_API nk_bool nk_chart_begin_colored(struct nk_context *ctx, enum nk_chart_type type, struct nk_color color, struct nk_color highlight, int count, float min_value, float max_value)
-{
-	struct nk_window *win;
-	struct nk_chart *chart;
-	const struct nk_style *config;
-	const struct nk_style_chart *style;
-
-	const struct nk_style_item *background;
-	struct nk_rect bounds = {0, 0, 0, 0};
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-
-	if (!ctx || !ctx->current || !ctx->current->layout) return 0;
-	if (!nk_widget(&bounds, ctx)) {
-		chart = &ctx->current->layout->chart;
-		nk_zero(chart, sizeof(*chart));
-		return 0;
-	}
-
-	win = ctx->current;
-	config = &ctx->style;
-	chart = &win->layout->chart;
-	style = &config->chart;
-
-	/* setup basic generic chart  */
-	nk_zero(chart, sizeof(*chart));
-	chart->x = bounds.x + style->padding.x;
-	chart->y = bounds.y + style->padding.y;
-	chart->w = bounds.w - 2 * style->padding.x;
-	chart->h = bounds.h - 2 * style->padding.y;
-	chart->w = NK_MAX(chart->w, 2 * style->padding.x);
-	chart->h = NK_MAX(chart->h, 2 * style->padding.y);
-
-	/* add first slot into chart */
-	{struct nk_chart_slot *slot = &chart->slots[chart->slot++];
-	slot->type = type;
-	slot->count = count;
-	slot->color = nk_rgb_factor(color, style->color_factor);
-	slot->highlight = highlight;
-	slot->min = NK_MIN(min_value, max_value);
-	slot->max = NK_MAX(min_value, max_value);
-	slot->range = slot->max - slot->min;
-	slot->show_markers = style->show_markers;}
-
-	/* draw chart background */
-	background = &style->background;
-
-	switch(background->type) {
-		case NK_STYLE_ITEM_IMAGE:
-			nk_draw_image(&win->buffer, bounds, &background->data.image, nk_rgb_factor(nk_white, style->color_factor));
-			break;
-		case NK_STYLE_ITEM_NINE_SLICE:
-			nk_draw_nine_slice(&win->buffer, bounds, &background->data.slice, nk_rgb_factor(nk_white, style->color_factor));
-			break;
-		case NK_STYLE_ITEM_COLOR:
-			nk_fill_rect(&win->buffer, bounds, style->rounding, nk_rgb_factor(style->border_color, style->color_factor));
-			nk_fill_rect(&win->buffer, nk_shrink_rect(bounds, style->border),
-				style->rounding, nk_rgb_factor(style->background.data.color, style->color_factor));
-			break;
-	}
-	return 1;
-}
-
-NK_API nk_bool nk_chart_begin(struct nk_context *ctx, const enum nk_chart_type type, int count, float min_value, float max_value)
-{
-	return nk_chart_begin_colored(ctx, type, ctx->style.chart.color,
-				ctx->style.chart.selected_color, count, min_value, max_value);
-}
-
-NK_API void nk_chart_add_slot_colored(struct nk_context *ctx, const enum nk_chart_type type, struct nk_color color, struct nk_color highlight, int count, float min_value, float max_value)
-{
-	const struct nk_style_chart* style;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	NK_ASSERT(ctx->current->layout->chart.slot < NK_CHART_MAX_SLOT);
-	if (!ctx || !ctx->current || !ctx->current->layout) return;
-	if (ctx->current->layout->chart.slot >= NK_CHART_MAX_SLOT) return;
-
-	style = &ctx->style.chart;
-
-	/* add another slot into the graph */
-	{struct nk_chart *chart = &ctx->current->layout->chart;
-	struct nk_chart_slot *slot = &chart->slots[chart->slot++];
-	slot->type = type;
-	slot->count = count;
-	slot->color = nk_rgb_factor(color, style->color_factor);
-	slot->highlight = highlight;
-	slot->min = NK_MIN(min_value, max_value);
-	slot->max = NK_MAX(min_value, max_value);
-	slot->range = slot->max - slot->min;
-	slot->show_markers = style->show_markers;}
-}
-
-NK_API void nk_chart_add_slot(struct nk_context *ctx, const enum nk_chart_type type, int count, float min_value, float max_value)
-{
-	nk_chart_add_slot_colored(ctx, type, ctx->style.chart.color,
-		ctx->style.chart.selected_color, count, min_value, max_value);
-}
 
 NK_INTERN nk_flags nk_chart_push_line(struct nk_context *ctx, struct nk_window *win, struct nk_chart *g, float value, int slot)
 {
@@ -30499,10 +23517,6 @@ NK_API nk_flags nk_chart_push_slot(struct nk_context *ctx, float value, int slot
 	return flags;
 }
 
-NK_API nk_flags nk_chart_push(struct nk_context *ctx, float value)
-{
-	return nk_chart_push_slot(ctx, value, 0);
-}
 
 NK_API void nk_chart_end(struct nk_context *ctx)
 {
@@ -30520,239 +23534,12 @@ NK_API void nk_chart_end(struct nk_context *ctx)
 	return;
 }
 
-NK_API void nk_plot(struct nk_context *ctx, enum nk_chart_type type, const float *values, int count, int offset)
-{
-	int i = 0;
-	float min_value;
-	float max_value;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(values);
-	if (!ctx || !values || !count) return;
 
-	min_value = values[offset];
-	max_value = values[offset];
-	for (i = 0; i < count; ++i) {
-		min_value = NK_MIN(values[i + offset], min_value);
-		max_value = NK_MAX(values[i + offset], max_value);
-	}
 
-	if (nk_chart_begin(ctx, type, count, min_value, max_value)) {
-		for (i = 0; i < count; ++i)
-			nk_chart_push(ctx, values[i + offset]);
-		nk_chart_end(ctx);
-	}
-}
 
-NK_API void nk_plot_function(struct nk_context *ctx, enum nk_chart_type type, void *userdata, float(*value_getter)(void* user, int index), int count, int offset)
-{
-	int i = 0;
-	float min_value;
-	float max_value;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(value_getter);
-	if (!ctx || !value_getter || !count) return;
 
-	max_value = min_value = value_getter(userdata, offset);
-	for (i = 0; i < count; ++i) {
-		float value = value_getter(userdata, i + offset);
-		min_value = NK_MIN(value, min_value);
-		max_value = NK_MAX(value, max_value);
-	}
-
-	if (nk_chart_begin(ctx, type, count, min_value, max_value)) {
-		for (i = 0; i < count; ++i)
-			nk_chart_push(ctx, value_getter(userdata, i + offset));
-		nk_chart_end(ctx);
-	}
-}
-
-/* ==============================================================
- *
- *                          COLOR PICKER
- *
- * ===============================================================*/
-NK_LIB nk_bool nk_color_picker_behavior(nk_flags *state, const struct nk_rect *bounds, const struct nk_rect *matrix, const struct nk_rect *hue_bar, const struct nk_rect *alpha_bar, struct nk_colorf *color, const struct nk_input *in)
-{
-	float hsva[4];
-	nk_bool value_changed = 0;
-	nk_bool hsv_changed = 0;
-
-	NK_ASSERT(state);
-	NK_ASSERT(matrix);
-	NK_ASSERT(hue_bar);
-	NK_ASSERT(color);
-
-	/* color matrix */
-	nk_colorf_hsva_fv(hsva, *color);
-	if (nk_button_behavior(state, *matrix, in, NK_BUTTON_REPEATER)) {
-		hsva[1] = NK_SATURATE((in->mouse.pos.x - matrix->x) / (matrix->w-1));
-		hsva[2] = 1.0f - NK_SATURATE((in->mouse.pos.y - matrix->y) / (matrix->h-1));
-		value_changed = hsv_changed = 1;
-	}
-	/* hue bar */
-	if (nk_button_behavior(state, *hue_bar, in, NK_BUTTON_REPEATER)) {
-		hsva[0] = NK_SATURATE((in->mouse.pos.y - hue_bar->y) / (hue_bar->h-1));
-		value_changed = hsv_changed = 1;
-	}
-	/* alpha bar */
-	if (alpha_bar) {
-		if (nk_button_behavior(state, *alpha_bar, in, NK_BUTTON_REPEATER)) {
-			hsva[3] = 1.0f - NK_SATURATE((in->mouse.pos.y - alpha_bar->y) / (alpha_bar->h-1));
-			value_changed = 1;
-		}
-	}
-	nk_widget_state_reset(state);
-	if (hsv_changed) {
-		*color = nk_hsva_colorfv(hsva);
-		*state = NK_WIDGET_STATE_ACTIVE;
-	}
-	if (value_changed) {
-		color->a = hsva[3];
-		*state = NK_WIDGET_STATE_ACTIVE;
-	}
-	/* set color picker widget state */
-	if (nk_input_is_mouse_hovering_rect(in, *bounds))
-		*state = NK_WIDGET_STATE_HOVERED;
-	if (*state & NK_WIDGET_STATE_HOVER && !nk_input_is_mouse_prev_hovering_rect(in, *bounds))
-		*state |= NK_WIDGET_STATE_ENTERED;
-	else if (nk_input_is_mouse_prev_hovering_rect(in, *bounds))
-		*state |= NK_WIDGET_STATE_LEFT;
-	return value_changed;
-}
-
-NK_LIB void nk_draw_color_picker(struct nk_command_buffer *o, const struct nk_rect *matrix, const struct nk_rect *hue_bar, const struct nk_rect *alpha_bar, struct nk_colorf col)
-{
-	NK_STORAGE const struct nk_color black = {0,0,0,255};
-	NK_STORAGE const struct nk_color white = {255, 255, 255, 255};
-	NK_STORAGE const struct nk_color black_trans = {0,0,0,0};
-
-	const float crosshair_size = 7.0f;
-	struct nk_color temp;
-	float hsva[4];
-	float line_y;
-	int i;
-
-	NK_ASSERT(o);
-	NK_ASSERT(matrix);
-	NK_ASSERT(hue_bar);
-
-	/* draw hue bar */
-	nk_colorf_hsva_fv(hsva, col);
-	for (i = 0; i < 6; ++i) {
-		NK_GLOBAL const struct nk_color hue_colors[] = {
-			{1, 0, 0, 1}, {1,1,0,1}, {0,1,0,1}, {0, 1,1,1},
-			{0,0,1,1}, {1, 0, 1, 1}, {1, 0, 0, 1}
-		};
-		nk_fill_rect_multi_color(o,
-			nk_rect(hue_bar->x, hue_bar->y + (float)i * (hue_bar->h/6.0f) + 0.5f,
-				hue_bar->w, (hue_bar->h/6.0f) + 0.5f), hue_colors[i], hue_colors[i],
-				hue_colors[i+1], hue_colors[i+1]);
-	}
-	line_y = (float)(int)(hue_bar->y + hsva[0] * matrix->h + 0.5f);
-	nk_stroke_line(o, hue_bar->x-1, line_y, hue_bar->x + hue_bar->w + 2,
-		line_y, 1, nk_rgb(255,255,255));
-
-	/* draw alpha bar */
-	if (alpha_bar) {
-		float alpha = NK_SATURATE(col.a);
-		line_y = (float)(int)(alpha_bar->y +  (1.0f - alpha) * matrix->h + 0.5f);
-
-		nk_fill_rect_multi_color(o, *alpha_bar, white, white, black, black);
-		nk_stroke_line(o, alpha_bar->x-1, line_y, alpha_bar->x + alpha_bar->w + 2,
-			line_y, 1, nk_rgb(255,255,255));
-	}
-
-	/* draw color matrix */
-	temp = nk_hsv_f(hsva[0], 1.0f, 1.0f);
-	nk_fill_rect_multi_color(o, *matrix, white, temp, temp, white);
-	nk_fill_rect_multi_color(o, *matrix, black_trans, black_trans, black, black);
-
-	/* draw cross-hair */
-	{struct nk_vec2 p; float S = hsva[1]; float V = hsva[2];
-	p.x = (float)(int)(matrix->x + S * matrix->w);
-	p.y = (float)(int)(matrix->y + (1.0f - V) * matrix->h);
-	nk_stroke_line(o, p.x - crosshair_size, p.y, p.x-2, p.y, 1.0f, white);
-	nk_stroke_line(o, p.x + crosshair_size + 1, p.y, p.x+3, p.y, 1.0f, white);
-	nk_stroke_line(o, p.x, p.y + crosshair_size + 1, p.x, p.y+3, 1.0f, white);
-	nk_stroke_line(o, p.x, p.y - crosshair_size, p.x, p.y-2, 1.0f, white);}
-}
-
-NK_LIB nk_bool nk_do_color_picker(nk_flags *state, struct nk_command_buffer *out, struct nk_colorf *col, enum nk_color_format fmt, struct nk_rect bounds, struct nk_vec2 padding, const struct nk_input *in, const struct nk_user_font *font)
-{
-	int ret = 0;
-	struct nk_rect matrix;
-	struct nk_rect hue_bar;
-	struct nk_rect alpha_bar;
-	float bar_w;
-
-	NK_ASSERT(out);
-	NK_ASSERT(col);
-	NK_ASSERT(state);
-	NK_ASSERT(font);
-	if (!out || !col || !state || !font)
-		return ret;
-
-	bar_w = font->height;
-	bounds.x += padding.x;
-	bounds.y += padding.x;
-	bounds.w -= 2 * padding.x;
-	bounds.h -= 2 * padding.y;
-
-	matrix.x = bounds.x;
-	matrix.y = bounds.y;
-	matrix.h = bounds.h;
-	matrix.w = bounds.w - (3 * padding.x + 2 * bar_w);
-
-	hue_bar.w = bar_w;
-	hue_bar.y = bounds.y;
-	hue_bar.h = matrix.h;
-	hue_bar.x = matrix.x + matrix.w + padding.x;
-
-	alpha_bar.x = hue_bar.x + hue_bar.w + padding.x;
-	alpha_bar.y = bounds.y;
-	alpha_bar.w = bar_w;
-	alpha_bar.h = matrix.h;
-
-	ret = nk_color_picker_behavior(state, &bounds, &matrix, &hue_bar,
-		(fmt == NK_RGBA) ? &alpha_bar:0, col, in);
-	nk_draw_color_picker(out, &matrix, &hue_bar, (fmt == NK_RGBA) ? &alpha_bar:0, *col);
-	return ret;
-}
-
-NK_API nk_bool nk_color_pick(struct nk_context * ctx, struct nk_colorf *color, enum nk_color_format fmt)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_style *config;
-	const struct nk_input *in;
-
-	enum nk_widget_layout_states state;
-	struct nk_rect bounds;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(color);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || !color)
-		return 0;
-
-	win = ctx->current;
-	config = &ctx->style;
-	layout = win->layout;
-	state = nk_widget(&bounds, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	return nk_do_color_picker(&ctx->last_widget_state, &win->buffer, color, fmt, bounds,
-				nk_vec2(0,0), in, config->font);
-}
-
-NK_API struct nk_colorf nk_color_picker(struct nk_context *ctx, struct nk_colorf color, enum nk_color_format fmt)
-{
-	nk_color_pick(ctx, &color, fmt);
-	return color;
-}
 
 /* ==============================================================
  *
@@ -30904,547 +23691,28 @@ NK_API nk_bool nk_combo_begin_label(struct nk_context *ctx, const char *selected
 	return nk_combo_begin_text(ctx, selected, nk_strlen(selected), size);
 }
 
-NK_API nk_bool nk_combo_begin_color(struct nk_context *ctx, struct nk_color color, struct nk_vec2 size)
-{
-	struct nk_window *win;
-	struct nk_style *style;
-	const struct nk_input *in;
 
-	struct nk_rect header;
-	int is_clicked = nk_false;
-	enum nk_widget_layout_states s;
-	const struct nk_style_item *background;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
 
-	win = ctx->current;
-	style = &ctx->style;
-	s = nk_widget(&header, ctx);
-	if (s == NK_WIDGET_INVALID)
-		return 0;
 
-	in = (win->layout->flags & NK_WINDOW_ROM || s == NK_WIDGET_DISABLED || s == NK_WIDGET_ROM)? 0: &ctx->input;
-	if (nk_button_behavior(&ctx->last_widget_state, header, in, NK_BUTTON_DEFAULT))
-		is_clicked = nk_true;
 
-	/* draw combo box header background and border */
-	if (ctx->last_widget_state & NK_WIDGET_STATE_ACTIVED)
-		background = &style->combo.active;
-	else if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER)
-		background = &style->combo.hover;
-	else background = &style->combo.normal;
 
-	switch(background->type) {
-		case NK_STYLE_ITEM_IMAGE:
-			nk_draw_image(&win->buffer, header, &background->data.image, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_NINE_SLICE:
-			nk_draw_nine_slice(&win->buffer, header, &background->data.slice, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_COLOR:
-			nk_fill_rect(&win->buffer, header, style->combo.rounding, nk_rgb_factor(background->data.color, style->combo.color_factor));
-			nk_stroke_rect(&win->buffer, header, style->combo.rounding, style->combo.border, nk_rgb_factor(style->combo.border_color, style->combo.color_factor));
-			break;
-	}
-	{
-		struct nk_rect content;
-		struct nk_rect button;
-		struct nk_rect bounds;
-		int draw_button_symbol;
 
-		enum nk_symbol_type sym;
-		if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER)
-			sym = style->combo.sym_hover;
-		else if (is_clicked)
-			sym = style->combo.sym_active;
-		else sym = style->combo.sym_normal;
-
-		/* represents whether or not the combo's button symbol should be drawn */
-		draw_button_symbol = sym != NK_SYMBOL_NONE;
-
-		/* calculate button */
-		button.w = header.h - 2 * style->combo.button_padding.y;
-		button.x = (header.x + header.w - header.h) - style->combo.button_padding.x;
-		button.y = header.y + style->combo.button_padding.y;
-		button.h = button.w;
-
-		content.x = button.x + style->combo.button.padding.x;
-		content.y = button.y + style->combo.button.padding.y;
-		content.w = button.w - 2 * style->combo.button.padding.x;
-		content.h = button.h - 2 * style->combo.button.padding.y;
-
-		/* draw color */
-		bounds.h = header.h - 4 * style->combo.content_padding.y;
-		bounds.y = header.y + 2 * style->combo.content_padding.y;
-		bounds.x = header.x + 2 * style->combo.content_padding.x;
-		if (draw_button_symbol)
-			bounds.w = (button.x - (style->combo.content_padding.x + style->combo.spacing.x)) - bounds.x;
-		else
-			bounds.w = header.w - 4 * style->combo.content_padding.x;
-		nk_fill_rect(&win->buffer, bounds, 0, nk_rgb_factor(color, style->combo.color_factor));
-
-		/* draw open/close button */
-		if (draw_button_symbol)
-			nk_draw_button_symbol(&win->buffer, &button, &content, ctx->last_widget_state,
-				&ctx->style.combo.button, sym, style->font);
-	}
-	return nk_combo_begin(ctx, win, size, is_clicked, header);
-}
-
-NK_API nk_bool nk_combo_begin_symbol(struct nk_context *ctx, enum nk_symbol_type symbol, struct nk_vec2 size)
-{
-	struct nk_window *win;
-	struct nk_style *style;
-	const struct nk_input *in;
-
-	struct nk_rect header;
-	int is_clicked = nk_false;
-	enum nk_widget_layout_states s;
-	const struct nk_style_item *background;
-	struct nk_color sym_background;
-	struct nk_color symbol_color;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	style = &ctx->style;
-	s = nk_widget(&header, ctx);
-	if (s == NK_WIDGET_INVALID)
-		return 0;
-
-	in = (win->layout->flags & NK_WINDOW_ROM || s == NK_WIDGET_DISABLED || s == NK_WIDGET_ROM)? 0: &ctx->input;
-	if (nk_button_behavior(&ctx->last_widget_state, header, in, NK_BUTTON_DEFAULT))
-		is_clicked = nk_true;
-
-	/* draw combo box header background and border */
-	if (ctx->last_widget_state & NK_WIDGET_STATE_ACTIVED) {
-		background = &style->combo.active;
-		symbol_color = style->combo.symbol_active;
-	} else if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER) {
-		background = &style->combo.hover;
-		symbol_color = style->combo.symbol_hover;
-	} else {
-		background = &style->combo.normal;
-		symbol_color = style->combo.symbol_hover;
-	}
-
-	symbol_color = nk_rgb_factor(symbol_color, style->combo.color_factor);
-
-	switch(background->type) {
-		case NK_STYLE_ITEM_IMAGE:
-			sym_background = nk_rgba(0, 0, 0, 0);
-			nk_draw_image(&win->buffer, header, &background->data.image, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_NINE_SLICE:
-			sym_background = nk_rgba(0, 0, 0, 0);
-			nk_draw_nine_slice(&win->buffer, header, &background->data.slice, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_COLOR:
-			sym_background = background->data.color;
-			nk_fill_rect(&win->buffer, header, style->combo.rounding, nk_rgb_factor(background->data.color, style->combo.color_factor));
-			nk_stroke_rect(&win->buffer, header, style->combo.rounding, style->combo.border, nk_rgb_factor(style->combo.border_color, style->combo.color_factor));
-			break;
-	}
-	{
-		struct nk_rect bounds = {0,0,0,0};
-		struct nk_rect content;
-		struct nk_rect button;
-
-		enum nk_symbol_type sym;
-		if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER)
-			sym = style->combo.sym_hover;
-		else if (is_clicked)
-			sym = style->combo.sym_active;
-		else sym = style->combo.sym_normal;
-
-		/* calculate button */
-		button.w = header.h - 2 * style->combo.button_padding.y;
-		button.x = (header.x + header.w - header.h) - style->combo.button_padding.y;
-		button.y = header.y + style->combo.button_padding.y;
-		button.h = button.w;
-
-		content.x = button.x + style->combo.button.padding.x;
-		content.y = button.y + style->combo.button.padding.y;
-		content.w = button.w - 2 * style->combo.button.padding.x;
-		content.h = button.h - 2 * style->combo.button.padding.y;
-
-		/* draw symbol */
-		bounds.h = header.h - 2 * style->combo.content_padding.y;
-		bounds.y = header.y + style->combo.content_padding.y;
-		bounds.x = header.x + style->combo.content_padding.x;
-		bounds.w = (button.x - style->combo.content_padding.y) - bounds.x;
-		nk_draw_symbol(&win->buffer, symbol, bounds, sym_background, symbol_color,
-			1.0f, style->font);
-
-		/* draw open/close button */
-		nk_draw_button_symbol(&win->buffer, &bounds, &content, ctx->last_widget_state,
-			&ctx->style.combo.button, sym, style->font);
-	}
-	return nk_combo_begin(ctx, win, size, is_clicked, header);
-}
-
-NK_API nk_bool nk_combo_begin_symbol_text(struct nk_context *ctx, const char *selected, int len, enum nk_symbol_type symbol, struct nk_vec2 size)
-{
-	struct nk_window *win;
-	struct nk_style *style;
-	struct nk_input *in;
-
-	struct nk_rect header;
-	int is_clicked = nk_false;
-	enum nk_widget_layout_states s;
-	const struct nk_style_item *background;
-	struct nk_color symbol_color;
-	struct nk_text text;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	style = &ctx->style;
-	s = nk_widget(&header, ctx);
-	if (!s) return 0;
-
-	in = (win->layout->flags & NK_WINDOW_ROM || s == NK_WIDGET_DISABLED || s == NK_WIDGET_ROM)? 0: &ctx->input;
-	if (nk_button_behavior(&ctx->last_widget_state, header, in, NK_BUTTON_DEFAULT))
-		is_clicked = nk_true;
-
-	/* draw combo box header background and border */
-	if (ctx->last_widget_state & NK_WIDGET_STATE_ACTIVED) {
-		background = &style->combo.active;
-		symbol_color = style->combo.symbol_active;
-		text.text = style->combo.label_active;
-	} else if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER) {
-		background = &style->combo.hover;
-		symbol_color = style->combo.symbol_hover;
-		text.text = style->combo.label_hover;
-	} else {
-		background = &style->combo.normal;
-		symbol_color = style->combo.symbol_normal;
-		text.text = style->combo.label_normal;
-	}
-
-	text.text = nk_rgb_factor(text.text, style->combo.color_factor);
-	symbol_color = nk_rgb_factor(symbol_color, style->combo.color_factor);
-
-	switch(background->type) {
-		case NK_STYLE_ITEM_IMAGE:
-			text.background = nk_rgba(0, 0, 0, 0);
-			nk_draw_image(&win->buffer, header, &background->data.image, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_NINE_SLICE:
-			text.background = nk_rgba(0, 0, 0, 0);
-			nk_draw_nine_slice(&win->buffer, header, &background->data.slice, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_COLOR:
-			text.background = background->data.color;
-			nk_fill_rect(&win->buffer, header, style->combo.rounding, nk_rgb_factor(background->data.color, style->combo.color_factor));
-			nk_stroke_rect(&win->buffer, header, style->combo.rounding, style->combo.border, nk_rgb_factor(style->combo.border_color, style->combo.color_factor));
-			break;
-	}
-	{
-		struct nk_rect content;
-		struct nk_rect button;
-		struct nk_rect label;
-		struct nk_rect image;
-
-		enum nk_symbol_type sym;
-		if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER)
-			sym = style->combo.sym_hover;
-		else if (is_clicked)
-			sym = style->combo.sym_active;
-		else sym = style->combo.sym_normal;
-
-		/* calculate button */
-		button.w = header.h - 2 * style->combo.button_padding.y;
-		button.x = (header.x + header.w - header.h) - style->combo.button_padding.x;
-		button.y = header.y + style->combo.button_padding.y;
-		button.h = button.w;
-
-		content.x = button.x + style->combo.button.padding.x;
-		content.y = button.y + style->combo.button.padding.y;
-		content.w = button.w - 2 * style->combo.button.padding.x;
-		content.h = button.h - 2 * style->combo.button.padding.y;
-		nk_draw_button_symbol(&win->buffer, &button, &content, ctx->last_widget_state,
-			&ctx->style.combo.button, sym, style->font);
-
-		/* draw symbol */
-		image.x = header.x + style->combo.content_padding.x;
-		image.y = header.y + style->combo.content_padding.y;
-		image.h = header.h - 2 * style->combo.content_padding.y;
-		image.w = image.h;
-		nk_draw_symbol(&win->buffer, symbol, image, text.background, symbol_color,
-			1.0f, style->font);
-
-		/* draw label */
-		text.padding = nk_vec2(0,0);
-		label.x = image.x + image.w + style->combo.spacing.x + style->combo.content_padding.x;
-		label.y = header.y + style->combo.content_padding.y;
-		label.w = (button.x - style->combo.content_padding.x) - label.x;
-		label.h = header.h - 2 * style->combo.content_padding.y;
-		nk_widget_text(&win->buffer, label, selected, len, &text, NK_TEXT_LEFT, style->font);
-	}
-	return nk_combo_begin(ctx, win, size, is_clicked, header);
-}
-
-NK_API nk_bool nk_combo_begin_image(struct nk_context *ctx, struct nk_image img, struct nk_vec2 size)
-{
-	struct nk_window *win;
-	struct nk_style *style;
-	const struct nk_input *in;
-
-	struct nk_rect header;
-	int is_clicked = nk_false;
-	enum nk_widget_layout_states s;
-	const struct nk_style_item *background;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	style = &ctx->style;
-	s = nk_widget(&header, ctx);
-	if (s == NK_WIDGET_INVALID)
-		return 0;
-
-	in = (win->layout->flags & NK_WINDOW_ROM || s == NK_WIDGET_DISABLED || s == NK_WIDGET_ROM)? 0: &ctx->input;
-	if (nk_button_behavior(&ctx->last_widget_state, header, in, NK_BUTTON_DEFAULT))
-		is_clicked = nk_true;
-
-	/* draw combo box header background and border */
-	if (ctx->last_widget_state & NK_WIDGET_STATE_ACTIVED)
-		background = &style->combo.active;
-	else if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER)
-		background = &style->combo.hover;
-	else background = &style->combo.normal;
-
-	switch (background->type) {
-		case NK_STYLE_ITEM_IMAGE:
-			nk_draw_image(&win->buffer, header, &background->data.image, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_NINE_SLICE:
-			nk_draw_nine_slice(&win->buffer, header, &background->data.slice, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_COLOR:
-			nk_fill_rect(&win->buffer, header, style->combo.rounding, nk_rgb_factor(background->data.color, style->combo.color_factor));
-			nk_stroke_rect(&win->buffer, header, style->combo.rounding, style->combo.border, nk_rgb_factor(style->combo.border_color, style->combo.color_factor));
-			break;
-	}
-	{
-		struct nk_rect bounds = {0,0,0,0};
-		struct nk_rect content;
-		struct nk_rect button;
-		int draw_button_symbol;
-
-		enum nk_symbol_type sym;
-		if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER)
-			sym = style->combo.sym_hover;
-		else if (is_clicked)
-			sym = style->combo.sym_active;
-		else sym = style->combo.sym_normal;
-
-		/* represents whether or not the combo's button symbol should be drawn */
-		draw_button_symbol = sym != NK_SYMBOL_NONE;
-
-		/* calculate button */
-		button.w = header.h - 2 * style->combo.button_padding.y;
-		button.x = (header.x + header.w - header.h) - style->combo.button_padding.y;
-		button.y = header.y + style->combo.button_padding.y;
-		button.h = button.w;
-
-		content.x = button.x + style->combo.button.padding.x;
-		content.y = button.y + style->combo.button.padding.y;
-		content.w = button.w - 2 * style->combo.button.padding.x;
-		content.h = button.h - 2 * style->combo.button.padding.y;
-
-		/* draw image */
-		bounds.h = header.h - 2 * style->combo.content_padding.y;
-		bounds.y = header.y + style->combo.content_padding.y;
-		bounds.x = header.x + style->combo.content_padding.x;
-		if (draw_button_symbol)
-			bounds.w = (button.x - style->combo.content_padding.y) - bounds.x;
-		else
-			bounds.w = header.w - 2 * style->combo.content_padding.x;
-		nk_draw_image(&win->buffer, bounds, &img, nk_rgb_factor(nk_white, style->combo.color_factor));
-
-		/* draw open/close button */
-		if (draw_button_symbol)
-			nk_draw_button_symbol(&win->buffer, &bounds, &content, ctx->last_widget_state,
-				&ctx->style.combo.button, sym, style->font);
-	}
-	return nk_combo_begin(ctx, win, size, is_clicked, header);
-}
-
-NK_API nk_bool nk_combo_begin_image_text(struct nk_context *ctx, const char *selected, int len, struct nk_image img, struct nk_vec2 size)
-{
-	struct nk_window *win;
-	struct nk_style *style;
-	struct nk_input *in;
-
-	struct nk_rect header;
-	int is_clicked = nk_false;
-	enum nk_widget_layout_states s;
-	const struct nk_style_item *background;
-	struct nk_text text;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	style = &ctx->style;
-	s = nk_widget(&header, ctx);
-	if (!s) return 0;
-
-	in = (win->layout->flags & NK_WINDOW_ROM || s == NK_WIDGET_DISABLED || s == NK_WIDGET_ROM)? 0: &ctx->input;
-	if (nk_button_behavior(&ctx->last_widget_state, header, in, NK_BUTTON_DEFAULT))
-		is_clicked = nk_true;
-
-	/* draw combo box header background and border */
-	if (ctx->last_widget_state & NK_WIDGET_STATE_ACTIVED) {
-		background = &style->combo.active;
-		text.text = style->combo.label_active;
-	} else if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER) {
-		background = &style->combo.hover;
-		text.text = style->combo.label_hover;
-	} else {
-		background = &style->combo.normal;
-		text.text = style->combo.label_normal;
-	}
-
-	text.text = nk_rgb_factor(text.text, style->combo.color_factor);
-
-	switch(background->type) {
-		case NK_STYLE_ITEM_IMAGE:
-			text.background = nk_rgba(0, 0, 0, 0);
-			nk_draw_image(&win->buffer, header, &background->data.image, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_NINE_SLICE:
-			text.background = nk_rgba(0, 0, 0, 0);
-			nk_draw_nine_slice(&win->buffer, header, &background->data.slice, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_COLOR:
-			text.background = background->data.color;
-			nk_fill_rect(&win->buffer, header, style->combo.rounding, nk_rgb_factor(background->data.color, style->combo.color_factor));
-			nk_stroke_rect(&win->buffer, header, style->combo.rounding, style->combo.border, nk_rgb_factor(style->combo.border_color, style->combo.color_factor));
-			break;
-	}
-	{
-		struct nk_rect content;
-		struct nk_rect button;
-		struct nk_rect label;
-		struct nk_rect image;
-		int draw_button_symbol;
-
-		enum nk_symbol_type sym;
-		if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER)
-			sym = style->combo.sym_hover;
-		else if (is_clicked)
-			sym = style->combo.sym_active;
-		else sym = style->combo.sym_normal;
-
-		/* represents whether or not the combo's button symbol should be drawn */
-		draw_button_symbol = sym != NK_SYMBOL_NONE;
-
-		/* calculate button */
-		button.w = header.h - 2 * style->combo.button_padding.y;
-		button.x = (header.x + header.w - header.h) - style->combo.button_padding.x;
-		button.y = header.y + style->combo.button_padding.y;
-		button.h = button.w;
-
-		content.x = button.x + style->combo.button.padding.x;
-		content.y = button.y + style->combo.button.padding.y;
-		content.w = button.w - 2 * style->combo.button.padding.x;
-		content.h = button.h - 2 * style->combo.button.padding.y;
-		if (draw_button_symbol)
-			nk_draw_button_symbol(&win->buffer, &button, &content, ctx->last_widget_state,
-				&ctx->style.combo.button, sym, style->font);
-
-		/* draw image */
-		image.x = header.x + style->combo.content_padding.x;
-		image.y = header.y + style->combo.content_padding.y;
-		image.h = header.h - 2 * style->combo.content_padding.y;
-		image.w = image.h;
-		nk_draw_image(&win->buffer, image, &img, nk_rgb_factor(nk_white, style->combo.color_factor));
-
-		/* draw label */
-		text.padding = nk_vec2(0,0);
-		label.x = image.x + image.w + style->combo.spacing.x + style->combo.content_padding.x;
-		label.y = header.y + style->combo.content_padding.y;
-		label.h = header.h - 2 * style->combo.content_padding.y;
-		if (draw_button_symbol)
-			label.w = (button.x - style->combo.content_padding.x) - label.x;
-		else
-			label.w = (header.x + header.w - style->combo.content_padding.x) - label.x;
-		nk_widget_text(&win->buffer, label, selected, len, &text, NK_TEXT_LEFT, style->font);
-	}
-	return nk_combo_begin(ctx, win, size, is_clicked, header);
-}
-
-NK_API nk_bool nk_combo_begin_symbol_label(struct nk_context *ctx, const char *selected, enum nk_symbol_type type, struct nk_vec2 size)
-{
-	return nk_combo_begin_symbol_text(ctx, selected, nk_strlen(selected), type, size);
-}
-
-NK_API nk_bool nk_combo_begin_image_label(struct nk_context *ctx, const char *selected, struct nk_image img, struct nk_vec2 size)
-{
-	return nk_combo_begin_image_text(ctx, selected, nk_strlen(selected), img, size);
-}
-
-NK_API nk_bool nk_combo_item_text(struct nk_context *ctx, const char *text, int len,nk_flags align)
-{
-	return nk_contextual_item_text(ctx, text, len, align);
-}
 
 NK_API nk_bool nk_combo_item_label(struct nk_context *ctx, const char *label, nk_flags align)
 {
 	return nk_contextual_item_label(ctx, label, align);
 }
 
-NK_API nk_bool nk_combo_item_image_text(struct nk_context *ctx, struct nk_image img, const char *text, int len, nk_flags alignment)
-{
-	return nk_contextual_item_image_text(ctx, img, text, len, alignment);
-}
 
-NK_API nk_bool nk_combo_item_image_label(struct nk_context *ctx, struct nk_image img, const char *text, nk_flags alignment)
-{
-	return nk_contextual_item_image_label(ctx, img, text, alignment);
-}
 
-NK_API nk_bool nk_combo_item_symbol_text(struct nk_context *ctx, enum nk_symbol_type sym, const char *text, int len, nk_flags alignment)
-{
-	return nk_contextual_item_symbol_text(ctx, sym, text, len, alignment);
-}
 
-NK_API nk_bool nk_combo_item_symbol_label(struct nk_context *ctx, enum nk_symbol_type sym, const char *label, nk_flags alignment)
-{
-	return nk_contextual_item_symbol_label(ctx, sym, label, alignment);
-}
 
 NK_API void nk_combo_end(struct nk_context *ctx)
 {
 	nk_contextual_end(ctx);
 }
 
-NK_API void nk_combo_close(struct nk_context *ctx)
-{
-	nk_contextual_close(ctx);
-}
 
 NK_API int nk_combo(struct nk_context *ctx, const char *const *items, int count, int selected, int item_height, struct nk_vec2 size)
 {
@@ -31478,58 +23746,7 @@ NK_API int nk_combo(struct nk_context *ctx, const char *const *items, int count,
 	return selected;
 }
 
-NK_API int nk_combo_separator(struct nk_context *ctx, const char *items_separated_by_separator, int separator, int selected, int count, int item_height, struct nk_vec2 size)
-{
-	int i;
-	int max_height;
-	struct nk_vec2 item_spacing;
-	struct nk_vec2 window_padding;
-	const char *current_item;
-	const char *iter;
-	int length = 0;
 
-	NK_ASSERT(ctx);
-	NK_ASSERT(items_separated_by_separator);
-	if (!ctx || !items_separated_by_separator)
-		return selected;
-
-	/* calculate popup window */
-	item_spacing = ctx->style.window.spacing;
-	window_padding = nk_panel_get_padding(&ctx->style, ctx->current->layout->type);
-	max_height = count * item_height + count * (int)item_spacing.y;
-	max_height += (int)item_spacing.y * 2 + (int)window_padding.y * 2;
-	size.y = NK_MIN(size.y, (float)max_height);
-
-	/* find selected item */
-	current_item = items_separated_by_separator;
-	for (i = 0; i < count; ++i) {
-		iter = current_item;
-		while (*iter && *iter != separator) iter++;
-		length = (int)(iter - current_item);
-		if (i == selected) break;
-		current_item = iter + 1;
-	}
-
-	if (nk_combo_begin_text(ctx, current_item, length, size)) {
-		current_item = items_separated_by_separator;
-		nk_layout_row_dynamic(ctx, (float)item_height, 1);
-		for (i = 0; i < count; ++i) {
-			iter = current_item;
-			while (*iter && *iter != separator) iter++;
-			length = (int)(iter - current_item);
-			if (nk_combo_item_text(ctx, current_item, length, NK_TEXT_LEFT))
-				selected = i;
-			current_item = current_item + length + 1;
-		}
-		nk_combo_end(ctx);
-	}
-	return selected;
-}
-
-NK_API int nk_combo_string(struct nk_context *ctx, const char *items_separated_by_zeros, int selected, int count, int item_height, struct nk_vec2 size)
-{
-	return nk_combo_separator(ctx, items_separated_by_zeros, '\0', selected, count, item_height, size);
-}
 
 NK_API int nk_combo_callback(struct nk_context *ctx, void(*item_getter)(void*, int, const char**), void *userdata, int selected, int count, int item_height, struct nk_vec2 size)
 {
@@ -31570,34 +23787,9 @@ NK_API int nk_combo_callback(struct nk_context *ctx, void(*item_getter)(void*, i
 	return selected;
 }
 
-NK_API nk_bool nk_combobox(struct nk_context *ctx, const char *const *items, int count, int *selected, int item_height, struct nk_vec2 size)
-{
-	int tmp = *selected;
-	*selected = nk_combo(ctx, items, count, *selected, item_height, size);
-	return tmp != *selected;
-}
 
-NK_API nk_bool nk_combobox_string(struct nk_context *ctx, const char *items_separated_by_zeros, int *selected, int count, int item_height, struct nk_vec2 size)
-{
-	int tmp = *selected;
-	*selected = nk_combo_string(ctx, items_separated_by_zeros, *selected, count, item_height, size);
-	return tmp != *selected;
-}
 
-NK_API nk_bool nk_combobox_separator(struct nk_context *ctx, const char *items_separated_by_separator, int separator, int *selected, int count, int item_height, struct nk_vec2 size)
-{
-	int tmp = *selected;
-	*selected = nk_combo_separator(ctx, items_separated_by_separator, separator,
-									*selected, count, item_height, size);
-	return tmp != *selected;
-}
 
-NK_API nk_bool nk_combobox_callback(struct nk_context *ctx, void(*item_getter)(void* data, int id, const char **out_text), void *userdata, int *selected, int count, int item_height, struct nk_vec2 size)
-{
-	int tmp = *selected;
-	*selected = nk_combo_callback(ctx, item_getter, userdata,  *selected, count, item_height, size);
-	return tmp != *selected;
-}
 
 /* ===============================================================
  *
@@ -31699,76 +23891,11 @@ NK_API void nk_tooltip_end(struct nk_context *ctx)
 	nk_popup_end(ctx);
 }
 
-NK_API void nk_tooltip_offset(struct nk_context *ctx, const char *text, enum nk_tooltip_pos position, struct nk_vec2 offset)
-{
-	const struct nk_style *style;
-	struct nk_vec2 padding;
 
-	int text_len;
-	float text_width;
-	float text_height;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	NK_ASSERT(text);
-	if (!ctx || !ctx->current || !ctx->current->layout || !text)
-		return;
-
-	/* fetch configuration data */
-	style = &ctx->style;
-	padding = style->window.padding;
-
-	/* calculate size of the text and tooltip */
-	text_len = nk_strlen(text);
-	text_width = style->font->width(style->font->userdata,
-					style->font->height, text, text_len);
-	text_width += (4 * padding.x);
-	text_height = (style->font->height + 2 * padding.y);
-
-	/* execute tooltip and fill with text */
-	if (nk_tooltip_begin_offset(ctx, (float)text_width, position, offset)) {
-		nk_layout_row_dynamic(ctx, (float)text_height, 1);
-		nk_text(ctx, text, text_len, NK_TEXT_LEFT);
-		nk_tooltip_end(ctx);
-	}
-}
-
-NK_API void nk_tooltip(struct nk_context *ctx, const char *text)
-{
-	NK_ASSERT(ctx);
-	nk_tooltip_offset(ctx, text, ctx->style.window.tooltip_origin, ctx->style.window.tooltip_offset);
-}
 #ifdef NK_INCLUDE_STANDARD_VARARGS
-NK_API void nk_tooltipf_offset(struct nk_context *ctx, enum nk_tooltip_pos position, struct nk_vec2 offset, const char *fmt, ...)
-{
-	va_list args;
-	va_start(args, fmt);
-	nk_tooltipfv_offset(ctx, position, offset, fmt, args);
-	va_end(args);
-}
 
-NK_API void nk_tooltipf(struct nk_context *ctx, const char *fmt, ...)
-{
-	va_list args;
-	va_start(args, fmt);
-	nk_tooltipfv(ctx, fmt, args);
-	va_end(args);
-}
 
-NK_API void nk_tooltipfv_offset(struct nk_context *ctx, enum nk_tooltip_pos position, struct nk_vec2 offset, const char *fmt, va_list args)
-{
-	char buf[256];
-	nk_strfmt(buf, NK_LEN(buf), fmt, args);
-	nk_tooltip_offset(ctx, buf, position, offset);
-}
 
-NK_API void nk_tooltipfv(struct nk_context *ctx, const char *fmt, va_list args)
-{
-	char buf[256];
-	nk_strfmt(buf, NK_LEN(buf), fmt, args);
-	nk_tooltip(ctx, buf);
-}
 #endif
 
 #endif /* NK_IMPLEMENTATION */
