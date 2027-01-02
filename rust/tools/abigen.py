@@ -115,15 +115,38 @@ def emit():
             else:
                 c.append('    PF(%s, %s);' % (nm, cn))
             rs.append('    println!("F|%s|%s|{}", offset_of!(%s, %s));' % (nm, cn, nm, rn))
+
+    consts = 0
+    for nm, info in sorted(getattr(sysgen, 'DEFS', {}).items()):
+        kind = info['kind']
+        if kind not in ('const', 'manual'):
+            continue
+        # D| — значение есть с обеих сторон (генерируемая константа); сверка
+        # строк D| и доказывает, что Python-свёртка sysgen совпала с компилятором.
+        # X| — только сторона C: sysgen не свернул макрос (sizeof, внешнее
+        # выражение), значение снимается с компилятора и проверяется conform.py.
+        tag = 'D' if kind == 'const' else 'X'
+        rt = info.get('rust_type') or ''
+        if rt == '&str' or str(info.get('raw', '')).lstrip().startswith('"'):
+            c.append('    printf("Z|%s|%%s' % nm + RN + '", %s);' % nm)
+            if kind == 'const':
+                rs.append('    println!("Z|%s|{}", %s);' % (nm, nm))
+        else:
+            c.append('    printf("%s|%s|%%.9f' % (tag, nm) + RN + '", (double)(%s));' % nm)
+            if kind == 'const':
+                rs.append('    println!("%s|%s|{:.9}", %s as f64);' % (tag, nm, nm))
+        consts += 1
+
     c.append('    return 0;')
     c.append('}')
     rs.append('}')
 
-    io.open(sysgen.OUT_C, 'w', encoding='utf-8', newline=NL).write(NL.join(c) + NL)
-    d = os.path.join(sysgen.RUST, 'forma-sys', 'examples')
+    io.open(sysgen.gen_out('tools/abi_probe.c'), 'w', encoding='utf-8',
+            newline=NL).write(NL.join(c) + NL)
+    d = sysgen.gen_out('forma-sys/examples')
     os.makedirs(d, exist_ok=True)
     io.open(os.path.join(d, 'abi_dump.rs'), 'w', encoding='utf-8', newline=NL).write(NL.join(rs) + NL)
-    print('abi_probe: types=%d fields=%d' % (types, fields))
+    print('abi_probe: types=%d fields=%d consts=%d' % (types, fields, consts))
 
 
 if __name__ == '__main__':

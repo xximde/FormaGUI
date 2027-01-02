@@ -16,15 +16,15 @@ Safe-слой забирает эту обязанность себе. Ни од
 
 | Что связано | Что уходит в C как `userdata` | Владелец коробки | Момент освобождения |
 |---|---|---|---|
-| именованные слоты декларативного узла (`FuiButton::on_click`) | адрес `Handler` из `Base.h` (`rust/forma/src/gen_nodes.rs:413`, заполнение — `rust/forma/src/gen_nodes.rs:426-427`) | билдер узла → `Tree` → окно (`rust/forma/src/node.rs:18-22`, `rust/forma/src/node.rs:212-216`) | `set_ui` (новое дерево) либо `Drop` окна |
-| декларативная таблица событий узла (`.on(...)`) | адрес `EvTable` (`rust/forma/src/events.rs:276-304`, `rust/forma/src/events.rs:306-313`) | тот же билдер (`rust/forma/src/events.rs:231-232`) | вместе с деревом |
+| именованные слоты декларативного узла (`FuiButton::on_click`) | адрес `Handler` из `Base.h` (`rust/forma/src/gen_nodes.rs:424`, заполнение — `rust/forma/src/gen_nodes.rs:448-449`) | билдер узла → `Tree` → окно (`rust/forma/src/node.rs:18-29`, `rust/forma/src/node.rs:443-452`) | `ui_build` (новое дерево) либо `Drop` окна |
+| декларативная таблица событий узла (`.on(...)`) | адрес `EvTable` (`rust/forma/src/events.rs:375-385`, `rust/forma/src/events.rs:410-420`) | тот же билдер (`rust/forma/src/events.rs:329-333`) | вместе с деревом |
 | точечный сеттер виджета (`button_set_on_click`) | адрес `Handler` (`rust/forma/src/gen_widgets.rs:76-82`) | sparse-запись слоя `payloads[id].pins` (`rust/forma/src/handle.rs:270-277`) | смерть виджета |
-| подписка виджета `Widget::on` | адрес внутренней коробки `BoxedHandler` (`rust/forma/src/widget.rs:47-63`) | `payloads[id].res`, ключ — (виджет, `FormaSubscription`) (`rust/forma/src/handle.rs:288-303`) | `off` — сразу (`rust/forma/src/gen_widgets.rs:106-110`, `rust/forma/src/handle.rs:305-320`), иначе смерть виджета |
+| подписка виджета `Widget::on` | адрес внутренней коробки `BoxedHandler` (`rust/forma/src/widget.rs:47-63`) | `payloads[id].res`, ключ — (виджет, `FormaSubscription`) (`rust/forma/src/handle.rs:408-423`) | `off` — сразу (`rust/forma/src/gen_widgets.rs:119-123`, `rust/forma/src/handle.rs:425-440`), иначе смерть виджета |
 | подписка окна `FormaWindow::on` | та же схема | реестр окна (`rust/forma/src/window.rs:402-411`) | `off`/уничтожение окна |
-| ресурс на виджете (`set_font`) | не указатель на замыкание, а `Arc`-клон ресурса | `payloads[id].res` (`rust/forma/src/handle.rs:280-286`, `rust/forma/src/widget.rs:71-80`) | смерть виджета |
-| шаблон recycler (4 колбэка) | один `RecTpl` на `create`/`bind`/`unbind`/`fill` (`rust/forma/src/handler.rs:121-134`) | запись списка-виджета | снятие шаблона/смерть списка |
-| задача `post` | `Box<Task>` (`rust/forma/src/window.rs:458-468`) | ядро до деструктора (`src/includes/forma/forma_window.h:195-221`) | `tr_task_dtor` (`rust/forma/src/window.rs:561-566`) либо отказ постановки |
-| колбэк файлового диалога | `PickFn = Option<Box<dyn FnOnce>>` (`rust/forma/src/handler.rs:197-211`) | `pins` окна (`rust/forma/src/window.rs:383-387`, `rust/forma/src/imperative.rs:376-405`) | уничтожение окна |
+| ресурс на виджете (`set_font`) | не указатель на замыкание, а `Arc`-клон ресурса | `payloads[id].res` (`rust/forma/src/handle.rs:389-395`, `rust/forma/src/widget.rs:71-80`) | смерть виджета |
+| шаблон recycler (4 колбэка) | один `RecTpl` на `create`/`bind`/`unbind`/`fill` (`rust/forma/src/handler.rs:150-163`) | запись списка-виджета | снятие шаблона/смерть списка |
+| задача `post` | `Box<Task>` (`rust/forma/src/window.rs:619-629`) | ядро до деструктора (`src/includes/forma/forma_window.h:195-221`) | `tr_task_dtor` (`rust/forma/src/window.rs:759-764`) либо отказ постановки |
+| колбэк файлового диалога | `PickFn = Option<Box<dyn FnOnce>>` (`rust/forma/src/handler.rs:228-240`) | `pins` окна (`rust/forma/src/window.rs:526-535`, `rust/forma/src/imperative.rs:430-446`) | уничтожение окна |
 | публикация в буфер обмена | `Payload` с boxed provider/cleanup и владельцевыми MIME (`rust/forma/src/clipboard.rs:124-141`) | ядро до `cleanup` (`src/includes/forma/forma_clipboard.h:59-68`) | RAII-обёртка `FormaClipboardPublication` (`rust/forma/src/clipboard.rs:164-171`) |
 
 ## Почему двойная коробка
@@ -34,7 +34,7 @@ Safe-слой забирает эту обязанность себе. Ни од
 коробка внутри `Vec` дала бы висячий `userdata` на первом же `push`. Тот же мотив
 повторяется в трёх местах, где адрес должен пережить следующий аллоцирующий вызов:
 `kids: Vec<Box<dyn Node>>` (`rust/forma/src/node.rs:19`),
-`tab: RefCell<Box<EvTable>>` (`rust/forma/src/events.rs:232`) и
+`tab: RefCell<Box<EvTable>>` (`rust/forma/src/events.rs:332`) и
 `mimes`/`ptrs` публикации буфера обмена (`rust/forma/src/clipboard.rs:130-140`).
 
 ## Отказ — не утечка
@@ -43,8 +43,8 @@ Safe-слой забирает эту обязанность себе. Ни од
 вызове: `if __r { pin(...) }` (`rust/forma/src/gen_widgets.rs:81`),
 `if id != 0 { pin_sub(...) }` (`rust/forma/src/widget.rs:59-62`), возврат
 `Box::from_raw` при `false` из `forma_window_post_with_dtor`
-(`rust/forma/src/window.rs:463-466`), `if ok { self.pin(payload) }`
-(`rust/forma/src/imperative.rs:399-402`). Проверка —
+(`rust/forma/src/window.rs:624-627`), `if ok { self.pin(payload) }`
+(`rust/forma/src/imperative.rs:430-446`). Проверка —
 `rejected_build_releases_payload` (`rust/forma/tests/leak.rs:168-195`).
 
 ## Parking: payload нельзя снять под собственным телом
@@ -62,17 +62,17 @@ pub(crate) fn release<T: std::any::Any>(v: T) {
 }
 ```
 
-(`rust/forma/src/handle.rs:80-89`, счётчик входа — `rust/forma/src/handle.rs:57-78`.)
+(`rust/forma/src/handle.rs:82-91`, счётчик входа — `rust/forma/src/handle.rs:59-80`.)
 Парк сливается там, где стека ядра под ним уже нет: на выходах из `render`/`wait_event`
-и в `Drop` окна (`rust/forma/src/handle.rs:90-96`, `rust/forma/src/window.rs:452-454`).
+и в `Drop` окна (`rust/forma/src/handle.rs:92-98`, `rust/forma/src/window.rs:612-614`).
 Каждая точка входа в пользовательский код из ядра поднимает глубину: `guard`
-(`rust/forma/src/handler.rs:69-83`), `tr_decl` (`rust/forma/src/events.rs:326-341`),
-`tr_task` (`rust/forma/src/window.rs:552-558`).
+(`rust/forma/src/handler.rs:81-95`), `tr_decl` (`rust/forma/src/events.rs:433-448`),
+`tr_task` (`rust/forma/src/window.rs:750-756`).
 
 ## Нулевой и чужой указатель
 
 `guard` отвергает нулевой `userdata` до разыменования
-(`rust/forma/src/handler.rs:69-73`) — это защита от рассинхронизации связки, а не от
+(`rust/forma/src/handler.rs:81-85`) — это защита от рассинхронизации связки, а не от
 пользовательской ошибки: слой сам решает, какой адрес отдать ядру, и отдаёт ненулевой.
 Обратная сторона того же правила — указатель, полученный через `raw`, живёт ровно
 столько, сколько объект, чей внутренний мост он раскрывает, и ядром не отслеживается
@@ -92,7 +92,7 @@ pub(crate) fn release<T: std::any::Any>(v: T) {
 ## Регрессии
 
 `rust/forma/tests/leak.rs` считает записи слоя (`handle_count`,
-`rust/forma/src/handle.rs:357`), а не наносекунды:
+`rust/forma/src/handle.rs:477`), а не наносекунды:
 `subscriptions_do_not_accumulate` (`rust/forma/tests/leak.rs:296`),
 `widget_unsubscription_releases_record_at_once` (`rust/forma/tests/leak.rs:322`),
 `widget_delete_does_not_accumulate` (`rust/forma/tests/leak.rs:376`),

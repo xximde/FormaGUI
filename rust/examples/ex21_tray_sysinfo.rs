@@ -18,27 +18,29 @@
 use forma::prelude::*;
 
 fn main() {
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — shell services")
-        .width(460)
-        .height(340)
-        .root_color(FormaColor::from_hex("#0b1020").unwrap())
-        .create()
-        .expect("forma_window_create");
+    let mut window = FormaWindowConfig {
+        title: "Andromeda — shell services".into(),
+        width: 460,
+        height: 340,
+        root_color: FormaColor::from_hex("#0b1020").unwrap(),
+        ..Default::default()
+    }
+    .create()
+    .expect("forma_window_create");
 
     let base = forma::handle_count();
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
-    if let Some(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
-        assert!(window.set_font(&f), "forma_window_set_font");
+    if let Ok(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
+        assert!(window.set_font(&f).is_ok(), "forma_window_set_font");
     } else {
         eprintln!("[skip] шрифт не найден");
     }
 
     // Базовое дерево: корень + именованные страницы как Box (CAP_LAYOUT_ROOT).
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 12.0, spacing: 6.0] {
                 FuiBox[name: "page_a", width: FormaSize::Fill, height: FormaSize::Fill,
                        direction: FormaDirection::Vertical] {
@@ -53,27 +55,27 @@ fn main() {
         .expect("forma_ui_build");
 
     // --- sysinfo -------------------------------------------------------------
-    let vs = forma::sysinfo::version_string();
+    let vs = forma::sysinfo::forma_version_string();
     assert!(!vs.is_empty(), "forma_version_string пуста");
-    assert_eq!(forma::version(), vs, "два канала версии расходятся");
-    let v = forma::sysinfo::version();
+    assert!(!forma::sysinfo::forma_version().to_string().is_empty(), "numeric-канал версии пуст");
+    let v = forma::sysinfo::forma_version();
     assert_eq!(forma::sysinfo::FormaVersion::from_packed(v.packed()), v, "packing версии обратим");
     println!("[ok] kernel version = {v} (packed {:#010x})", v.packed());
-    println!("[ok] app_dir  = {:?}", forma::sysinfo::app_dir().map(|p| p.display().to_string()));
-    println!("[ok] pref_dir = {:?}", forma::sysinfo::pref_dir("FormaLabs", "Andromeda")
+    println!("[ok] app_dir  = {:?}", forma::sysinfo::forma_app_dir().map(|p| p.display().to_string()));
+    println!("[ok] pref_dir = {:?}", forma::sysinfo::forma_pref_dir("FormaLabs", "Andromeda")
         .map(|p| p.display().to_string()));
-    let home = forma::sysinfo::user_dir(FormaUserFolder::Home)
+    let home = forma::sysinfo::forma_user_dir(FormaUserFolder::Home)
         .expect("forma_user_dir(HOME) недоступен");
     println!("[ok] user_dir(Home) = {}", home.display());
-    assert!(forma::sysinfo::app_dir().is_some(), "app_dir должен существовать в тесте");
+    assert!(forma::sysinfo::forma_app_dir().is_some(), "app_dir должен существовать в тесте");
     // Пустой URL — отказ слоя без обращения к платформе (открытий браузера нет).
-    assert!(!forma::sysinfo::open_url(""), "пустой URL обязан отклоняться");
+    assert!(!forma::sysinfo::forma_open_url(""), "пустой URL обязан отклоняться");
 
     // --- screen manager ------------------------------------------------------
     let mut mgr = forma::screen::FormaScreenManager::create(&window)
         .expect("forma_screen_manager_create");
-    let pa = window.widget("page_a").expect("find(page_a)");
-    let pb = window.widget("page_b").expect("find(page_b)");
+    let pa = window.find_widget("page_a").expect("find(page_a)");
+    let pb = window.find_widget("page_b").expect("find(page_b)");
     assert!(mgr.register("bridge", &pa), "register(bridge) отказал");
     assert_eq!(mgr.get_active().as_deref(), Some("bridge"), "первая страница не стала активной");
     assert!(!mgr.register("bridge", &pb), "дубликат имени обязан отклоняться");
@@ -101,7 +103,7 @@ fn main() {
     let tray_cfg = forma::tray::FormaTrayConfig::new()
         .tooltip("Andromeda tray")
         .entry(forma::tray::FormaTrayEntryConfig::checkbox("autopilot").checked(true))
-        .entry(forma::tray::FormaTrayEntryConfig::button("open logs").on_click(move |_id, _ck| {}))
+        .entry(forma::tray::FormaTrayEntryConfig::button("open logs").on_click(move |_tray, _id, _ck| {}))
         .entry(forma::tray::FormaTrayEntryConfig::separator());
     match forma::tray::FormaTray::create(&window, tray_cfg) {
         Ok(tray) => {

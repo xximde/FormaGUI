@@ -15,7 +15,10 @@ sysgen.TYPES), поэтому имена типов, имена свойств �
   rust/forma/src/gen_nodes.rs — билдеры Fui*: сеттер = поле C, materialize() =
      FormaUINode поверх реального дескриптора forma-sys;
   build/rust-gates/SAFE-DEFERRED.txt — поля, не связанные безопасными сеттерами
-     (список попадает в лог гейта, а не молча исчезает).
+     (список попадает в лог гейта, а не молча исчезает);
+  build/rust-gates/SAFE-DEFERRED.tsv — те же записи колонками
+     `class/symbol/detail`: класс причины берётся из закрытого словаря
+     DEFER_CLASSES, неклассифицированная запись валит прогон (блок C, §4.7).
 """
 import io
 import os
@@ -28,26 +31,59 @@ import sysgen  # noqa: E402
 
 RUST = os.path.normpath(os.path.join(HERE, '..'))
 REPO = os.path.normpath(os.path.join(RUST, '..'))
-SRC = os.path.join(RUST, 'forma', 'src')
-AUD = os.environ.get('RUST_GATES_DIR') or os.path.join(REPO, 'build', 'rust-gates')
+SRC = sysgen.gen_out('forma/src')
+# Отчёты гейтов — туда же, куда и поколения: иначе прогон в песочнице
+# (`FORMA_GEN_OUT`) затирает артефакт рабочего дерева, и «изоляция» фиктивная.
+AUD = (os.environ.get('RUST_GATES_DIR')
+       or os.path.join(sysgen.GEN_SANDBOX or REPO, 'build', 'rust-gates'))
 os.makedirs(AUD, exist_ok=True)
 
-# (дескриптор C, имя билдера = имя C-макроса, имя члена анонимного union в FormaUINode)
-KINDS = [
-    ('FormaUIBoxNode', 'FuiBox', 'box_'),
-    ('FormaUIFloatNode', 'FuiFloat', 'fbox'),
-    ('FormaUILabelNode', 'FuiLabel', 'label'),
-    ('FormaUIButtonNode', 'FuiButton', 'button'),
-    ('FormaUIInputNode', 'FuiInput', 'input'),
-    ('FormaUICheckboxNode', 'FuiCheckbox', 'checkbox'),
-    ('FormaUISwitchNode', 'FuiSwitch', 'switch_cfg'),
-    ('FormaUISliderNode', 'FuiSlider', 'slider'),
-    ('FormaUISpinnerNode', 'FuiSpinner', 'spinner'),
-    ('FormaUIProgressNode', 'FuiProgress', 'progress'),
-    ('FormaUIImageNode', 'FuiImage', 'image'),
-    ('FormaUISeparatorNode', 'FuiSeparator', 'separator'),
-    ('FormaUIRecyclerNode', 'FuiRecycler', 'recycler'),
-]
+# Строители узлов берутся из заголовков: `Fui*`-макрос в forma_ui.h несёт всю
+# тройку «билдер -> участник FormaUINode -> дескриптор», поэтому ручная таблица
+# не нужна (блок C, §4.2). Порядок — по месту дескриптора в заголовке, он же
+# порядок объявления виджетов: так вывод не зависит от обхода словаря и совпадает
+# с прежней ручной таблицей побайтово.
+#
+# Исключения объявлены явно и проверяются на живость: если макрос исчезнет из
+# заголовка, генератор упадёт, а не потеряет строитель молча.
+MANUAL_BUILDERS = ('FuiComponent',)   # компонент собирается руками (component.rs)
+
+
+def read_model():
+    """Каноническая модель sysgen: из памяти после sysgen.run(), иначе из файла
+    (другие тулзы импортируют safegen без прогона генератора)."""
+    if sysgen.MODEL:
+        return sysgen.MODEL
+    import json
+    return json.loads(io.open(os.path.join(AUD, 'API-MODEL.json'),
+                              encoding='utf-8').read())
+
+
+def kinds_from_model(model):
+    rows = [r for r in model['node_builders'] if r[0] not in MANUAL_BUILDERS]
+    missing = [b for b in MANUAL_BUILDERS
+               if b not in {r[0] for r in model['node_builders']}]
+    if missing:
+        raise SystemExit('safegen: MANUAL_BUILDERS называет строитель(ы) %s, '
+                         'которого нет среди `Fui*`-макросов заголовков — '
+                         'исключение устарело' % ', '.join(missing))
+    for r in rows:
+        if r[2] not in model['types']:
+            raise SystemExit('safegen: строитель %s ссылается на дескриптор %s, '
+                             'которого нет в модели' % (r[0], r[2]))
+    def key(r):
+        t = model['types'][r[2]]
+        return (t.get('header', ''), t.get('line', 0))
+    return [(r[2], r[0], rs(r[1])) for r in sorted(rows, key=key)]
+
+
+# Заполняется init_kinds() после разбора заголовков (см. __main__).
+KINDS = []
+
+
+def init_kinds():
+    KINDS[:] = kinds_from_model(read_model())
+    return KINDS
 RESERVED = {'type', 'match', 'fn', 'impl', 'box', 'ref', 'move', 'as', 'in', 'for',
             'struct', 'enum', 'union', 'true', 'false', 'self', 'super', 'crate',
             'where', 'while', 'loop', 'if', 'else', 'pub', 'mod', 'use', 'let', 'mut'}
@@ -78,26 +114,42 @@ def props_name(b):
 
 
 # sys-тип поля -> безопасный тип + способ записи
-SCALAR = {'FormaBool': 'bool', 'FormaFloat': 'f32', 'FormaMetric': 'f32',
-          'FormaRounding': 'f32', 'FormaCount': 'usize', 'FormaDuration': 'f64'}
+# Скалярные домены C восстановлены как именованные типы (value.rs), а не
+# примитивы; unset остаётся `Option<T>` (см. шапку value.rs).
 SCALAR_C = {'FormaBool': 'FormaBool', 'FormaFloat': 'FormaFloat', 'FormaMetric': 'FormaMetric',
             'FormaRounding': 'FormaRounding', 'FormaCount': 'FormaCount', 'FormaDuration': 'FormaDuration'}
-# `FormaDuration` хранит секунды в поле `seconds`, остальные скаляры — в `value`.
-SCALAR_FIELD = {'FormaDuration': 'seconds'}
+# readback: имя C-типа -> helper `crate::value::*` (Option<домен> из set-поля).
+SCALAR_READ = {'FormaBool': 'bool', 'FormaFloat': 'float', 'FormaMetric': 'metric',
+               'FormaRounding': 'rounding', 'FormaCount': 'count', 'FormaDuration': 'duration'}
 DOMAIN = {'FormaColor': 'FormaColor', 'FormaPadding': 'FormaPadding',
           'FormaSpacing': 'FormaSpacing', 'FormaSize': 'FormaSize',
-          'FormaPos': 'FormaPos'}
-PLAIN = {'FormaImageRegion': [('x', 'f32'), ('y', 'f32'), ('width', 'f32'), ('height', 'f32')],
-         'FormaSpinnerSelection': [('index', 'usize')]}
+          'FormaPos': 'FormaPos',
+          # Единые доменные типы вместо разворота в листья: поля независимы,
+          # unset каждого поля выражен внутри типа (FormaBorder) или сам тип
+          # несёт set (FormaImageRegion/FormaSpinnerSelection).
+          'FormaBorder': 'FormaBorder',
+          'FormaImageRegion': 'FormaImageRegion',
+          'FormaSpinnerSelection': 'FormaSpinnerSelection'}
+# Домены, несущие unset ВНУТРИ типа (решение A3.2/A2.3: «не задано» не
+# дублируется внешним Option). Prop идёт без Option, Default типа = unset,
+# fill пишет значение безусловно (Unset.to_sys() = set:false = C-ноль).
+DOMAIN_UNSET = {'FormaPos', 'FormaSpinnerSelection'}
+# `FormaDimensions`/`FormaConstraints` остаются развёрнутыми: в C это
+# агрегаты из независимых значений (FormaSize ×2 / FormaMetric ×4),
+# отдельного типа-обёртки в C нет.
 FLAT = {'FormaDimensions': [('width', 'FormaSize'), ('height', 'FormaSize')],
         'FormaConstraints': [('min_width', 'FormaMetric'), ('max_width', 'FormaMetric'),
-                             ('min_height', 'FormaMetric'), ('max_height', 'FormaMetric')],
-        'FormaBorder': [('color', 'FormaColor'), ('width', 'FormaMetric')]}
+                             ('min_height', 'FormaMetric'), ('max_height', 'FormaMetric')]}
 PASS = {'i32', 'u32', 'i64', 'u64', 'usize', 'f32', 'f64', 'bool', 'u8', 'u16', 'i8', 'i16'}
 SKIP = {'forma_reserved', 'kind', 'anon', 'children', 'events', 'out', 'component'}
 # (C-структура, C-поле): счётчик массива, зеркалом которого заведует ручной
 # слой (`forma::imperative::FormaFileFilter`), а не механическое зеркало.
 DROP_WITH_ARRAY = {('FormaFileDialogConfig', 'filter_count')}
+# Конфиги, владельцем публичного типа которых является ручной модуль
+# (window.rs/popup.rs/tray.rs определяют их с доменными сеттерами): генерировать
+# второй публичный тип с тем же C-именем = дубликат сущности.
+HAND_CFG = {'FormaWindowConfig', 'FormaPopupConfig', 'FormaFloatWinConfig',
+            'FormaTrayConfig', 'FormaTrayEntryConfig'}
 # C-сигнатура колбэка поля -> (трамплин, аргументы замыкания, возврат)
 HSIG = {
     'Option<unsafe extern "C" fn(*mut FormaWidget, *mut std::ffi::c_void)>':
@@ -116,8 +168,46 @@ HSIG = {
         ('tr_wc', 'Widget, &std::ffi::CStr', None),
     'Option<unsafe extern "C" fn(*mut FormaWidget, usize, *const std::os::raw::c_char, *mut std::ffi::c_void)>':
         ('tr_wuc', 'Widget, usize, &std::ffi::CStr', None),
+    # Recycler: height_fn/template_fn — не виджетные сигнатуры (u64-индекс).
+    'Option<unsafe extern "C" fn(u64, *mut std::ffi::c_void) -> f32>':
+        ('tr_h', 'u64', 'f32'),
+    'Option<unsafe extern "C" fn(u64, *mut std::ffi::c_void) -> u32>':
+        ('tr_t', 'u64', 'u32'),
 }
 deferred = []
+# Закрытый словарь причин, по которой C-символ не связан безопасным кодом.
+# Каждая запись обязана быть названа классом: `unclassified` падает в конце
+# прогона, поэтому новое «не разобрано» не может протихо пройти в отчёт.
+# Классы перечислены только те, что реально возникают на текущих заголовках;
+# новое значение сюда попадает вместе с местом вызова, иначе оно упадёт как
+# `unclassified` — расширить словарь дешевле, чем потерять проверку.
+DEFER_CLASSES = ('unmapped-field', 'no-trampoline', 'no-slot-tag',
+                 'handler-is-widget-method', 'reverse-mapping',
+                 'unsupported-arg', 'unsupported-return')
+
+
+def defer(cls, sym, detail):
+    """Отложить связь можно только по известной причине (блок C, §4.7)."""
+    deferred.append((cls if cls in DEFER_CLASSES else 'unclassified', sym, detail))
+
+
+def write_deferred():
+    """Отчёт об отложенных связях: человекочитаемый TXT и машиночитаемый TSV.
+
+    Порядок записей детерминирован (сортировка по классу и символу), поэтому
+    файл стабилен между прогонами и его изменение видно в диффе. Возвращает
+    (всего записей, число `unclassified`) — вызывающий завершает прогон с
+    ненулевым кодом, если классификации не хватает (§4.7, §5).
+    """
+    rows = sorted(deferred)
+    unc = [r for r in rows if r[0] == 'unclassified']
+    io.open(os.path.join(AUD, 'SAFE-DEFERRED.txt'), 'w', encoding='utf-8',
+            newline='\n').write('\n'.join('%-25s %-34s %s' % r for r in rows) + '\n')
+    io.open(os.path.join(AUD, 'SAFE-DEFERRED.tsv'), 'w', encoding='utf-8',
+            newline='\n').write('class\tsymbol\tdetail\n'
+                                + '\n'.join('\t'.join(r) for r in rows) + '\n')
+    return len(rows), len(unc)
+
 
 
 def enum_body(nm):
@@ -248,31 +338,31 @@ def classify(rt, cn, b, flds):
     base = rt.replace('*', '').strip()
     if rt in PASS:
         out.append((rs(cn), rt, 'direct', cn))
-    elif base in SCALAR:
-        out.append((rs(cn), SCALAR[base], 'scalar:' + base, cn))
+    elif base in SCALAR_C:
+        out.append((rs(cn), SCALAR_C[base], 'scalar', cn))
     elif base == 'FormaString':
         out.append((rs(cn), 'FormaText', 'text', cn))
     elif base in DOMAIN:
-        out.append((rs(cn), DOMAIN[base], 'domain', cn))
+        out.append((rs(cn), DOMAIN[base], 'domain_u' if base in DOMAIN_UNSET else 'domain', cn))
+    elif base == 'FormaEffects':
+        out.append((rs(cn), 'Vec<FormaEffect>', 'effects', cn))
+    elif base == 'FormaSpinnerValues':
+        out.append((rs(cn), 'Vec<FormaText>', 'values', cn))
     elif base in FLAT:
         for sub, srt in FLAT[base]:
             pn = sub if cn in ('size', 'constraints') else '%s_%s' % (cn, sub)
-            if srt in SCALAR:
-                out.append((rs(pn), SCALAR[srt], 'scalar:' + srt, '%s.%s' % (cn, sub)))
+            if srt in SCALAR_C:
+                out.append((rs(pn), SCALAR_C[srt], 'scalar', '%s.%s' % (cn, sub)))
             else:
-                out.append((rs(pn), DOMAIN[srt], 'leaf_domain', '%s.%s' % (cn, sub)))
-    elif base in PLAIN:
-        for sub, srt in PLAIN[base]:
-            pn = sub if cn in ('selected',) else '%s_%s' % (cn, sub)
-            out.append((rs(pn), srt, 'direct', '%s.%s' % (cn, sub)))
+                out.append((rs(pn), DOMAIN[srt], 'domain', '%s.%s' % (cn, sub)))
     elif base in sysgen.LAYOUT and sysgen.LAYOUT[base][0] == 'enum':
         out.append((rs(cn), base, 'enum', cn))
     elif rt == '*mut FormaImage':
         out.append((rs(cn), 'crate::image::FormaImage', 'image', cn))
     elif rt == 'FormaFontRef':
-        out.append(('font', 'crate::font::FormaFont', 'font', cn))
+        out.append((rs(cn), 'FormaFontRef', 'font_ref', cn))
     else:
-        deferred.append('%s.%s : %s' % (b, cn, rt))
+        defer('unmapped-field', '%s.%s' % (b, cn), rt)
     return out
 
 
@@ -310,9 +400,10 @@ def w(d, fn, lines):
 def load_fntypes():
     """имя C-typedef колбэка => развёрнутая сигнатура из bindings.rs"""
     d = {}
-    p = os.path.join(RUST, 'forma-sys', 'src', 'bindings.rs')
+    p = sysgen.gen_out('forma-sys/src/bindings.rs')
     for line in io.open(p, encoding='utf-8'):
-        m = re.match(r'pub type (\w+) = (Option<unsafe extern "C" fn\(.*\)>);', line)
+        # `-> ret` в конце сигнатуры: `.*` жадно съедает строку до `;`
+        m = re.match(r'pub type (\w+) = (Option<unsafe extern "C" fn\(.*);', line)
         if m:
             d[m.group(1)] = m.group(2)
     return d
@@ -338,7 +429,9 @@ def gen_nodes():
          'use forma_sys as f;',
          'use crate::handle::Widget;',
          'use crate::gen_enums::*;',
-         'use crate::value::{FormaColor, FormaDimensions, FormaPadding, FormaPos, FormaSize, FormaSpacing, FormaText};',
+         'use crate::value::{FormaBool, FormaBorder, FormaColor, FormaCount, FormaDimensions, FormaDuration,',
+         '                FormaEffect, FormaFloat, FormaFontRef, FormaImageRegion, FormaMetric, FormaPadding,',
+         '                FormaPos, FormaRounding, FormaSize, FormaSpinnerSelection, FormaSpacing, FormaText};',
          '']
     tot_props = tot_h = 0
     for cn, b, umem in KINDS:
@@ -353,7 +446,7 @@ def gen_nodes():
                 spec = sig_of(rt)
                 ud = userdata_of(cfn, flds)
                 if not spec or not ud:
-                    deferred.append('%s.%s : %s (нет трамплина или пары userdata)' % (b, cfn, rt))
+                    defer('no-trampoline', '%s.%s' % (b, cfn), rt)
                     continue
                 handlers.append((cfn, ud, spec, len(handlers)))
                 bound_ud.add(ud)
@@ -368,8 +461,11 @@ def gen_nodes():
         pn = props_name(b)
         L.append('#[derive(Default, Clone)]')
         L.append('pub struct %s {' % pn)
-        for _p, st, _k, _path in props:
-            L.append('    pub %s: Option<%s>,' % (_p, st))
+        for _p, st, k, _path in props:
+            if k == 'domain_u':
+                L.append('    pub %s: %s,' % (_p, st))
+            else:
+                L.append('    pub %s: Option<%s>,' % (_p, st))
         L.append('}')
         L.append('')
         fl = low(b)
@@ -377,22 +473,29 @@ def gen_nodes():
         for p, st, k, path in props:
             if k == 'direct':
                 L.append('    if let Some(v) = p.%s { d.%s = v; }' % (p, rspath(path)))
-            elif k.startswith('scalar:'):
-                c = SCALAR_C[k.split(':', 1)[1]]
-                L.append('    if let Some(v) = p.%s { d.%s = f::%s { value: v, set: true }; }' % (p, rspath(path), c))
+            elif k == 'scalar':
+                L.append('    if let Some(v) = p.%s { d.%s = v.to_sys(); }' % (p, rspath(path)))
             elif k == 'text':
                 L.append('    if let Some(v) = &p.%s { d.%s = st.text(v); }' % (p, rspath(path)))
-            elif k in ('domain', 'leaf_domain'):
-                L.append('    if let Some(v) = p.%s { d.%s = v.to_sys(); }' % (p, rspath(path)))
-            elif k == 'enum':
+            elif k == 'domain_u':
+                L.append('    d.%s = p.%s.to_sys();' % (rspath(path), p))
+            elif k in ('domain', 'enum'):
                 L.append('    if let Some(v) = p.%s { d.%s = v.to_sys(); }' % (p, rspath(path)))
             elif k == 'image':
                 # Владелец-обёртка (Arc): заимствуем, а не перемещаем, иначе
                 # билдер терял бы ресурс после первой materialize.
                 L.append('    if let Some(v) = &p.%s { d.%s = v.as_raw_mut(); }' % (p, rspath(path)))
-            elif k == 'font':
-                L.append('    if let Some(v) = &p.%s { d.%s = f::FormaFontRef { value: v.as_raw(), set: true }; }'
-                         % (p, rspath(path)))
+            elif k == 'font_ref':
+                L.append('    if let Some(v) = &p.%s { d.%s = v.clone().to_sys(); }' % (p, rspath(path)))
+            elif k == 'effects':
+                # Пустой список = явная очистка (set:true, count:0 =
+                # forma_effects_clear); отсутствие пропа = set:false.
+                L.append('    if let Some(v) = &p.%s { d.%s = st.effects(v); }' % (p, rspath(path)))
+            elif k == 'values':
+                L.append('    if let Some(v) = &p.%s {' % p)
+                L.append('        let (__items, __count) = st.cstr_array(v);')
+                L.append('        d.%s = f::FormaSpinnerValues { items: __items, count: __count, set: true };' % rspath(path))
+                L.append('    }')
         L.append('}')
         L.append('')
         L.append('/// Узел `%s` (forma_ui.h) <=> дескриптор `%s`.' % (b, cn))
@@ -401,11 +504,29 @@ def gen_nodes():
         L.append('impl %s {' % b)
         L.append('    pub fn new() -> Self { Self::default() }')
         for p, st, k, _path in props:
-            if k in ('domain', 'leaf_domain', 'text'):
+            if k in ('domain', 'text', 'scalar'):
+                # Сеттер с неявным Into: литерал/примитив -> доменный тип C
+                # (правило A1: один неявный путь в ui! и императивном API).
                 L.append('    pub fn %s(mut self, v: impl Into<%s>) -> Self { self.p.%s = Some(v.into()); self }'
                          % (p, st, p))
-            elif k in ('image', 'font'):
+            elif k == 'domain_u':
+                # Unset внутри типа: сеттер пишет значение без Option,
+                # «не менять» = не вызывать сеттер (Default = Unset).
+                L.append('    pub fn %s(mut self, v: impl Into<%s>) -> Self { self.p.%s = v.into(); self }'
+                         % (p, st, p))
+            elif k == 'image':
                 L.append('    pub fn %s(mut self, v: &%s) -> Self { self.p.%s = Some(v.clone()); self }' % (p, st, p))
+            elif k == 'font_ref':
+                # Три состояния = FormaFontRef::Default (set+NULL, сброс к
+                # дефолту) / Font(&font); unset — просто не вызывать сеттер.
+                L.append('    pub fn %s(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.%s = Some(v.into()); self }'
+                         % (p, p))
+            elif k == 'effects':
+                L.append('    pub fn %s(mut self, v: impl IntoIterator<Item = impl Into<FormaEffect>>) -> Self '
+                         '{ self.p.%s = Some(v.into_iter().map(Into::into).collect()); self }' % (p, p))
+            elif k == 'values':
+                L.append('    pub fn %s(mut self, v: impl IntoIterator<Item = impl Into<FormaText>>) -> Self '
+                         '{ self.p.%s = Some(v.into_iter().map(Into::into).collect()); self }' % (p, p))
             else:
                 L.append('    pub fn %s(mut self, v: %s) -> Self { self.p.%s = Some(v); self }' % (p, st, p))
         for cfn, ud, spec, idx in handlers:
@@ -423,7 +544,7 @@ def gen_nodes():
             L.append('        let nm = self.p.name.as_ref();')
         else:
             L.append('        let nm: Option<&FormaText> = None;')
-        L.append('        let (named, cell) = st.slot(nm);')
+        L.append('        let (named, cell) = st.slot(nm, self.base.out);')
         if has_name:
             L.append('        d.name = named;')
         L.append('        d.events = self.base.events(st);')
@@ -450,15 +571,13 @@ def gen_nodes():
         tot_props += len(props)
         tot_h += len(handlers)
     w(SRC, 'gen_nodes.rs', L)
-    io.open(os.path.join(AUD, 'SAFE-DEFERRED.txt'), 'w', encoding='utf-8', newline='\n').write(
-        '\n'.join(deferred) + '\n')
     print('safegen: builders=%d props=%d handlers=%d deferred=%d'
           % (len(KINDS), tot_props, tot_h, len(deferred)))
 
 
 def parse_fns():
     """все `pub fn` из bindings.rs: (имя, [(arg, тип)], возврат) — со split по верхнему уровню."""
-    p = os.path.join(RUST, 'forma-sys', 'src', 'bindings.rs')
+    p = sysgen.gen_out('forma-sys/src/bindings.rs')
     out = []
     for line in io.open(p, encoding='utf-8'):
         m = re.match(r'pub fn (\w+)\((.*)\) -> (.*);\s*$', line)
@@ -507,12 +626,12 @@ def props_of(cn, hint, want_handlers=True):
             continue
         if is_fnptr(rt) or rt in FNTYPE:
             if not want_handlers:
-                deferred.append('%s.%s : %s (обработчик config-слоя = метод виджета)' % (hint, cfn, rt))
+                defer('handler-is-widget-method', '%s.%s' % (hint, cfn), rt)
                 continue
             spec = sig_of(rt)
             ud = userdata_of(cfn, flds)
             if not spec or not ud:
-                deferred.append('%s.%s : %s (нет трамплина или пары userdata)' % (hint, cfn, rt))
+                defer('no-trampoline', '%s.%s' % (hint, cfn), rt)
                 continue
             handlers.append((cfn, ud, spec, len(handlers)))
             bound_ud.add(ud)
@@ -526,7 +645,7 @@ def props_of(cn, hint, want_handlers=True):
     return props, handlers
 
 
-FILL_KINDS = ('direct', 'text', 'domain', 'leaf_domain', 'enum', 'image', 'font')
+FILL_KINDS = ('direct', 'text', 'domain', 'scalar', 'enum', 'image', 'font_ref', 'effects', 'values')
 
 
 def emit_fill(L, pn, cn, fl):
@@ -534,27 +653,42 @@ def emit_fill(L, pn, cn, fl):
     props, _h = props_of(cn, fl, want_handlers=False)
     L.append('#[derive(Default, Clone)]')
     L.append('pub struct %s {' % pn)
-    for p, st, _k, _path in props:
-        L.append('    pub %s: Option<%s>,' % (p, st))
+    for p, st, k, _path in props:
+        if k == 'domain_u':
+            L.append('    pub %s: %s,' % (p, st))
+        else:
+            L.append('    pub %s: Option<%s>,' % (p, st))
     L.append('}')
     L.append('')
     L.append('pub(crate) fn fill_%s(p: &%s, d: &mut f::%s, st: &mut crate::node::Store) {' % (fl, pn, cn))
     for p, st, k, path in props:
         if k == 'direct':
             L.append('    if let Some(v) = p.%s { d.%s = v; }' % (p, rspath(path)))
-        elif k.startswith('scalar:'):
-            c = SCALAR_C[k.split(':', 1)[1]]
-            fld = SCALAR_FIELD.get(c, 'value')
-            L.append('    if let Some(v) = p.%s { d.%s = f::%s { %s: v, set: true }; }' % (p, rspath(path), c, fld))
+        elif k == 'scalar':
+            L.append('    if let Some(v) = p.%s { d.%s = v.to_sys(); }' % (p, rspath(path)))
         elif k == 'text':
             L.append('    if let Some(v) = &p.%s { d.%s = st.text(v); }' % (p, rspath(path)))
-        elif k in ('domain', 'leaf_domain', 'enum'):
+        elif k == 'domain_u':
+            L.append('    d.%s = p.%s.to_sys();' % (rspath(path), p))
+        elif k in ('domain', 'enum'):
             L.append('    if let Some(v) = p.%s { d.%s = v.to_sys(); }' % (p, rspath(path)))
         elif k == 'image':
+            # Владелец-обёртка (Arc): заимствуем, а не перемещаем, иначе
+            # билдер терял бы ресурс после первой materialize.
             L.append('    if let Some(v) = &p.%s { d.%s = v.as_raw_mut(); }' % (p, rspath(path)))
-        elif k == 'font':
-            L.append('    if let Some(v) = &p.%s { d.%s = f::FormaFontRef { value: v.as_raw(), set: true }; }'
-                     % (p, rspath(path)))
+        elif k == 'font_ref':
+            # Три состояния C FormaFontRef: None = set:false (не трогать),
+            # Default = set+NULL (сброс), Font = set+указатель.
+            L.append('    if let Some(v) = &p.%s { d.%s = v.clone().to_sys(); }' % (p, rspath(path)))
+        elif k == 'effects':
+            # Пустой список = явная очистка (set:true, count:0 =
+            # forma_effects_clear); отсутствие пропа = set:false «не трогать».
+            L.append('    if let Some(v) = &p.%s { d.%s = st.effects(v); }' % (p, rspath(path)))
+        elif k == 'values':
+            L.append('    if let Some(v) = &p.%s {' % p)
+            L.append('        let (__items, __count) = st.cstr_array(v);')
+            L.append('        d.%s = f::FormaSpinnerValues { items: __items, count: __count, set: true };' % rspath(path))
+            L.append('    }')
     L.append('}')
     L.append('')
     return props
@@ -564,14 +698,11 @@ def emit_read(L, pn, cn, fl, props):
     """Readback sys-структуры -> безопасное зеркало (обратная сторона fill).
 
     Нужен для `forma_*_get`: ядро заполняет C-дескриптор, слой обязан вернуть
-    значения без единого указателя наружу. Поля, которые нельзя
-    восстановить безопасно (`*mut FormaImage`, `FormaFontRef` — указатели на
-    ресурсы ядра, а не значения), остаются `None` и перечислены в комментарии.
+    значения без единого указателя наружу. Указатели на ресурсы ядра
+    (`*mut FormaImage`, `FormaFontRef`) восстанавливаются через реестры
+    владельцев (font.rs/image.rs): пока ресурс жив, реестр даёт дескриптор.
     """
-    skipped = [p for p, _st, k, _pa in props if k in ('image', 'font')]
     L.append('/// Readback `f::%s`: поля без флага `set` дают `None`.' % cn)
-    if skipped:
-        L.append('/// Не восстанавливаются (указатели на ресурсы ядра): %s.' % ', '.join(skipped))
     L.append('#[allow(unused_assignments, unused_variables)]')
     L.append('pub(crate) fn read_%s(s: &f::%s) -> %s {' % (fl, cn, pn))
     L.append('    let mut out = %s::default();' % pn)
@@ -579,14 +710,20 @@ def emit_read(L, pn, cn, fl, props):
         sp = 's.' + rspath(path)
         if k == 'direct':
             L.append('    out.%s = Some(%s);' % (p, sp))
-        elif k.startswith('scalar:'):
-            c = SCALAR_C[k.split(':', 1)[1]]
-            fld = SCALAR_FIELD.get(c, 'value')
-            L.append('    if %s.set { out.%s = Some(%s.%s); }' % (sp, p, sp, fld))
+        elif k == 'scalar':
+            L.append('    out.%s = crate::value::%s(%s);' % (p, SCALAR_READ[st], sp))
         elif k == 'text':
             L.append('    out.%s = unsafe { crate::value::FormaText::from_sys(%s) };' % (p, sp))
-        elif k in ('domain', 'leaf_domain', 'enum'):
+        elif k in ('domain', 'domain_u', 'enum'):
             L.append('    out.%s = %s::from_sys(%s);' % (p, st, sp))
+        elif k == 'image':
+            L.append('    if !%s.is_null() { out.%s = crate::image::image_from_raw(%s); }' % (sp, p, sp))
+        elif k == 'font_ref':
+            L.append('    out.%s = crate::font::font_ref_from_sys(%s);' % (p, sp))
+        elif k == 'effects':
+            L.append('    out.%s = unsafe { crate::value::effects_from_sys(%s) };' % (p, sp))
+        elif k == 'values':
+            L.append('    out.%s = unsafe { crate::value::values_from_sys(%s) };' % (p, sp))
     L.append('    out')
     L.append('}')
     L.append('')
@@ -603,11 +740,17 @@ def gen_cfg():
          '',
          'use forma_sys as f;',
          'use crate::gen_enums::*;',
-         'use crate::value::{FormaColor, FormaDimensions, FormaPadding, FormaPos, FormaSize, FormaSpacing, FormaText};',
+         'use crate::value::{FormaBool, FormaBorder, FormaColor, FormaCount, FormaDimensions, FormaDuration,',
+         '                FormaEffect, FormaFloat, FormaFontRef, FormaImageRegion, FormaMetric, FormaPadding,',
+         '                FormaPos, FormaRounding, FormaSize, FormaSpinnerSelection, FormaSpacing, FormaText};',
          '']
     n = 0
     for cn in sorted(sysgen.LAYOUT):
         if sysgen.LAYOUT[cn][0] != 'struct':
+            continue
+        # Конфиги, которыми владеют ручные модули (window.rs/popup.rs/tray.rs):
+        # генерация второго публичного типа с тем же C-именем = дубликат.
+        if cn in HAND_CFG:
             continue
         # `FormaTooltipStyle` — не *Config, но тот же узор set/unset-полей, и
         # требует и записи, и чтения (forma_window_set/get_tooltip_style).
@@ -644,9 +787,25 @@ HAND_WIDGET = {
     'forma_widget_detach', 'forma_widget_attach', 'forma_widget_is_detached',
     'forma_widget_delete', 'forma_widget_set_background', 'forma_widget_set_tooltip',
     'forma_widget_set_name', 'forma_widget_set_focus', 'forma_widget_is_focused',
-    'forma_widget_set_weight', 'forma_widget_get_name', 'forma_widget_get_bounds',
+    'forma_widget_get_name', 'forma_widget_get_bounds',
     'forma_widget_get_dimensions',
 }
+
+# Сигнатуры колбэков внутри конфигов (поле + парный `*_userdata`): такие
+# конфиги разворачиваются генератором в дополнительные Option<impl FnMut>
+# аргументы метода, payload крепится pin'ом после успешного вызова.
+def config_handlers(cn):
+    out = []
+    flds = sysgen.LAYOUT[cn][1]
+    for rn, rt, cfn in flds:
+        if cfn in SKIP:
+            continue
+        if is_fnptr(rt) or rt in FNTYPE:
+            spec = sig_of(rt)
+            ud = userdata_of(cfn, flds)
+            if spec and ud:
+                out.append((cfn, ud, spec))
+    return out
 
 # Операции, физически уничтожающие виджет: sparse-запись слоя снимается тем же
 # вызовом — это точки релиза «delete» и «destroy».
@@ -656,6 +815,47 @@ FORGET = {'forma_widget_destroy', 'forma_recycler_destroy'}
 # payload сразу, а не к смерти виджета. Ключ — C-имя, значение — имя
 # аргумента id подписки в прототипе заголовка.
 UNPIN = {'forma_widget_off': 'subscription'}
+
+# Логические bool-возвраты (A9): C false = ответ о состоянии («не снят»,
+# «нет подписки», «не перетаскивается»), а не отказ операции — остаются
+# `-> bool`. Остальные bool-возвраты — операции: отказ -> Err(Rejected).
+LOGICAL_BOOL = {'forma_widget_off', 'forma_widget_clear_focus',
+                'forma_widget_is_draggable'}
+
+# Тег слота обработчика по C-typedef колбэка = имя поля в структуре виджета,
+# куда ядро пишет fn+userdata (forma_button.c:466 `button->on_click`,
+# forma_checkbox.c:383 `checkbox->on_change`, ...). Standalone-сеттер
+# (`forma_*_set_on_*`, пишет всегда — NULL = сброс) и config-поле
+# (`forma_recycler_set`, заменяет только если fn||userdata != NULL) работают
+# с одним слотом ядра: ключ замены payload обязан совпадать, иначе замена
+# обработчика теряла бы payload предыдущего (A7.1).
+SLOT_TAG = {
+    'FormaButtonClickFn': 'on_click',
+    'FormaCheckboxChangeFn': 'on_change',
+    'FormaInputChangeFn': 'on_change',
+    'FormaInputSubmitFn': 'on_submit',
+    'FormaSliderChangeFn': 'on_change',
+    'FormaSpinnerSelectFn': 'on_select',
+    'FormaSwitchChangeFn': 'on_change',
+    'FormaRecyclerHeightFn': 'height_fn',
+    'FormaRecyclerTemplateFn': 'template_fn',
+}
+SLOT_IDS = {}
+
+
+def slot_const(tag):
+    if tag not in SLOT_IDS:
+        SLOT_IDS[tag] = len(SLOT_IDS) + 1
+    return 'SLOT_' + tag.upper()
+
+# Конфиги, чьи обработчики ядро реально читает при `create` (копия fn+userdata:
+# forma_checkbox.c:317-320, forma_slider.c:500-503, forma_switch.c:245,
+# forma_recycler.c:1257-1260). У button/input/spinner поля конфига ядром
+# игнорируются (set_on_* — единственный путь), у всех `*_set`, кроме
+# recycler_set, поля обработчиков тоже игнорируются — распаковка их в
+# аргументы методов была фантомным API с мёртвым payload.
+CONFIG_HANDLER_COPY = {'FormaCheckboxConfig', 'FormaSliderConfig',
+                       'FormaSwitchConfig', 'FormaRecyclerConfig'}
 
 def gen_widgets():
     """impl Widget: все публичные C-функции, чей первый аргумент — виджет."""
@@ -671,8 +871,11 @@ def gen_widgets():
          '',
          'use forma_sys as f;',
          'use crate::handle::Widget;',
+         'use crate::error::{FormaError, FormaResult};',
          'use crate::node::Store;',
-         'use crate::value::{FormaColor, FormaConstraints, FormaDimensions, FormaPos};',
+         'use crate::value::{FormaBool, FormaBorder, FormaColor, FormaConstraints, FormaCount, FormaDimensions,',
+         '                FormaDuration, FormaEffect, FormaFloat, FormaImageRegion, FormaMetric, FormaPos,',
+         '                FormaRounding, FormaSpinnerSelection};',
          'use crate::gen_cfg::*;',
          'use crate::events::FormaEventType;',
          'use std::ffi::CString;',
@@ -687,7 +890,12 @@ def gen_widgets():
         a0, t0 = args[0]
         if t0 not in WIDGET_ARG:
             continue
+        # A9: bool-возврат операции (не из LOGICAL_BOOL) -> FormaResult<()>.
+        res = ret == 'bool' and nm not in LOGICAL_BOOL
+        fail = 'Err(FormaError::Stale)' if res else dflt(nm, ret)
         body, ps, es, skip = [], [], [], False
+        cfg_h = []
+        ud_tag = None
         i = 1
         ud_for = None
         while i < len(args):
@@ -695,30 +903,33 @@ def gen_widgets():
             i += 1
             if t in WIDGET_ARG:
                 ps.append('%s: &Widget' % a)
-                body.append('        let Some(%s) = %s.resolve() else { return %s };' % (a, a, dflt(ret)))
+                body.append('        let Some(%s) = %s.resolve() else { return %s };' % (a, a, fail))
                 es.append('%s as *const _ as *mut _' % a if t == '*const FormaWidget' else a)
             elif t == '*mut FormaWindow':
                 ps.append('%s: &crate::window::FormaWindow' % a)
                 es.append('%s.as_raw()' % a)
             elif t == '*const std::os::raw::c_char':
                 ps.append('%s: &str' % a)
-                body.append('        let Ok(__c_%s) = CString::new(%s) else { return %s };' % (a, a, dflt(ret)))
+                body.append('        let Ok(__c_%s) = CString::new(%s) else { return %s };'
+                            % (a, a, 'Err(FormaError::BadPath(%s.to_string()))' % a if res else fail))
                 es.append('__c_%s.as_ptr()' % a)
             elif t == 'FormaColor':
                 ps.append('%s: impl Into<FormaColor>' % a)
                 es.append('%s.into().to_sys()' % a)
             elif t == 'FormaPos':
-                ps.append('%s: FormaPos' % a)
-                es.append('%s.to_sys()' % a)
+                ps.append('%s: impl Into<FormaPos>' % a)
+                es.append('%s.into().to_sys()' % a)
+            elif t in ('FormaMetric', 'FormaRounding', 'FormaBool', 'FormaFloat',
+                       'FormaCount', 'FormaDuration', 'FormaBorder', 'FormaImageRegion',
+                       'FormaSpinnerSelection'):
+                ps.append('%s: impl Into<%s>' % (a, t))
+                es.append('%s.into().to_sys()' % a)
             elif t == 'FormaDimensions':
                 ps.append('%s: FormaDimensions' % a)
                 es.append('%s.to_sys()' % a)
             elif t == 'FormaConstraints':
                 ps.append('%s: FormaConstraints' % a)
                 es.append('%s.to_sys()' % a)
-            elif t == 'FormaMetric':
-                ps.append('%s: f32' % a)
-                es.append('f::FormaMetric { value: %s, set: true }' % a)
             elif t == 'FormaEventType':
                 ps.append('%s: FormaEventType' % a)
                 es.append('%s.to_sys()' % a)
@@ -732,14 +943,21 @@ def gen_widgets():
                 spec = sig_of(t)
                 if not spec:
                     skip = True
-                    deferred.append('%s: нет трамплина для %s' % (nm, t))
+                    defer('no-trampoline', nm, t)
                     break
                 tr, cargs, _r2 = spec
-                ps.append('%s: impl FnMut(%s) + \'static' % (a, cargs))
-                body.append('        let __h = crate::handler::pack_%s(%s);' % (tr, a))
-                body.append('        let __ud = __h.ptr();')
-                es.append('Some(crate::handler::%s)' % tr)
+                r2 = (' -> ' + _r2) if _r2 else ''
+                # None = явный сброс колбэка (C NULL) — контракт A2/A7.
+                if t not in SLOT_TAG:
+                    skip = True
+                    defer('no-slot-tag', nm, t)
+                    break
+                ps.append('%s: Option<impl FnMut(%s)%s + \'static>' % (a, cargs, r2))
+                body.append('        let __h = %s.map(crate::handler::pack_%s);' % (a, tr))
+                body.append('        let __ud = __h.as_ref().map_or(std::ptr::null_mut(), crate::handler::Handler::ptr);')
+                es.append('if __h.is_some() { Some(crate::handler::%s) } else { None }' % tr)
                 ud_for = a
+                ud_tag = SLOT_TAG[t]
                 if i < len(args) and args[i][1] == '*mut std::ffi::c_void':
                     i += 1
                     es.append('__ud')
@@ -749,33 +967,71 @@ def gen_widgets():
                 body.append('        let mut __st = Store::default();')
                 body.append('        let mut __cfg = f::%s::default();' % cn)
                 body.append('        fill_cfg_%s(%s, &mut __cfg, &mut __st);' % (snake(cn), a))
+                # Ядро читает поля обработчиков из конфига только в
+                # forma_recycler_set (замена при fn||userdata != NULL); в
+                # остальных `*_set` они игнорируются — фантомные аргументы
+                # с мёртвым payload не генерируем.
+                if cn == 'FormaRecyclerConfig':
+                    for cfn, cud, cspec in config_handlers(cn):
+                        tr, cargs, cret = cspec
+                        cr2 = (' -> ' + cret) if cret else ''
+                        ps.append('%s: Option<impl FnMut(%s)%s + \'static>' % (cfn, cargs, cr2))
+                        body.append('        let __h_%s = %s.map(crate::handler::pack_%s);' % (cfn, cfn, tr))
+                        body.append('        __cfg.%s = if __h_%s.is_some() { Some(crate::handler::%s) } else { None };'
+                                    % (cfn, cfn, tr))
+                        body.append('        if let Some(h) = &__h_%s { __cfg.%s = crate::handler::Handler::ptr(h); }'
+                                    % (cfn, cud))
+                        cfg_h.append(cfn)
                 es.append('&__cfg')
             elif t.startswith('*mut Forma') or t in ('*mut f32', '*mut FormaPos', '*mut FormaRect'):
                 skip = True
-                deferred.append('%s: обратный маппинг %s (нужен from_sys-слой)' % (nm, t))
+                defer('reverse-mapping', nm, t)
                 break
             else:
                 skip = True
-                deferred.append('%s: неподдержанный аргумент %s: %s' % (nm, a, t))
+                defer('unsupported-arg', '%s:%s' % (nm, a), t)
                 break
         if skip:
             continue
         call = 'f::%s(%s)' % (nm, ', '.join(['w'] + es))
         if ret == 'bool':
             body.append('        let __r = unsafe { %s };' % call)
+            if res:
+                body.append('        if !__r { return Err(FormaError::Rejected); }')
             if ud_for:
-                body.append('        if __r { crate::handle::pin(self.id, __h); }')
+                # Standalone-сеттер пишет слот ядра всегда (NULL = сброс):
+                # Some -> замена payload, None -> снятие старого payload.
+                sc = slot_const(ud_tag)
+                body.append('        if __r { if let Some(h) = __h { crate::handle::pin_slot(self.id, %s, h); }'
+                            ' else { crate::handle::unpin_slot(self.id, %s); } }' % (sc, sc))
+            for cfn in cfg_h:
+                # recycler_set: ядро заменяет только при fn||userdata != NULL;
+                # None+None = «не трогать» — payload не снимается.
+                sc = slot_const(cfn)
+                body.append('        if __r { if let Some(h) = __h_%s { crate::handle::pin_slot(self.id, %s, h); } }'
+                            % (cfn, sc))
             if nm in UNPIN:
                 body.append('        if __r { crate::handle::unpin(self.id, %s); }' % UNPIN[nm])
             if nm in FORGET:
                 body.append('        if __r { crate::handle::forget_widget(self.id); }')
-            body.append('        __r')
-            sig = 'pub fn %s(&self%s) -> bool' % (strip_nm(nm), (', ' + ', '.join(ps)) if ps else '')
+            if res:
+                body.append('        Ok(())')
+                sig = 'pub fn %s(&self%s) -> FormaResult<()>' % (strip_nm(nm), (', ' + ', '.join(ps)) if ps else '')
+            else:
+                body.append('        __r')
+                sig = 'pub fn %s(&self%s) -> bool' % (strip_nm(nm), (', ' + ', '.join(ps)) if ps else '')
         elif ret == '*mut FormaWidget':
             body.append('        let __r = unsafe { %s };' % call)
+            body.append('        let Some(__child) = self.child(__r) else { return None };')
+            # Обработчик принадлежит СОЗДАННОМУ виджету (ядро пишет его
+            # слот), а не родителю: payload живёт и умирает с ребёнком.
             if ud_for:
-                body.append('        if !__r.is_null() { crate::handle::pin(self.id, __h); }')
-            body.append('        self.child(__r)')
+                sc = slot_const(ud_tag)
+                body.append('        if let Some(h) = __h { crate::handle::pin_slot(__child.id, %s, h); }' % sc)
+            for cfn in cfg_h:
+                sc = slot_const(cfn)
+                body.append('        if let Some(h) = __h_%s { crate::handle::pin_slot(__child.id, %s, h); }' % (cfn, sc))
+            body.append('        Some(__child)')
             sig = 'pub fn %s(&self%s) -> Option<Widget>' % (strip_nm(nm), (', ' + ', '.join(ps)) if ps else '')
         elif ret in ('f32', 'u64', 'bool'):
             body.append('        unsafe { %s }' % call)
@@ -790,16 +1046,23 @@ def gen_widgets():
             body.append('        FormaDimensions::from_sys(__r)')
             sig = 'pub fn %s(&self%s) -> Option<FormaDimensions>' % (strip_nm(nm), (', ' + ', '.join(ps)) if ps else '')
         else:
-            deferred.append('%s: необработанный возврат %s' % (nm, ret))
+            defer('unsupported-return', nm, ret)
             continue
         L.append('    /// `%s`.' % nm)
         L.append('    %s {' % sig)
-        L.append('        let Some(w) = self.resolve() else { return %s };' % dflt(ret))
+        L.append('        let Some(w) = self.resolve() else { return %s };' % fail)
         L.extend(body)
         L.append('    }')
         L.append('')
         done += 1
     L.append('}')
+    L.append('')
+    if SLOT_IDS:
+        L.append('/// Теги слотов обработчиков: ядро хранит один fn+userdata на слот,')
+        L.append('/// повторный set = замена; `pin_slot` снимает payload прежнего')
+        L.append('/// обработчика того же слота (A7.1).')
+    for tag, idx in SLOT_IDS.items():
+        L.append('pub(crate) const SLOT_%s: u32 = %d;' % (tag.upper(), idx))
     w(SRC, 'gen_widgets.rs', L)
     return done
 
@@ -818,6 +1081,7 @@ CREATE_DOC = [
     '',
     'use forma_sys as f;',
     'use crate::gen_cfg::*;',
+    'use crate::error::FormaResult;',
     'use crate::handle::Widget;',
     'use crate::imperative::FormaUiContext;',
     'use crate::node::Store;',
@@ -837,13 +1101,35 @@ def gen_creates():
         if t0 != '*mut FormaWindow' or not (t1.startswith('*const Forma') and t1.endswith('Config')):
             continue
         cn = t1.split()[-1]
-        m.append('    /// `%s`.' % nm)
-        m.append('    pub fn %s(&self, config: &%s) -> Option<Widget> {' % (nm[len('forma_'):], cn))
+        # Ядро копирует fn+userdata из конфига только у этих конфигов
+        # (см. CONFIG_HANDLER_COPY); button/input/spinner читают обработчики
+        # исключительно через set_on_* — фантомные аргументы не генерируем.
+        handlers = config_handlers(cn) if cn in CONFIG_HANDLER_COPY else []
+        ps = []
+        for cfn, _cud, cspec in handlers:
+            tr, cargs, cret = cspec
+            cr2 = (' -> ' + cret) if cret else ''
+            ps.append('%s: Option<impl FnMut(%s)%s + \'static>' % (cfn, cargs, cr2))
+        m.append('    /// `%s`. `None` обработчика = явный сброс (C NULL).' % nm)
+        m.append('    pub fn %s(&self, config: &%s%s) -> FormaResult<Widget> {' % (
+            nm[len('forma_'):], cn, (', ' + ', '.join(ps)) if ps else ''))
         m.append('        let mut __st = Store::default();')
         m.append('        let mut __cfg = f::%s::default();' % cn)
         m.append('        fill_cfg_%s(config, &mut __cfg, &mut __st);' % snake(cn))
+        for cfn, cud, cspec in handlers:
+            tr, _ca, _cr = cspec
+            m.append('        let __h_%s = %s.map(crate::handler::pack_%s);' % (cfn, cfn, tr))
+            m.append('        __cfg.%s = if __h_%s.is_some() { Some(crate::handler::%s) } else { None };'
+                     % (cfn, cfn, tr))
+            m.append('        if let Some(h) = &__h_%s { __cfg.%s = crate::handler::Handler::ptr(h); }'
+                     % (cfn, cud))
         m.append('        let __r = unsafe { f::%s(self.raw(), &__cfg) };' % nm)
-        m.append('        crate::imperative::created(self.raw(), __r)')
+        m.append('        if __r.is_null() { return Err(crate::error::FormaError::Create); }')
+        m.append('        let __w = crate::imperative::created(self.raw(), __r)')
+        m.append('            .ok_or(crate::error::FormaError::Create)?;')
+        for cfn, _cud, _cs in handlers:
+            m.append('        if let Some(h) = __h_%s { crate::handle::pin(__w.id, h); }' % cfn)
+        m.append('        Ok(__w)')
         m.append('    }')
         m.append('')
         n += 1
@@ -913,8 +1199,8 @@ def gen_getters():
             L.append('')
             n += 1
         elif len(outs) == 2 and all(a[1] == '*mut FormaPos' for a in outs):
-            L.append('    /// `%s`: каждая ось независимо задана/не задана.' % nm)
-            L.append('    pub fn %s(&self) -> Option<(Option<FormaPos>, Option<FormaPos>)> {' % meth)
+            L.append('    /// `%s`: каждая ось независимо задана (`Unset` = не задана).' % nm)
+            L.append('    pub fn %s(&self) -> Option<(FormaPos, FormaPos)> {' % meth)
             L.append('        let Some(w) = self.resolve() else { return None };')
             L.append('        let (mut __a, mut __b) = (f::FormaPos::default(), f::FormaPos::default());')
             L.append('        if !unsafe { f::%s(%s, &mut __a, &mut __b) } {' % (nm, warg))
@@ -947,17 +1233,26 @@ def strip_nm(nm):
     return nm[len('forma_'):]
 
 
-def dflt(ret):
+def dflt(nm, ret):
+    # C NULL-семантика get-функций: forma_widget_get_weight(NULL) -> 1
+    # (forma_widget.c:705); остальные числовые get — 0/None по C-контракту.
+    if nm == 'forma_widget_get_weight':
+        return '1.0'
     return {'bool': 'false', 'f32': '0.0', 'u64': '0'}.get(
         ret, 'None' if ret.startswith('*') or ret == 'FormaDimensions' else 'Default::default()')
 
 
 if __name__ == '__main__':
     sysgen.run()
+    init_kinds()
     print('enums:', ', '.join(used_enums()))
     emit_enums()
     gen_nodes()
     print('safegen: cfg=%d widget_methods=%d creates=%d getters=%d deferred_total=%d'
           % (gen_cfg(), gen_widgets(), gen_creates(), gen_getters(), len(deferred)))
-    io.open(os.path.join(AUD, 'SAFE-DEFERRED.txt'), 'w', encoding='utf-8', newline='\n').write(
-        '\n'.join(deferred) + '\n')
+    n_def, n_unc = write_deferred()
+    print('safegen: отложено %d, без класса %d (%s)'
+          % (n_def, n_unc, os.path.join(AUD, 'SAFE-DEFERRED.tsv')))
+    if n_unc:
+        sys.exit('safegen: %d отложенных связей не классифицированы — словари '
+                 'DEFER_CLASSES неполон (блок C, §4.7)' % n_unc)

@@ -15,11 +15,7 @@ fn main() {
     // База реестра — ДО построения дерева (правило 4 EXAMPLES-PLAN).
     let base = forma::handle_count();
 
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — tooltips")
-        .width(420)
-        .height(280)
-        .root_color(FormaColor::from_hex("#0e1526").unwrap())
+    let mut window = FormaWindowConfig { title: "Andromeda — tooltips".into(), width: 420, height: 280, root_color: FormaColor::from_hex("#0e1526").unwrap(), ..Default::default() }
         .create()
         .expect("forma_window_create");
 
@@ -27,14 +23,14 @@ fn main() {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
     let font = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0);
-    if let Some(f) = &font {
-        assert!(window.set_font(f), "forma_window_set_font");
+    if let Ok(f) = &font {
+        assert!(window.set_font(f).is_ok(), "forma_window_set_font");
     } else {
         eprintln!("[skip] шрифт {fonts}/sharetech.otf не найден — font_size не задаётся");
     }
 
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 16.0, spacing: 8.0] {
                 FuiLabel[name: "head", text: "telemetry bus", font_size: 18.0,
                          tooltip: "primary telemetry bus"],
@@ -58,45 +54,53 @@ fn main() {
         "нетронутый стиль вернул set-флаги"
     );
 
-    // Кастомный стиль: заполняем всё, кроме font — безопасный слой не умеет
-    // восстанавливать FormaFont из readback (зазор SDK, см. отчёт).
+    // Кастомный стиль: заполняем всё, включая font — readback восстанавливает
+    // дескриптор шрифта из реестра указателей (ядро возвращает живой ресурс).
     let want = FormaTooltipStyle {
         background: Some(FormaColor::from_hex("#101828").unwrap()),
         text_color: Some(FormaColor::from_hex("#e6edf7").unwrap()),
-        font: None,
-        font_size: Some(14.0),
+        font: font.as_ref().ok().map(|f| FormaFontRef::Font(f.clone())),
+        font_size: Some(forma_metric(14.0)),
         padding: Some(FormaPadding::xy(8.0, 4.0)),
-        rounding: Some(4.0),
-        max_width: Some(240.0),
-        delay: Some(0.2),
+        rounding: Some(forma_rounding(4.0)),
+        max_width: Some(forma_metric(240.0)),
+        delay: Some(FormaDuration::sec(0.2)),
     };
-    assert!(window.set_tooltip_style(Some(&want)), "forma_window_set_tooltip_style отказал");
+    assert!(window.set_tooltip_style(Some(&want)).is_ok(), "forma_window_set_tooltip_style отказал");
     let got = window.get_tooltip_style().expect("forma_window_get_tooltip_style");
     assert_eq!(got.background, Some(FormaColor::from_hex("#101828").unwrap()));
     assert_eq!(got.text_color, Some(FormaColor::from_hex("#e6edf7").unwrap()));
-    assert_eq!(got.font_size, Some(14.0));
+    assert_eq!(got.font_size, Some(forma_metric(14.0)));
     assert_eq!(got.padding, want.padding);
-    assert_eq!(got.rounding, Some(4.0));
-    assert_eq!(got.max_width, Some(240.0));
-    assert_eq!(got.delay, Some(0.2), "FormaDuration не вернулся секундами в точности");
+    assert_eq!(got.rounding, Some(forma_rounding(4.0)));
+    assert_eq!(got.max_width, Some(forma_metric(240.0)));
+    assert_eq!(got.delay, Some(FormaDuration::sec(0.2)), "FormaDuration не вернулся секундами в точности");
+    match (&got.font, &font) {
+        (Some(FormaFontRef::Font(g)), Ok(f)) => {
+            assert!(g.same_as(f), "readback шрифта — не тот ресурс ядра");
+            println!("[ok] tooltip-стиль: шрифт читается тем же ресурсом ядра");
+        }
+        (None, Err(_)) => eprintln!("[skip] шрифт недоступен — font в стиле не задан"),
+        other => panic!("readback шрифта неожиданный: {other:?}"),
+    }
 
     // Декларативный tooltip читается тем же вызовом, что императивный.
-    let act = window.widget("act").expect("forma_window_find_widget(act)");
+    let act = window.find_widget("act").expect("forma_window_find_widget(act)");
     assert_eq!(act.get_tooltip().as_deref(), Some("declared tooltip"));
 
     // Императивная запись поверх декларативной — перезапись, а не добавление.
-    let head = window.widget("head").expect("forma_window_find_widget(head)");
-    assert!(head.set_tooltip("secondary bus"), "forma_widget_set_tooltip отказал");
+    let head = window.find_widget("head").expect("forma_window_find_widget(head)");
+    assert!(head.set_tooltip(Some("secondary bus")).is_ok(), "forma_widget_set_tooltip отказал");
     assert_eq!(head.get_tooltip().as_deref(), Some("secondary bus"));
 
-    // Пустая строка — хранимое значение (форма "set but invisible"), NULL в
-    // Rust не передать: путь удаления зафиксирован как недоступный.
-    let note = window.widget("note").expect("forma_window_find_widget(note)");
-    assert!(note.set_tooltip(""), "forma_widget_set_tooltip(\"\") отказал");
+    // Пустая строка — хранимое значение (форма "set but invisible"); полный
+    // сброс — `set_tooltip(None)`, это NULL ядра.
+    let note = window.find_widget("note").expect("forma_window_find_widget(note)");
+    assert!(note.set_tooltip(Some("")).is_ok(), "forma_widget_set_tooltip(\"\") отказал");
     assert_eq!(note.get_tooltip().as_deref(), Some(""), "пустой tooltip не сохранён");
 
     // UTF-8: ядро хранит байты как есть.
-    head.set_tooltip("телеметрия · главный модуль").expect_ok();
+    head.set_tooltip(Some("телеметрия · главный модуль")).expect("forma_widget_set_tooltip utf-8");
     assert_eq!(head.get_tooltip().as_deref(), Some("телеметрия · главный модуль"));
 
     for _ in 0..3 {
@@ -110,7 +114,7 @@ fn main() {
 
     // Сброс NULL-аргументом (в C — forma_window_set_tooltip_style(NULL)):
     // все поля снова unset.
-    assert!(window.set_tooltip_style(None), "сброс стиля отказал");
+    assert!(window.set_tooltip_style(None).is_ok(), "сброс стиля отказал");
     let reset = window.get_tooltip_style().unwrap();
     assert!(reset.background.is_none() && reset.padding.is_none() && reset.delay.is_none(),
         "после сброса остались set-поля");
@@ -122,10 +126,4 @@ fn main() {
     drop(window);
     assert_eq!(forma::handle_count(), base, "реестр не вернулся к базе");
     println!("PASS ex12_tooltips");
-}
-
-/// Мини-хелпер: `.expect("...")` для bool-результата без panic-макроса в строке.
-trait ExpectOk { fn expect_ok(self); }
-impl ExpectOk for bool {
-    fn expect_ok(self) { assert!(self, "forma_widget_set_tooltip отказал"); }
 }

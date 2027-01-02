@@ -91,8 +91,8 @@ fn measure<F: FnMut()>(warm: usize, iters: usize, mut f: F) -> (isize, isize, is
     (c1 - c0, b1 - b0, handle_count() as isize - h0)
 }
 
-/// Дерево с payload'ом: 2 КиБ данных + счётчик `Drop` внутри замыкания
-/// компонента. Если слой теряет замыкание — счётчик не догонит число прогонов.
+/// Дерево с payload'ом: 2 КиБ данных + счётчик `Drop` внутри userdata
+/// компонента. Если слой теряет userdata — счётчик не догонит число прогонов.
 fn counted_tree(tag: &str) -> Tree {
     let payload: Box<[u8; 2048]> = Box::new([7u8; 2048]);
     let seen = Some(Counted);
@@ -101,28 +101,25 @@ fn counted_tree(tag: &str) -> Tree {
             .name(tag)
             .direction(FormaDirection::Vertical)
             .add(FuiLabel::new().text("row"))
-            .add(FuiComponent::new(move |_h| {
-                // Оба захвата падают вместе с замыканием: `payload` даёт
+            .add(FuiComponent::new().component(FormaUIComponent::new(
+                // Оба ресурса падают вместе с userdata: `payload` даёт
                 // измеримые байты, `seen` — счётчик освобождений.
-                let _ = payload.len();
-                let _ = seen.as_ref();
-            })),
+                (payload, seen),
+                |_, _| Ok(()),
+            ))),
     )
 }
 
 fn win_with(tag: &str, w: u32, h: u32) -> FormaWindow {
-    let mut win = FormaWindowConfig::new()
-        .title("forma-sdk-leak")
-        .width(w as i32)
-        .height(h as i32)
+    let mut win = FormaWindowConfig { title: "forma-sdk-leak".into(), width: w as i32, height: h as i32, ..Default::default() }
         .create()
         .expect("forma_window_create");
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
     let f = FormaFont::load(&win, &format!("{fonts}/sharetech.otf"), 16.0).expect("forma_font_load");
-    assert!(win.set_font(&f), "forma_window_set_font");
-    win.set_ui(counted_tree(tag)).expect("forma_ui_build");
+    assert!(win.set_font(&f).is_ok(), "forma_window_set_font");
+    win.ui_build(counted_tree(tag)).expect("forma_ui_build");
     win
 }
 
@@ -132,12 +129,12 @@ fn win_with(tag: &str, w: u32, h: u32) -> FormaWindow {
 fn rebuild_does_not_accumulate() {
     let mut win = win_with("root_rebuild", 400, 300);
     for i in 0..20 {
-        win.set_ui(counted_tree("root_rebuild_alt")).ok();
+        win.ui_build(counted_tree("root_rebuild_alt")).ok();
         // Имя занято прежним живым деревом — отказ слоя; payload переданного
         // дерева всё равно обязан быть освобождён (случай каталога «build error»).
         let _ = i;
     }
-    win.set_ui(counted_tree("root_rebuild_alt")).ok();
+    win.ui_build(counted_tree("root_rebuild_alt")).ok();
     let d0 = DROPS.load(Ordering::SeqCst);
     let (dc, db, dh) = measure(
         20,
@@ -146,9 +143,9 @@ fn rebuild_does_not_accumulate() {
             // Одно корневое окно на процесс (forma.c:61-65), поэтому цикл идёт
             // пересборками, а не вторыми окнами. Имена альтернируются: прежнее
             // дерево живо до замены, повтор имени — легитимный отказ слоя.
-            let alt = win.widget("root_rebuild_alt").is_some();
+            let alt = win.find_widget("root_rebuild_alt").is_some();
             let tag = if alt { "root_rebuild" } else { "root_rebuild_alt" };
-            win.set_ui(counted_tree(tag)).ok();
+            win.ui_build(counted_tree(tag)).ok();
         },
     );
     let d1 = DROPS.load(Ordering::SeqCst);
@@ -173,7 +170,7 @@ fn rejected_build_releases_payload() {
     for _ in 0..150 {
         // То же имя, что уже живёт в этом окне: отказ слоя (`name_occupied`),
         // ядро не вызывается, переданное дерево падает на выходе из вызова.
-        let e = win.set_ui(counted_tree("root_rej")).expect_err("пересборка с занятым именем обязана отклоняться");
+        let e = win.ui_build(counted_tree("root_rej")).expect_err("пересборка с занятым именем обязана отклоняться");
         assert_eq!(e.error.name(), "name_occupied");
         rejected += 1;
     }
@@ -190,8 +187,8 @@ fn rejected_build_releases_payload() {
 }
 
 /// Попап: свой `Tree` и свои payload'ы; закрытие и снятие панели обязаны
-/// освобождать и то, и другое. Панель живёт в окне-носителе, поэтому
-/// освобождение проверяется через `close_popup`, а не через `drop(handle)`.
+/// освобождать и то, и другое. Панель снимается `drop`'ом обёртки — он же
+/// уничтожает ветку контента и payload'ы.
 #[test]
 fn popup_destroy_releases_payload() {
     let mut win = win_with("root_popup", 400, 300);
@@ -200,20 +197,14 @@ fn popup_destroy_releases_payload() {
         5,
         100,
         || {
-            let id = FormaPopup::build(&mut win, FormaPopupConfig::new().modal(true), counted_tree("pop"))
-                .expect("forma_popup_build");
-            // Заимствование панели живёт только здесь: дальше окно снова свободно
-            // для операций (тот же порядок нужен и в `run`-цикле).
-            {
-                let p = win.popup(id).expect("панель по id");
-                // Контракт ядра: open без геометрии отказан (замер probe_sub:
-                // set_bounds -> true, якорь сам по себе — false).
-                assert!(p.set_bounds(16.0, 16.0, 160.0, 90.0), "forma_popup_set_bounds");
-                assert!(p.open(), "forma_popup_open");
-                p.close();
-            }
-            assert!(win.close_popup(id), "forma_popup_destroy");
-            assert!(win.popup(id).is_none(), "снятая панель всё ещё доступна");
+            let mut p = win.ui_popup(FormaPopupConfig { modal: forma_bool(true), ..Default::default() }, counted_tree("pop"))
+                .expect("forma_ui_popup");
+            // Контракт ядра: open без геометрии отказан (замер probe_sub:
+            // set_bounds -> true, якорь сам по себе — false).
+            assert!(p.set_bounds(16.0, 16.0, 160.0, 90.0).is_ok(), "forma_popup_set_bounds");
+            assert!(p.open().is_ok(), "forma_popup_open");
+            let _ = p.close();
+            drop(p);
         },
     );
     let d1 = DROPS.load(Ordering::SeqCst);
@@ -224,7 +215,7 @@ fn popup_destroy_releases_payload() {
 }
 
 /// Спутник (floatwin) + вложенный компонент: спутник закреплён за владельцем и
-/// обязан уходить без следа по `close_floatwin`.
+/// обязан уходить без следа вместе с обёрткой (`drop`).
 #[test]
 fn floatwin_destroy_releases_payload() {
     let mut owner = win_with("root_float", 400, 300);
@@ -233,12 +224,10 @@ fn floatwin_destroy_releases_payload() {
         5,
         60,
         || {
-            let cfg = FormaFloatWinConfig::new()
-                .window(FormaWindowConfig::new().width(200).height(140));
-            let id = owner.floatwin(cfg, counted_tree("float_body")).expect("forma_ui_floatwin");
-            assert!(owner.floatwins().contains(&id), "спутник не виден в списке окна");
-            assert!(owner.close_floatwin(id), "forma_window_destroy спутника");
-            assert!(owner.satellite(id).is_none(), "снятый спутник всё ещё доступен");
+            let cfg = FormaFloatWinConfig { window: FormaWindowConfig { width: 200, height: 140, ..Default::default() }, ..Default::default() };
+            let s = owner.ui_floatwin(cfg, counted_tree("float_body")).expect("forma_ui_floatwin");
+            assert!(s.is_floatwin(), "спутник не опознан владельцем");
+            drop(s);
         },
     );
     let d1 = DROPS.load(Ordering::SeqCst);
@@ -270,8 +259,8 @@ fn window_destroy_releases_everything() {
             0,
             1,
             || {
-                let mut w = win_with("root_gone", 240, 180);
-                let d = w.widget("root_gone").expect("дескриптор");
+                let w = win_with("root_gone", 240, 180);
+                let d = w.find_widget("root_gone").expect("дескриптор");
                 assert!(d.is_alive());
                 drop(w);
                 assert!(!d.is_alive(), "дескриптор пережил окно");
@@ -301,10 +290,12 @@ fn subscriptions_do_not_accumulate() {
             let mut w = win_with("root_sub", 300, 200);
             // Контракт ядра (`forma_event.c:129-146` + `:168`): window-подписка
             // принимается только для window-level типов; MOUSE_* — widget-level,
-            // и для них `forma_window_on` отказывает нулевым id.
-            assert_eq!(w.on(FormaEventType::MouseDown, move |_e| {}), 0, "MOUSE_* не window-level");
-            let id = w.on(FormaEventType::KeyDown, move |_e| {});
-            assert_ne!(id, 0, "forma_window_on для KEY_DOWN");
+            // и для них `forma_window_on` отказывает Err(Event).
+            assert!(
+                matches!(w.on(FormaEventType::MouseDown, move |_e| {}), Err(FormaError::Event)),
+                "MOUSE_* не window-level"
+            );
+            let id = w.on(FormaEventType::KeyDown, move |_e| {}).expect("forma_window_on");
             assert!(w.off(id), "forma_window_off");
             assert_eq!(w.subscription_count(), 0);
         },
@@ -321,20 +312,18 @@ fn subscriptions_do_not_accumulate() {
 #[test]
 fn widget_unsubscription_releases_record_at_once() {
     let base = handle_count();
-    let mut w = win_with("root_unsub", 300, 200);
-    let t = w.widget("root_unsub").expect("дескриптор корня");
+    let w = win_with("root_unsub", 300, 200);
+    let t = w.find_widget("root_unsub").expect("дескриптор корня");
     assert_eq!(handle_count(), base, "дескриптор без поведения записан в слой");
-    let s1 = t.on(FormaEventType::MouseUp, |_| {});
-    let s2 = t.on(FormaEventType::MouseMove, |_| {});
-    assert_ne!((s1, s2), (0, 0), "forma_widget_on отказал");
+    let s1 = t.on(FormaEventType::MouseUp, |_| {}).expect("forma_widget_on(s1)");
+    let s2 = t.on(FormaEventType::MouseMove, |_| {}).expect("forma_widget_on(s2)");
     assert_eq!(handle_count(), base + 1, "две подписки одного виджета != одна запись слоя");
     assert!(t.off(s1), "forma_widget_off(s1) отказал");
     assert_eq!(handle_count(), base + 1, "снятая подписка утащила payload живой");
     assert!(t.off(s2), "forma_widget_off(s2) отказал");
     assert_eq!(handle_count(), base, "опустевшая запись слоя не снята");
     // Виджет после снятий жив и подписывается снова.
-    let s3 = t.on(FormaEventType::MouseUp, |_| {});
-    assert_ne!(s3, 0, "повторная подписка после off отказала");
+    let s3 = t.on(FormaEventType::MouseUp, |_| {}).expect("повторная подписка после off");
     assert_eq!(handle_count(), base + 1, "повторная подписка не учтена слоем");
     assert!(t.off(s3), "forma_widget_off(s3) отказал");
     assert!(t.is_alive(), "off снял виджет, а не подписку");
@@ -348,18 +337,15 @@ fn widget_unsubscription_releases_record_at_once() {
 fn panic_in_component_releases_payload_once() {
     let base = DROPS.load(Ordering::SeqCst);
     for _ in 0..40 {
-        let mut w = FormaWindowConfig::new()
-            .title("forma-sdk-panic")
-            .width(240)
-            .height(160)
+        let mut w = FormaWindowConfig { title: "forma-sdk-panic".into(), width: 240, height: 160, ..Default::default() }
             .create()
             .expect("create");
         let c = Some(Counted);
-        w.set_ui(Tree::new(
-            FuiBox::new().name("prow").add(FuiComponent::new(move |_h| {
-                let _keep = c.as_ref().expect("один прогон — один payload"); // живёт в замыкании и упадёт вместе с ним
-                panic!("намеренная паника компонента");
-            })),
+        w.ui_build(Tree::new(
+            FuiBox::new().name("prow").add(FuiComponent::new().component(FormaUIComponent::new(
+                c, // живёт в userdata и упадёт вместе с компонентом
+                |_, _| panic!("намеренная паника компонента"),
+            ))),
         ))
         .expect_err("паника обязана превратиться в отказ сборки");
         // Окно уничтожается здесь: payload дерева, оставшегося в окне, обязан упасть.
@@ -379,7 +365,7 @@ fn widget_delete_does_not_accumulate() {
         5,
         60,
         || {
-            w.set_ui(
+            w.ui_build(
                 Tree::new(
                     FuiBox::new()
                         .name("del_root")
@@ -395,7 +381,7 @@ fn widget_delete_does_not_accumulate() {
             // delete() ребёнка обязан быть отказом, а не вторичным освобождением.
             for h in hs.iter().rev() {
                 assert!(h.is_alive(), "дескриптор протух до удаления");
-                assert!(h.delete(), "forma_widget_delete");
+                assert!(h.delete().is_ok(), "forma_widget_delete");
                 assert!(!h.is_alive(), "удалённый дескриптор остался живым");
             }
         },
@@ -405,46 +391,41 @@ fn widget_delete_does_not_accumulate() {
     assert!(dc <= 0, "накопление живых выделений: {dc}");
 }
 
-/// Повторные запросы дескрипторов: `root()`, `widget(name)`, `focused()` и
-/// `popup.handle()` не оставляют ни слойных записей, ни живых аллокаций — в V3
-/// выдача это снимок идентификатора, а не новая запись. Регрессия на замер
-/// 2026-12-25: до правки 100 вызовов `widget()` оставляли 100 записей и 100 живых
-/// `CString`.
+/// Повторные запросы дескрипторов: `get_root()`, `find_widget()`,
+/// `get_focused()` и `popup.get_content()` не оставляют ни слойных записей, ни
+/// живых аллокаций — выдача это снимок идентичности, а не новая запись.
+/// Регрессия на замер 2026-12-25: до правки 100 вызовов `find_widget()`
+/// оставляли 100 записей и 100 живых `CString`.
 #[test]
 fn repeated_lookups_leave_no_layer_records() {
     let mut w = win_with("root_lookup", 320, 240);
-    let first = w.widget("root_lookup").expect("дескриптор");
+    let first = w.find_widget("root_lookup").expect("дескриптор");
     let (dc, db, dh) = measure(
         5,
         100,
         || {
-            assert_eq!(w.widget("root_lookup").expect("тот же виджет").id(), first.id(),
+            assert_eq!(w.find_widget("root_lookup").expect("тот же виджет").get_id(), first.get_id(),
                        "поиск выдал новый дескриптор тому же виджету");
-            assert_eq!(w.root().expect("корень").id(), first.id(), "root() ≠ дескриптор поиска");
-            let _ = w.focused();
+            assert_eq!(w.get_root().expect("корень").get_id(), first.get_id(), "root() ≠ дескриптор поиска");
+            let _ = w.get_focused();
         },
     );
     println!("[leak] 300 повторных запросов: живых выделений {dc:+}, байт {db:+}, дескрипторов {dh:+}");
     assert_eq!(dc, 0, "запросы накапливают alloc'и: {dc}");
     assert_eq!(dh, 0, "запросы накапливают слойные записи: {dh}");
 
-    // Попап: `handle()` и `content()` столько раз, сколько запросили.
-    let pid = FormaPopup::build(&mut w, FormaPopupConfig::new(), counted_tree("pop_lookup")).unwrap();
-    let (h0, c0) = {
-        let p = w.popup(pid).expect("панель по id");
-        (p.handle().id(), p.content().map(|c| c.id()))
-    };
+    // Попап: `get_content()` столько раз, сколько запросили; обёртка панели —
+    // владелец дескрипторов, новых слойных записей не создаёт.
+    let p = w.ui_popup(FormaPopupConfig::default(), counted_tree("pop_lookup")).unwrap();
+    let host = p.get_content().expect("контент-хост");
     let (pc, _pb, ph) = measure(0, 50, || {
-        let p = w.popup(pid).expect("панель по id");
-        assert_eq!(p.handle().id(), h0, "handle() плодит дескрипторы панели");
-        if let Some(c) = p.content() {
-            assert_eq!(Some(c.id()), c0, "content() плодит дескрипторы содержимого");
-        }
+        let c = p.get_content().expect("контент-хост");
+        assert_eq!(c.get_id(), host.get_id(), "content() плодит дескрипторы содержимого");
     });
     println!("[leak] 100 запросов к попапу: живых выделений {pc:+}, дескрипторов {ph:+}");
     assert_eq!(pc, 0, "попап накапливает alloc'и: {pc}");
     assert_eq!(ph, 0, "попап накапливает слойные записи: {ph}");
-    assert!(w.close_popup(pid), "forma_popup_destroy");
+    drop(p);
 }
 
 /// Смешанный стресс: пересборки + попапы + спутники вперемешку — накопление
@@ -456,17 +437,14 @@ fn mixed_lifecycle_stays_flat() {
         10,
         100,
         || {
-            let pid = FormaPopup::build(&mut owner, FormaPopupConfig::new(), counted_tree("mix_pop")).unwrap();
-            {
-                let p = owner.popup(pid).expect("панель по id");
-                assert!(p.set_bounds(12.0, 12.0, 140.0, 80.0));
-                p.open();
-            }
-            let cfg = FormaFloatWinConfig::new().window(FormaWindowConfig::new().width(160).height(120));
-            let fid = owner.floatwin(cfg, counted_tree("mix_float")).unwrap();
-            owner.set_ui(counted_tree("mix_rebuild")).ok();
-            assert!(owner.close_floatwin(fid));
-            assert!(owner.close_popup(pid));
+            let mut p = owner.ui_popup(FormaPopupConfig::default(), counted_tree("mix_pop")).unwrap();
+            assert!(p.set_bounds(12.0, 12.0, 140.0, 80.0).is_ok());
+            let _ = p.open();
+            let cfg = FormaFloatWinConfig { window: FormaWindowConfig { width: 160, height: 120, ..Default::default() }, ..Default::default() };
+            let f = owner.ui_floatwin(cfg, counted_tree("mix_float")).unwrap();
+            owner.ui_build(counted_tree("mix_rebuild")).ok();
+            drop(f);
+            drop(p);
         },
     );
     println!("[leak] 100 смешанных циклов: живых выделений {dc:+}, байт {db:+}, дескрипторов {dh:+}");
@@ -474,10 +452,9 @@ fn mixed_lifecycle_stays_flat() {
     assert_eq!(dh, 0, "смешанный цикл оставил слойные записи: {dh}");
 }
 
-/// Уничтожение владельца с живыми спутником и панелью: порядок освобождений держится конструкцией — `FormaWindow::Drop`
-/// снимает панели и спутников до своего `forma_window_destroy`, поэтому ядро не
-/// успевает освободить их каскадом, а Rust-обёртки не обращаются к мёртвым
-/// объектам. Двойного освобождения здесь не может быть по построению; проверка
+/// Уничтожение владельца с живыми обёртками спутника и панели: ядро снимает их
+/// каскадом вместе с владельцем, а пережившие владельца обёртки узнают о смерти
+/// по таблице окон/панелей и не трогают освобождённые указатели. Проверка
 /// числовая — слойные записи и payload'ы возвращаются к базе.
 #[test]
 fn owner_destroy_releases_live_vassals() {
@@ -485,21 +462,20 @@ fn owner_destroy_releases_live_vassals() {
     let d0 = DROPS.load(Ordering::SeqCst);
     {
         let mut w = win_with("root_vassal", 320, 240);
-        let pid = FormaPopup::build(&mut w, FormaPopupConfig::new(), counted_tree("vassal_pop")).unwrap();
-        {
-            let p = w.popup(pid).expect("панель по id");
-            assert!(p.set_bounds(10.0, 10.0, 120.0, 60.0));
-            assert!(p.open());
-        }
-        let fid = w
-            .floatwin(
-                FormaFloatWinConfig::new().window(FormaWindowConfig::new().width(160).height(120)),
+        let mut p = w.ui_popup(FormaPopupConfig::default(), counted_tree("vassal_pop")).unwrap();
+        assert!(p.set_bounds(10.0, 10.0, 120.0, 60.0).is_ok());
+        assert!(p.open().is_ok());
+        let f = w
+            .ui_floatwin(
+                FormaFloatWinConfig { window: FormaWindowConfig { width: 160, height: 120, ..Default::default() }, ..Default::default() },
                 counted_tree("vassal_float"),
             )
             .unwrap();
-        assert!(w.satellite(fid).expect("спутник по id").is_floatwin());
+        assert!(f.is_floatwin());
         w.render();
         drop(w);
+        // Обёртки уцелели (инертны) и умирают в конце блока без повторного
+        // освобождения.
     }
     let d1 = DROPS.load(Ordering::SeqCst);
     println!("[leak] владелец с панелью+спутником: дескрипторов {:+}, payload'ов освобождено {}", handle_count() as isize - base as isize, d1 - d0);

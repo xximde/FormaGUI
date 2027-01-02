@@ -23,7 +23,7 @@
 | `03-declarative.md` | `ui!`, билдеры узлов, `.out`-ячейки, покрытые гэпы |
 | `04-imperative.md` | дескрипторы виджетов, сеттеры, `FormaUiContext`, поиск по имени |
 | `06-components.md` | `FuiComponent`, переиспользование, отказ и паника компоненты |
-| `12-dynamic.md` | инкрементальные правки живого дерева (`add_ui`, `remove`, reorder) |
+| `12-dynamic.md` | инкрементальные правки живого дерева (`ui_add`, `remove`, reorder) |
 
 ## Поведение
 

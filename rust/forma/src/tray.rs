@@ -57,7 +57,7 @@ impl FormaTrayEntryId {
     }
 }
 
-type BoxedEntry = Box<dyn FnMut(FormaTrayEntryId, bool)>;
+type BoxedEntry = Box<dyn FnMut(&FormaTray, FormaTrayEntryId, bool)>;
 
 /// Конфигурация одного пункта — зеркало `FormaTrayEntryConfig`
 /// (type/label/checked/disabled/callback/userdata: userdata = захват замыкания).
@@ -86,8 +86,10 @@ impl FormaTrayEntryConfig {
     pub fn checked(mut self, v: bool) -> Self { self.checked = Some(v); self }
     pub fn disabled(mut self, v: bool) -> Self { self.disabled = Some(v); self }
     /// Колбэк клика: вызывается в UI-потоке на render (moment — не синхронно
-    /// с кликом); внутри разрешено менять дерево и сам трей.
-    pub fn on_click<F: FnMut(FormaTrayEntryId, bool) + 'static>(mut self, f: F) -> Self {
+    /// с кликом); внутри разрешено менять дерево и сам трей. Дескриптор
+    /// `FormaTray` валиден только внутри вызова (стековый, без Drop); сброс
+    /// колбэка после создания C не даёт — `on_click` задаётся один раз.
+    pub fn on_click<F: FnMut(&FormaTray, FormaTrayEntryId, bool) + 'static>(mut self, f: F) -> Self {
         self.on_click = Some(Box::new(f));
         self
     }
@@ -122,9 +124,10 @@ impl FormaTrayConfig {
     }
 }
 
-/// Трамплин клика по пункту. Вызывается ядром из задачи доставки UI-потока.
+/// Трамплин клика по пункту. Вызывается ядром из задачи доставки UI-потока;
+/// `tray` — живой kernel-объект на время вызова.
 unsafe extern "C" fn tr_entry(
-    _tray: *mut f::FormaTray,
+    tray: *mut f::FormaTray,
     entry_id: u32,
     checked: bool,
     ud: *mut c_void,
@@ -136,7 +139,15 @@ unsafe extern "C" fn tr_entry(
         // SAFETY: адрес внутренней коробки стабилен (внешняя Box в Vec трея),
         // коробка жива (см. docs-mod про задержку освобождения).
         let b = unsafe { &mut *(ud as *mut BoxedEntry) };
-        b(FormaTrayEntryId(entry_id), checked);
+        // Стековый дескриптор без Drop: тот же layout, что у владельца,
+        // но raw подменён на аргумент ядра и уничтожения нет (ManuallyDrop).
+        let view = std::mem::ManuallyDrop::new(FormaTray {
+            raw: tray,
+            win: std::ptr::null_mut(),
+            handlers: std::vec::Vec::new(),
+            _ui: PhantomData,
+        });
+        b(&view, FormaTrayEntryId(entry_id), checked);
     }));
     if r.is_err() {
         crate::node::note_panic(std::boxed::Box::new("panic in tray entry callback"));

@@ -46,9 +46,9 @@ forma = { path = "../FormaGUI/rust/forma" }
 `build/rust-gates/TESTS-DEFAULT.log` в баннере прогона стоит
 `rustc 1.100.1`.
 
-Ключ зависимости обязан называться `forma`: макрос понижает дерево в пути вида
-`forma::FuiBox::new()` и `forma::FormaWindowConfig::new()`
-(`rust/forma-macros/src/lib.rs:42-48`), поэтому переименование
+Ключ зависимости обязан называться `forma`: макрос понижает `ui!` в
+`forma::Tree::new(...)` от цепочки конструкторов вида `forma::FuiBox::new()`
+(`rust/forma-macros/src/lib.rs:59-62`, `:493-519`), поэтому переименование
 (`forma_sdk = { path = … }`) сломает разбор макроса.
 
 ## Как находится образ ядра при линковке
@@ -177,12 +177,13 @@ python ../tools/run_examples.py --only 01     # сборка + запуск + с
 
 ## Проверка, что слой смотрит на ожидаемое ядро
 
-`forma::version()` — обёртка над `forma_version_string`, пустая строка если ядро
-вернуло NULL (`rust/forma/src/lib.rs:91-101`):
+`forma::sysinfo::version_string()` — обёртка над `forma_version_string`, пустая
+строка если ядро вернуло NULL; `forma::sysinfo::version()` — числовой канал
+(`forma_version`, unpacked `FormaVersion`); `rust/forma/src/sysinfo.rs`:
 
 ```rust
 fn main() {
-    println!("{}", forma::version());
+    println!("{} ({})", forma::sysinfo::version_string(), forma::sysinfo::version());
 }
 ```
 

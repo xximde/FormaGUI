@@ -21,21 +21,23 @@ fn main() {
     // root и его хост) уходят вместе с `drop(window)`, и финальная сверка
     // обязана вернуть именно холодное значение, а не «окно минус дерево».
     let base = forma::handle_count();
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — cargo bay")
-        .width(460)
-        .height(300)
-        .root_color(FormaColor::from_hex("#0c1224").unwrap())
-        .create()
-        .expect("forma_window_create");
+    let mut window = FormaWindowConfig {
+        title: "Andromeda — cargo bay".into(),
+        width: 460,
+        height: 300,
+        root_color: FormaColor::from_hex("#0c1224").unwrap(),
+        ..Default::default()
+    }
+    .create()
+    .expect("forma_window_create");
 
     // Шрифт — до сборки дерева: ядро отклоняет font_size без default font окна.
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
     let font = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0);
-    if let Some(f) = &font {
-        assert!(window.set_font(f), "forma_window_set_font");
+    if let Ok(f) = &font {
+        assert!(window.set_font(f).is_ok(), "forma_window_set_font");
     } else {
         eprintln!("[skip] шрифт {fonts}/sharetech.otf не найден — font_size не задаётся");
     }
@@ -51,7 +53,7 @@ fn main() {
     // Декларативная часть: подписка узла уходит в `forma_widget_on` после
     // сборки (TEXT_INPUT виджету разрешён — EVT-30).
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 16.0, spacing: 8.0] {
                 FuiLabel[name: "dropzone", text: "drop files here", font_size: 18.0,
                          text_color: [120u8, 190, 255]],
@@ -69,22 +71,22 @@ fn main() {
     let d1 = Rc::clone(&drops);
     let sub_file = window.on(FormaEventType::DropFile, move |e| {
         if let Some(p) = e.drop_data() { d1.borrow_mut().push(p); }
-    });
+    }).expect("on");
     assert!(sub_file != 0, "forma_window_on(DROP_FILE) отказал");
     let d2 = Rc::clone(&drops);
     let sub_text = window.on(FormaEventType::DropText, move |e| {
         if let Some(s) = e.drop_data() { d2.borrow_mut().push(s); }
-    });
+    }).expect("on");
     assert!(sub_text != 0, "forma_window_on(DROP_TEXT) отказал");
 
     // Матрица доставки (forma_event.h:73-81) двусторонняя: window-level типы
     // отклоняет forma_widget_on, widget-level отклоняет forma_window_on.
-    assert_eq!(window.on(FormaEventType::MouseUp, |_| {}), 0,
+    assert!(window.on(FormaEventType::MouseUp, |_| {}).is_err(),
         "forma_window_on пропустил widget-level тип");
-    let zone = window.widget("dropzone").expect("forma_window_find_widget(dropzone)");
-    assert_eq!(zone.on(FormaEventType::DropFile, |_| {}), 0,
+    let zone = window.find_widget("dropzone").expect("forma_window_find_widget(dropzone)");
+    assert!(zone.on(FormaEventType::DropFile, |_| {}).is_err(),
         "forma_widget_on пропустил window-level DROP_FILE");
-    let sub_key = zone.on(FormaEventType::KeyDown, |_| {});
+    let sub_key = zone.on(FormaEventType::KeyDown, |_| {}).expect("on");
     assert!(sub_key != 0, "forma_widget_on(KEY_DOWN) отказал");
 
     println!("[ok] window subscriptions = {}", window.subscription_count());

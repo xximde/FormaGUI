@@ -5,24 +5,26 @@ FloatingWindow — нативная безрамочная дочерняя по
 дерево виджетов, индекс имён, фокус, очередь задач, подписки и GL-контекст в
 share group владельца (`src/includes/forma/forma_floatwin.h:13-21`,
 `src/core/window/forma_window.c:451-464`). Safe-слой даёт
-`FormaFloatWinConfig`, `FormaWindow::floatwin_create` /
-`FormaWindow::floatwin` и короткое заимствование `FormaFloatWin<'a>`
-(`rust/forma/src/popup.rs:234-310`).
+`FormaFloatWinConfig` и два конструктора — `FormaWindow::floatwin_create` /
+`ui_floatwin`, оба возвращают owning-обёртку `FormaWindow`
+(`rust/forma/src/popup.rs:320`, `:334`).
 
 ## Конфигурация
 
 `FormaFloatWinConfig` — это переносимый как есть `FormaWindowConfig` плюс
-клавиатурная политика (`rust/forma/src/popup.rs:294-310`,
+клавиатурная политика (`rust/forma/src/popup.rs:421-424`,
 `src/includes/forma/forma_floatwin.h:63-92`):
 
 ```rust
-let fid = owner.floatwin_create(&FormaFloatWinConfig::new()
-    .focusable(false)
-    .window(FormaWindowConfig::new()
-        .width(260).height(180)      // явный положительный размер обязателен
-        .min_width(160).min_height(120)
-        .root_color(FormaColor::from_hex("#1b2431").unwrap())
-        .rounding(8.0)))?;
+let sat = owner.floatwin_create(&FormaFloatWinConfig {
+    focusable: forma_bool(false),
+    window: FormaWindowConfig {
+        width: 260, height: 180,      // явный положительный размер обязателен
+        min_width: 160, min_height: 120,
+        root_color: FormaColor::from_hex("#1b2431").unwrap(),
+        ..Default::default()
+    },
+})?;
 ```
 
 Поля, применяемые к спутнику: размер, min/max (нативная клампа popup
@@ -36,60 +38,62 @@ let fid = owner.floatwin_create(&FormaFloatWinConfig::new()
 (`src/includes/forma/forma_floatwin.h:84-91`, реализация — флаг SDL на
 создание, `src/core/window/forma_window.c:468-469`).
 
-Отказ создания — `None`: отсутствие явного `width`/`height` (проверка
-конфигурации окна, `rust/examples/ex08_floatwin_inspector.rs:72-84`),
+Отказ создания — `Err`: отсутствие явного `width`/`height` (проверка
+конфигурации окна, `rust/examples/ex08_floatwin_inspector.rs:74-85`),
 чужой поток, мёртвый или закрытый owner, owner-спутник
 (`src/core/window/forma_window.c:423-450`).
 
 ## Создание и владение
 
-Два пути, оба крепят спутника к владельцу:
+Два пути, оба крепят спутника к владельцу и возвращают owning-обёртку
+`FormaWindow`:
 
 - `floatwin_create(&config)` — пустой спутник, дерево ставится императивно
   через `sat.set_root(...)` (`rust/forma/src/popup.rs:318-331`).
-- `floatwin(config, tree)` — `forma_ui_floatwin`: спутник + декларативное
+- `ui_floatwin(config, tree)` — `forma_ui_floatwin`: спутник + декларативное
   дерево одним вызовом (`rust/forma/src/popup.rs:334-366`,
   `src/includes/forma/forma_ui.h:882-898`). Спутник создаётся внутри вызова
-  ядра, поэтому занятость имени в проверке слоя не спрашивается — уникальность
-  судит ядро (`rust/forma/src/popup.rs:337-342`).
+  ядра, поэтому занятость имени в индексе владельца не спрашивается —
+  уникальность судит ядро целевого окна (`rust/forma/src/popup.rs:372-406`).
 
 Владелец — только root-окно: спутник спутника запрещён и слоем
-(`is_floatwin` guard, `rust/forma/src/popup.rs:319-321`), и ядром
-(`src/includes/forma/forma_floatwin.h:23-25`). Обёртка `FormaFloatWin<'a>` —
-ПРЕДСТАВЛЕНИЕ, а не владеющий тип: спутник живёт в `FormaWindow::sats` и
-умирает в `Drop` владельца до `forma_window_destroy`
-(`rust/forma/src/window.rs:132-137, 442-449`; ядро делает тот же каскад само —
-`src/core/window/forma_window.c:241, 261`). Наружу отдаётся id из монотонного
-счётчика окна (`next_vassal`), поэтому переиспользование адреса владельца не
-может выдать прежний id (`rust/forma/src/window.rs:143-145`).
+(`is_floatwin` guard, `rust/forma/src/popup.rs:358-361`), и ядром
+(`src/includes/forma/forma_floatwin.h:23-25`). Обёртка владеет спутником:
+`drop` снимает его `forma_window_destroy`'ом, а смерть владельца снимает
+спутника каскадом ещё до собственного destroy — в этом случае `drop`
+обёртки гаснет без destroy, повторного освобождения нет
+(`rust/forma/src/window.rs:579-618`; ядро делает тот же каскад само —
+`src/core/window/forma_window.c:241, 279`). Предикат `is_floatwin`
+(`rust/forma/src/imperative.rs:312`) читает владельца из ядра
+(`forma_floatwin_get_owner`) и отличает спутника от root.
 
-Работа по id — короткое заимствование владельца; снятый id даёт `None`:
+Работа со спутником — методы owning-обёртки; отдельного реестра id у слоя нет:
 
 ```rust
-owner.floatwins();                 // id живых спутников
-if let Some(mut sat) = owner.satellite(fid) {
-    sat.show();                    // Deref → методы FormaWindow
-    let root = sat.root();
-}
-owner.close_floatwin(fid);         // forma_window_destroy спутника + снятие записей
+let mut sat = owner.floatwin_create(&cfg)?;   // owning-обёртка
+assert!(sat.is_floatwin(), "спутник опознан владельцем");
+sat.floatwin_set_size(280, 200)?;             // геометрия спутника
+let root = sat.get_root();                    // корень дерева спутника
+drop(sat);                                    // forma_window_destroy спутника
 ```
 
-(`rust/forma/src/popup.rs:369-390`.) Прямой `forma_window_destroy(спутника)`
-разрешён контрактом и выполняется снятием обёртки — `close_floatwin`
-(`rust/forma/src/popup.rs:382`).
+(`rust/examples/ex23_multi_window.rs:43-55`.) Прямой
+`forma_window_destroy(спутника)` разрешён контрактом и в слое исполняется
+смертью обёртки.
 
 ## Геометрия
 
-`set_position(x, y)` — позиция относительно клиентской области владельца;
-`set_size(w, h)` — логический px поверхности спутника (клампится min/max,
-`< 1` — отказ); `set_anchor(&widget, x, y)` — привязка к виджету владельца,
-координаты того же домена `FormaPos` (`rust/forma/src/popup.rs:272-290`,
-`src/includes/forma/forma_floatwin.h:143-172`).
+`floatwin_set_position(x, y)` — позиция относительно клиентской области
+владельца; `floatwin_set_size(w, h)` — логический px поверхности спутника
+(клампится min/max, `< 1` — отказ); `floatwin_set_anchor(&widget, x, y)` —
+привязка к виджету владельца, координаты того же домена `FormaPos`
+(`rust/forma/src/popup.rs:312-330`,
+`src/includes/forma/forma_floatwin.h:143-172`). Все три — методы
+owning-обёртки спутника.
 
 ```rust
-let dock = owner.widget("dock")?;          // дескриптор — из дерева владельца
-let mut sat = owner.satellite(fid)?;
-sat.set_anchor(&dock, FormaPos::End(0.0), FormaPos::Px(8.0));
+let dock = owner.find_widget("dock")?;     // дескриптор — из дерева владельца
+sat.floatwin_set_anchor(&dock, FormaPos::End(0.0), FormaPos::Px(8.0))?;
 ```
 
 `FormaPos::Outset(v)` ставит спутник на `v` за концевым краем якоря, `Px` —
@@ -99,8 +103,8 @@ sat.set_anchor(&dock, FormaPos::End(0.0), FormaPos::Px(8.0));
 проверка — `rust/forma/tests/multi_window.rs:157-166`). Позиция пересчитывается
 каждый кадр каскада `render(root)`: движение якоря (изменение раскладки
 основного дерева) двигает спутник без действий приложения — это измеряет
-`rust/examples/ex08_floatwin_inspector.rs:164-186`. `set_position` снимает
-якорь, `set_anchor` снимает позиционные hints
+`rust/examples/ex08_floatwin_inspector.rs:160-176`. `floatwin_set_position`
+снимает якорь, `floatwin_set_anchor` снимает позиционные hints
 (`src/includes/forma/forma_floatwin.h:150, 168`).
 
 ## Жизненный цикл и видимость
@@ -110,8 +114,8 @@ sat.set_anchor(&dock, FormaPos::End(0.0), FormaPos::Px(8.0));
 эффективная видимость:
 `forma_window_is_hidden` отражает только запрошенную приложением видимость
 (`src/includes/forma/forma_floatwin.h:29-37`). Скрытая поверхность не
-получает геометрии — `bounds()` вернёт `None`, хотя дерево уже живо
-(`rust/examples/ex08_floatwin_inspector.rs:150-159`). Смерть anchor открепляет
+получает геометрии — `get_bounds()` вернёт `None`, хотя дерево уже живо
+(`rust/examples/ex08_floatwin_inspector.rs:146-155`). Смерть anchor открепляет
 спутник с сохранением последней позиции, а не уничтожает его
 (`src/includes/forma/forma_floatwin.h:161-169`).
 
@@ -124,14 +128,14 @@ tooltip-deadline любого окна группы (`src/includes/forma/forma_f
 Отдельный цикл на спутник не нужен и не поддерживается; прямой
 `render(спутник)` в steady-state — no-op
 (`src/includes/forma/forma_floatwin.h:55-60`). Safe-слой это не запрещает —
-`satellite(id)` даёт полный `FormaWindow` через `Deref`, но дисциплина цикла
+owning-обёртка спутника — полноценный `FormaWindow`, но дисциплина цикла
 остаётся на стороне ядра.
 
 Ввод маршрутизируется каждому окну группы отдельно: у спутника свои
-`event_core`, фокус и подписки (`rust/forma/tests/multi_window.rs:183-223`
+`event_core`, фокус и подписки (`rust/forma/tests/multi_window.rs:172-223`
 проверяет, что `on`/`off`/`post` спутника не смешиваются с root-очередями).
-Пространство имён изолировано: `owner.widget("имя")` не видит виджеты спутника
-и наоборот (`rust/examples/ex08_floatwin_inspector.rs:147-162`).
+Пространство имён изолировано: `owner.find_widget("имя")` не видит виджеты
+спутника и наоборот (`rust/examples/ex08_floatwin_inspector.rs:143-157`).
 
 ## Что не поддерживается
 
@@ -149,8 +153,8 @@ tooltip-deadline любого окна группы (`src/includes/forma/forma_f
 ## Примеры и C-двойники
 
 - `rust/examples/ex23_multi_window.rs` — два спутника (пустой с `set_root` и
-  декларативный), списки, геометрия, `close_floatwin`, отказ вложенного
-  спутника; `tests/rust_twins/twin_ex23_multi_window.c`.
+  декларативный через `ui_floatwin`), owning-обёртки, геометрия, `drop`
+  спутника, отказ вложенного спутника; `tests/rust_twins/twin_ex23_multi_window.c`.
 - `rust/examples/ex08_floatwin_inspector.rs` — инспектор, заякоренный на
   кнопке, с проверкой отказов и изоляции имён;
   `tests/rust_twins/twin_ex08_floatwin_inspector.c`.

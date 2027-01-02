@@ -77,12 +77,12 @@ fn frame(w: &mut FormaWindow, ms: u32) {
 }
 
 fn root_of(w: &mut FormaWindow) -> Widget {
-    w.root().expect("forma_window_get_root")
+    w.get_root().expect("forma_window_get_root")
 }
 
 fn sized(w: &mut FormaWindow) -> bool {
     let r = root_of(w);
-    let b = r.bounds().expect("bounds(root)");
+    let b = r.get_bounds().expect("bounds(root)");
     b.width > W0 as f32 - 1.0 && b.height > H0 as f32 - 1.0
 }
 
@@ -108,22 +108,19 @@ fn main_window_resize_keeps_descriptors_and_reflows_layout() {
          (на {lib} окно остаётся невидимым, ресайз не состоится)");
 
     let base = handle_count();
-    let mut w = FormaWindowConfig::new()
-        .title("FormaGUI — D13 resize acceptance")
-        .width(W0)
-        .height(H0)
-        .resizable(true)
+    let mut w = FormaWindowConfig { title: "FormaGUI — D13 resize acceptance".into(), width: W0, height: H0, resizable: forma_bool(true), ..Default::default() }
         .create()
         .expect("forma_window_create");
 
-    w.set_ui(tree()).expect("forma_ui_build");
+    w.ui_build(tree()).expect("forma_ui_build");
     w.on(FormaEventType::WindowResized, |e| {
         if let Some((x, y)) = e.size() {
             LAST_W.store(x as usize, std::sync::atomic::Ordering::Relaxed);
             LAST_H.store(y as usize, std::sync::atomic::Ordering::Relaxed);
             RESIZES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-    });
+    })
+    .expect("forma_window_on");
     for _ in 0..30 {
         frame(&mut w, 1);
     }
@@ -132,11 +129,11 @@ fn main_window_resize_keeps_descriptors_and_reflows_layout() {
     // Дескрипторы снимаются ДО ресайза: весь смысл приёмки в том, что они
     // переживают перестройку компоновки под новый клиент.
     let root = root_of(&mut w);
-    let band = w.widget("band").expect("find(band)");
-    let fill = w.widget("fill").expect("find(fill)");
-    let (id_root, id_band, id_fill) = (root.id(), band.id(), fill.id());
-    let b0 = root.bounds().unwrap();
-    let f0 = fill.bounds().unwrap();
+    let band = w.find_widget("band").expect("find(band)");
+    let fill = w.find_widget("fill").expect("find(fill)");
+    let (id_root, id_band, id_fill) = (root.get_id(), band.get_id(), fill.get_id());
+    let b0 = root.get_bounds().unwrap();
+    let f0 = fill.get_bounds().unwrap();
     let hc0 = handle_count();
     println!("[accept] до: root {}x{} @ {},{} · fill {}x{} · handles {hc0}",
         b0.width, b0.height, b0.x, b0.y, f0.width, f0.height);
@@ -147,13 +144,13 @@ fn main_window_resize_keeps_descriptors_and_reflows_layout() {
     }
 
     if mode == "maximize" {
-        assert!(w.maximize(), "forma_window_maximize отказал");
+        assert!(w.maximize().is_ok(), "forma_window_maximize отказал");
     } else {
         // Руками: рамку тянут один раз, поэтому бюджет ожидания — 90 с, а не
         // «секунды на реакции»; heartbeat показывает, что прогон жив и ждёт.
         // Поднять окно над другими слой не умеет (публичного API позиционирования
         // нет), поэтому мигает кнопкой на панели задач: `forma_window_flash`.
-        w.flash(FormaFlashOperation::UntilFocused);
+        let _ = w.flash(FormaFlashOperation::UntilFocused);
         println!("[accept] окно «{}» на экране — потяните его нижний правый угол \
                   вправо-вниз (жду до 90 с)…", "FormaGUI — D13 resize acceptance");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
@@ -161,7 +158,7 @@ fn main_window_resize_keeps_descriptors_and_reflows_layout() {
         let mut dragged = false;
         while std::time::Instant::now() < deadline {
             frame(&mut w, 16);
-            let b = root_of(&mut w).bounds().unwrap();
+            let b = root_of(&mut w).get_bounds().unwrap();
             if (b.width - b0.width).abs() > 8.0 || (b.height - b0.height).abs() > 8.0 {
                 dragged = true;
                 break;
@@ -191,7 +188,7 @@ fn main_window_resize_keeps_descriptors_and_reflows_layout() {
     let mut widest = 0.0f32;
     for _ in 0..POLL_FRAMES {
         frame(&mut w, 16);
-        let b = root_of(&mut w).bounds().unwrap();
+        let b = root_of(&mut w).get_bounds().unwrap();
         widest = widest.max(b.width);
         if b.width > b0.width + 8.0 && b.height > b0.height + 8.0 {
             grown = Some(b);
@@ -202,7 +199,7 @@ fn main_window_resize_keeps_descriptors_and_reflows_layout() {
         "компоновка не догнала новый клиент: root вырос меньше чем на 8 px по какой-то \
          из осей (state={:?}, WINDOW_RESIZED={}, последняя пара {}x{}, \
          root макс. ширина {widest} при исходной {})",
-        w.state(),
+        w.get_state(),
         RESIZES.load(std::sync::atomic::Ordering::Relaxed),
         LAST_W.load(std::sync::atomic::Ordering::Relaxed),
         LAST_H.load(std::sync::atomic::Ordering::Relaxed),
@@ -211,15 +208,15 @@ fn main_window_resize_keeps_descriptors_and_reflows_layout() {
     // 1) Дескрипторы живы и остаются собой.
     assert!(root.is_alive() && band.is_alive() && fill.is_alive(),
         "дескриптор не пережил изменение размера");
-    assert_eq!(root_of(&mut w).id(), id_root, "id root изменился");
-    assert_eq!(w.widget("band").expect("band после ресайза").id(), id_band);
-    assert_eq!(w.widget("fill").expect("fill после ресайза").id(), id_fill);
+    assert_eq!(root_of(&mut w).get_id(), id_root, "id root изменился");
+    assert_eq!(w.find_widget("band").expect("band после ресайза").get_id(), id_band);
+    assert_eq!(w.find_widget("fill").expect("fill после ресайза").get_id(), id_fill);
 
     // 2) Перетекание: заливной ребёнок держит padding по ширине и растёт.
-    let band = w.widget("band").unwrap();
-    let fill = w.widget("fill").unwrap();
-    let fb = fill.bounds().unwrap();
-    let bb = band.bounds().unwrap();
+    let band = w.find_widget("band").unwrap();
+    let fill = w.find_widget("fill").unwrap();
+    let fb = fill.get_bounds().unwrap();
+    let bb = band.get_bounds().unwrap();
     assert!((fb.width - (grown.width - 2.0 * PADDING)).abs() <= 1.0,
         "залив не держит padding: fill {} при root {}", fb.width, grown.width);
     assert!(fb.width > f0.width + 8.0, "залив не вырос по ширине: {} -> {}", f0.width, fb.width);
@@ -235,11 +232,11 @@ fn main_window_resize_keeps_descriptors_and_reflows_layout() {
     assert_eq!(handle_count(), hc0, "слойные записи выросли от изменения размера");
 
     if mode == "maximize" {
-        assert!(w.restore(), "forma_window_restore отказал");
+        assert!(w.restore().is_ok(), "forma_window_restore отказал");
         let mut back = None;
         for _ in 0..POLL_FRAMES {
             frame(&mut w, 16);
-            let b = root_of(&mut w).bounds().unwrap();
+            let b = root_of(&mut w).get_bounds().unwrap();
             if (b.width - b0.width).abs() <= 1.0 && (b.height - b0.height).abs() <= 1.0 {
                 back = Some(b);
                 break;

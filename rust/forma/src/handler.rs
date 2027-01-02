@@ -23,12 +23,16 @@ pub type FnW = Box<dyn FnMut(Widget)>;
 pub type FnWB = Box<dyn FnMut(Widget, bool)>;
 pub type FnWF = Box<dyn FnMut(Widget, f32)>;
 pub type FnWUC = Box<dyn FnMut(Widget, usize, &std::ffi::CStr)>;
+pub type FnH = Box<dyn FnMut(u64) -> f32>;
+pub type FnT = Box<dyn FnMut(u64) -> u32>;
 
 pub enum Handler {
     W(Box<FnW>),
     WB(Box<FnWB>),
     WF(Box<FnWF>),
     WUC(Box<FnWUC>),
+    H(Box<FnH>),
+    T(Box<FnT>),
 }
 
 impl Handler {
@@ -43,6 +47,8 @@ impl Handler {
             Self::WB(b) => std::ptr::from_ref::<FnWB>(&**b).cast_mut().cast(),
             Self::WF(b) => std::ptr::from_ref::<FnWF>(&**b).cast_mut().cast(),
             Self::WUC(b) => std::ptr::from_ref::<FnWUC>(&**b).cast_mut().cast(),
+            Self::H(b) => std::ptr::from_ref::<FnH>(&**b).cast_mut().cast(),
+            Self::T(b) => std::ptr::from_ref::<FnT>(&**b).cast_mut().cast(),
         }
     }
 }
@@ -58,6 +64,12 @@ pub(crate) fn pack_tr_wf<F: FnMut(Widget, f32) + 'static>(f_: F) -> Handler {
 }
 pub(crate) fn pack_tr_wuc<F: FnMut(Widget, usize, &std::ffi::CStr) + 'static>(f_: F) -> Handler {
     Handler::WUC(Box::new(Box::new(f_)))
+}
+pub(crate) fn pack_tr_h<F: FnMut(u64) -> f32 + 'static>(f_: F) -> Handler {
+    Handler::H(Box::new(Box::new(f_)))
+}
+pub(crate) fn pack_tr_t<F: FnMut(u64) -> u32 + 'static>(f_: F) -> Handler {
+    Handler::T(Box::new(Box::new(f_)))
 }
 
 fn widget_of(w: *mut f::FormaWidget) -> Widget {
@@ -104,6 +116,23 @@ trampoline!(tr_wf, Box<dyn FnMut(Widget, f32)>, v: f32 => v);
 trampoline!(tr_wuc, Box<dyn FnMut(Widget, usize, &std::ffi::CStr)>,
     i: usize => i,
     s: *const std::os::raw::c_char => crate::node::cstr_or_empty(s));
+
+/// Recycler-фабрики с ответом ядру (`FormaRecyclerHeightFn`/`TemplateFn`,
+/// forma_recycler.h:93,102). Паника или нулевой payload -> нейтральный `0`:
+/// ядро откатывается к дефолтной высоте/шаблону.
+pub(crate) unsafe extern "C" fn tr_h(index: u64, ud: *mut std::ffi::c_void) -> f32 {
+    guard(ud, || {
+        let b = &mut *(ud as *mut FnH);
+        (b)(index)
+    })
+}
+
+pub(crate) unsafe extern "C" fn tr_t(index: u64, ud: *mut std::ffi::c_void) -> u32 {
+    guard(ud, || {
+        let b = &mut *(ud as *mut FnT);
+        (b)(index)
+    })
+}
 
 /// Вызов обработчика события (`FormaEventCallbackFn`) — аргумент не виджет, а
 /// событие; см. events.rs.

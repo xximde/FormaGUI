@@ -16,11 +16,7 @@ fn main() {
     // База реестра — ДО построения дерева (правило 4 EXAMPLES-PLAN).
     let base_count = forma::handle_count();
 
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — theme pass")
-        .width(420)
-        .height(300)
-        .root_color(FormaColor::from_hex("#05070d").unwrap())
+    let mut window = FormaWindowConfig { title: "Andromeda — theme pass".into(), width: 420, height: 300, root_color: FormaColor::from_hex("#05070d").unwrap(), ..Default::default() }
         .create()
         .expect("forma_window_create");
 
@@ -28,8 +24,8 @@ fn main() {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
     let font = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0);
-    if let Some(f) = &font {
-        assert!(window.set_font(f), "forma_window_set_font");
+    if let Ok(f) = &font {
+        assert!(window.set_font(f).is_ok(), "forma_window_set_font");
     } else {
         eprintln!("[skip] шрифт {fonts}/sharetech.otf не найден — font_size не задаётся");
     }
@@ -56,59 +52,59 @@ fn main() {
 
     let panel = FormaColor::from_hex("#101828").unwrap();
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 20.0, spacing: 10.0,
                    background: panel] {
                 FuiLabel[name: "caption", text: "engine status", font_size: 16.0, text_color: light],
                 FuiButton[name: "cta", text: "Ignite", width: FormaSize::Fill,
                           background: base, rounding: 8.0],
                 FuiInput[name: "search", placeholder: "filter systems",
-                         border_color: base, border_width: 1.5, rounding: 6.0],
+                         border: forma_border(Some(base), Some(forma_metric(1.5))), rounding: 6.0],
             }
         })
         .expect("forma_ui_build");
 
     // Декларативный цвет читается обратно без потерь.
-    let search = window.widget("search").expect("forma_window_find_widget(search)");
-    assert_eq!(search.input_get().expect("forma_input_get").border_color, Some(base));
+    let search = window.find_widget("search").expect("forma_window_find_widget(search)");
+    assert_eq!(search.input_get().expect("forma_input_get").border,
+               Some(FormaBorder { color: Some(base), width: Some(forma_metric(1.5)) }));
 
     // Императивный проход темы: вешаем на готовую кнопку все состояния.
-    let cta = window.widget("cta").expect("forma_window_find_widget(cta)");
+    let cta = window.find_widget("cta").expect("forma_window_find_widget(cta)");
     assert!(cta.button_set(&FormaButtonConfig {
         hover_background: Some(hover),
         active_background: Some(active),
         text_color: Some(white),
         hover_text_color: Some(light),
         active_text_color: Some(dark),
-        border_color: Some(dark),
-        border_width: Some(1.0),
+        border: Some(forma_border(Some(dark), Some(forma_metric(1.0)))),
         ..Default::default()
-    }), "forma_button_set отказал");
+    }).is_ok(), "forma_button_set отказал");
     let themed = cta.button_get().expect("forma_button_get");
     assert_eq!(themed.background, Some(base), "declarative background потерян после set");
     assert_eq!(themed.hover_background, Some(hover));
     assert_eq!(themed.active_background, Some(active));
     assert_eq!(themed.text_color, Some(white));
-    assert_eq!(themed.border_color, Some(dark));
-    assert_eq!(themed.border_width, Some(1.0));
+    assert_eq!(themed.border.and_then(|b| b.color), Some(dark));
+    assert_eq!(themed.border.and_then(|b| b.width), Some(forma_metric(1.0)));
     assert_eq!(themed.background.map(|c| c.to_hex()), Some("#2878ff".to_string()));
 
     // Контейнер: set → readback → clear. После clear_background поле должно
     // вернуться в UNSET (None), а не в чёрный — unset≠0.
-    let root = window.widget("root").expect("forma_window_find_widget(root)");
+    let root = window.find_widget("root").expect("forma_window_find_widget(root)");
     assert_eq!(root.box_get().expect("forma_box_get").background, Some(panel));
-    assert!(root.box_set(&FormaBoxConfig { background: Some(active), ..Default::default() }),
+    assert!(root.box_set(&FormaBoxConfig { background: Some(active), ..Default::default() }).is_ok(),
         "forma_box_set отказал");
     assert_eq!(root.box_get().unwrap().background, Some(active));
-    assert!(root.clear_background(), "forma_widget_clear_background отказал");
+    assert!(root.clear_background().is_ok(), "forma_widget_clear_background отказал");
     assert_eq!(root.box_get().unwrap().background, None, "clear_background оставил цвет");
 
     // Общие свойства виджетов.
-    assert!(cta.set_rounding(10.0), "forma_widget_set_rounding отказал");
+    assert!(cta.set_rounding(10.0).is_ok(), "forma_widget_set_rounding отказал");
     assert_eq!(cta.get_rounding(), 10.0);
-    let caption = window.widget("caption").expect("forma_window_find_widget(caption)");
-    if font.is_some() {
-        assert!(caption.set_font_size(20.0), "forma_widget_set_font_size отказал");
+    let caption = window.find_widget("caption").expect("forma_window_find_widget(caption)");
+    if font.is_ok() {
+        assert!(caption.set_font_size(20.0).is_ok(), "forma_widget_set_font_size отказал");
         assert_eq!(caption.get_font_size(), 20.0);
     } else {
         eprintln!("[skip] set_font_size без loaded font");
@@ -125,7 +121,7 @@ fn main() {
     }
     // Рендер не мутирует тему.
     assert_eq!(cta.button_get().unwrap().hover_background, Some(hover));
-    let b = cta.bounds().expect("forma_widget_get_bounds");
+    let b = cta.get_bounds().expect("forma_widget_get_bounds");
     println!("[ok] cta bounds = {}x{}", b.width, b.height);
     assert!(b.width > 100.0);
 

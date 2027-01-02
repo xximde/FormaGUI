@@ -1,0 +1,19 @@
+# LEDGER.tsv — реестр ручных адаптаций safe-слоя к C API (conform.py, блок C §5).
+# Колонки: id, класс, символ C, место в заголовке, ссылка на Rust, обоснование.
+# Разделитель — таб; строка с # — комментарий. Каждое отступление от генерации
+# обязано быть здесь; гейт падает и на молчаливой потере, и на строке, которая
+# больше ничего не объясняет (f8), и на ссылке в несуществующую строку (f1).
+# Поля `forma_reserved` (ведущий bool служебного члена C-макроса) отдельной
+# строки не требуют: их снимает правило conform.placeholder(), льготные поля
+# печатаются числом в статистике `fields` и поимённо при -v.
+id	class	c_symbol	c_location	rust_evidence	reason
+diag-print-file	opaque-type	forma_diag_print	forma_diag.h:466	rust/forma/src/diag.rs:8	аргумент FILE* — платформенный stdio-поток; portable-аналога в Rust нет, журнал печатается из journal_snapshot
+button-on-click	handler-field	FormaButtonConfig.on_click	forma_button.h:68	rust/forma/src/handler.rs:56	обработчик навешивается forma_button_set_on_click (трамплин tr_w + Store); в конфиге поле остаётся NULL
+button-userdata	handler-field	FormaButtonConfig.userdata	forma_button.h:69	rust/forma/src/handler.rs:56	payload трамплина живёт в Store и передаётся setter’ом, в config-поле писать нечего
+input-on-change	handler-field	FormaInputConfig.on_change	forma_input.h:117	rust/forma/src/handler.rs:56	обработчик навешивается forma_input_set_on_change (трамплин tr_w + Store); в конфиге поле остаётся NULL
+input-on-submit	handler-field	FormaInputConfig.on_submit	forma_input.h:118	rust/forma/src/handler.rs:56	обработчик навешивается forma_input_set_on_submit (трамплин tr_w + Store); в конфиге поле остаётся NULL
+input-userdata	handler-field	FormaInputConfig.userdata	forma_input.h:119	rust/forma/src/handler.rs:56	payload трамплина живёт в Store и передаётся setter’ом, в config-поле писать нечего
+spinner-on-select	handler-field	FormaSpinnerConfig.on_select	forma_spinner.h:159	rust/forma/src/handler.rs:65	обработчик навешивается forma_spinner_set_on_select (трамплин tr_wuc + Store); в конфиге поле остаётся NULL
+spinner-userdata	handler-field	FormaSpinnerConfig.userdata	forma_spinner.h:160	rust/forma/src/handler.rs:65	payload трамплина живёт в Store и передаётся setter’ом, в config-поле писать нечего
+diag-record-reserved	field-not-transmitted	FormaDiagRecord.reserved	forma_diag.h:334	rust/forma/src/diag.rs:325	хвостовой padding до кольцевого ABI 48 байт; значения не несёт, layout сверяет abi_probe (S|FormaDiagRecord)
+diag-journal-limit	constant-manual	FORMA_DIAG_JOURNAL_CAPACITY_LIMIT	forma_diag.h:351	rust/forma/src/diag.rs:26=5242880 / 48	sysgen не сворачивает sizeof(): значение зафиксировано руками и сверяется с дампом C (строка X|)

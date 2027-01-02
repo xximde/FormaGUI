@@ -34,37 +34,10 @@ pub mod flags {
     pub const LATCHED: u8 = 0x4;
 }
 
-/// Уровень диагностики — зеркало `FormaDiagLevel`. Process-global,
-/// работает без активного runtime.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FormaDiagLevel {
-    /// Выработка отключена; курсор/кольцо обслуживают накопленное.
-    Off,
-    /// ERROR/CAUSE/SECONDARY (по умолчанию).
-    Errors,
-    /// Все виды, включая STEP/INFO.
-    Full,
-}
-
-impl FormaDiagLevel {
-    pub(crate) fn to_sys(self) -> f::FormaDiagLevel {
-        match self {
-            Self::Off => f::FORMA_DIAG_OFF,
-            Self::Errors => f::FORMA_DIAG_ERRORS,
-            Self::Full => f::FORMA_DIAG_FULL,
-        }
-    }
-
-    /// Неизвестное C-значение => `Errors` (в ядро этот путь не попадает:
-    /// setter принимает только три значения).
-    pub fn from_sys(v: f::FormaDiagLevel) -> Self {
-        match v {
-            f::FORMA_DIAG_OFF => Self::Off,
-            f::FORMA_DIAG_FULL => Self::Full,
-            _ => Self::Errors,
-        }
-    }
-}
+/// Уровень диагностики — единое зеркало `FormaDiagLevel` (генерированный
+/// `gen_enums::FormaDiagLevel`; до объединения в SDK жили два одноимённых
+/// типа). Process-global, работает без активного runtime.
+pub use crate::gen_enums::FormaDiagLevel;
 
 /// Вид события — зеркало `FormaDiagKind`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -379,18 +352,21 @@ pub struct FormaDiagError {
 }
 
 /// `forma_diag_set_level`.
-pub fn set_level(level: FormaDiagLevel) {
+pub fn forma_diag_set_level(level: FormaDiagLevel) {
     unsafe { f::forma_diag_set_level(level.to_sys()) };
 }
 
-/// `forma_diag_get_level`.
-pub fn get_level() -> FormaDiagLevel {
+/// `forma_diag_get_level`. Неизвестное C-значение (ядро новее SDK) читается
+/// как [`FormaDiagLevel::Errors`] — документированный нейтральный ответ,
+/// не паника.
+pub fn forma_diag_get_level() -> FormaDiagLevel {
     FormaDiagLevel::from_sys(unsafe { f::forma_diag_get_level() })
+        .unwrap_or(FormaDiagLevel::Errors)
 }
 
 /// `forma_diag_error_last`: последняя ERROR-запись ТЕКУЩЕГО потока.
 /// `None` — ошибки нет (ни записей, был clear, либо курсор недоступен).
-pub fn error_last() -> Option<FormaDiagError> {
+pub fn forma_diag_error_last() -> Option<FormaDiagError> {
     let mut out = f::FormaDiagError::default();
     if !unsafe { f::forma_diag_error_last(std::ptr::from_mut(&mut out)) } {
         return None;
@@ -399,7 +375,7 @@ pub fn error_last() -> Option<FormaDiagError> {
 }
 
 /// `forma_diag_error_clear`.
-pub fn error_clear() {
+pub fn forma_diag_error_clear() {
     unsafe { f::forma_diag_error_clear() };
 }
 
@@ -433,14 +409,14 @@ fn read_report(mut call: impl FnMut(*mut std::os::raw::c_char, usize) -> usize) 
 
 /// `forma_diag_error_describe`: читаемое описание последней ошибки потока
 /// (работает до runtime_start и после shutdown). Пусто — ошибки нет.
-pub fn error_describe() -> String {
+pub fn forma_diag_error_describe() -> String {
     read_report(|b, c| unsafe { f::forma_diag_error_describe(b, c) })
 }
 
 /// `forma_diag_journal_snapshot`: живые записи кольца от старейшей к
 /// новейшей. Пусто — кольца нет (до runtime_start, после shutdown, capacity 0).
-pub fn journal_snapshot() -> Vec<FormaDiagRecord> {
-    let cap = journal_capacity() as usize;
+pub fn forma_diag_journal_snapshot() -> Vec<FormaDiagRecord> {
+    let cap = forma_diag_journal_capacity() as usize;
     if cap == 0 {
         return Vec::new();
     }
@@ -452,30 +428,30 @@ pub fn journal_snapshot() -> Vec<FormaDiagRecord> {
 }
 
 /// `forma_diag_journal_capacity`: фактическая ёмкость кольца (0 — хранилища нет).
-pub fn journal_capacity() -> u32 {
+pub fn forma_diag_journal_capacity() -> u32 {
     unsafe { f::forma_diag_journal_capacity() }
 }
 
 /// `forma_diag_journal_set_capacity`: 0 отключает хранилище,
 /// `> JOURNAL_CAPACITY_LIMIT` — false без изменений; без активного runtime — false.
-pub fn journal_set_capacity(capacity: u32) -> bool {
+pub fn forma_diag_journal_set_capacity(capacity: u32) -> bool {
     unsafe { f::forma_diag_journal_set_capacity(capacity) }
 }
 
 /// `forma_diag_op_report`: читаемый отчёт операции по `op_id` (пусто — 0,
 /// операция не найдена или кольцо отсутствует).
-pub fn op_report(op_id: u64) -> String {
+pub fn forma_diag_op_report(op_id: u64) -> String {
     read_report(|b, c| unsafe { f::forma_diag_op_report(op_id, b, c) })
 }
 
 /// Замена `forma_diag_print(FILE*)` (см. docs-mod): Rust-форматированный
 /// дамп живого кольца + ёмкости. Тот же источник записей, другой форматтер;
 /// статистика вытеснений в ядре непублична, в дамп не входит.
-pub fn journal_text() -> String {
-    let recs = journal_snapshot();
+pub fn forma_diag_journal_text() -> String {
+    let recs = forma_diag_journal_snapshot();
     let mut out = String::with_capacity(recs.len() * 96 + 64);
     out.push_str("FormaGUI Diagnostic Journal\n");
-    out.push_str(&format!("Capacity: {}\nRecords: {}\n", journal_capacity(), recs.len()));
+    out.push_str(&format!("Capacity: {}\nRecords: {}\n", forma_diag_journal_capacity(), recs.len()));
     for r in &recs {
         out.push_str(&format!(
             "  [{}] {} {} op={} obj={} value={} ts={} flags=0x{:02X}\n",

@@ -10,10 +10,11 @@
   отвечает `FORMA_UI_ERR_THREAD` (`src/includes/forma/forma_window.h:154-191`). Слой эту
   проверку не дублирует и не обходит.
 - Единственный кросс-поточный вход — `forma_window_post`, в Rust — `FormaWindow::post`
-  (`rust/forma/src/window.rs:321`) и `WindowRef::post` (`rust/forma/src/window.rs:523`).
-- `FormaWindow`, `Widget`, `WindowRef`, `Popup`, `FormaFont`, `Event<'a>` — `!Send`:
-  фантомный `PhantomData<*mut ()>` в signatures (`rust/forma/src/window.rs:480-484`,
-  `rust/forma/src/font.rs:29-33`). Поэтому наружу нет «ручки, живущей в другом потоке»:
+  (`rust/forma/src/window.rs:362`) и `WindowRef::post` (`rust/forma/src/window.rs:707`).
+- `FormaWindow`, `Widget`, `WindowRef`, `FormaPopup`, `FormaFont`, `Event<'a>` — `!Send`:
+  фантомный `PhantomData<*mut ()>` (`rust/forma/src/handle.rs:539`,
+  `rust/forma/src/window.rs:647`, `rust/forma/src/font.rs:69`),
+  `FormaPopup` — через владение `Tree`. Поэтому наружу нет «ручки, живущей в другом потоке»:
   данные передают через `std::sync::mpsc`, а работу — постом задачи.
 - Тесты и прогоны идут с `--test-threads=1`: живых окон в параллельных процессах ядро не
   создаёт, отказы ложные (`rust/tools/battery.py:22-24`).
@@ -21,9 +22,10 @@
 ## Имена и идентичность
 
 - Грамматику задаёт ядро: `^[a-z0-9_]+$` (`src/core/widgets/forma_widget.c:148-153`);
-  слой добавляет резерв префикса `__fui_` (`rust/forma/src/imperative.rs:42-48`,
-  `rust/forma/src/handle.rs:147-153`) и сообщает о нарушении до обращения к ядру
-  (`FormaError::ReservedName`).
+  слой резервов не добавляет — `__fui_` разрешён как любое имя грамматики
+  (решение владельца 2026-12-28), нарушение грамматики отклоняет ядро ERR_CREATE;
+  слой до ядра отличает `DuplicateName`/`NameOccupied`
+  (`rust/forma/src/node.rs:422-464`, `rust/forma/tests/naming.rs:212-216`).
 - Имя уникально в дереве и **не переиспользуется при пересборке**: `forma_ui_build` создаёт
   новый корень до замены прежнего (`src/includes/forma/forma_ui.h:820-839`), поэтому
   второе дерево с тем же именем даёт `FormaError::NameOccupied`, а не тихую подмену.
@@ -32,7 +34,7 @@
   (`rust/forma/tests/reentrancy.rs:54-56`).
 - Перечисления детей живого дерева в C API нет (в `forma_widget.h` есть add/reparent/remove,
   но нет children-геттера, и решение D12 не добавлять его в ядре ради SDK). Значит
-  `FormaWindow::widgets()` (`rust/forma/src/window.rs:240`) — снимок дескрипторов последней
+  `FormaWindow::widgets()` (`rust/forma/src/window.rs:264`) — снимок дескрипторов последней
   сборки, а не обход ядреного дерева: виджеты, созданные внутри компоненты или ядром,
   в него не попадают.
 
@@ -44,14 +46,16 @@
 - Дескриптор вне активной топологии жив, но геометрии не отдаёт: `bounds()` — `None` для
   detached-узла, а флаг `detached` осмыслен только у связанного виджета
   (`src/core/widgets/forma_widget.c:592-598`).
-- У `FormaPopup` нет `FormaObject` (`src/core/components/popup/forma_popup_internal.h:17-20`),
-  поэтому номер панели выдаёт слой и живость = наличие записи в таблице
-  (`rust/forma/src/handle.rs:364-383`). Панель, снятую ядром, слой теряет вместе с записью.
+- Идентичность панели — ядерная (Р-4): `FormaPopup` хранит `FormaObjectId`
+  (`rust/forma/src/popup.rs:65`), живость подтверждает `forma_popup_resolve`
+  (`rust/forma/src/handle.rs:460`). Панель, снятую ядром (смерть окна,
+  `forma_popup_destroy`), слой теряет вместе с записью таблицы, и id больше
+  не резолвится.
 
 ## Владение и освобождение
 
 - Payload, снятый внутри dispatch, паркуется до выхода из кадра
-  (`rust/forma/src/handle.rs:80-96`): освобождение видно на `render`/`wait_event`/`Drop`,
+  (`rust/forma/src/handle.rs:82-98`): освобождение видно на `render`/`wait_event`/`Drop`,
   а не мгновенно. Пик памяти в батче подписок равен размеру батча.
 - Обработчик нельзя забрать обратно: замена подписки — это `off` + новая подписка
   (`08-userdata.md`).
@@ -61,38 +65,43 @@
 ## Паника
 
 Паника пользовательского кода сквозь C-стек не выпускается ни в одном трамплине
-(`rust/forma/src/handler.rs:69-83`, `rust/forma/src/events.rs:326-341`,
-`rust/forma/src/window.rs:552-558`). Она всплывает ошибкой: в сборочных точках — полем
-`BuildFailure.panic` при сохранённом ядерном коде (`rust/forma/src/error.rs:160-164`),
-в `run()` — как `FormaError::Panicked` (`rust/forma/src/window.rs:264-281`). Корзина
+(`rust/forma/src/handler.rs:81-95`, `rust/forma/src/events.rs:433-448`,
+`rust/forma/src/window.rs:750-756`). Она всплывает ошибкой: в сборочных точках — полем
+`BuildFailure.panic` при сохранённом ядерном коде (`rust/forma/src/error.rs:186-190`),
+в `run()` — как `FormaError::Panicked` (`rust/forma/src/window.rs:296-313`). Корзина
 паник снимается целиком тем же вызовом, который её поднял
-(`rust/forma/src/node.rs:405-419`), иначе остаток был бы приписан следующему вызову.
+(`rust/forma/src/node.rs:531-545`), иначе остаток был бы приписан следующему вызову.
 Профиль потока при этом не «чистый»: после перехвата ядро видит частичное состояние
 вызова и откатывает его своими средствами (`06-components.md`).
 
 ## Чего нет в `ui!`
 
-- `FuiComponent`: понижение `Имя[..]` всегда даёт `forma::Имя::new()` без аргументов
-  (`rust/forma-macros/src/lib.rs:42-48`), а компоненты без замыкания не существует.
-  Содержимое компоненты и места её вставки строятся builder-цепочками
-  (`rust/examples/ex25_components_reuse.rs:78-80`).
+- `FuiComponent` в `ui!` — узел `FuiComponent[|h: &mut Host| { … }]`: скобки
+  содержат замыкание вместо свойств, детей у узла компоненты нет; пустые скобки
+  и дети под узлом — ошибки разбора (`rust/forma-macros/src/lib.rs:458-470`,
+  понижение — `:59-62`). Содержимое строит замыкание через `Host::add`;
+  builder-эквивалент — фабрика, возвращающая готовый `FuiComponent`
+  (`rust/examples/ex25_components_reuse.rs:28-41`).
 - Корень `FormaFloatWin` макросом не понижается: ветка возвращает явную ошибку с указанием
-  использовать `FormaWindow::floatwin` (`rust/forma-macros/src/lib.rs:232-234`).
+  использовать `window.ui_floatwin(...)` (`rust/forma-macros/src/lib.rs:503-506`).
   Декларативное содержимое спутника при этом доступно
   (`rust/forma/src/popup.rs:334`).
 
 ## Типы и сигнальные границы
 
-- Флаг-маски покрытия шрифтов остаются числовыми: `ranges: u32` с значениями
-  `enum FormaFontRange` (`src/includes/forma/forma_font.h:68-101`) — это биты, а не
-  альтернатива, и доменное «перечисление» для них было бы бинами.
+- Флаг-маски покрытия шрифтов остаются числовыми: доменный тип `FormaFontRange` —
+  newtype над `u32` с именованными вариантами и комбинацией через `|`
+  (`rust/forma/src/font.rs:288`); сырые пресеты `FORMA_FONT_RANGE_*` ядра
+  реэкспортированы для несейф-сценариев (`rust/forma/src/lib.rs:59-65`). В C это
+  биты `enum FormaFontRange` (`src/includes/forma/forma_font.h:68-101`), поэтому
+  «перечисление-альтернатива» для них было бы бинами.
 - `to_sys`/`from_sys` называют типы из `forma-sys` в сигнатуре (30 ABI-следов в
   публичной поверхности, из них 0 с сырым указателем) — иначе неизвестный C-дискриминант
   было бы некуда вернуть (`17-c-api.md`).
 - `forma_diag_print(FILE *)` пары в слое не имеет: это задокументированное исключение,
   а не дыра покрытия (`rust/forma/src/diag.rs`, `17-c-api.md`).
 - `Event<'a>` живёт на стеке диспетча: наружу выносятся скопированные значения, а не
-  событие (`rust/forma/src/events.rs:78-81`).
+  событие (`rust/forma/src/events.rs:144-147`).
 
 ## Границы проверок
 
@@ -111,9 +120,12 @@
   `mingw-w64-clang-x86_64-compiler-rt` (`linux-clang-sanitize` пресет —
   `.github/workflows/build.yml:172`). Локальный прогон без него — ограничение стенда, а не
   результат проверки.
-- Полный прогон C-конттура под ASan/LSan/UBSan (`build/windows-san`, 81 тест, 1151 с):
-  81/81 прошли, обращений ASan и LSan — ни одного. Два обращения UBSan ведут в одно
-  вендорное место (`src/includes/nuklear/nuklear.h:6821` — `1e+30` вне диапазона `int`,
+- Полный прогон C-конттура под ASan/LSan/UBSan (`build/windows-san`, 82 теста, 1095 с):
+  81/82 прошли, обращений ASan и LSan — ни одного; единственный провал —
+  `vqlab_temporal_regression` (порядок эмита тултипа над панелью popup'а в сцене
+  `dyn_popups`, вынесен владельцу как следствие единого z-авторитета; к санитайзерам
+  отношения не имеет). Два обращения UBSan ведут в одно
+  вендорное место (`src/includes/nuklear/nuklear.h:5165` — `1e+30` вне диапазона `int`,
   сценарии `test_spinner_virtual` и `test_effect_render`): это сторонний заголовок, тесты
   от него не падают, а гейт судит по коду возврата `ctest`
   (`.github/workflows/build.yml:361`), поэтому подавление не вводится.

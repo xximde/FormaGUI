@@ -7,7 +7,7 @@
 //! на каждый вызов, и её надо измерить, а не принять на веру. Сравниваются
 //! три вещи:
 //!
-//!  1. **обращение**: `h.bounds()` (проверенный путь) против
+//!  1. **обращение**: `h.get_bounds()` (проверенный путь) против
 //!     `forma_widget_get_bounds` по кэшированному указателю (путь unchecked-ручки
 //!     — ровно то, от чего публичный API не зависит);
 //!  2. **выдача**: стоимость `bind` (снимок идентификатора с виджета, без записи
@@ -66,7 +66,7 @@ static ALLOC: Counting = Counting;
 const FRAMES: usize = 4;
 
 /// Дерево из `n` подписанных меток внутри контейнера: имена нужны, чтобы путь
-/// `w.widget(name)` оставался проверяемым; живость дескриптора от имени больше
+/// `w.find_widget(name)` оставался проверяемым; живость дескриптора от имени больше
 /// не зависит.
 fn tree(n: usize) -> Tree {
     let mut root = FuiBox::new().name("bench_root").direction(FormaDirection::Vertical);
@@ -80,18 +80,20 @@ fn tree(n: usize) -> Tree {
 /// иначе `bounds()` будет возвращать нулевой прямоугольник и замер времени
 /// перестанет соответствовать боевому пути).
 fn window_with(n: usize) -> FormaWindow {
-    let mut w = FormaWindowConfig::new()
-        .title("forma-handle-cost")
-        .width(900)
-        .height(700)
-        .create()
-        .expect("forma_window_create");
+    let mut w = FormaWindowConfig {
+        title: "forma-handle-cost".into(),
+        width: 900,
+        height: 700,
+        ..Default::default()
+    }
+    .create()
+    .expect("forma_window_create");
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
     let font = FormaFont::load(&w, &format!("{fonts}/sharetech.otf"), 16.0).expect("font");
-    assert!(w.set_font(&font), "forma_window_set_font");
-    w.set_ui(tree(n)).expect("forma_ui_build");
+    assert!(w.set_font(&font).is_ok(), "forma_window_set_font");
+    w.ui_build(tree(n)).expect("forma_ui_build");
     for _ in 0..FRAMES {
         w.invalidate();
         w.render();
@@ -126,7 +128,7 @@ fn checked_access_costs_one_kernel_lookup() {
         assert!(h.is_alive());
     }
 
-    let checked = ns_per(R, || hs[R % hs.len()].bounds());
+    let checked = ns_per(R, || hs[R % hs.len()].get_bounds());
     // Тот же виджет, но указатель кэширован заранее — путь «сырой ручки».
     let raw = forma::raw::widget(&hs[R % hs.len()]).expect("resolve");
     let unchecked = ns_per(R, || unsafe {
@@ -159,7 +161,7 @@ fn checked_access_scales_with_tree_size() {
         let w = window_with(n);
         let hs = w.widgets();
         let last = hs.last().expect("дескриптор");
-        let t = ns_per(R, || last.bounds());
+        let t = ns_per(R, || last.get_bounds());
         curve.push((n, t));
         println!("[hcost] N={n}: проверенный bounds() = {t:.1} нс (слойных записей {})", handle_count());
         assert!(t > 0.0);
@@ -187,10 +189,10 @@ fn checked_access_scales_with_tree_size() {
 #[test]
 fn bind_cost_and_registry_memory() {
     const N: usize = 256;
-    let mut w = window_with(N);
+    let w = window_with(N);
     let hs = w.widgets();
     let sample = hs[N / 2];
-    let name = sample.name().expect("имя");
+    let name = sample.get_name().expect("имя");
     let _ = forma::raw::widget(&sample).expect("resolve");
     drop(hs);
 
@@ -199,8 +201,8 @@ fn bind_cost_and_registry_memory() {
     let h0 = handle_count();
     let t = ns_per(20_000, || {
         // Тот же путь, что у `root()`: имя -> виджет -> снимок идентификатора.
-        let h = w.widget(name.to_str().unwrap()).expect("дескриптор");
-        std::hint::black_box(h.id());
+        let h = w.find_widget(name.to_str().unwrap()).expect("дескриптор");
+        std::hint::black_box(h.get_id());
         h
     });
     let dc = LIVE.load(Ordering::Relaxed) - c0;
@@ -284,7 +286,8 @@ fn frame_time_unaffected_by_layer_records() {
         if pin {
             // Запись в слое создаётся при подписке, а не при выдаче дескриптора.
             for h in w.widgets() {
-                assert_ne!(h.on(FormaEventType::MouseDown, |_| {}), 0, "forma_widget_on отказал");
+                let id = h.on(FormaEventType::MouseDown, |_| {}).expect("forma_widget_on отказал");
+                assert_ne!(id, 0, "forma_widget_on вернул нулевой идентификатор");
                 subs += 1;
             }
         }

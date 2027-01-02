@@ -133,8 +133,8 @@ impl Widget {
         Some(read_cfg_forma_switch_config(&__c))
     }
 
-    /// `forma_widget_get_position`: каждая ось независимо задана/не задана.
-    pub fn get_position(&self) -> Option<(Option<FormaPos>, Option<FormaPos>)> {
+    /// `forma_widget_get_position`: каждая ось независимо задана (`Unset` = не задана).
+    pub fn get_position(&self) -> Option<(FormaPos, FormaPos)> {
         let Some(w) = self.resolve() else { return None };
         let (mut __a, mut __b) = (f::FormaPos::default(), f::FormaPos::default());
         if !unsafe { f::forma_widget_get_position(w, &mut __a, &mut __b) } {

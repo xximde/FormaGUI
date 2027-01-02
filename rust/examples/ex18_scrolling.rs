@@ -20,26 +20,28 @@ use std::rc::Rc;
 use forma::prelude::*;
 
 fn main() {
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — scrolling")
-        .width(460)
-        .height(420)
-        .root_color(FormaColor::from_hex("#070b18").unwrap())
-        .create()
-        .expect("forma_window_create");
+    let mut window = FormaWindowConfig {
+        title: "Andromeda — scrolling".into(),
+        width: 460,
+        height: 420,
+        root_color: FormaColor::from_hex("#070b18").unwrap(),
+        ..Default::default()
+    }
+    .create()
+    .expect("forma_window_create");
 
     let base = forma::handle_count();
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
-    if let Some(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
-        assert!(window.set_font(&f), "forma_window_set_font");
+    if let Ok(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
+        assert!(window.set_font(&f).is_ok(), "forma_window_set_font");
     } else {
         eprintln!("[skip] шрифт не найден");
     }
 
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 12.0, spacing: 6.0,
                    clip: true] {
                 FuiLabel[name: "title", text: "HANGAR FEED", font_size: 16.0,
@@ -62,7 +64,7 @@ fn main() {
         })
         .expect("forma_ui_build");
 
-    let list = window.widget("list").expect("find(list)");
+    let list = window.find_widget("list").expect("find(list)");
 
     // Карта «экземпляр → последний индекс» + счётчики. Корни строк — Box
     // (контракт recycler: корень принимает children).
@@ -80,18 +82,18 @@ fn main() {
             ctx.box_create(&FormaBoxConfig {
                 padding: Some(FormaPadding::xy(6.0, 2.0)),
                 ..Default::default()
-            })
+            }).ok()
         },
         move |item, index| {
             *b.borrow_mut() += 1;
-            m.borrow_mut().insert(item.id(), index);
+            m.borrow_mut().insert(item.get_id(), index);
             if index == 0 {
-                *fr.borrow_mut() = Some(item.id());
+                *fr.borrow_mut() = Some(item.get_id());
             }
         },
     );
-    assert!(list.add_template(tpl), "add_template отказал");
-    assert!(list.recycler_set_count(60), "set_count(60) отказал");
+    assert!(list.add_template(tpl).is_ok(), "add_template отказал");
+    assert!(list.recycler_set_count(60).is_ok(), "set_count(60) отказал");
 
     for _ in 0..4 {
         window.invalidate();
@@ -100,34 +102,34 @@ fn main() {
     }
 
     // 1) Эхо флага scrollable/clip через box_get: unset=Some-где, false ≠ None.
-    let vp = window.widget("viewport").expect("find(viewport)");
+    let vp = window.find_widget("viewport").expect("find(viewport)");
     let vcfg = vp.box_get().expect("forma_box_get(viewport)");
-    assert_eq!(vcfg.scrollable, Some(true), "декларативный scrollable не лёг на виджет");
-    assert_eq!(vcfg.clip, Some(true), "декларативный clip не лёг на виджет");
-    let root_cfg = window.root().expect("root").box_get().expect("forma_box_get(root)");
+    assert_eq!(vcfg.scrollable, Some(forma_bool(true)), "декларативный scrollable не лёг на виджет");
+    assert_eq!(vcfg.clip, Some(forma_bool(true)), "декларативный clip не лёг на виджет");
+    let root_cfg = window.get_root().expect("root").box_get().expect("forma_box_get(root)");
     // Чтение — эффективное состояние, а не история записи: forma_box_get
     // оборачивает хранящийся флаг в forma_bool(...) (forma_box.c:922-923), то
     // есть set всегда true. Значит unset читается как Some(false), и None в
     // прочитанном конфиге для FormaBool-полей недостижим.
-    assert_eq!(root_cfg.scrollable, Some(false), "эффективное состояние scrollable не false");
+    assert_eq!(root_cfg.scrollable, Some(forma_bool(false)), "эффективное состояние scrollable не false");
     println!("[ok] viewport scrollable={:?} clip={:?}, root scrollable={:?} (unset читается Some(false))",
         vcfg.scrollable, vcfg.clip, root_cfg.scrollable);
 
     // Императивное переключение тем же каналом, что выставлен в узле:
     // forma_box_set (forma_box.h) — отдельного forma_box_set_scrollable нет.
-    assert!(vp.box_set(&FormaBoxConfig { scrollable: Some(false), ..Default::default() }),
+    assert!(vp.box_set(&FormaBoxConfig { scrollable: Some(forma_bool(false)), ..Default::default() }).is_ok(),
         "forma_box_set(scrollable=false) отказал");
-    assert_eq!(vp.box_get().unwrap().scrollable, Some(false));
-    assert!(vp.box_set(&FormaBoxConfig { scrollable: Some(true), ..Default::default() }),
+    assert_eq!(vp.box_get().unwrap().scrollable, Some(forma_bool(false)));
+    assert!(vp.box_set(&FormaBoxConfig { scrollable: Some(forma_bool(true)), ..Default::default() }).is_ok(),
         "возврат scrollable=true отказал");
-    assert_eq!(vp.box_get().unwrap().scrollable, Some(true));
+    assert_eq!(vp.box_get().unwrap().scrollable, Some(forma_bool(true)));
     println!("[ok] box scrollable toggle true→false→true через box_set/box_get");
 
     // 2) Скролл recycler: экземпляр записи 0 уезжает на запись ≥ 25.
     let top_row = first_row.borrow().expect("bind(0) ни разу не был вызван");
     let binds_before = *bound.borrow();
     let created_before = *created.borrow();
-    assert!(list.recycler_scroll_to(30), "forma_recycler_scroll_to(30) отказал");
+    assert!(list.recycler_scroll_to(30).is_ok(), "forma_recycler_scroll_to(30) отказал");
     for _ in 0..2 {
         window.invalidate();
         window.render();
@@ -145,14 +147,14 @@ fn main() {
         "скролл плодит экземпляры вместо переиспользования");
 
     // 3) Геометрия: видимые строки лежат внутри viewport списка.
-    let lb = list.bounds().expect("bounds(list)");
+    let lb = list.get_bounds().expect("bounds(list)");
     assert!(lb.height > 60.0, "viewport списка схлопнулся: {lb:?}");
     let inside = last_index.borrow().values().filter(|i| **i >= 25 && **i <= 45).count();
     println!("[ok] viewport = {}x{}, строк в окне 25..45 = {inside}", lb.width, lb.height);
     assert!(inside >= 3, "после скролла в окне нет плотного набора строк");
 
     // 4) Сброс скролла: index 0 снова наверху.
-    assert!(list.recycler_scroll_to(0), "scroll_to(0) отказал");
+    assert!(list.recycler_scroll_to(0).is_ok(), "scroll_to(0) отказал");
     window.render();
     let back = *last_index.borrow().get(&top_row).unwrap();
     println!("[ok] scroll_to(0): индекс этого экземпляра снова {back}");

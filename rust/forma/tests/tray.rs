@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static CLICKS: AtomicUsize = AtomicUsize::new(0);
 
 fn win(tag: &str) -> FormaWindow {
-    FormaWindowConfig::new().title(tag).width(320).height(240).create().expect("forma_window_create")
+    FormaWindowConfig { title: tag.into(), width: 320, height: 240, ..Default::default() }.create().expect("forma_window_create")
 }
 
 #[test]
@@ -18,10 +18,14 @@ fn tray_lifecycle_and_entry_state() {
     let mut w = win("tray-proto");
     let cfg = FormaTrayConfig::new()
         .tooltip("FormaGUI proto tray")
-        .entry(FormaTrayEntryConfig::button("Open").on_click(|_id, _c| {
+        .entry(FormaTrayEntryConfig::button("Open").on_click(|tray, _id, _c| {
             CLICKS.fetch_add(1, Ordering::SeqCst);
+            // Дескриптор из колбэка валиден для kernel-вызовов (window-поле у
+            // стекового просмотра не заполняется — C-сигнатура доставляет только
+            // trей: owner_is по нему не работает, kernel-методы пунктов работают).
+            let _ = tray.entry_set_enabled(FormaTrayEntryId(0), true);
         }))
-        .entry(FormaTrayEntryConfig::checkbox("Toggle").checked(true).on_click(|_id, _c| {
+        .entry(FormaTrayEntryConfig::checkbox("Toggle").checked(true).on_click(|_tray, _id, _c| {
             CLICKS.fetch_add(1, Ordering::SeqCst);
         }))
         .entry(FormaTrayEntryConfig::separator());

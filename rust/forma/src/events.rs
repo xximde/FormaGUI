@@ -21,6 +21,45 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::CStr;
 
+/// Зеркало `FormaEventTargetKind` (forma_event.h:85-89): кто был мишенью
+/// доставки. `None` — мишени не было (window-level), `Blocked` — событие
+/// попало на заблокированное состояние окна и не было доставлено виджету.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(i32)]
+pub enum FormaEventTargetKind {
+    None = f::FORMA_EVENT_TARGET_NONE,
+    Blocked = f::FORMA_EVENT_TARGET_BLOCKED,
+    Widget = f::FORMA_EVENT_TARGET_WIDGET,
+}
+
+/// Типы, которые `forma_widget_on` отвергает на виджете: window-level события
+/// вне клавиатурной тройки (forma_event.c:129-141, forma_widget_events.c:120-127).
+/// Для них подписка возможна только через `forma_window_on`.
+fn widget_rejected_event(k: i32) -> bool {
+    matches!(
+        k,
+        f::FORMA_EVENT_WINDOW_FOCUS
+            | f::FORMA_EVENT_WINDOW_RESIZED
+            | f::FORMA_EVENT_WINDOW_CLOSE_REQUESTED
+            | f::FORMA_EVENT_WINDOW_MINIMIZED
+            | f::FORMA_EVENT_WINDOW_MAXIMIZED
+            | f::FORMA_EVENT_WINDOW_RESTORED
+            | f::FORMA_EVENT_DROP_FILE
+            | f::FORMA_EVENT_DROP_TEXT
+    )
+}
+
+impl FormaEventTargetKind {
+    pub fn from_sys(v: f::FormaEventTargetKind) -> Option<Self> {
+        match v {
+            f::FORMA_EVENT_TARGET_NONE => Some(Self::None),
+            f::FORMA_EVENT_TARGET_BLOCKED => Some(Self::Blocked),
+            f::FORMA_EVENT_TARGET_WIDGET => Some(Self::Widget),
+            _ => None,
+        }
+    }
+}
+
 /// Зеркало `FormaEventType` (21 значение).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(i32)]
@@ -67,12 +106,39 @@ pub struct Pointer {
     pub y: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct KeyInfo {
     pub keycode: u32,
     pub scancode: i32,
     pub mods: u32,
+    /// C-поле `down`: направление (KEY_DOWN/KEY_UP приходят как отдельные
+    /// типы события, поле дублирует направление — читается, а не выводится).
+    pub down: bool,
     pub repeat: bool,
+}
+
+/// Зеркало union-члена `wheel` (forma_event.h:188): `y` — вертикаль,
+/// `x` — горизонталь (тачпад), `flipped` — инверсия прокрутки.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Wheel {
+    pub x: f32,
+    pub y: f32,
+    pub flipped: bool,
+}
+
+/// Зеркало union-члена `drag` (forma_event.h:200-211): полный payload
+/// drag-события, включая смещение от предыдущего события кадра.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct DragInfo {
+    pub button: i32,
+    pub x: f32,
+    pub y: f32,
+    pub start_x: f32,
+    pub start_y: f32,
+    pub dx: f32,
+    pub dy: f32,
+    pub last_dx: f32,
+    pub last_dy: f32,
 }
 
 /// Просмотр события. Время жизни = стек диспетча, наружу не выносится.
@@ -89,12 +155,20 @@ impl<'a> Event<'a> {
         FormaEventType::from_sys(self.ev.type_)
     }
 
-    /// Виджет-мишень (проверенный дескриптор; `None`, если мишень — окно).
+    /// Виджет-мишень (проверенный дескриптор; `None`, если мишень — окно,
+    /// событие заблокировано или мишени не было).
     pub fn target(&self) -> Option<Widget> {
         if self.ev.target_kind != f::FORMA_EVENT_TARGET_WIDGET || self.ev.target.is_null() {
             return None;
         }
         Some(unsafe { node::adopt_widget(self.ev.target) })
+    }
+
+    /// `FormaEvent.target_kind`: различает «мишени не было» (`None`) и
+    /// «событие блокировано» (`Blocked`). Неизвестное ядерное значение (не
+    /// предусмотрен контракт) читается как `None` без паники.
+    pub fn target_kind(&self) -> FormaEventTargetKind {
+        FormaEventTargetKind::from_sys(self.ev.target_kind).unwrap_or(FormaEventTargetKind::None)
     }
 
     pub fn target_enabled(&self) -> bool {
@@ -156,17 +230,30 @@ impl<'a> Event<'a> {
         }
     }
 
-    /// Смещение колеса: `x` — горизонталь, `flipped` — инверсия прокрутки.
-    pub fn wheel(&self) -> Option<(f32, bool)> {
-        (self.kind()? == FormaEventType::MouseWheel)
-            .then(|| unsafe { (self.ev.as_.wheel.x, self.ev.as_.wheel.flipped) })
+    /// C-поле `clicks` (forma_event.h:186): счётчик платформы, `2` —
+    /// double-click. Для некнопочных событий `None`.
+    pub fn clicks(&self) -> Option<u32> {
+        match self.kind()? {
+            FormaEventType::MouseDown | FormaEventType::MouseUp | FormaEventType::MouseDoubleClick => {
+                Some(unsafe { self.ev.as_.mouse_button.clicks })
+            }
+            _ => None,
+        }
+    }
+
+    /// Полный payload колеса: `x`/`y` и инверсия прокрутки.
+    pub fn wheel(&self) -> Option<Wheel> {
+        (self.kind()? == FormaEventType::MouseWheel).then(|| unsafe {
+            let w = self.ev.as_.wheel;
+            Wheel { x: w.x, y: w.y, flipped: w.flipped }
+        })
     }
 
     pub fn key(&self) -> Option<KeyInfo> {
         (matches!(self.kind()?, FormaEventType::KeyDown | FormaEventType::KeyUp))
             .then(|| unsafe {
                 let k = self.ev.as_.key;
-                KeyInfo { keycode: k.keycode, scancode: k.scancode, mods: k.mods, repeat: k.repeat }
+                KeyInfo { keycode: k.keycode, scancode: k.scancode, mods: k.mods, down: k.down, repeat: k.repeat }
             })
     }
 
@@ -202,13 +289,26 @@ impl<'a> Event<'a> {
         (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
     }
 
-    pub fn drag_delta(&self) -> Option<(f32, f32, f32, f32)> {
+    /// Полный drag-payload, включая `last_dx`/`last_dy` — смещение от
+    /// предыдущего drag-события (ядро ставит 0 в DRAG_START, forma_event.c:649,
+    /// и не посылает DRAG_MOVE с нулевым смещением).
+    pub fn drag(&self) -> Option<DragInfo> {
         match self.kind()? {
             FormaEventType::DragStart | FormaEventType::DragMove | FormaEventType::DragEnd => {}
             _ => return None,
         }
         let d = unsafe { self.ev.as_.drag };
-        Some((d.dx, d.dy, d.start_x, d.start_y))
+        Some(DragInfo {
+            button: d.button,
+            x: d.x,
+            y: d.y,
+            start_x: d.start_x,
+            start_y: d.start_y,
+            dx: d.dx,
+            dy: d.dy,
+            last_dx: d.last_dx,
+            last_dy: d.last_dy,
+        })
     }
 }
 
@@ -281,6 +381,13 @@ impl Events {
         if keys.is_empty() {
             return std::ptr::null();
         }
+        // Window-level типы вне клавиатурной тройки forma_widget_on отвергает
+        // (forma_widget_events.c:120-127: подписываются только forma_window_on).
+        // Universal-путь после сборки получил бы 0 и молча потерял обработчик,
+        // поэтому узел с таким событием отклоняется слоем до вызова ядра.
+        if keys.iter().any(|&k| widget_rejected_event(k)) {
+            st.note_layer_error(crate::error::FormaError::Event);
+        }
         for (name, ty) in UI_SLOTS {
             if !keys.contains(ty) {
                 continue;
@@ -312,7 +419,7 @@ impl Events {
     /// Типы, не покрытые именованными слотами: для них после сборки вешается
     /// `forma_widget_on`. Слоты, уже заполненные в `FormaUIEvents`, повторно не
     /// подписываются — иначе обработчик вызывался бы дважды за кадр.
-    pub(crate) fn universal(&self) -> Vec<f::FormaEventType> {
+pub(crate) fn universal(&self) -> Vec<f::FormaEventType> {
         let tab = self.tab.borrow();
         tab.map
             .keys()
@@ -337,5 +444,89 @@ unsafe extern "C" fn tr_decl(ev: *mut f::FormaEvent, ud: *mut std::ffi::c_void) 
     }));
     if r.is_err() {
         node::note_panic(Box::new("panic in event handler"));
+    }
+}
+
+// --- unit-приёмка доступов payload (A7.1/A7.2) -------------------------------
+//
+// Реальный ввод ядро не принимает от SDK (публичной точки инъекции нет, см.
+// tests/reentrancy.rs), поэтому доступы проверяются на собранном здесь же
+// `FormaEvent`: тот же путь `Event::from_raw`, что использует трамплин.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use forma_sys::{FORMA_EVENT_TARGET_BLOCKED, FORMA_EVENT_TARGET_WIDGET};
+
+    fn event(kind: FormaEventType) -> f::FormaEvent {
+        let mut e = f::FormaEvent::default();
+        e.type_ = kind.to_sys();
+        e
+    }
+
+    fn probe(e: &mut f::FormaEvent) -> Event<'_> {
+        Event::from_raw(std::ptr::from_mut(e))
+    }
+
+    #[test]
+    fn mouse_button_payload_reads_clicks_and_button() {
+        let mut e = event(FormaEventType::MouseDoubleClick);
+        e.as_.mouse_button = f::FormaEvent_as_mouse_button { button: 1, x: 4.0, y: 5.0, clicks: 2 };
+        let ev = probe(&mut e);
+        assert_eq!(ev.clicks(), Some(2), "счётчик кликов платформы");
+        assert_eq!(ev.button(), Some(1));
+        assert_eq!(ev.pointer().map(|p| (p.x, p.y)), Some((4.0, 5.0)));
+
+        let mut e = event(FormaEventType::MouseWheel);
+        e.as_.wheel = f::FormaEvent_as_wheel { x: -3.0, y: 12.0, flipped: true };
+        let ev = probe(&mut e);
+        assert_eq!(ev.clicks(), None, "некнопочное событие не имеет clicks");
+        assert_eq!(ev.wheel(), Some(Wheel { x: -3.0, y: 12.0, flipped: true }));
+    }
+
+    #[test]
+    fn key_payload_carries_down_flag() {
+        let mut e = event(FormaEventType::KeyDown);
+        e.as_.key = f::FormaEvent_as_key { keycode: 65, scancode: 30, mods: 1, down: true, repeat: false };
+        let ev = probe(&mut e);
+        let k = ev.key().expect("KeyDown несёт payload клавиши");
+        assert!(k.down && !k.repeat && k.keycode == 65 && k.scancode == 30 && k.mods == 1);
+
+        let mut e = event(FormaEventType::KeyUp);
+        e.as_.key = f::FormaEvent_as_key { keycode: 65, scancode: 30, mods: 0, down: false, repeat: false };
+        assert!(!probe(&mut e).key().expect("KeyUp").down);
+    }
+
+    #[test]
+    fn drag_payload_carries_last_delta() {
+        let mut e = event(FormaEventType::DragMove);
+        e.as_.drag = f::FormaEvent_as_drag {
+            button: 0, x: 10.0, y: 20.0, start_x: 5.0, start_y: 7.0,
+            dx: 5.0, dy: 13.0, last_dx: 2.5, last_dy: 4.5,
+        };
+        let d = probe(&mut e).drag().expect("DragMove несёт полный payload");
+        assert!((d.last_dx - 2.5).abs() < 1e-6 && (d.last_dy - 4.5).abs() < 1e-6);
+        assert!((d.dx - 5.0).abs() < 1e-6 && (d.start_x - 5.0).abs() < 1e-6);
+
+        let mut e = event(FormaEventType::DragStart);
+        // DRAG_START приходит с last_dx/last_dy = 0 (forma_event.c:649) — слой
+        // зеркалит поле без перекодировки.
+        let d = probe(&mut e).drag().expect("DragStart");
+        assert_eq!((d.last_dx, d.last_dy), (0.0, 0.0));
+    }
+
+    #[test]
+    fn target_kind_distinguishes_none_blocked_widget() {
+        let mut e = event(FormaEventType::MouseDown);
+        assert_eq!(probe(&mut e).target_kind(), FormaEventTargetKind::None);
+        e.target_kind = FORMA_EVENT_TARGET_BLOCKED;
+        assert_eq!(probe(&mut e).target_kind(), FormaEventTargetKind::Blocked);
+        assert!(probe(&mut e).target().is_none(), "заблокированное событие без виджета");
+        e.target_kind = FORMA_EVENT_TARGET_WIDGET;
+        assert_eq!(probe(&mut e).target_kind(), FormaEventTargetKind::Widget);
+        assert!(probe(&mut e).target().is_none(), "NULL-мишень не даёт дескриптора");
+        // Неизвестное значение (ядро новее SDK) — документированный None, не паника.
+        e.target_kind = 77;
+        assert_eq!(probe(&mut e).target_kind(), FormaEventTargetKind::None);
     }
 }

@@ -82,10 +82,7 @@ fn tree_repainted() -> Tree {
 /// Окно с собранным деревом и несколькими кадрами, но **без** `show()`: кадр
 /// считается, surface существует, фокус не перехватывается.
 fn built_window() -> FormaWindow {
-    let mut w = FormaWindowConfig::new()
-        .title("forma-sdk-visual")
-        .width(WIN_W)
-        .height(WIN_H)
+    let mut w = FormaWindowConfig { title: "forma-sdk-visual".into(), width: WIN_W, height: WIN_H, ..Default::default() }
         .create()
         .expect("forma_window_create");
 
@@ -93,10 +90,10 @@ fn built_window() -> FormaWindow {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
     let f = FormaFont::load(&w, &format!("{fonts}/sharetech.otf"), 18.0).expect("forma_font_load");
-    assert!(w.set_font(&f), "forma_window_set_font");
+    assert!(w.set_font(&f).is_ok(), "forma_window_set_font");
 
     // Порядок как в C: шрифт окна -> сборка (font_size без шрифта ядро отклоняет).
-    w.set_ui(tree()).expect("forma_ui_build");
+    w.ui_build(tree()).expect("forma_ui_build");
     for _ in 0..px::SETTLE_FRAMES {
         w.invalidate();
         w.render();
@@ -172,14 +169,14 @@ fn unshown_window_paints_expected_colors() {
     assert!(band_px > 300, "полоса сепаратора `#787a8c`: {} px (ожидалось > 300)", band_px);
 
     // Цвет текста — не выдуманный: метка без явного стиля рисуется дефолтом
-    // вилки `NK_COLOR_TEXT = 175,175,175` (includes/nuklear/nuklear.h:19442),
+    // вилки `NK_COLOR_TEXT = 175,175,175` (includes/nuklear/nuklear.h:15182),
     // т.е. `#afafaf`; замер по полосе метки даёт ровно его (190 px точно + AA-рампа).
     let text = px::Rgb::hex("afafaf");
     let text_px = shot.hits(text, 8);
     assert!(text_px > 100, "пиксели текста метки: {} px (шрифт не применился?)", text_px);
 
-    let btn = w.widget("connect").expect("кнопка");
-    let b = btn.bounds().expect("bounds на окне после render()");
+    let btn = w.find_widget("connect").expect("кнопка");
+    let b = btn.get_bounds().expect("bounds на окне после render()");
     assert!(b.width > 380.0, "Fill-кнопка уже client-области: {}", b.width);
 
     // Та же сцена на показанном окне: побайтово тот же raster.
@@ -204,7 +201,7 @@ fn explicit_hide_withholds_traversal() {
     assert!(w.is_hidden(), "forma_window_is_hidden не отразила hide()");
     // Синтетическая замена: кнопка становится зелёной. Пока гейт активен, этого
     // цвета на readback быть не должно.
-    w.set_ui(tree_repainted()).expect("пересборка на скрытом окне");
+    w.ui_build(tree_repainted()).expect("пересборка на скрытом окне");
     frames(&mut w, px::SETTLE_FRAMES, 1);
     let hidden = px::grab();
     let green = hidden.hits(px::Rgb::hex("00ff78"), 3);

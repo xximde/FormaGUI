@@ -44,32 +44,62 @@ mod value;
 mod widget;
 pub mod window;
 
-pub use component::{FuiComponent, Host};
+pub use component::{FormaUIComponent, FuiComponent};
 /// Единственный декларатный макрос SDK.
 pub use forma_macros::ui;
+/// Маски стандартных диапазонов Unicode (`forma_font.h`) — сырые константы
+/// ядра для несейф-сценариев; доменный тип — [`FormaFontRange`] из
+/// [`font`] (решение A10: полный доменный тип, а не «константы + маска»).
+pub use forma_sys::{
+    FORMA_FONT_RANGE_ARABIC, FORMA_FONT_RANGE_CJK, FORMA_FONT_RANGE_CYRILLIC,
+    FORMA_FONT_RANGE_CYRILLIC_EXTENDED, FORMA_FONT_RANGE_EUROPEAN, FORMA_FONT_RANGE_GREEK,
+    FORMA_FONT_RANGE_HEBREW, FORMA_FONT_RANGE_ICONS, FORMA_FONT_RANGE_ICONS_FULL,
+    FORMA_FONT_RANGE_LATIN, FORMA_FONT_RANGE_LATIN_EXTENDED, FORMA_FONT_RANGE_MULTILINGUAL,
+    FORMA_FONT_RANGE_PUNCTUATION, FORMA_FONT_RANGE_SYMBOLS, FORMA_FONT_RANGE_TEXT,
+};
 pub use error::{BuildFailure, FormaError, FormaResult};
-pub use events::{Event, Events, FormaEventType, KeyInfo, Pointer};
-pub use font::{Desc as FormaFontDesc, FormaFont, FormaFontSpan};
+pub use events::{DragInfo, Event, Events, FormaEventTargetKind, FormaEventType, KeyInfo, Pointer, Wheel};
+pub use font::{Desc as FormaFontDesc, FormaFont, FormaFontRange, FormaFontSpan};
 pub use gen_cfg::*;
 pub use gen_enums::*;
 pub use gen_nodes::*;
-pub use handle::{handle_count, Popup, Widget};
+/// Свободные функции слоя — имена C (Р-6): `forma_version`, буфер обмена,
+/// диагностика, папки, валидация имени виджета.
+pub use clipboard::{
+    forma_clipboard_clear_data, forma_clipboard_get_data, forma_clipboard_get_mime_types,
+    forma_clipboard_get_text, forma_clipboard_has_data, forma_clipboard_has_text,
+    forma_clipboard_set_data, forma_clipboard_set_text,
+};
+pub use diag::{
+    forma_diag_error_clear, forma_diag_error_describe, forma_diag_error_last, forma_diag_get_level,
+    forma_diag_journal_capacity, forma_diag_journal_set_capacity, forma_diag_journal_snapshot,
+    forma_diag_journal_text, forma_diag_op_report, forma_diag_set_level,
+};
+pub use imperative::forma_widget_name_valid;
+pub use sysinfo::{
+    forma_app_dir, forma_open_url, forma_pref_dir, forma_user_dir, forma_version, forma_version_string,
+};
+pub use handle::{handle_count, Widget};
 pub use image::FormaImage;
 pub use node::{take_panic, Node, NodeExt, Store, Tree};
-pub use popup::{FormaFloatWin, FormaFloatWinConfig, FormaPopup, FormaPopupConfig};
+pub use popup::{FormaFloatWinConfig, FormaPopup, FormaPopupConfig};
 pub use value::{
-    FormaColor, FormaConstraints, FormaDimensions, FormaPadding, FormaPos, FormaSize, FormaSpacing,
-    FormaText,
+    forma_bool, forma_border, forma_color_linear_rgb, forma_color_linear_rgba, forma_count,
+    forma_effect_gauss_backdrop, forma_float, forma_image_region, forma_metric, forma_padding,
+    forma_rounding, forma_spacing, forma_string, FormaBool, FormaBorder, FormaColor,
+    FormaConstraints, FormaCount, FormaDimensions, FormaDuration, FormaEffect, FormaFloat,
+    FormaFontRef, FormaImageRegion, FormaPadding, FormaPos, FormaRounding, FormaSize,
+    FormaSpinnerSelection, FormaSpacing, FormaText,
 };
 pub use widget::FormaWidgetReorder;
-pub use window::{FormaWindow, FormaWindowConfig, WindowRef};
+pub use window::{FormaWindow, FormaWindowConfig, WindowRef, resolve_window};
 
 /// Всё, что нужно типовому приложению: имена совпадают с C.
 pub mod prelude {
     pub use crate::{
-        component::{FuiComponent, Host},
-        events::{Events, FormaEventType},
-        font::{FormaFont, FormaFontSpan},
+        component::{FormaUIComponent, FuiComponent},
+        events::{Events, FormaEventType, FormaEventTargetKind},
+        font::{FormaFont, FormaFontRange, FormaFontSpan},
         gen_cfg::*,
         gen_enums::*,
         gen_nodes::*,
@@ -77,25 +107,18 @@ pub mod prelude {
         image::FormaImage,
         node::{Node, NodeExt, Tree},
         imperative::{FormaFileFilter, FormaFilePick, FormaTemplate, FormaUiContext},
-        popup::{FormaFloatWin, FormaFloatWinConfig, FormaPopup, FormaPopupConfig},
+        popup::{FormaFloatWinConfig, FormaPopup, FormaPopupConfig},
+        tray::{FormaTray, FormaTrayConfig, FormaTrayEntryConfig, FormaTrayEntryId},
         value::{
-            FormaColor, FormaConstraints, FormaDimensions, FormaPadding, FormaPos, FormaSize,
-            FormaSpacing, FormaText,
+            forma_bool, forma_border, forma_color_linear_rgb, forma_color_linear_rgba, forma_count,
+            forma_effect_gauss_backdrop, forma_float, forma_image_region, forma_metric, forma_padding,
+            forma_rounding, forma_spacing, forma_string, FormaBool, FormaBorder, FormaColor,
+            FormaConstraints, FormaCount, FormaDimensions, FormaDuration, FormaEffect, FormaFloat,
+            FormaFontRef, FormaImageRegion, FormaMetric, FormaPadding, FormaPos, FormaRounding,
+            FormaSize, FormaSpinnerSelection, FormaSpacing, FormaText,
         },
         widget::FormaWidgetReorder,
-        window::{FormaWindow, FormaWindowConfig, WindowRef},
+        window::{FormaWindow, FormaWindowConfig, WindowRef, resolve_window},
         BuildFailure, FormaError, FormaResult, ui,
     };
-}
-
-/// Версия ядра (`forma_version_string`) — удобно для логов и проверки, что
-/// собранное SDK смотрит на ожидаемую библиотеку.
-pub fn version() -> String {
-    unsafe {
-        let p = forma_sys::forma_version_string();
-        if p.is_null() {
-            return String::new();
-        }
-        std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
-    }
 }

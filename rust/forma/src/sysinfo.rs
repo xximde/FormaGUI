@@ -73,7 +73,7 @@ fn cstring(s: &str) -> Option<CString> {
 /// Каталог запуска приложения (`forma_app_dir`). Абсолютный путь с завершающим
 /// разделителем; платформа владеет строкой — копия `PathBuf`, без `forma_free`.
 /// `None` — платформа не определила путь.
-pub fn app_dir() -> Option<PathBuf> {
+pub fn forma_app_dir() -> Option<PathBuf> {
     borrow_path(unsafe { f::forma_app_dir() })
 }
 
@@ -81,7 +81,7 @@ pub fn app_dir() -> Option<PathBuf> {
 /// Блок принадлежит вызывающему — освобождается здесь ровно один раз
 /// (`FreeGuard`), включая отказ и не-UTF-8. `None` — org/app пусты,
 /// встроенный NUL, отказ ядра или чужой поток.
-pub fn pref_dir(org: &str, app: &str) -> Option<PathBuf> {
+pub fn forma_pref_dir(org: &str, app: &str) -> Option<PathBuf> {
     let o = cstring(org)?;
     let a = cstring(app)?;
     adopt_path(unsafe { f::forma_pref_dir(o.as_ptr(), a.as_ptr()) })
@@ -89,13 +89,13 @@ pub fn pref_dir(org: &str, app: &str) -> Option<PathBuf> {
 
 /// Каталог пользователя (`forma_user_dir`). Указатель платформенный — копия,
 /// освобождение запрещено контрактом. `None` — каталог недоступен.
-pub fn user_dir(folder: FormaUserFolder) -> Option<PathBuf> {
+pub fn forma_user_dir(folder: FormaUserFolder) -> Option<PathBuf> {
     borrow_path(unsafe { f::forma_user_dir(folder.to_sys()) })
 }
 
 /// Открывает URL системным обработчиком (`forma_open_url`). Пустой/NULL/встроенный
 /// NUL — `false` без обращения к платформе. Успех = запуск обработчика, не загрузка.
-pub fn open_url(url: &str) -> bool {
+pub fn forma_open_url(url: &str) -> bool {
     match cstring(url) {
         Some(u) if !u.as_bytes().is_empty() => unsafe { f::forma_open_url(u.as_ptr()) },
         _ => false,
@@ -129,13 +129,13 @@ impl std::fmt::Display for FormaVersion {
 }
 
 /// Версия загруженной библиотеки (`forma_version`).
-pub fn version() -> FormaVersion {
+pub fn forma_version() -> FormaVersion {
     FormaVersion::from_packed(unsafe { f::forma_version() })
 }
 
 /// Строка версии (`forma_version_string`) — статическая, освобождения не
 /// требует; копия в owned `String`.
-pub fn version_string() -> String {
+pub fn forma_version_string() -> String {
     let p = unsafe { f::forma_version_string() };
     if p.is_null() {
         return String::new();

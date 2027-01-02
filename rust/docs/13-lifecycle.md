@@ -3,13 +3,13 @@
 Safe-слой различает три области владения, и ни одна из них не передаёт наружу
 указатель: описание UI (`Tree` и билдеры узлов) принадлежит приложению, объекты
 виджетов принадлежат ядру, а записи о поведении (замыкания обработчиков,
-подписки, ресурсы) — thread-local таблице слоя (`rust/forma/src/handle.rs:118-129`).
+подписки, ресурсы) — thread-local таблице слоя (`rust/forma/src/handle.rs:139-152`).
 Сшивает их проверенный дескриптор `Widget`.
 
 ## Дескриптор вместо ручки
 
 `Widget` — это `Copy`-пара (номер живого окна, ядерный `FormaObjectId`), без
-указателя на виджет (`rust/forma/src/handle.rs:391-396`):
+указателя на виджет (`rust/forma/src/handle.rs:535-540`):
 
 ```rust
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,28 +22,34 @@ pub struct Widget {
 ```
 
 `FormaObjectId` — `uint64_t`, выдаётся монотонно, никогда не переиспользуется,
-`0` означает «объекта нет» (`src/includes/forma/forma_types.h:26`,
+`0` означает «объекта нет» (`src/includes/forma/forma_types.h:27`,
 `src/core/forma.c:165-171`); id присваивается при инициализации виджета и
 переживает reparent, смену имени, скрытие и пересборку
 (`src/core/object/forma_object.c`, `tests/test_widget_identity.c:83-118`).
 Живость отвечает ядро: `forma_widget_resolve(window, id)`
 (`src/includes/forma/forma_widget.h:44`), обёртка — `Widget::is_alive`
-(`rust/forma/src/handle.rs:458-460`). Реестра дескрипторов в слое нет вовсе,
+(`rust/forma/src/handle.rs:594-596`). Реестра дескрипторов в слое нет вовсе,
 поэтому `forma::handle_count()` считает только поведенческие записи
-(`rust/forma/src/handle.rs:357-359`).
+(`rust/forma/src/handle.rs:215-230`). Окна и панели несут ту же ядерную
+идентичность (Р-4): `FormaWindow::id` и `forma::resolve_window` читают и
+разрешают `forma_window_get_id`/`forma_window_resolve`
+(`rust/forma/src/window.rs:338`, `:668`), обёртка панели хранит ядерный id,
+живость подтверждает `forma_popup_resolve` (`rust/forma/src/popup.rs:95`,
+`rust/forma/src/handle.rs:460`); номер окна в дескрипторах — внутренний
+ключ слоя, источник идентичности для всех трёх типов — ядро.
 
 ## Три области владения
 
 | Область | Владелец | Освобождается |
 | --- | --- | --- |
-| билдеры узлов и их замыкания | `Tree` (`rust/forma/src/node.rs:213-216`) | присваивание нового дерева в `set_ui`, `Drop` окна |
-| transient-данные сборки: имена, массивы детей, `.out`-ячейки | `Store` — bump-арена `Chunks` (`rust/forma/src/node.rs:91-125`) | конец вызова `set_ui` (`rust/forma/src/window.rs:162-211`) |
+| билдеры узлов и их замыкания | `Tree` (`rust/forma/src/node.rs:443-452`) | `ui_build` (новое дерево), `Drop` окна |
+| transient-данные сборки: имена, массивы детей, `.out`-ячейки | `Store` — bump-арена `Chunks` (`rust/forma/src/node.rs:182-267`, `:130-155`) | конец вызова `ui_build` (`rust/forma/src/window.rs:132-176`) |
 | объекты виджетов, дерево, layout | ядро | `forma_ui_build` при замене корня, `forma_widget_delete`, уничтожение окна |
-| payload'и поведения, привязанные ресурсы | таблица слоя `REG` (`rust/forma/src/handle.rs:129`) | `prune`, `forget_widget`, `unreg_window`, `unpin` |
+| payload'и поведения, привязанные ресурсы | таблица слоя `REG` (`rust/forma/src/handle.rs:152`) | `prune`, `forget_widget`, `unreg_window`, `unpin` |
 
 `Store` живёт только внутри одной materialize-сессии: ядро читает указатели на
 имена и `.out`-ячейки во время `forma_ui_build`, поэтому блоки арены не
-перемещаются при росте (`rust/forma/src/node.rs:88-90`).
+перемещаются при росте (`rust/forma/src/node.rs:113-115`).
 
 ## Что делает дескриптор мёртвым
 
@@ -52,12 +58,12 @@ pub struct Widget {
 мёртвому дескриптору безопасно: getters отдают `None`, мутации — `false`, ни
 паники, ни обращения к освобождённой памяти
 (`rust/forma/src/handle.rs:500-569`). Единственное место, где мёртвый
-дескриптор превращается в типизированную ошибку, — `Widget::add_ui`
+дескриптор превращается в типизированную ошибку, — `Widget::ui_add`
 (`rust/forma/src/widget.rs:96-106`, `FormaError::Stale`).
 
 Границы закреплены тестами: `rust/forma/tests/naming.rs:54` (безымянные узлы
 живы без имени), `rust/forma/tests/imperative.rs:80` (безымянный созданный
-виджет забывается со смертью окна), `rust/forma/tests/multi_window.rs:135`
+виджет забывается со смертью окна), `rust/forma/tests/multi_window.rs:144`
 (дескриптор разрешается только в своём окне).
 
 ## Отложенное уничтожение
@@ -72,7 +78,7 @@ pub struct Widget {
 память ещё не освобождена.
 
 Слой не ждёт фиксации: успешный `Widget::delete` снимает payload'ы сразу
-(`rust/forma/src/handle.rs:348-352`), а остальное добирает сборщик. Из-за
+(`rust/forma/src/handle.rs:468-472`), а остальное добирает сборщик. Из-за
 очереди освобождение у линкованного Recycler видно после ближайшего кадра, а не
 внутри вызова (`rust/forma/tests/imperative.rs:392-401`,
 `src/core/components/recycler/forma_recycler.c:1979-1983`).
@@ -85,19 +91,19 @@ pub struct Widget {
 `set_root` прежнее дерево не трогает. Слой добавляет проверку до входа в ядро:
 `name_occupied` — имя держит живой виджет прежнего дерева, поэтому пересборка с
 тем же именем отклоняется и старое UI сохраняется
-(`rust/forma/src/error.rs:40-43`, `rust/forma/tests/naming.rs:188`).
+(`rust/forma/src/error.rs:57-60`, `rust/forma/tests/naming.rs:188`).
 
 Пространство имён окна: имена уникальны в пределах дерева, грамматика ядра
-`^[a-z0-9_]+$` (`src/includes/forma/forma_widget.h:54`), префикс `__fui_`
-резервируется слоем под автоматические имена и пользователю закрыт
-(`rust/forma/src/handle.rs:149-161`, `rust/forma/tests/naming.rs:215`).
+`^[a-z0-9_]+$` (`src/includes/forma/forma_widget.h:54`); резервов слой не
+добавляет — `__fui_` разрешён как любое имя, проходящее грамматику
+(`rust/forma/src/imperative.rs:38-46`, `rust/forma/tests/naming.rs:212-216`).
 
 После каждой сборки слой безусловно запускает сборщик таблицы
-(`rust/forma/src/window.rs:178-185`): стоимость —
+(`rust/forma/src/window.rs:160-176`): стоимость —
 O(число поведенческих виджетов) одиночных ядерных резолвов, независимо от
-размера дерева (`rust/forma/src/handle.rs:322-330`). Прежнее описание дерева
+размера дерева (`rust/forma/src/handle.rs:442-450`). Прежнее описание дерева
 освобождается присваиванием `self.tree = Some(tree)`
-(`rust/forma/src/window.rs:186-187`).
+(`rust/forma/src/window.rs:177-183`).
 
 ## Переиспользование адреса
 
@@ -105,11 +111,13 @@ O(число поведенческих виджетов) одиночных я�
 
 - адрес `FormaWindow` переиспользуется аллокатором — слой выдаёт окну
   монотонный номер `win_seq` и снимает его до `forma_window_destroy`
-  (`rust/forma/src/handle.rs:176-206`, `rust/forma/src/window.rs:448-452`);
+  (`rust/forma/src/handle.rs:176-206`, `rust/forma/src/window.rs:604-612`);
 - `FormaObjectId` не переиспользуется ядром никогда, насыщение счётчика даёт id
   `0` и отказ создания (`src/core/forma.c:165-171`);
-- id спутников и панелей внутри окна монотонны и не отдаются повторно
-  (`rust/forma/src/window.rs:145`, `rust/forma/tests/multi_window.rs:126`).
+- спутники и панели несут ядерную идентичность (Р-4): их `FormaObjectId`
+  назначается ядром монотонно и не переиспользуется — `FormaWindow::id`
+  (`rust/forma/src/window.rs:338`), `FormaPopup::id`
+  (`rust/forma/src/popup.rs:95`).
 
 Уничтоженное окно не оживляет дескрипторы прежнего, а освободившееся имя не
 делает старый дескриптор валидным — закреплено в
@@ -120,8 +128,8 @@ O(число поведенческих виджетов) одиночных я�
 Замыкания, снятые во время dispatch, освободить на месте нельзя: под этим
 кадром ещё лежит исполняемое тело, поэтому они паркуются (`release`) и
 выгружаются на безопасной точке — выходе из `wait_event`, `render` или
-уничтожении окна (`rust/forma/src/handle.rs:47-96`,
-`rust/forma/src/window.rs:294-310`).
+уничтожении окна (`rust/forma/src/handle.rs:49-98`,
+`rust/forma/src/window.rs:301, 289, 556`).
 
 ```rust
 impl Drop for FormaWindow {
@@ -144,7 +152,7 @@ impl Drop for FormaWindow {
 остались бы висеть до следующего окна на этом потоке
 (`rust/forma/src/window.rs:442-462`). `FormaPopup::Drop` повторяет ту же
 логику: `forma_popup_destroy` → `forget_popup` → снятие дескрипторов
-(`rust/forma/src/popup.rs:158-173`).
+(`rust/forma/src/popup.rs:208-215`).
 
 Поскольку `Widget` — `Copy`, `Vec::clear()` ничего в слое не освобождает:
 учёт ведётся по ядреной живости, а не по числу копий дескриптора.

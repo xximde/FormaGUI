@@ -1,6 +1,23 @@
 //! Ошибки сборки/операций: зеркало `FormaUIError` + случаи самого SDK.
 
+use crate::diag::{forma_diag_journal_snapshot, FormaDiagCategory, FormaDiagKind, FormaDiagLevel,
+                FormaDiagReason, FormaDiagRecord};
 use forma_sys as f;
+
+/// Р-14: снимок diag-курсора на момент отказа. Вызывается синхронно сразу
+/// после ядерного UI-вызова: любая отказная ветка `forma_ui_*` пишет минимум
+/// одну ERROR-запись (`forma_ui_fail`), поэтому курсор потока (`forma_diag_error_last`,
+/// latch, переживает вытеснение из кольца) несёт запись именно этого вызова.
+/// Её `op_id` — op-контекст ядерной операции (forma_diag_op_begin на входе
+/// forma_ui_*), отличающий записи этого вызова от чужих операций и вложенных
+/// component-add. При уровне Off записи нет вовсе: error_last вернул бы
+/// устаревший курсор прошлой ошибки, поэтому захват пропускается.
+fn capture_diag() -> Option<FormaDiagRecord> {
+    if crate::diag::forma_diag_get_level() == FormaDiagLevel::Off {
+        return None;
+    }
+    crate::diag::forma_diag_error_last().map(|e| e.record)
+}
 
 /// Код отказа. `Ui*`-варианты повторяют `FormaUIError` 1:1 (forma_ui.h:96-120);
 /// варианты `Sdk*` возникают до входа в ядро — ядро о них ничего не знает.
@@ -22,18 +39,18 @@ pub enum FormaError {
     Unknown(i32),
     /// Дескриптор указывает на уже уничтоженный виджет/шрифт/изображение.
     Stale,
-    /// Отказ после установки корня: `forma_ui_build` не атомарна, поэтому к
-    /// моменту отказа прежнее дерево уже снято, а нового нет.
-    RootLost,
     /// Паника пользовательского обработчика, удержанная трамплином: наружу через
     /// C она не выпускается, а поднимается как ошибка из `run()`/`set_ui()`.
     Panicked(String),
-    /// Имя виджета попало в зарезервированный SDK префикс `__fui_` (пространство
-    /// автоматических имён) либо не проходит грамматику ядра `^[a-z0-9_]+$`.
-    /// Проверка слоя, а не ядра: ядро дубликаты запрещает, но префикс не резервирует.
-    ReservedName(String),
     /// hex-строка цвета не разобралась (`FormaColor::from_hex`).
     BadColor(String),
+    /// Путь/строка с внутренним NUL: в C-строку не переводится (усёкся бы),
+    /// до ядра не доходит (`FormaFont::load*` и другие загрузки по пути).
+    BadPath(String),
+    /// Ядро отказало во временно недоступной операции: ресурс жив, вызов
+    /// можно повторить (уничтожение изображения при рендерящемся кадре группы
+    /// или `destroy_pending` окна — forma_image.c:193).
+    Busy,
     /// Два узла одного дерева заявлены одним именем: ядро отказало бы второму
     /// на создании, слой сообщает причину до обращения к ядру.
     DuplicateName(String),
@@ -41,6 +58,12 @@ pub enum FormaError {
     /// новый корень до замены прежнего, поэтому пересборка с тем же именем
     /// невозможна (контракт `forma_ui.h:820-825`).
     NameOccupied(String),
+    /// Ядро отклонило операцию при живом ресурсе и аргументах, прошедших
+    /// слойные проверки. C-контракт этих операций отвечает `bool` без
+    /// диагностического кода, поэтому слой сообщает сам факт отказа; типичные
+    /// причины перечислены в документации метода (несоответствие типа
+    /// виджета, невалидное значение свойства, снимаемое окно/платформа).
+    Rejected,
 }
 
 impl FormaError {
@@ -80,25 +103,15 @@ impl FormaError {
             Self::Thread => "thread",
             Self::Meta => "meta",
             Self::Stale => "stale_handle",
-            Self::RootLost => "root_lost",
             Self::Panicked(_) => "handler_panic",
-            Self::ReservedName(_) => "reserved_name",
             Self::BadColor(_) => "bad_color",
+            Self::BadPath(_) => "bad_path",
+            Self::Busy => "busy",
             Self::DuplicateName(_) => "duplicate_name",
             Self::NameOccupied(_) => "name_occupied",
+            Self::Rejected => "rejected",
             Self::Unknown(_) => "unknown",
         }
-    }
-
-    /// Был ли отказ таким, после которого окно осталось без корня.
-    /// Ядро документально отвечает «да» для отказов валидации до установки и
-    /// для отказов после установки (forma_ui.h:827-838).
-    pub fn root_lost(&self) -> bool {
-        matches!(
-            self,
-            Self::Property | Self::Add | Self::Event | Self::Depth | Self::RootKind
-                | Self::Component | Self::Meta | Self::RootLost
-        )
     }
 }
 
@@ -106,10 +119,12 @@ impl std::fmt::Display for FormaError {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Panicked(msg) => write!(out, "FormaGUI: паника в обработчике: {msg}"),
-            Self::ReservedName(n) => write!(out, "FormaGUI: имя `{n}` зарезервировано SDK (префикс `__fui_`)"),
             Self::BadColor(s) => write!(out, "FormaGUI: цвет `{s}` не в формате #rrggbb[aa]"),
+            Self::BadPath(s) => write!(out, "FormaGUI: путь `{s}` содержит внутренний NUL"),
+            Self::Busy => write!(out, "FormaGUI: ресурс занят (кадр группы в рендере) — операцию можно повторить"),
             Self::DuplicateName(n) => write!(out, "FormaGUI: имя `{n}` заявлено дважды в одном дереве"),
             Self::NameOccupied(n) => write!(out, "FormaGUI: имя `{n}` занято живым виджетом прежнего дерева — пересборка требует других имён либо освобождения root"),
+            Self::Rejected => write!(out, "FormaGUI: операция отклонена ядром (C-контракт отвечает bool; типичные причины — в документации метода)"),
             other => write!(out, "FormaGUI: {}", other.name()),
         }
     }
@@ -128,33 +143,44 @@ pub struct BuildFailure {
     pub kind: i32,
     pub depth: u32,
     pub child_index: u32,
-    /// Потеряно ли прежнее дерево (см. `FormaError::root_lost`).
+    /// Потеряно ли прежнее дерево окна. Классифицируется на месте отказа:
+    /// корень окна способен снять только `forma_ui_build`, и она проверяет
+    /// ядерный корень после отказа (`forma_window_get_root`) — код отказа
+    /// сам по себе этого не различает (отказ до установки корень хранит,
+    /// а post-install-потеря приходит терминальным `ROOT_INSTALL`,
+    /// forma_ui.c:1327-1328). `ui_add`/`ui_popup`/`ui_floatwin` корень
+    /// окна не трогают — всегда `false`.
     pub root_lost: bool,
     /// Сообщение паники пользовательского кода, перехваченной трамплином в этом
     /// же вызове. `error` при этом остаётся ядерной классификацией отказа:
-    /// паника компоненты превращается в `FORMA_UI_ERR_COMPONENT`, и именно по
-    /// коду ядра слой вычисляет `root_lost`. Поле есть и у отказа без
-    /// ядерного кода (`error: Panicked`) — чтобы разбор не зависил от того,
-    /// какая из двух веток сработала.
+    /// паника компоненты превращается в `FORMA_UI_ERR_COMPONENT`. Поле есть и у
+    /// отказа без ядерного кода (`error: Panicked`) — чтобы разбор не зависил
+    /// от того, какая из двух веток сработала.
     pub panic: Option<String>,
+    /// Р-14: последняя ERROR-запись diag-курсора на момент отказа
+    /// (захват синхронно после ядерного вызова, см. [`capture_diag`]).
+    /// Наружу отдаётся только через [`BuildFailure::diag_record`].
+    pub(crate) diag: Option<FormaDiagRecord>,
 }
 
 impl BuildFailure {
-    /// Из `FormaUIResult`, возвращённого ядром.
+    /// Из `FormaUIResult`, возвращённого ядром. Потеря корня по коду не
+    /// вычисляется — операция классифицирует её сама (см. [`BuildFailure::root_lost`]).
     pub(crate) fn from_sys(r: f::FormaUIResult) -> Self {
         let error = FormaError::from_ui(r.error);
         Self {
-            root_lost: error.root_lost(),
+            root_lost: false,
             error,
             kind: r.kind,
             depth: r.depth,
             child_index: r.child_index,
             panic: None,
+            diag: capture_diag(),
         }
     }
 
     /// Отказ ядра в вызове, внутри которого трамплин перехватил панику: код
-    /// остаётся классификацией (по нему считается `root_lost`), а сообщение
+    /// остаётся классификацией отказа, а сообщение
     /// уходит в `panic`. Снятие флага обязательно здесь же — иначе паника
     /// этого вызова была бы поднята как отказ следующего, успешного.
     pub(crate) fn from_sys_capturing_panic(r: f::FormaUIResult) -> Self {
@@ -173,6 +199,7 @@ impl BuildFailure {
             child_index: 0,
             root_lost: false,
             panic: Some(msg),
+            diag: None,
         }
     }
 
@@ -185,6 +212,67 @@ impl BuildFailure {
             }
             std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
         }
+    }
+
+    /// Р-14 (вариант B): ядерный код — один на весь класс setter-отказов
+    /// (`Property` и прочие UI-коды); различение причины — через diag-журнал.
+    /// Отказавший узел ядро пишет отдельной ERROR-записью (`forma_ui_fail`,
+    /// forma_ui.c:338-361: category=UI, reason — персональный код ошибки,
+    /// value = child_index<<8 | depth). Возвращает запись РОВНО операции
+    /// отказа: op_id захваченной записи (см. [`capture_diag`]) выдан
+    /// `forma_diag_op_begin` на входе ядерного вызова, поэтому записи чужих
+    /// операций — в том числе подряд идущие одинаковые отказы и операции,
+    /// выполненные между отказом и чтением, — фильтром не проходят, а записи
+    /// вложенных component-add несут собственный вложенный op_id. Финальная
+    /// запись `UI_BUILD_FAILED` хранит в `value` сам код ошибки и отличима по
+    /// reason, поэтому узловая запись находится даже когда после неё шли
+    /// SECONDARY-записи и терминал. Корреляция сознательно строгая: чужая
+    /// запись не подставляется, `None` (выключенное кольцо, вытеснение,
+    /// слойные отказы без ядерной записи) читается как «причина недоступна»,
+    /// а не как «отказа не было».
+    pub fn diag_record(&self) -> Option<FormaDiagRecord> {
+        let reason = self.diag_reason()?;
+        let value = ((self.child_index & 0x00FF_FFFF) << 8) | (self.depth & 0xFF);
+        let captured = self.diag.as_ref()?;
+        let matches = |r: &FormaDiagRecord| {
+            r.kind == FormaDiagKind::Error
+                && r.category == FormaDiagCategory::Ui
+                && r.reason == reason
+                && r.value == value
+        };
+        // Latch-запись совпала классификацией: кольца может не быть вовсе
+        // (capacity 0, shutdown) — тогда это единственный доступный источник.
+        if captured.op_id != 0 && matches(captured) {
+            return Some(*captured);
+        }
+        if captured.op_id == 0 {
+            // Запись без op-контекста (thread-отказ вне операции): связать её
+            // с другими записями кольца нельзя — атрибуция недостоверна.
+            return None;
+        }
+        forma_diag_journal_snapshot().into_iter().rev().find(|r| r.op_id == captured.op_id && matches(r))
+    }
+
+    /// Персональный diag-код ядерной ошибки (`forma_ui_diag_reason`,
+    /// forma_ui.c:338-355). Слойные (`Sdk*`) и неизвестные коды записи узла
+    /// не имеют — ядро о них ничего не писало.
+    fn diag_reason(&self) -> Option<FormaDiagReason> {
+        Some(match self.error {
+            FormaError::Null => FormaDiagReason::UI_ERR_NULL,
+            FormaError::Kind => FormaDiagReason::UI_ERR_KIND,
+            FormaError::ConfigMissing => FormaDiagReason::UI_ERR_CONFIG_MISSING,
+            FormaError::Property => FormaDiagReason::UI_ERR_PROPERTY,
+            FormaError::Create => FormaDiagReason::UI_ERR_CREATE,
+            FormaError::Add => FormaDiagReason::UI_ERR_ADD,
+            FormaError::Event => FormaDiagReason::UI_ERR_EVENT,
+            FormaError::Depth => FormaDiagReason::UI_ERR_DEPTH,
+            FormaError::RootKind => FormaDiagReason::UI_ERR_ROOT_KIND,
+            FormaError::RootInstall => FormaDiagReason::UI_ERR_ROOT_INSTALL,
+            FormaError::Component => FormaDiagReason::UI_ERR_COMPONENT,
+            FormaError::Thread => FormaDiagReason::UI_ERR_THREAD,
+            FormaError::Meta => FormaDiagReason::UI_ERR_META,
+            _ => return None,
+        })
     }
 
     fn error_kernel_code(&self) -> f::FormaUIError {
@@ -204,6 +292,23 @@ impl BuildFailure {
             FormaError::Meta => f::FORMA_UI_ERR_META,
             FormaError::Unknown(c) => c,
             _ => f::FORMA_UI_ERR_NULL,
+        }
+    }
+
+    /// Обратное преобразование для трамплина компоненты: C-компонента возвращает
+    /// ядро результат своего `forma_ui_add`, Rust-колбэк — `Err(BuildFailure)`;
+    /// слой отдаёт классификацию отказа колбэка. Ядро на границе узла всё равно
+    /// переводит любой отказ в `ERR_COMPONENT` узла (forma_ui.c:1114-1190),
+    /// поэтому точность нужна слойным отказам: `Sdk*`-кода в ядре нет —
+    /// `FORMA_UI_ERR_COMPONENT` (нулевой код выглядел бы успехом).
+    pub(crate) fn to_sys(&self) -> f::FormaUIResult {
+        let code = self.error_kernel_code();
+        f::FormaUIResult {
+            error: if code == f::FORMA_UI_OK { f::FORMA_UI_ERR_COMPONENT } else { code },
+            kind: self.kind,
+            depth: self.depth,
+            child_index: self.child_index,
+            root: std::ptr::null_mut(),
         }
     }
 }
@@ -235,13 +340,13 @@ impl std::error::Error for BuildFailure {}
 impl BuildFailure {
     /// Отказ уровня SDK (не ядра): поля ядра не заполнены, контекст в `error`.
     pub(crate) fn layer(error: FormaError) -> Self {
-        Self { error, kind: 0, depth: 0, child_index: 0, root_lost: false, panic: None }
+        Self { error, kind: 0, depth: 0, child_index: 0, root_lost: false, panic: None, diag: None }
     }
 }
 
 impl From<FormaError> for BuildFailure {
     fn from(e: FormaError) -> Self {
-        Self { error: e, kind: 0, depth: 0, child_index: 0, root_lost: false, panic: None }
+        Self { error: e, kind: 0, depth: 0, child_index: 0, root_lost: false, panic: None, diag: None }
     }
 }
 

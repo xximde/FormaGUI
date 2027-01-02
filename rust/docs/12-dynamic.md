@@ -8,12 +8,12 @@
    `set_tooltip` — каждое обращение резолвит дескриптор, мёртвый объект даёт
    `false` (никакой устаревший указатель не разыменовывается).
 2. Структурная правка: `Widget::add`, `reparent`, `delete`, `detach`/`attach`
-   (`forma_widget_*`), `add_ui` — декларативный узел в живой parent (`rust/forma/src/widget.rs:96-121`).
-3. Полная пересборка: `FormaWindow::set_ui`.
+   (`forma_widget_*`), `ui_add` — декларативный узел в живой parent (`rust/forma/src/widget.rs:129`).
+3. Полная пересборка: `FormaWindow::ui_build`.
 4. Виртуализированный список: `FuiRecycler` + `FormaTemplate`.
 5. Компоненты: `FuiComponent` — переиспользуемый фрагмент сборки.
 
-## Полная пересборка: set_ui
+## Полная пересборка: ui_build
 
 Контракт ядра: `forma_ui_build` создаёт новый корень ДО замены прежнего,
 прежнее дерево уничтожается в момент установки, rebuild не атомарен — отказ в
@@ -23,51 +23,54 @@
 - Имена уникальны на окно, новый корень создаётся до гибели старого дерева,
   поэтому пересборка с тем же именем отклоняется: слой проверяет это до вызова
   ядра и возвращает `FormaError::NameOccupied` атомарно — прежнее дерево и
-  дескрипторы живы (`rust/forma/src/handle.rs:156-169`,
-  `rust/forma/src/window.rs:169-173`). Правило для вкладок: уникальные имена на
+  дескрипторы живы (`rust/forma/src/node.rs:236-246`,
+  `rust/forma/src/node.rs:236-246`). Правило для вкладок: уникальные имена на
   каждую вкладку, освобождённые пересборкой имена снова свободны
   (`rust/examples/ex06_rebuild_tabs.rs:88-128`, `tests/rust_twins/twin_ex06_rebuild_tabs.c`).
-- `DuplicateName` (два узла одним именем в одном дереве) и `ReservedName`
-  (префикс `__fui_`) — тоже проверки слоя, ядро не вызывается
-  (`rust/forma/src/node.rs:169-192`, `rust/examples/ex06_rebuild_tabs.rs:130-146`).
+- `DuplicateName` (два узла одним именем в одном дереве) — проверка слоя,
+  ядро не вызывается
+  (`rust/forma/src/node.rs:236-246`, `rust/examples/ex06_rebuild_tabs.rs:131-146`);
+  имена вне ядерной грамматики `^[a-z0-9_]+$` отклоняет ядро при сборке
+  (ERR_CREATE; префикс `__fui_` разрешён).
 - Отказ ядра после установки корня оставляет окно без дерева; это видно по
-  `BuildFailure::root_lost` (`rust/forma/src/error.rs:125-133`). Если потеря
+  `BuildFailure::root_lost` (`rust/forma/src/error.rs:140-154`). Если потеря
   текущего UI недопустима, ядро рекомендует инкрементальные правки вместо
-  пересборки (`src/includes/forma/forma_ui.h:836-839`).
+  пересборки (`src/includes/forma/forma_ui.h:836-839`). Причину отказа ищут в
+  diag-журнале через `BuildFailure::diag_record()` (`rust/forma/src/error.rs`).
 
 ## Живость дескрипторов после пересборки
 
 Дескриптор `Widget` — пара (окно, ядерный `FormaObjectId`), а не имя и не
-указатель (`rust/forma/src/handle.rs:388-396`). Ядро выдаёт id монотонно и не
+указатель (`rust/forma/src/handle.rs:532-540`). Ядро выдаёт id монотонно и не
 переиспользует (`src/core/forma.c:159-171`), поэтому:
 
 ```rust
-let title = window.widget("tab1_title").unwrap(); // до пересборки
-window.set_ui(tab2_tree)?;                          // tab1 умер
-assert!(!title.is_alive());                         // forma_widget_resolve = NULL
-let back = window.widget("tab1_title");             // после возврата tab1 — новый объект, новый id
+let title = window.find_widget("tab1_title").unwrap(); // до пересборки
+window.ui_build(tab2_tree)?;                            // tab1 умер
+assert!(!title.is_alive());                             // forma_widget_resolve = NULL
+let back = window.find_widget("tab1_title");            // после возврата tab1 — новый объект, новый id
 ```
 
 Старый дескриптор после смерти никогда «не обновится» виджетом с тем же id —
 ложной живости нет по построению (`rust/forma/src/handle.rs:5-23`). Дескрипторы
 последней успешной сборки, в порядке обхода, лежат в `window.widgets()`
-(`rust/forma/src/window.rs:238-242`); повторный поиск по имени выдаёт новый
+(`rust/forma/src/window.rs:262-266`); повторный поиск по имени выдаёт новый
 дескриптор того же ядреного id — дескриптор это значение `(окно, id)`, а не запись
-в реестре, поэтому накапливаться нечему (`rust/forma/src/window.rs:244-252`).
+в реестре, поэтому накапливаться нечему (`rust/forma/src/window.rs:264-266`).
 Содержимое открытой popup-панели пересборку не касается: хост панели —
-отдельный корень дерева окна (`rust/forma/src/popup.rs:221-226`).
+отдельный корень дерева окна (`rust/forma/src/popup.rs:229-234`).
 
 ## Стоимость пересборки
 
-За один `set_ui`: materialize-сессия (bump-арена `Store` с transient-временем
+За один `ui_build`: materialize-сессия (bump-арена `Store` с transient-временем
 жизни — дескрипторы, массивы детей, имена живут только внутри вызова,
-`rust/forma/src/node.rs:128-140`), создание новых и уничтожение старых виджетов
+`rust/forma/src/node.rs:156-166`), создание новых и уничтожение старых виджетов
 в ядре, затем `handle::prune` — снятие payload'ов умерших. Стоимость сборщика —
 O(число поведенческих виджетов) одиночных ядерных резолвов, а не O(размера
 дерева); виджеты без поведения в слое не записаны вовсе
-(`rust/forma/src/handle.rs:322-330`). Узлы без имени не аллоцируют ничего сверх
+(`rust/forma/src/handle.rs:442-450`). Узлы без имени не аллоцируют ничего сверх
 слота materialize (`rust/forma/src/node.rs:162-168`). Для частых изменений
-выгоднее `add`/`delete`/`add_ui` и Recycler, чем полная пересборка.
+выгоднее `add`/`delete`/`ui_add` и Recycler, чем полная пересборка.
 
 ## Правки из обработчиков событий
 
@@ -81,8 +84,8 @@ O(число поведенческих виджетов) одиночных я�
 
 Всё это прогоняет `rust/examples/ex09_dynamic_children.rs`
 (`tests/rust_twins/twin_ex09_dynamic_children.c`): наблюдаемый отказ add из
-callback (`WIDGET_ADD_FAILED`/`LIFECYCLE`, `rust/examples/ex09_dynamic_children.rs:156-164`),
-отложенный delete, добавление через post с проверкой `bounds()` строки. Из
+callback (`WIDGET_ADD_FAILED`/`LIFECYCLE`, `rust/examples/ex09_dynamic_children.rs:155-165`),
+отложенный delete, добавление через post с проверкой `get_bounds()` строки. Из
 колбэка доступен `WindowRef::post` — ручка окна, переживающая заимствование,
 но не уничтожение окна (`rust/forma/src/window.rs:529-537`).
 
@@ -98,14 +101,14 @@ callback (`WIDGET_ADD_FAILED`/`LIFECYCLE`, `rust/examples/ex09_dynamic_children.
 Каркас описывается декларативно, строки — шаблоном:
 
 ```rust
-window.set_ui(ui! {
+window.ui_build(ui! {
     FuiBox[name: "root", direction: FormaDirection::Vertical] {
         FuiRecycler[name: "crew", width: FormaSize::Fill, height: FormaSize::Fill,
                     direction: FormaDirection::Vertical, default_item_height: 28.0,
                     max_instances: 6, scrollable: true, clip: true, overscan: 60.0],
     }
 })?;
-let list = window.widget("crew").unwrap();
+let list = window.find_widget("crew").unwrap();
 list.add_template(FormaTemplate::new(
     1,                                   // template_id > 0, уникален в списке
     |ctx| ctx.box_create(&FormaBoxConfig { ..Default::default() }),
@@ -114,9 +117,9 @@ list.add_template(FormaTemplate::new(
 list.recycler_set_count(40);
 ```
 
-Поля `FuiRecycler` — `rust/forma/src/gen_nodes.rs:1529-1559`, шаблон —
-`rust/forma/src/imperative.rs:226-260`, регистрация —
-`rust/forma/src/imperative.rs:266-291`. `create` — фабрика корня экземпляра
+Поля `FuiRecycler` — `rust/forma/src/gen_nodes.rs:1527-1568`, шаблон —
+`rust/forma/src/imperative.rs:261-295`, регистрация —
+`Widget::add_template` (`rust/forma/src/imperative.rs:416`). `create` — фабрика корня экземпляра
 (NULL = отказ, запись пропускается), `bind` обязателен, `fill` достраивает
 поддерево после attach — единственное место render-фазы, где `forma_widget_add`
 разрешён (`src/includes/forma/forma_recycler.h:59-86`); `unbind` — перед
@@ -133,7 +136,7 @@ O(n), `src/includes/forma/forma_recycler.h:301-328`):
   меняются;
 - `recycler_notify_inserted(index, count)` / `recycler_notify_removed` —
   сдвиг записей; `notify_inserted` сам увеличивает число логических записей,
-  `set_count` перед ним не вызывается (`rust/examples/ex02_recycler.rs:163-167`);
+  `set_count` перед ним не вызывается (`rust/examples/ex02_recycler.rs:164-168`);
 - `recycler_notify_changed(index, count)` — перепривязка диапазона;
 - `recycler_refresh()` — полный пересчёт после произвольной правки height_fn;
 - `recycler_scroll_to(index)` — прокрутка к записи;
@@ -143,7 +146,7 @@ O(n), `src/includes/forma/forma_recycler.h:301-328`):
 
 Всё это `Widget`-методы со слоем живости: мёртвый список → `false`/`0`,
 `recycler_destroy()` снимает и слойный payload шаблона
-(`rust/forma/src/gen_widgets.rs:208-266, 256-261`). `max_instances` ограничивает
+(`rust/forma/src/gen_widgets.rs:293-300`). `max_instances` ограничивает
 pool мягко, не число видимых строк (`src/includes/forma/forma_recycler.h:239-247`).
 Переиспользование экземпляров — разрыв счётчиков create/bind после `scroll_to`
 в сценарии с 40 записями: `rust/examples/ex02_recycler.rs`
@@ -157,15 +160,16 @@ pool мягко, не число видимых строк (`src/includes/forma/
 (`rust/forma/src/component.rs:1-20`). Один код вставки ставится в несколько мест
 дерева, экземпляр различает родителя через `Host::parent()` —
 `rust/examples/ex25_components_reuse.rs` (`tests/rust_twins/twin_ex25_components_reuse.c`).
-Гэп: `ui!` пока не конструирует `FuiComponent`, содержимое — builder-цепочки
-(`rust/examples/ex25_components_reuse.rs:14-16`).
+В `ui!` компонент — узел `FuiComponent[|h| { … }]`: скобки содержат замыкание,
+детей у узла нет (`rust/forma-macros/src/lib.rs:458-470`); builder-эквивалент
+той же сборки — `rust/examples/ex25_components_reuse.rs:80-82`.
 
 ## Что выбрать
 
 | Паттерн | Инструмент | Пример |
 |---|---|---|
-| Вкладки, смена экрана | `set_ui` + уникальные имена | ex06 |
+| Вкладки, смена экрана | `ui_build` + уникальные имена | ex06 |
 | Список из сотен записей | `FuiRecycler` + `FormaTemplate` | ex02 |
-| Одна добавленная строка по клику | `post` + `Widget::add`/`add_ui` | ex09 |
+| Одна добавленная строка по клику | `post` + `Widget::add`/`ui_add` | ex09 |
 | Повторяющийся фрагмент сборки | `FuiComponent` | ex25 |
 | Фоновые данные → UI | `WindowRef::post` из worker-потока | ex05, `09-windows.md` |

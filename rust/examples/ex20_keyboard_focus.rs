@@ -4,7 +4,7 @@
 //! `forma_widget_on`/`forma_window_on` — и контракт маршрутизации: KEY_DOWN/
 //! KEY_UP/TEXT_INPUT уходят и окну, и виджету в фокусе (forma_event.h).
 //! Фокус: `forma_widget_set_focus`/`clear_focus`/`is_focused` +
-//! `forma_window_get_focus`-эхо через `window.focused()`.
+//! `forma_window_get_focus`-эхо через `window.get_focused()`.
 //!
 //! Гэп SDK/ядра: отдельного виджетного FOCUS-события нет (21 тип, только
 //! WindowFocus с фокус-булем), поэтому Tab-навигация доказывается сменой
@@ -21,11 +21,7 @@ use std::rc::Rc;
 use forma::prelude::*;
 
 fn main() {
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — keyboard focus")
-        .width(420)
-        .height(300)
-        .root_color(FormaColor::from_hex("#0b1020").unwrap())
+    let mut window = FormaWindowConfig { title: "Andromeda — keyboard focus".into(), width: 420, height: 300, root_color: FormaColor::from_hex("#0b1020").unwrap(), ..Default::default() }
         .create()
         .expect("forma_window_create");
 
@@ -33,14 +29,14 @@ fn main() {
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
-    if let Some(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
-        assert!(window.set_font(&f), "forma_window_set_font");
+    if let Ok(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
+        assert!(window.set_font(&f).is_ok(), "forma_window_set_font");
     } else {
         eprintln!("[skip] шрифт не найден");
     }
 
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 16.0, spacing: 8.0] {
                 FuiInput[name: "f_name", placeholder: "name", width: FormaSize::Fill],
                 FuiInput[name: "f_mail", placeholder: "mail", width: FormaSize::Fill],
@@ -55,9 +51,9 @@ fn main() {
         let _ = window.wait_event(1);
     }
 
-    let f_name = window.widget("f_name").expect("find(f_name)");
-    let f_mail = window.widget("f_mail").expect("find(f_mail)");
-    let go = window.widget("go").expect("find(go)");
+    let f_name = window.find_widget("f_name").expect("find(f_name)");
+    let f_mail = window.find_widget("f_mail").expect("find(f_mail)");
+    let go = window.find_widget("go").expect("find(go)");
 
     // Подписки: id != 0 — ядро приняло; payload живёт в реестре дескриптора.
     let win_keys = Rc::new(Cell::new(0u32));
@@ -66,16 +62,16 @@ fn main() {
     let name_keys = Rc::new(Cell::new(0u32));
 
     let h = Rc::clone(&win_keys);
-    let s_key = window.on(FormaEventType::KeyDown, move |_ev| h.set(h.get() + 1));
+    let s_key = window.on(FormaEventType::KeyDown, move |_ev| h.set(h.get() + 1)).expect("on");
     let h = Rc::clone(&focus_flips);
     let s_focus = window.on(FormaEventType::WindowFocus, move |ev| {
         h.set(h.get() + 1);
         let _ = ev.focus_gained(); // контракт: у WindowFocus есть буль фокуса
-    });
+    }).expect("on");
     let h = Rc::clone(&mail_texts);
-    let s_mail_txt = f_mail.on(FormaEventType::TextInput, move |_ev| h.set(h.get() + 1));
+    let s_mail_txt = f_mail.on(FormaEventType::TextInput, move |_ev| h.set(h.get() + 1)).expect("on");
     let h = Rc::clone(&name_keys);
-    let s_name_key = f_name.on(FormaEventType::KeyDown, move |_ev| h.set(h.get() + 1));
+    let s_name_key = f_name.on(FormaEventType::KeyDown, move |_ev| h.set(h.get() + 1)).expect("on");
 
     println!("[ok] subscription ids: win.key={s_key} win.focus={s_focus} mail.text={s_mail_txt} name.key={s_name_key}");
     assert_ne!(s_key, 0, "forma_window_on(KeyDown) отказал");
@@ -86,19 +82,19 @@ fn main() {
     assert!(subs_before >= 2, "учёт подписок окна не видит две новые: {subs_before}");
 
     // Переключение фокуса: ровно один виджет в фокусе, старый его теряет.
-    assert!(f_name.set_focus(), "forma_widget_set_focus(f_name) отказал");
+    assert!(f_name.set_focus().is_ok(), "forma_widget_set_focus(f_name) отказал");
     window.render();
     assert_eq!(f_name.is_focused(), Some(true));
     assert_eq!(f_mail.is_focused(), Some(false), "unset ≠ 0: второй input обязан вернуть false");
-    assert_eq!(window.focused().map(|w| w.id()), Some(f_name.id()), "focus-эхо окна не совпадает");
-    println!("[ok] focus → f_name (widget id {})", f_name.id());
+    assert_eq!(window.get_focused().map(|w| w.get_id()), Some(f_name.get_id()), "focus-эхо окна не совпадает");
+    println!("[ok] focus → f_name (widget id {})", f_name.get_id());
 
     // 2а) Ловушка контракта: programmatic set_focus без снятия старого фокуса
     //     откатывается. `forma_focus_begin_dispatch` сравнивает edit_focus_id с
     //     превью прошлого кадра (forma_focus.c:64-68), а edit активируется уже
     //     в обходе — то есть незакрытый adoption прошлого кадра перебивает
     //     новый set_focus в текущем.
-    assert!(f_mail.set_focus(), "set_focus(f_mail) отказал");
+    assert!(f_mail.set_focus().is_ok(), "set_focus(f_mail) отказал");
     window.render();
     assert_eq!(f_mail.is_focused(), Some(false),
         "ожидался откат на старый Input — контракт click-to-focus adoption");
@@ -109,17 +105,17 @@ fn main() {
     //     отменяет незавершённый adoption (forma_focus.c:107-111), затем —
     //     программа установка нового.
     assert!(f_name.clear_focus(), "forma_widget_clear_focus(f_name) отказал");
-    assert!(f_mail.set_focus(), "повторный set_focus(f_mail) отказал");
+    assert!(f_mail.set_focus().is_ok(), "повторный set_focus(f_mail) отказал");
     window.render();
     assert_eq!(f_mail.is_focused(), Some(true), "фокус не переехал");
     assert_eq!(f_name.is_focused(), Some(false), "старый Input остался сфокусирован");
-    assert_eq!(window.focused().map(|w| w.id()), Some(f_mail.id()));
+    assert_eq!(window.get_focused().map(|w| w.get_id()), Some(f_mail.get_id()));
     println!("[ok] focus → f_mail (clear_focus + set_focus: adoption снят)");
 
     assert!(f_mail.clear_focus(), "forma_widget_clear_focus отказал");
     window.render();
     assert_eq!(f_mail.is_focused(), Some(false));
-    assert!(window.focused().is_none(), "после clear_focus окно держит фокус-виджет");
+    assert!(window.get_focused().is_none(), "после clear_focus окно держит фокус-виджет");
     println!("[ok] clear_focus → окно без фокуса");
 
     // Маршрутизация в headless: без ОС-ввода колбэки не зовём. Это строгое

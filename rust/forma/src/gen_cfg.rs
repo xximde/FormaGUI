@@ -8,23 +8,26 @@
 
 use forma_sys as f;
 use crate::gen_enums::*;
-use crate::value::{FormaColor, FormaDimensions, FormaPadding, FormaPos, FormaSize, FormaSpacing, FormaText};
+use crate::value::{FormaBool, FormaBorder, FormaColor, FormaCount, FormaDimensions, FormaDuration,
+                FormaEffect, FormaFloat, FormaFontRef, FormaImageRegion, FormaMetric, FormaPadding,
+                FormaPos, FormaRounding, FormaSize, FormaSpinnerSelection, FormaSpacing, FormaText};
 
 #[derive(Default, Clone)]
 pub struct FormaBoxConfig {
     pub direction: Option<FormaDirection>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub padding: Option<FormaPadding>,
     pub spacing: Option<FormaSpacing>,
     pub background: Option<FormaColor>,
-    pub rounding: Option<f32>,
-    pub scrollable: Option<bool>,
-    pub clip: Option<bool>,
+    pub rounding: Option<FormaRounding>,
+    pub scrollable: Option<FormaBool>,
+    pub clip: Option<FormaBool>,
+    pub effects: Option<Vec<FormaEffect>>,
     pub name: Option<FormaText>,
     pub justify: Option<FormaJustify>,
 }
@@ -33,16 +36,17 @@ pub(crate) fn fill_cfg_forma_box_config(p: &FormaBoxConfig, d: &mut f::FormaBoxC
     if let Some(v) = p.direction { d.direction = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
     if let Some(v) = p.spacing { d.spacing = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.scrollable { d.scrollable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.clip { d.clip = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.scrollable { d.scrollable = v.to_sys(); }
+    if let Some(v) = p.clip { d.clip = v.to_sys(); }
+    if let Some(v) = &p.effects { d.effects = st.effects(v); }
     if let Some(v) = &p.name { d.name = st.text(v); }
     if let Some(v) = p.justify { d.justify = v.to_sys(); }
 }
@@ -54,16 +58,17 @@ pub(crate) fn read_cfg_forma_box_config(s: &f::FormaBoxConfig) -> FormaBoxConfig
     out.direction = FormaDirection::from_sys(s.direction);
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.padding = FormaPadding::from_sys(s.padding);
     out.spacing = FormaSpacing::from_sys(s.spacing);
     out.background = FormaColor::from_sys(s.background);
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
-    if s.scrollable.set { out.scrollable = Some(s.scrollable.value); }
-    if s.clip.set { out.clip = Some(s.clip.value); }
+    out.rounding = crate::value::rounding(s.rounding);
+    out.scrollable = crate::value::bool(s.scrollable);
+    out.clip = crate::value::bool(s.clip);
+    out.effects = unsafe { crate::value::effects_from_sys(s.effects) };
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
     out.justify = FormaJustify::from_sys(s.justify);
     out
@@ -74,23 +79,23 @@ pub struct FormaButtonConfig {
     pub text: Option<FormaText>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub active_background: Option<FormaColor>,
     pub text_color: Option<FormaColor>,
     pub hover_text_color: Option<FormaColor>,
     pub active_text_color: Option<FormaColor>,
-    pub border_color: Option<FormaColor>,
-    pub border_width: Option<f32>,
+    pub border: Option<FormaBorder>,
     pub padding: Option<FormaPadding>,
-    pub rounding: Option<f32>,
+    pub rounding: Option<FormaRounding>,
     pub horizontal_alignment: Option<FormaHorizontalAlign>,
     pub overflow: Option<FormaTextOverflow>,
-    pub disabled: Option<bool>,
+    pub disabled: Option<FormaBool>,
+    pub effects: Option<Vec<FormaEffect>>,
     pub name: Option<FormaText>,
 }
 
@@ -98,23 +103,23 @@ pub(crate) fn fill_cfg_forma_button_config(p: &FormaButtonConfig, d: &mut f::For
     if let Some(v) = &p.text { d.text = st.text(v); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.active_background { d.active_background = v.to_sys(); }
     if let Some(v) = p.text_color { d.text_color = v.to_sys(); }
     if let Some(v) = p.hover_text_color { d.hover_text_color = v.to_sys(); }
     if let Some(v) = p.active_text_color { d.active_text_color = v.to_sys(); }
-    if let Some(v) = p.border_color { d.border.color = v.to_sys(); }
-    if let Some(v) = p.border_width { d.border.width = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.border { d.border = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
     if let Some(v) = p.horizontal_alignment { d.horizontal_alignment = v.to_sys(); }
     if let Some(v) = p.overflow { d.overflow = v.to_sys(); }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.disabled { d.disabled = v.to_sys(); }
+    if let Some(v) = &p.effects { d.effects = st.effects(v); }
     if let Some(v) = &p.name { d.name = st.text(v); }
 }
 
@@ -125,65 +130,65 @@ pub(crate) fn read_cfg_forma_button_config(s: &f::FormaButtonConfig) -> FormaBut
     out.text = unsafe { crate::value::FormaText::from_sys(s.text) };
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.background = FormaColor::from_sys(s.background);
     out.hover_background = FormaColor::from_sys(s.hover_background);
     out.active_background = FormaColor::from_sys(s.active_background);
     out.text_color = FormaColor::from_sys(s.text_color);
     out.hover_text_color = FormaColor::from_sys(s.hover_text_color);
     out.active_text_color = FormaColor::from_sys(s.active_text_color);
-    out.border_color = FormaColor::from_sys(s.border.color);
-    if s.border.width.set { out.border_width = Some(s.border.width.value); }
+    out.border = FormaBorder::from_sys(s.border);
     out.padding = FormaPadding::from_sys(s.padding);
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
+    out.rounding = crate::value::rounding(s.rounding);
     out.horizontal_alignment = FormaHorizontalAlign::from_sys(s.horizontal_alignment);
     out.overflow = FormaTextOverflow::from_sys(s.overflow);
-    if s.disabled.set { out.disabled = Some(s.disabled.value); }
+    out.disabled = crate::value::bool(s.disabled);
+    out.effects = unsafe { crate::value::effects_from_sys(s.effects) };
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
     out
 }
 
 #[derive(Default, Clone)]
 pub struct FormaCheckboxConfig {
-    pub checked: Option<bool>,
+    pub checked: Option<FormaBool>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub active_background: Option<FormaColor>,
     pub checked_background: Option<FormaColor>,
     pub mark_color: Option<FormaColor>,
-    pub indicator_size: Option<f32>,
-    pub mark_inset: Option<f32>,
-    pub rounding: Option<f32>,
-    pub disabled: Option<bool>,
+    pub indicator_size: Option<FormaMetric>,
+    pub mark_inset: Option<FormaMetric>,
+    pub rounding: Option<FormaRounding>,
+    pub disabled: Option<FormaBool>,
     pub name: Option<FormaText>,
 }
 
 pub(crate) fn fill_cfg_forma_checkbox_config(p: &FormaCheckboxConfig, d: &mut f::FormaCheckboxConfig, st: &mut crate::node::Store) {
-    if let Some(v) = p.checked { d.checked = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.checked { d.checked = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.active_background { d.active_background = v.to_sys(); }
     if let Some(v) = p.checked_background { d.checked_background = v.to_sys(); }
     if let Some(v) = p.mark_color { d.mark_color = v.to_sys(); }
-    if let Some(v) = p.indicator_size { d.indicator_size = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.mark_inset { d.mark_inset = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.indicator_size { d.indicator_size = v.to_sys(); }
+    if let Some(v) = p.mark_inset { d.mark_inset = v.to_sys(); }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.disabled { d.disabled = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
 }
 
@@ -191,22 +196,22 @@ pub(crate) fn fill_cfg_forma_checkbox_config(p: &FormaCheckboxConfig, d: &mut f:
 #[allow(unused_assignments, unused_variables)]
 pub(crate) fn read_cfg_forma_checkbox_config(s: &f::FormaCheckboxConfig) -> FormaCheckboxConfig {
     let mut out = FormaCheckboxConfig::default();
-    if s.checked.set { out.checked = Some(s.checked.value); }
+    out.checked = crate::value::bool(s.checked);
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.background = FormaColor::from_sys(s.background);
     out.hover_background = FormaColor::from_sys(s.hover_background);
     out.active_background = FormaColor::from_sys(s.active_background);
     out.checked_background = FormaColor::from_sys(s.checked_background);
     out.mark_color = FormaColor::from_sys(s.mark_color);
-    if s.indicator_size.set { out.indicator_size = Some(s.indicator_size.value); }
-    if s.mark_inset.set { out.mark_inset = Some(s.mark_inset.value); }
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
-    if s.disabled.set { out.disabled = Some(s.disabled.value); }
+    out.indicator_size = crate::value::metric(s.indicator_size);
+    out.mark_inset = crate::value::metric(s.mark_inset);
+    out.rounding = crate::value::rounding(s.rounding);
+    out.disabled = crate::value::bool(s.disabled);
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
     out
 }
@@ -218,7 +223,7 @@ pub struct FormaFileDialogConfig {
     pub accept: Option<FormaText>,
     pub cancel: Option<FormaText>,
     pub location: Option<FormaText>,
-    pub many: Option<bool>,
+    pub many: Option<FormaBool>,
 }
 
 pub(crate) fn fill_cfg_forma_file_dialog_config(p: &FormaFileDialogConfig, d: &mut f::FormaFileDialogConfig, st: &mut crate::node::Store) {
@@ -227,7 +232,7 @@ pub(crate) fn fill_cfg_forma_file_dialog_config(p: &FormaFileDialogConfig, d: &m
     if let Some(v) = &p.accept { d.accept = st.text(v); }
     if let Some(v) = &p.cancel { d.cancel = st.text(v); }
     if let Some(v) = &p.location { d.location = st.text(v); }
-    if let Some(v) = p.many { d.many = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.many { d.many = v.to_sys(); }
 }
 
 /// Readback `f::FormaFileDialogConfig`: поля без флага `set` дают `None`.
@@ -239,7 +244,7 @@ pub(crate) fn read_cfg_forma_file_dialog_config(s: &f::FormaFileDialogConfig) ->
     out.accept = unsafe { crate::value::FormaText::from_sys(s.accept) };
     out.cancel = unsafe { crate::value::FormaText::from_sys(s.cancel) };
     out.location = unsafe { crate::value::FormaText::from_sys(s.location) };
-    if s.many.set { out.many = Some(s.many.value); }
+    out.many = crate::value::bool(s.many);
     out
 }
 
@@ -247,30 +252,32 @@ pub(crate) fn read_cfg_forma_file_dialog_config(s: &f::FormaFileDialogConfig) ->
 pub struct FormaFloatConfig {
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub padding: Option<FormaPadding>,
     pub background: Option<FormaColor>,
-    pub rounding: Option<f32>,
-    pub scrollable: Option<bool>,
-    pub clip: Option<bool>,
+    pub rounding: Option<FormaRounding>,
+    pub scrollable: Option<FormaBool>,
+    pub clip: Option<FormaBool>,
+    pub effects: Option<Vec<FormaEffect>>,
     pub name: Option<FormaText>,
 }
 
 pub(crate) fn fill_cfg_forma_float_config(p: &FormaFloatConfig, d: &mut f::FormaFloatConfig, st: &mut crate::node::Store) {
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.scrollable { d.scrollable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.clip { d.clip = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.scrollable { d.scrollable = v.to_sys(); }
+    if let Some(v) = p.clip { d.clip = v.to_sys(); }
+    if let Some(v) = &p.effects { d.effects = st.effects(v); }
     if let Some(v) = &p.name { d.name = st.text(v); }
 }
 
@@ -280,33 +287,17 @@ pub(crate) fn read_cfg_forma_float_config(s: &f::FormaFloatConfig) -> FormaFloat
     let mut out = FormaFloatConfig::default();
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.padding = FormaPadding::from_sys(s.padding);
     out.background = FormaColor::from_sys(s.background);
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
-    if s.scrollable.set { out.scrollable = Some(s.scrollable.value); }
-    if s.clip.set { out.clip = Some(s.clip.value); }
+    out.rounding = crate::value::rounding(s.rounding);
+    out.scrollable = crate::value::bool(s.scrollable);
+    out.clip = crate::value::bool(s.clip);
+    out.effects = unsafe { crate::value::effects_from_sys(s.effects) };
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
-    out
-}
-
-#[derive(Default, Clone)]
-pub struct FormaFloatWinConfig {
-    pub focusable: Option<bool>,
-}
-
-pub(crate) fn fill_cfg_forma_float_win_config(p: &FormaFloatWinConfig, d: &mut f::FormaFloatWinConfig, st: &mut crate::node::Store) {
-    if let Some(v) = p.focusable { d.focusable = f::FormaBool { value: v, set: true }; }
-}
-
-/// Readback `f::FormaFloatWinConfig`: поля без флага `set` дают `None`.
-#[allow(unused_assignments, unused_variables)]
-pub(crate) fn read_cfg_forma_float_win_config(s: &f::FormaFloatWinConfig) -> FormaFloatWinConfig {
-    let mut out = FormaFloatWinConfig::default();
-    if s.focusable.set { out.focusable = Some(s.focusable.value); }
     out
 }
 
@@ -315,17 +306,14 @@ pub struct FormaImageConfig {
     pub source: Option<crate::image::FormaImage>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub fit: Option<FormaImageFit>,
     pub horizontal_alignment: Option<FormaHorizontalAlign>,
     pub vertical_alignment: Option<FormaVerticalAlign>,
-    pub region_x: Option<f32>,
-    pub region_y: Option<f32>,
-    pub region_width: Option<f32>,
-    pub region_height: Option<f32>,
+    pub region: Option<FormaImageRegion>,
     pub tint: Option<FormaColor>,
     pub name: Option<FormaText>,
 }
@@ -334,39 +322,33 @@ pub(crate) fn fill_cfg_forma_image_config(p: &FormaImageConfig, d: &mut f::Forma
     if let Some(v) = &p.source { d.source = v.as_raw_mut(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.fit { d.fit = v.to_sys(); }
     if let Some(v) = p.horizontal_alignment { d.horizontal_alignment = v.to_sys(); }
     if let Some(v) = p.vertical_alignment { d.vertical_alignment = v.to_sys(); }
-    if let Some(v) = p.region_x { d.region.x = v; }
-    if let Some(v) = p.region_y { d.region.y = v; }
-    if let Some(v) = p.region_width { d.region.width = v; }
-    if let Some(v) = p.region_height { d.region.height = v; }
+    if let Some(v) = p.region { d.region = v.to_sys(); }
     if let Some(v) = p.tint { d.tint = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
 }
 
 /// Readback `f::FormaImageConfig`: поля без флага `set` дают `None`.
-/// Не восстанавливаются (указатели на ресурсы ядра): source.
 #[allow(unused_assignments, unused_variables)]
 pub(crate) fn read_cfg_forma_image_config(s: &f::FormaImageConfig) -> FormaImageConfig {
     let mut out = FormaImageConfig::default();
+    if !s.source.is_null() { out.source = crate::image::image_from_raw(s.source); }
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.fit = FormaImageFit::from_sys(s.fit);
     out.horizontal_alignment = FormaHorizontalAlign::from_sys(s.horizontal_alignment);
     out.vertical_alignment = FormaVerticalAlign::from_sys(s.vertical_alignment);
-    out.region_x = Some(s.region.x);
-    out.region_y = Some(s.region.y);
-    out.region_width = Some(s.region.width);
-    out.region_height = Some(s.region.height);
+    out.region = FormaImageRegion::from_sys(s.region);
     out.tint = FormaColor::from_sys(s.tint);
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
     out
@@ -378,10 +360,10 @@ pub struct FormaInputConfig {
     pub placeholder: Option<FormaText>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub focus_background: Option<FormaColor>,
@@ -390,16 +372,15 @@ pub struct FormaInputConfig {
     pub cursor_color: Option<FormaColor>,
     pub selection_color: Option<FormaColor>,
     pub selected_text_color: Option<FormaColor>,
-    pub border_color: Option<FormaColor>,
-    pub border_width: Option<f32>,
+    pub border: Option<FormaBorder>,
     pub padding: Option<FormaPadding>,
-    pub cursor_width: Option<f32>,
+    pub cursor_width: Option<FormaMetric>,
     pub caret: Option<FormaInputCaret>,
-    pub rounding: Option<f32>,
-    pub max_length: Option<usize>,
-    pub read_only: Option<bool>,
-    pub select_all_on_focus: Option<bool>,
-    pub multiline: Option<bool>,
+    pub rounding: Option<FormaRounding>,
+    pub max_length: Option<FormaCount>,
+    pub read_only: Option<FormaBool>,
+    pub select_all_on_focus: Option<FormaBool>,
+    pub multiline: Option<FormaBool>,
     pub filter: Option<FormaInputFilter>,
     pub name: Option<FormaText>,
 }
@@ -409,10 +390,10 @@ pub(crate) fn fill_cfg_forma_input_config(p: &FormaInputConfig, d: &mut f::Forma
     if let Some(v) = &p.placeholder { d.placeholder = st.text(v); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.focus_background { d.focus_background = v.to_sys(); }
@@ -421,16 +402,15 @@ pub(crate) fn fill_cfg_forma_input_config(p: &FormaInputConfig, d: &mut f::Forma
     if let Some(v) = p.cursor_color { d.cursor_color = v.to_sys(); }
     if let Some(v) = p.selection_color { d.selection_color = v.to_sys(); }
     if let Some(v) = p.selected_text_color { d.selected_text_color = v.to_sys(); }
-    if let Some(v) = p.border_color { d.border.color = v.to_sys(); }
-    if let Some(v) = p.border_width { d.border.width = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.border { d.border = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
-    if let Some(v) = p.cursor_width { d.cursor_width = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.cursor_width { d.cursor_width = v.to_sys(); }
     if let Some(v) = p.caret { d.caret = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.max_length { d.max_length = f::FormaCount { value: v, set: true }; }
-    if let Some(v) = p.read_only { d.read_only = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.select_all_on_focus { d.select_all_on_focus = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.multiline { d.multiline = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.max_length { d.max_length = v.to_sys(); }
+    if let Some(v) = p.read_only { d.read_only = v.to_sys(); }
+    if let Some(v) = p.select_all_on_focus { d.select_all_on_focus = v.to_sys(); }
+    if let Some(v) = p.multiline { d.multiline = v.to_sys(); }
     if let Some(v) = p.filter { d.filter = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
 }
@@ -443,10 +423,10 @@ pub(crate) fn read_cfg_forma_input_config(s: &f::FormaInputConfig) -> FormaInput
     out.placeholder = unsafe { crate::value::FormaText::from_sys(s.placeholder) };
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.background = FormaColor::from_sys(s.background);
     out.hover_background = FormaColor::from_sys(s.hover_background);
     out.focus_background = FormaColor::from_sys(s.focus_background);
@@ -455,16 +435,15 @@ pub(crate) fn read_cfg_forma_input_config(s: &f::FormaInputConfig) -> FormaInput
     out.cursor_color = FormaColor::from_sys(s.cursor_color);
     out.selection_color = FormaColor::from_sys(s.selection_color);
     out.selected_text_color = FormaColor::from_sys(s.selected_text_color);
-    out.border_color = FormaColor::from_sys(s.border.color);
-    if s.border.width.set { out.border_width = Some(s.border.width.value); }
+    out.border = FormaBorder::from_sys(s.border);
     out.padding = FormaPadding::from_sys(s.padding);
-    if s.cursor_width.set { out.cursor_width = Some(s.cursor_width.value); }
+    out.cursor_width = crate::value::metric(s.cursor_width);
     out.caret = FormaInputCaret::from_sys(s.caret);
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
-    if s.max_length.set { out.max_length = Some(s.max_length.value); }
-    if s.read_only.set { out.read_only = Some(s.read_only.value); }
-    if s.select_all_on_focus.set { out.select_all_on_focus = Some(s.select_all_on_focus.value); }
-    if s.multiline.set { out.multiline = Some(s.multiline.value); }
+    out.rounding = crate::value::rounding(s.rounding);
+    out.max_length = crate::value::count(s.max_length);
+    out.read_only = crate::value::bool(s.read_only);
+    out.select_all_on_focus = crate::value::bool(s.select_all_on_focus);
+    out.multiline = crate::value::bool(s.multiline);
     out.filter = FormaInputFilter::from_sys(s.filter);
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
     out
@@ -475,17 +454,18 @@ pub struct FormaLabelConfig {
     pub text: Option<FormaText>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub text_color: Option<FormaColor>,
     pub padding: Option<FormaPadding>,
-    pub rounding: Option<f32>,
+    pub rounding: Option<FormaRounding>,
     pub horizontal_alignment: Option<FormaHorizontalAlign>,
     pub vertical_alignment: Option<FormaVerticalAlign>,
     pub overflow: Option<FormaTextOverflow>,
+    pub effects: Option<Vec<FormaEffect>>,
     pub name: Option<FormaText>,
 }
 
@@ -493,17 +473,18 @@ pub(crate) fn fill_cfg_forma_label_config(p: &FormaLabelConfig, d: &mut f::Forma
     if let Some(v) = &p.text { d.text = st.text(v); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.text_color { d.text_color = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
     if let Some(v) = p.horizontal_alignment { d.horizontal_alignment = v.to_sys(); }
     if let Some(v) = p.vertical_alignment { d.vertical_alignment = v.to_sys(); }
     if let Some(v) = p.overflow { d.overflow = v.to_sys(); }
+    if let Some(v) = &p.effects { d.effects = st.effects(v); }
     if let Some(v) = &p.name { d.name = st.text(v); }
 }
 
@@ -514,82 +495,54 @@ pub(crate) fn read_cfg_forma_label_config(s: &f::FormaLabelConfig) -> FormaLabel
     out.text = unsafe { crate::value::FormaText::from_sys(s.text) };
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.background = FormaColor::from_sys(s.background);
     out.text_color = FormaColor::from_sys(s.text_color);
     out.padding = FormaPadding::from_sys(s.padding);
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
+    out.rounding = crate::value::rounding(s.rounding);
     out.horizontal_alignment = FormaHorizontalAlign::from_sys(s.horizontal_alignment);
     out.vertical_alignment = FormaVerticalAlign::from_sys(s.vertical_alignment);
     out.overflow = FormaTextOverflow::from_sys(s.overflow);
+    out.effects = unsafe { crate::value::effects_from_sys(s.effects) };
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
     out
 }
 
 #[derive(Default, Clone)]
-pub struct FormaPopupConfig {
-    pub modal: Option<bool>,
-    pub close_on_outside_click: Option<bool>,
-    pub close_on_escape: Option<bool>,
-    pub background: Option<FormaColor>,
-    pub rounding: Option<f32>,
-}
-
-pub(crate) fn fill_cfg_forma_popup_config(p: &FormaPopupConfig, d: &mut f::FormaPopupConfig, st: &mut crate::node::Store) {
-    if let Some(v) = p.modal { d.modal = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.close_on_outside_click { d.close_on_outside_click = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.close_on_escape { d.close_on_escape = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.background { d.background = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-}
-
-/// Readback `f::FormaPopupConfig`: поля без флага `set` дают `None`.
-#[allow(unused_assignments, unused_variables)]
-pub(crate) fn read_cfg_forma_popup_config(s: &f::FormaPopupConfig) -> FormaPopupConfig {
-    let mut out = FormaPopupConfig::default();
-    if s.modal.set { out.modal = Some(s.modal.value); }
-    if s.close_on_outside_click.set { out.close_on_outside_click = Some(s.close_on_outside_click.value); }
-    if s.close_on_escape.set { out.close_on_escape = Some(s.close_on_escape.value); }
-    out.background = FormaColor::from_sys(s.background);
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
-    out
-}
-
-#[derive(Default, Clone)]
 pub struct FormaProgressConfig {
-    pub min: Option<f32>,
-    pub max: Option<f32>,
-    pub value: Option<f32>,
+    pub min: Option<FormaFloat>,
+    pub max: Option<FormaFloat>,
+    pub value: Option<FormaFloat>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub fill_color: Option<FormaColor>,
-    pub track_height: Option<f32>,
-    pub rounding: Option<f32>,
+    pub track_height: Option<FormaMetric>,
+    pub rounding: Option<FormaRounding>,
     pub name: Option<FormaText>,
 }
 
 pub(crate) fn fill_cfg_forma_progress_config(p: &FormaProgressConfig, d: &mut f::FormaProgressConfig, st: &mut crate::node::Store) {
-    if let Some(v) = p.min { d.min = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = p.max { d.max = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = p.value { d.value = f::FormaFloat { value: v, set: true }; }
+    if let Some(v) = p.min { d.min = v.to_sys(); }
+    if let Some(v) = p.max { d.max = v.to_sys(); }
+    if let Some(v) = p.value { d.value = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.fill_color { d.fill_color = v.to_sys(); }
-    if let Some(v) = p.track_height { d.track_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.track_height { d.track_height = v.to_sys(); }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
 }
 
@@ -597,19 +550,19 @@ pub(crate) fn fill_cfg_forma_progress_config(p: &FormaProgressConfig, d: &mut f:
 #[allow(unused_assignments, unused_variables)]
 pub(crate) fn read_cfg_forma_progress_config(s: &f::FormaProgressConfig) -> FormaProgressConfig {
     let mut out = FormaProgressConfig::default();
-    if s.min.set { out.min = Some(s.min.value); }
-    if s.max.set { out.max = Some(s.max.value); }
-    if s.value.set { out.value = Some(s.value.value); }
+    out.min = crate::value::float(s.min);
+    out.max = crate::value::float(s.max);
+    out.value = crate::value::float(s.value);
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.background = FormaColor::from_sys(s.background);
     out.fill_color = FormaColor::from_sys(s.fill_color);
-    if s.track_height.set { out.track_height = Some(s.track_height.value); }
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
+    out.track_height = crate::value::metric(s.track_height);
+    out.rounding = crate::value::rounding(s.rounding);
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
     out
 }
@@ -620,20 +573,21 @@ pub struct FormaRecyclerConfig {
     pub direction: Option<FormaDirection>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub padding: Option<FormaPadding>,
     pub spacing: Option<FormaSpacing>,
     pub background: Option<FormaColor>,
-    pub rounding: Option<f32>,
-    pub scrollable: Option<bool>,
-    pub clip: Option<bool>,
+    pub rounding: Option<FormaRounding>,
+    pub scrollable: Option<FormaBool>,
+    pub clip: Option<FormaBool>,
+    pub effects: Option<Vec<FormaEffect>>,
     pub justify: Option<FormaJustify>,
-    pub default_item_height: Option<f32>,
-    pub max_instances: Option<usize>,
-    pub overscan: Option<f32>,
+    pub default_item_height: Option<FormaMetric>,
+    pub max_instances: Option<FormaCount>,
+    pub overscan: Option<FormaMetric>,
 }
 
 pub(crate) fn fill_cfg_forma_recycler_config(p: &FormaRecyclerConfig, d: &mut f::FormaRecyclerConfig, st: &mut crate::node::Store) {
@@ -641,20 +595,21 @@ pub(crate) fn fill_cfg_forma_recycler_config(p: &FormaRecyclerConfig, d: &mut f:
     if let Some(v) = p.direction { d.direction = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
     if let Some(v) = p.spacing { d.spacing = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.scrollable { d.scrollable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.clip { d.clip = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.scrollable { d.scrollable = v.to_sys(); }
+    if let Some(v) = p.clip { d.clip = v.to_sys(); }
+    if let Some(v) = &p.effects { d.effects = st.effects(v); }
     if let Some(v) = p.justify { d.justify = v.to_sys(); }
-    if let Some(v) = p.default_item_height { d.default_item_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_instances { d.max_instances = f::FormaCount { value: v, set: true }; }
-    if let Some(v) = p.overscan { d.overscan = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.default_item_height { d.default_item_height = v.to_sys(); }
+    if let Some(v) = p.max_instances { d.max_instances = v.to_sys(); }
+    if let Some(v) = p.overscan { d.overscan = v.to_sys(); }
 }
 
 /// Readback `f::FormaRecyclerConfig`: поля без флага `set` дают `None`.
@@ -665,20 +620,21 @@ pub(crate) fn read_cfg_forma_recycler_config(s: &f::FormaRecyclerConfig) -> Form
     out.direction = FormaDirection::from_sys(s.direction);
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.padding = FormaPadding::from_sys(s.padding);
     out.spacing = FormaSpacing::from_sys(s.spacing);
     out.background = FormaColor::from_sys(s.background);
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
-    if s.scrollable.set { out.scrollable = Some(s.scrollable.value); }
-    if s.clip.set { out.clip = Some(s.clip.value); }
+    out.rounding = crate::value::rounding(s.rounding);
+    out.scrollable = crate::value::bool(s.scrollable);
+    out.clip = crate::value::bool(s.clip);
+    out.effects = unsafe { crate::value::effects_from_sys(s.effects) };
     out.justify = FormaJustify::from_sys(s.justify);
-    if s.default_item_height.set { out.default_item_height = Some(s.default_item_height.value); }
-    if s.max_instances.set { out.max_instances = Some(s.max_instances.value); }
-    if s.overscan.set { out.overscan = Some(s.overscan.value); }
+    out.default_item_height = crate::value::metric(s.default_item_height);
+    out.max_instances = crate::value::count(s.max_instances);
+    out.overscan = crate::value::metric(s.overscan);
     out
 }
 
@@ -686,14 +642,14 @@ pub(crate) fn read_cfg_forma_recycler_config(s: &f::FormaRecyclerConfig) -> Form
 pub struct FormaSeparatorConfig {
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub color: Option<FormaColor>,
-    pub thickness: Option<f32>,
-    pub dash_length: Option<f32>,
-    pub gap_length: Option<f32>,
+    pub thickness: Option<FormaMetric>,
+    pub dash_length: Option<FormaMetric>,
+    pub gap_length: Option<FormaMetric>,
     pub style: Option<FormaSeparatorStyle>,
     pub orientation: Option<FormaSeparatorOrientation>,
     pub name: Option<FormaText>,
@@ -702,14 +658,14 @@ pub struct FormaSeparatorConfig {
 pub(crate) fn fill_cfg_forma_separator_config(p: &FormaSeparatorConfig, d: &mut f::FormaSeparatorConfig, st: &mut crate::node::Store) {
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.color { d.color = v.to_sys(); }
-    if let Some(v) = p.thickness { d.thickness = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.dash_length { d.dash_length = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.gap_length { d.gap_length = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.thickness { d.thickness = v.to_sys(); }
+    if let Some(v) = p.dash_length { d.dash_length = v.to_sys(); }
+    if let Some(v) = p.gap_length { d.gap_length = v.to_sys(); }
     if let Some(v) = p.style { d.style = v.to_sys(); }
     if let Some(v) = p.orientation { d.orientation = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
@@ -721,14 +677,14 @@ pub(crate) fn read_cfg_forma_separator_config(s: &f::FormaSeparatorConfig) -> Fo
     let mut out = FormaSeparatorConfig::default();
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.color = FormaColor::from_sys(s.color);
-    if s.thickness.set { out.thickness = Some(s.thickness.value); }
-    if s.dash_length.set { out.dash_length = Some(s.dash_length.value); }
-    if s.gap_length.set { out.gap_length = Some(s.gap_length.value); }
+    out.thickness = crate::value::metric(s.thickness);
+    out.dash_length = crate::value::metric(s.dash_length);
+    out.gap_length = crate::value::metric(s.gap_length);
     out.style = FormaSeparatorStyle::from_sys(s.style);
     out.orientation = FormaSeparatorOrientation::from_sys(s.orientation);
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
@@ -737,16 +693,16 @@ pub(crate) fn read_cfg_forma_separator_config(s: &f::FormaSeparatorConfig) -> Fo
 
 #[derive(Default, Clone)]
 pub struct FormaSliderConfig {
-    pub min: Option<f32>,
-    pub max: Option<f32>,
-    pub value: Option<f32>,
-    pub step: Option<f32>,
+    pub min: Option<FormaFloat>,
+    pub max: Option<FormaFloat>,
+    pub value: Option<FormaFloat>,
+    pub step: Option<FormaFloat>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub active_background: Option<FormaColor>,
@@ -756,28 +712,27 @@ pub struct FormaSliderConfig {
     pub thumb_color: Option<FormaColor>,
     pub thumb_hover_color: Option<FormaColor>,
     pub thumb_active_color: Option<FormaColor>,
-    pub thumb_border_color: Option<FormaColor>,
-    pub thumb_border_width: Option<f32>,
-    pub track_height: Option<f32>,
-    pub rounding: Option<f32>,
-    pub thumb_width: Option<f32>,
-    pub thumb_height: Option<f32>,
-    pub thumb_rounding: Option<f32>,
-    pub disabled: Option<bool>,
+    pub thumb_border: Option<FormaBorder>,
+    pub track_height: Option<FormaMetric>,
+    pub rounding: Option<FormaRounding>,
+    pub thumb_width: Option<FormaMetric>,
+    pub thumb_height: Option<FormaMetric>,
+    pub thumb_rounding: Option<FormaRounding>,
+    pub disabled: Option<FormaBool>,
     pub name: Option<FormaText>,
 }
 
 pub(crate) fn fill_cfg_forma_slider_config(p: &FormaSliderConfig, d: &mut f::FormaSliderConfig, st: &mut crate::node::Store) {
-    if let Some(v) = p.min { d.min = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = p.max { d.max = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = p.value { d.value = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = p.step { d.step = f::FormaFloat { value: v, set: true }; }
+    if let Some(v) = p.min { d.min = v.to_sys(); }
+    if let Some(v) = p.max { d.max = v.to_sys(); }
+    if let Some(v) = p.value { d.value = v.to_sys(); }
+    if let Some(v) = p.step { d.step = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.active_background { d.active_background = v.to_sys(); }
@@ -787,14 +742,13 @@ pub(crate) fn fill_cfg_forma_slider_config(p: &FormaSliderConfig, d: &mut f::For
     if let Some(v) = p.thumb_color { d.thumb_color = v.to_sys(); }
     if let Some(v) = p.thumb_hover_color { d.thumb_hover_color = v.to_sys(); }
     if let Some(v) = p.thumb_active_color { d.thumb_active_color = v.to_sys(); }
-    if let Some(v) = p.thumb_border_color { d.thumb_border.color = v.to_sys(); }
-    if let Some(v) = p.thumb_border_width { d.thumb_border.width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.track_height { d.track_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.thumb_width { d.thumb_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.thumb_height { d.thumb_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.thumb_rounding { d.thumb_rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.thumb_border { d.thumb_border = v.to_sys(); }
+    if let Some(v) = p.track_height { d.track_height = v.to_sys(); }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.thumb_width { d.thumb_width = v.to_sys(); }
+    if let Some(v) = p.thumb_height { d.thumb_height = v.to_sys(); }
+    if let Some(v) = p.thumb_rounding { d.thumb_rounding = v.to_sys(); }
+    if let Some(v) = p.disabled { d.disabled = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
 }
 
@@ -802,16 +756,16 @@ pub(crate) fn fill_cfg_forma_slider_config(p: &FormaSliderConfig, d: &mut f::For
 #[allow(unused_assignments, unused_variables)]
 pub(crate) fn read_cfg_forma_slider_config(s: &f::FormaSliderConfig) -> FormaSliderConfig {
     let mut out = FormaSliderConfig::default();
-    if s.min.set { out.min = Some(s.min.value); }
-    if s.max.set { out.max = Some(s.max.value); }
-    if s.value.set { out.value = Some(s.value.value); }
-    if s.step.set { out.step = Some(s.step.value); }
+    out.min = crate::value::float(s.min);
+    out.max = crate::value::float(s.max);
+    out.value = crate::value::float(s.value);
+    out.step = crate::value::float(s.step);
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.background = FormaColor::from_sys(s.background);
     out.hover_background = FormaColor::from_sys(s.hover_background);
     out.active_background = FormaColor::from_sys(s.active_background);
@@ -821,49 +775,47 @@ pub(crate) fn read_cfg_forma_slider_config(s: &f::FormaSliderConfig) -> FormaSli
     out.thumb_color = FormaColor::from_sys(s.thumb_color);
     out.thumb_hover_color = FormaColor::from_sys(s.thumb_hover_color);
     out.thumb_active_color = FormaColor::from_sys(s.thumb_active_color);
-    out.thumb_border_color = FormaColor::from_sys(s.thumb_border.color);
-    if s.thumb_border.width.set { out.thumb_border_width = Some(s.thumb_border.width.value); }
-    if s.track_height.set { out.track_height = Some(s.track_height.value); }
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
-    if s.thumb_width.set { out.thumb_width = Some(s.thumb_width.value); }
-    if s.thumb_height.set { out.thumb_height = Some(s.thumb_height.value); }
-    if s.thumb_rounding.set { out.thumb_rounding = Some(s.thumb_rounding.value); }
-    if s.disabled.set { out.disabled = Some(s.disabled.value); }
+    out.thumb_border = FormaBorder::from_sys(s.thumb_border);
+    out.track_height = crate::value::metric(s.track_height);
+    out.rounding = crate::value::rounding(s.rounding);
+    out.thumb_width = crate::value::metric(s.thumb_width);
+    out.thumb_height = crate::value::metric(s.thumb_height);
+    out.thumb_rounding = crate::value::rounding(s.thumb_rounding);
+    out.disabled = crate::value::bool(s.disabled);
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
     out
 }
 
 #[derive(Default, Clone)]
 pub struct FormaSpinnerConfig {
-    pub index: Option<usize>,
+    pub values: Option<Vec<FormaText>>,
+    pub selected: FormaSpinnerSelection,
     pub placeholder: Option<FormaText>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub active_background: Option<FormaColor>,
     pub open_background: Option<FormaColor>,
     pub text_color: Option<FormaColor>,
     pub placeholder_color: Option<FormaColor>,
-    pub border_color: Option<FormaColor>,
-    pub border_width: Option<f32>,
+    pub border: Option<FormaBorder>,
     pub padding: Option<FormaPadding>,
-    pub rounding: Option<f32>,
+    pub rounding: Option<FormaRounding>,
     pub horizontal_alignment: Option<FormaHorizontalAlign>,
-    pub disabled: Option<bool>,
+    pub disabled: Option<FormaBool>,
     pub indicator_color: Option<FormaColor>,
-    pub indicator_size: Option<f32>,
-    pub indicator_spacing: Option<f32>,
+    pub indicator_size: Option<FormaMetric>,
+    pub indicator_spacing: Option<FormaMetric>,
     pub popup_background: Option<FormaColor>,
-    pub popup_border_color: Option<FormaColor>,
-    pub popup_border_width: Option<f32>,
+    pub popup_border: Option<FormaBorder>,
     pub popup_padding: Option<FormaPadding>,
-    pub popup_offset: Option<f32>,
-    pub popup_rounding: Option<f32>,
+    pub popup_offset: Option<FormaMetric>,
+    pub popup_rounding: Option<FormaRounding>,
     pub item_background: Option<FormaColor>,
     pub item_hover_background: Option<FormaColor>,
     pub item_active_background: Option<FormaColor>,
@@ -871,44 +823,46 @@ pub struct FormaSpinnerConfig {
     pub item_text_color: Option<FormaColor>,
     pub item_hover_text_color: Option<FormaColor>,
     pub selected_item_text_color: Option<FormaColor>,
-    pub item_height: Option<f32>,
+    pub item_height: Option<FormaMetric>,
     pub item_padding: Option<FormaPadding>,
-    pub item_spacing: Option<f32>,
-    pub item_rounding: Option<f32>,
-    pub max_visible_items: Option<usize>,
+    pub item_spacing: Option<FormaMetric>,
+    pub item_rounding: Option<FormaRounding>,
+    pub max_visible_items: Option<FormaCount>,
     pub name: Option<FormaText>,
 }
 
 pub(crate) fn fill_cfg_forma_spinner_config(p: &FormaSpinnerConfig, d: &mut f::FormaSpinnerConfig, st: &mut crate::node::Store) {
-    if let Some(v) = p.index { d.selected.index = v; }
+    if let Some(v) = &p.values {
+        let (__items, __count) = st.cstr_array(v);
+        d.values = f::FormaSpinnerValues { items: __items, count: __count, set: true };
+    }
+    d.selected = p.selected.to_sys();
     if let Some(v) = &p.placeholder { d.placeholder = st.text(v); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.active_background { d.active_background = v.to_sys(); }
     if let Some(v) = p.open_background { d.open_background = v.to_sys(); }
     if let Some(v) = p.text_color { d.text_color = v.to_sys(); }
     if let Some(v) = p.placeholder_color { d.placeholder_color = v.to_sys(); }
-    if let Some(v) = p.border_color { d.border.color = v.to_sys(); }
-    if let Some(v) = p.border_width { d.border.width = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.border { d.border = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
     if let Some(v) = p.horizontal_alignment { d.horizontal_alignment = v.to_sys(); }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.disabled { d.disabled = v.to_sys(); }
     if let Some(v) = p.indicator_color { d.indicator_color = v.to_sys(); }
-    if let Some(v) = p.indicator_size { d.indicator_size = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.indicator_spacing { d.indicator_spacing = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.indicator_size { d.indicator_size = v.to_sys(); }
+    if let Some(v) = p.indicator_spacing { d.indicator_spacing = v.to_sys(); }
     if let Some(v) = p.popup_background { d.popup_background = v.to_sys(); }
-    if let Some(v) = p.popup_border_color { d.popup_border.color = v.to_sys(); }
-    if let Some(v) = p.popup_border_width { d.popup_border.width = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.popup_border { d.popup_border = v.to_sys(); }
     if let Some(v) = p.popup_padding { d.popup_padding = v.to_sys(); }
-    if let Some(v) = p.popup_offset { d.popup_offset = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.popup_rounding { d.popup_rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.popup_offset { d.popup_offset = v.to_sys(); }
+    if let Some(v) = p.popup_rounding { d.popup_rounding = v.to_sys(); }
     if let Some(v) = p.item_background { d.item_background = v.to_sys(); }
     if let Some(v) = p.item_hover_background { d.item_hover_background = v.to_sys(); }
     if let Some(v) = p.item_active_background { d.item_active_background = v.to_sys(); }
@@ -916,11 +870,11 @@ pub(crate) fn fill_cfg_forma_spinner_config(p: &FormaSpinnerConfig, d: &mut f::F
     if let Some(v) = p.item_text_color { d.item_text_color = v.to_sys(); }
     if let Some(v) = p.item_hover_text_color { d.item_hover_text_color = v.to_sys(); }
     if let Some(v) = p.selected_item_text_color { d.selected_item_text_color = v.to_sys(); }
-    if let Some(v) = p.item_height { d.item_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.item_height { d.item_height = v.to_sys(); }
     if let Some(v) = p.item_padding { d.item_padding = v.to_sys(); }
-    if let Some(v) = p.item_spacing { d.item_spacing = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.item_rounding { d.item_rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.max_visible_items { d.max_visible_items = f::FormaCount { value: v, set: true }; }
+    if let Some(v) = p.item_spacing { d.item_spacing = v.to_sys(); }
+    if let Some(v) = p.item_rounding { d.item_rounding = v.to_sys(); }
+    if let Some(v) = p.max_visible_items { d.max_visible_items = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
 }
 
@@ -928,35 +882,34 @@ pub(crate) fn fill_cfg_forma_spinner_config(p: &FormaSpinnerConfig, d: &mut f::F
 #[allow(unused_assignments, unused_variables)]
 pub(crate) fn read_cfg_forma_spinner_config(s: &f::FormaSpinnerConfig) -> FormaSpinnerConfig {
     let mut out = FormaSpinnerConfig::default();
-    out.index = Some(s.selected.index);
+    out.values = unsafe { crate::value::values_from_sys(s.values) };
+    out.selected = FormaSpinnerSelection::from_sys(s.selected);
     out.placeholder = unsafe { crate::value::FormaText::from_sys(s.placeholder) };
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.background = FormaColor::from_sys(s.background);
     out.hover_background = FormaColor::from_sys(s.hover_background);
     out.active_background = FormaColor::from_sys(s.active_background);
     out.open_background = FormaColor::from_sys(s.open_background);
     out.text_color = FormaColor::from_sys(s.text_color);
     out.placeholder_color = FormaColor::from_sys(s.placeholder_color);
-    out.border_color = FormaColor::from_sys(s.border.color);
-    if s.border.width.set { out.border_width = Some(s.border.width.value); }
+    out.border = FormaBorder::from_sys(s.border);
     out.padding = FormaPadding::from_sys(s.padding);
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
+    out.rounding = crate::value::rounding(s.rounding);
     out.horizontal_alignment = FormaHorizontalAlign::from_sys(s.horizontal_alignment);
-    if s.disabled.set { out.disabled = Some(s.disabled.value); }
+    out.disabled = crate::value::bool(s.disabled);
     out.indicator_color = FormaColor::from_sys(s.indicator_color);
-    if s.indicator_size.set { out.indicator_size = Some(s.indicator_size.value); }
-    if s.indicator_spacing.set { out.indicator_spacing = Some(s.indicator_spacing.value); }
+    out.indicator_size = crate::value::metric(s.indicator_size);
+    out.indicator_spacing = crate::value::metric(s.indicator_spacing);
     out.popup_background = FormaColor::from_sys(s.popup_background);
-    out.popup_border_color = FormaColor::from_sys(s.popup_border.color);
-    if s.popup_border.width.set { out.popup_border_width = Some(s.popup_border.width.value); }
+    out.popup_border = FormaBorder::from_sys(s.popup_border);
     out.popup_padding = FormaPadding::from_sys(s.popup_padding);
-    if s.popup_offset.set { out.popup_offset = Some(s.popup_offset.value); }
-    if s.popup_rounding.set { out.popup_rounding = Some(s.popup_rounding.value); }
+    out.popup_offset = crate::value::metric(s.popup_offset);
+    out.popup_rounding = crate::value::rounding(s.popup_rounding);
     out.item_background = FormaColor::from_sys(s.item_background);
     out.item_hover_background = FormaColor::from_sys(s.item_hover_background);
     out.item_active_background = FormaColor::from_sys(s.item_active_background);
@@ -964,51 +917,51 @@ pub(crate) fn read_cfg_forma_spinner_config(s: &f::FormaSpinnerConfig) -> FormaS
     out.item_text_color = FormaColor::from_sys(s.item_text_color);
     out.item_hover_text_color = FormaColor::from_sys(s.item_hover_text_color);
     out.selected_item_text_color = FormaColor::from_sys(s.selected_item_text_color);
-    if s.item_height.set { out.item_height = Some(s.item_height.value); }
+    out.item_height = crate::value::metric(s.item_height);
     out.item_padding = FormaPadding::from_sys(s.item_padding);
-    if s.item_spacing.set { out.item_spacing = Some(s.item_spacing.value); }
-    if s.item_rounding.set { out.item_rounding = Some(s.item_rounding.value); }
-    if s.max_visible_items.set { out.max_visible_items = Some(s.max_visible_items.value); }
+    out.item_spacing = crate::value::metric(s.item_spacing);
+    out.item_rounding = crate::value::rounding(s.item_rounding);
+    out.max_visible_items = crate::value::count(s.max_visible_items);
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
     out
 }
 
 #[derive(Default, Clone)]
 pub struct FormaSwitchConfig {
-    pub checked: Option<bool>,
+    pub checked: Option<FormaBool>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub active_background: Option<FormaColor>,
     pub checked_background: Option<FormaColor>,
     pub thumb_color: Option<FormaColor>,
-    pub rounding: Option<f32>,
+    pub rounding: Option<FormaRounding>,
     pub thumb_padding: Option<FormaPadding>,
-    pub disabled: Option<bool>,
+    pub disabled: Option<FormaBool>,
     pub name: Option<FormaText>,
 }
 
 pub(crate) fn fill_cfg_forma_switch_config(p: &FormaSwitchConfig, d: &mut f::FormaSwitchConfig, st: &mut crate::node::Store) {
-    if let Some(v) = p.checked { d.checked = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.checked { d.checked = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.active_background { d.active_background = v.to_sys(); }
     if let Some(v) = p.checked_background { d.checked_background = v.to_sys(); }
     if let Some(v) = p.thumb_color { d.thumb_color = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
     if let Some(v) = p.thumb_padding { d.thumb_padding = v.to_sys(); }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.disabled { d.disabled = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
 }
 
@@ -1016,21 +969,21 @@ pub(crate) fn fill_cfg_forma_switch_config(p: &FormaSwitchConfig, d: &mut f::For
 #[allow(unused_assignments, unused_variables)]
 pub(crate) fn read_cfg_forma_switch_config(s: &f::FormaSwitchConfig) -> FormaSwitchConfig {
     let mut out = FormaSwitchConfig::default();
-    if s.checked.set { out.checked = Some(s.checked.value); }
+    out.checked = crate::value::bool(s.checked);
     out.width = FormaSize::from_sys(s.size.width);
     out.height = FormaSize::from_sys(s.size.height);
-    if s.constraints.min_width.set { out.min_width = Some(s.constraints.min_width.value); }
-    if s.constraints.max_width.set { out.max_width = Some(s.constraints.max_width.value); }
-    if s.constraints.min_height.set { out.min_height = Some(s.constraints.min_height.value); }
-    if s.constraints.max_height.set { out.max_height = Some(s.constraints.max_height.value); }
+    out.min_width = crate::value::metric(s.constraints.min_width);
+    out.max_width = crate::value::metric(s.constraints.max_width);
+    out.min_height = crate::value::metric(s.constraints.min_height);
+    out.max_height = crate::value::metric(s.constraints.max_height);
     out.background = FormaColor::from_sys(s.background);
     out.hover_background = FormaColor::from_sys(s.hover_background);
     out.active_background = FormaColor::from_sys(s.active_background);
     out.checked_background = FormaColor::from_sys(s.checked_background);
     out.thumb_color = FormaColor::from_sys(s.thumb_color);
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
+    out.rounding = crate::value::rounding(s.rounding);
     out.thumb_padding = FormaPadding::from_sys(s.thumb_padding);
-    if s.disabled.set { out.disabled = Some(s.disabled.value); }
+    out.disabled = crate::value::bool(s.disabled);
     out.name = unsafe { crate::value::FormaText::from_sys(s.name) };
     out
 }
@@ -1039,114 +992,36 @@ pub(crate) fn read_cfg_forma_switch_config(s: &f::FormaSwitchConfig) -> FormaSwi
 pub struct FormaTooltipStyle {
     pub background: Option<FormaColor>,
     pub text_color: Option<FormaColor>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub padding: Option<FormaPadding>,
-    pub rounding: Option<f32>,
-    pub max_width: Option<f32>,
-    pub delay: Option<f64>,
+    pub rounding: Option<FormaRounding>,
+    pub max_width: Option<FormaMetric>,
+    pub delay: Option<FormaDuration>,
 }
 
 pub(crate) fn fill_cfg_forma_tooltip_style(p: &FormaTooltipStyle, d: &mut f::FormaTooltipStyle, st: &mut crate::node::Store) {
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.text_color { d.text_color = v.to_sys(); }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.delay { d.delay = f::FormaDuration { seconds: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.max_width { d.max_width = v.to_sys(); }
+    if let Some(v) = p.delay { d.delay = v.to_sys(); }
 }
 
 /// Readback `f::FormaTooltipStyle`: поля без флага `set` дают `None`.
-/// Не восстанавливаются (указатели на ресурсы ядра): font.
 #[allow(unused_assignments, unused_variables)]
 pub(crate) fn read_cfg_forma_tooltip_style(s: &f::FormaTooltipStyle) -> FormaTooltipStyle {
     let mut out = FormaTooltipStyle::default();
     out.background = FormaColor::from_sys(s.background);
     out.text_color = FormaColor::from_sys(s.text_color);
-    if s.font_size.set { out.font_size = Some(s.font_size.value); }
+    out.font = crate::font::font_ref_from_sys(s.font);
+    out.font_size = crate::value::metric(s.font_size);
     out.padding = FormaPadding::from_sys(s.padding);
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
-    if s.max_width.set { out.max_width = Some(s.max_width.value); }
-    if s.delay.set { out.delay = Some(s.delay.seconds); }
-    out
-}
-
-#[derive(Default, Clone)]
-pub struct FormaTrayConfig {
-    pub icon_path: Option<FormaText>,
-    pub tooltip: Option<FormaText>,
-    pub entry_count: Option<usize>,
-}
-
-pub(crate) fn fill_cfg_forma_tray_config(p: &FormaTrayConfig, d: &mut f::FormaTrayConfig, st: &mut crate::node::Store) {
-    if let Some(v) = &p.icon_path { d.icon_path = st.text(v); }
-    if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.entry_count { d.entry_count = v; }
-}
-
-/// Readback `f::FormaTrayConfig`: поля без флага `set` дают `None`.
-#[allow(unused_assignments, unused_variables)]
-pub(crate) fn read_cfg_forma_tray_config(s: &f::FormaTrayConfig) -> FormaTrayConfig {
-    let mut out = FormaTrayConfig::default();
-    out.icon_path = unsafe { crate::value::FormaText::from_sys(s.icon_path) };
-    out.tooltip = unsafe { crate::value::FormaText::from_sys(s.tooltip) };
-    out.entry_count = Some(s.entry_count);
-    out
-}
-
-#[derive(Default, Clone)]
-pub struct FormaTrayEntryConfig {
-    pub type_: Option<FormaTrayEntryType>,
-    pub label: Option<FormaText>,
-    pub checked: Option<bool>,
-    pub disabled: Option<bool>,
-}
-
-pub(crate) fn fill_cfg_forma_tray_entry_config(p: &FormaTrayEntryConfig, d: &mut f::FormaTrayEntryConfig, st: &mut crate::node::Store) {
-    if let Some(v) = p.type_ { d.type_ = v.to_sys(); }
-    if let Some(v) = &p.label { d.label = st.text(v); }
-    if let Some(v) = p.checked { d.checked = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
-}
-
-/// Readback `f::FormaTrayEntryConfig`: поля без флага `set` дают `None`.
-#[allow(unused_assignments, unused_variables)]
-pub(crate) fn read_cfg_forma_tray_entry_config(s: &f::FormaTrayEntryConfig) -> FormaTrayEntryConfig {
-    let mut out = FormaTrayEntryConfig::default();
-    out.type_ = FormaTrayEntryType::from_sys(s.type_);
-    out.label = unsafe { crate::value::FormaText::from_sys(s.label) };
-    if s.checked.set { out.checked = Some(s.checked.value); }
-    if s.disabled.set { out.disabled = Some(s.disabled.value); }
-    out
-}
-
-#[derive(Default, Clone)]
-pub struct FormaWindowConfig {
-    pub title: Option<FormaText>,
-    pub resizable: Option<bool>,
-    pub root_color: Option<FormaColor>,
-    pub transparent: Option<bool>,
-    pub rounding: Option<f32>,
-}
-
-pub(crate) fn fill_cfg_forma_window_config(p: &FormaWindowConfig, d: &mut f::FormaWindowConfig, st: &mut crate::node::Store) {
-    if let Some(v) = &p.title { d.title = st.text(v); }
-    if let Some(v) = p.resizable { d.resizable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.root_color { d.root_color = v.to_sys(); }
-    if let Some(v) = p.transparent { d.transparent = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-}
-
-/// Readback `f::FormaWindowConfig`: поля без флага `set` дают `None`.
-#[allow(unused_assignments, unused_variables)]
-pub(crate) fn read_cfg_forma_window_config(s: &f::FormaWindowConfig) -> FormaWindowConfig {
-    let mut out = FormaWindowConfig::default();
-    out.title = unsafe { crate::value::FormaText::from_sys(s.title) };
-    if s.resizable.set { out.resizable = Some(s.resizable.value); }
-    out.root_color = FormaColor::from_sys(s.root_color);
-    if s.transparent.set { out.transparent = Some(s.transparent.value); }
-    if s.rounding.set { out.rounding = Some(s.rounding.value); }
+    out.rounding = crate::value::rounding(s.rounding);
+    out.max_width = crate::value::metric(s.max_width);
+    out.delay = crate::value::duration(s.delay);
     out
 }

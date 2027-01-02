@@ -24,17 +24,17 @@ Window и всё его содержимое принадлежат одному
 
 Ни один тип слоя не `Send` и не `Sync`: ни одной такой маркировки в crate нет,
 аффинитет заявлен маркером `PhantomData<*mut ()>` —
-`Widget` и `Popup` (`rust/forma/src/handle.rs:391-396`, `:400-404`),
-`WindowRef` (`rust/forma/src/window.rs:486-490`),
+`Widget` и `WindowRef` (`rust/forma/src/handle.rs:539`,
+`rust/forma/src/window.rs:647`), `FormaPopup` — через владение `Tree`,
 `FormaClipboardPublication` (`rust/forma/src/clipboard.rs:164-168`). Ресурсы
 привязаны туда же: `FormaFont` грузится, пересобирается глифы и уничтожается
-только в UI-потоке (`rust/forma/src/font.rs:27-28`), `FormaImage` принадлежит
-GL-контексту окна (`rust/forma/src/image.rs:25-26`).
+только в UI-потоке (`rust/forma/src/font.rs:64-65`), `FormaImage` принадлежит
+GL-контексту окна (`rust/forma/src/image.rs:68-69`).
 
 Всё состояние слоя — thread-local, без атомиков и мьютексов: таблица окон и
-payload'ы `REG` (`rust/forma/src/handle.rs:129`), глубина dispatch
-(`:60`), припаркованные коробки (`:62`), контекст сборки в `node.rs`
-(`rust/forma/src/node.rs:249-250, 284, 317`), живые публикации clipboard
+payload'ы `REG` (`rust/forma/src/handle.rs:152`), глубина dispatch
+(`:62`), припаркованные коробки (`:64`), контекст сборки в `node.rs`
+(`rust/forma/src/node.rs:332-333, 284, 317`), живые публикации clipboard
 (`rust/forma/src/clipboard.rs:145`). Отсюда два следствия: горячий путь не
 платит за блокировку, а чужой поток физически не видит состояние окна.
 
@@ -74,7 +74,7 @@ while window.is_open() {
     // Таймаут обязателен: разбудить wait_event из worker легального пути нет.
     window.wait_event(16);
     while let Ok(sum) = rx.try_recv() {
-        let Some(h) = window.widget("status") else { break };
+        let Some(h) = window.find_widget("status") else { break };
         let _ = h.set_tooltip(&format!("посчитано: {sum}"));
         window.invalidate();
     }
@@ -83,16 +83,16 @@ while window.is_open() {
 ```
 
 `WindowRef::post` и `FormaWindow::post` принимают замыкание
-`FnOnce() + 'static` (`rust/forma/src/window.rs:327-332`), но сами ручки
+`FnOnce() + 'static` (`rust/forma/src/window.rs:365-372`, `:707-714`), но сами ручки
 неперемещаемы, поэтому из worker-потока легальный вход — только ядерный
-`forma_window_post` (`src/includes/forma/forma_window.h:161-186`), к которому
+`forma_window_post` (`src/includes/forma/forma_window.h:175-213`), к которому
 слой приложил из своего потока.
 
 ## Очередь задач окна
 
 Safe-слой понижает `post` до `forma_window_post_with_dtor`
-(`rust/forma/src/window.rs:466-474`) с контрактом ядра «исполнить один раз либо
-отменить» (`src/includes/forma/forma_window.h:194-220`): тело задачи забирает
+(`rust/forma/src/window.rs:627-635`) с контрактом ядра «исполнить один раз либо
+отменить» (`src/includes/forma/forma_window.h:215-242`): тело задачи забирает
 замыкание из `Option<Box<dyn FnOnce()>>`, деструктор освобождает коробку — на
 обоих путях ровно один раз (`rust/forma/src/window.rs:541-559`).
 
@@ -107,10 +107,10 @@ Safe-слой понижает `post` до `forma_window_post_with_dtor`
 (`src/includes/forma/forma_window.h:175-183`).
 
 Трамплин задачи привязывает контекст окна (`node::enter(w)`), иначе
-`add_ui`/поиск внутри задачи работали бы с нулевым контекстом
-(`rust/forma/src/window.rs:549-556`), и перехватывает панику:
+`ui_add`/поиск внутри задачи работали бы с нулевым контекстом
+(`rust/forma/src/window.rs:747-754`), и перехватывает панику:
 `catch_unwind` → `node::note_panic("panic in posted task")` → ошибка из `run()`
-(`rust/forma/src/window.rs:557-564`). Отмена работы — флагом: ядро задачу
+(`rust/forma/src/window.rs:755-762`). Отмена работы — флагом: ядро задачу
 исполнит всегда, отменить можно только её действие
 (`rust/examples/ex05_progress_tasks.rs:131-146`).
 
@@ -123,8 +123,8 @@ Safe-слой понижает `post` до `forma_window_post_with_dtor`
 
 Обработчик события исполняется внутри кадра, поэтому `&mut window` недоступен,
 а ядро разрешает из этой фазы ровно `invalidate`, `post`, `request_close`,
-`find` (`rust/forma/src/window.rs:476-484`,
-`src/includes/forma/forma_window.h:120-140`). Перестроение дерева из кадра
+`find` (`rust/forma/src/window.rs:637-647`,
+`src/includes/forma/forma_window.h:92-111`). Перестроение дерева из кадра
 отклоняется ядром с `FORMA_UI_ERR_ROOT_INSTALL`
 (`src/core/ui/forma_ui.c:1254-1258`), а `forma_widget_add` в render-фазе
 отклоняется как структурная мутация — исключение только `fill` у Recycler

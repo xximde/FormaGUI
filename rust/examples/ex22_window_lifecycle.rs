@@ -20,46 +20,41 @@ use std::rc::Rc;
 use forma::prelude::*;
 
 fn main() {
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — lifecycle")
-        .width(500)
-        .height(380)
-        .resizable(true)
-        .root_color(FormaColor::from_hex("#0b1020").unwrap())
+    let mut window = FormaWindowConfig { title: "Andromeda — lifecycle".into(), width: 500, height: 380, resizable: forma_bool(true), root_color: FormaColor::from_hex("#0b1020").unwrap(), ..Default::default() }
         .create()
         .expect("forma_window_create");
 
     let base = forma::handle_count();
     assert!(window.is_open(), "новое окно закрыто");
-    println!("[ok] state after create = {:?}", window.state());
+    println!("[ok] state after create = {:?}", window.get_state());
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 12.0] {
                 FuiLabel[name: "status", text: "nominal", width: FormaSize::Fill],
             }
         })
         .expect("forma_ui_build");
-    let root = window.root().expect("forma_window_get_root");
+    let root = window.get_root().expect("forma_window_get_root");
     // До первого завершённого render геометрии нет: forma_widget_get_bounds
     // обязан вернуть false (LAY-38, forma_widget.h:189-196).
-    assert_eq!(root.bounds(), None, "bounds до первого кадра обязан отсутствовать");
+    assert_eq!(root.get_bounds(), None, "bounds до первого кадра обязан отсутствовать");
     window.invalidate();
     window.render();
-    let rb = root.bounds().expect("bounds(root) после render");
+    let rb = root.get_bounds().expect("bounds(root) после render");
     println!("[ok] root client rect = {:.0}x{:.0}", rb.width, rb.height);
 
     // Заголовок/прогресс/флеш — канал обязан принять вызов на живом окне.
-    assert!(window.set_title("Andromeda — lifecycle (renamed)"), "forma_window_set_title");
-    let pr = window.set_progress_value(0.5);
-    let ps = window.set_progress_state(FormaProgressState::Normal);
-    let fl = window.flash(FormaFlashOperation::Cancel);
+    assert!(window.set_title("Andromeda — lifecycle (renamed)").is_ok(), "forma_window_set_title");
+    let pr = window.set_progress_value(0.5).is_ok();
+    let ps = window.set_progress_state(FormaProgressState::Normal).is_ok();
+    let fl = window.flash(FormaFlashOperation::Cancel).is_ok();
     println!("[ok] progress_value(0.5)={pr} progress_state(Normal)={ps} flash(Cancel)={fl}");
 
     // Подписки на lifecycle-события (4 из 21 типов).
     let mut ids = Vec::new();
     for ty in [FormaEventType::WindowMinimized, FormaEventType::WindowMaximized,
                FormaEventType::WindowRestored, FormaEventType::WindowCloseRequested] {
-        let id = window.on(ty, move |_ev| {});
+        let id = window.on(ty, move |_ev| {}).expect("on");
         println!("[ok] on({ty:?}) → sub id {id}");
         assert_ne!(id, 0, "forma_window_on({ty:?}) отказал");
         ids.push(id);
@@ -67,12 +62,12 @@ fn main() {
 
     // Переходы состояний: результат и эхо печатаются (на hidden-сеаме WM
     // вправе отказать), цикл обязан пережить любой исход.
-    let m = window.minimize();
-    let s_min = window.state();
-    let x = window.maximize();
-    let s_max = window.state();
-    let r = window.restore();
-    let s_res = window.state();
+    let m = window.minimize().is_ok();
+    let s_min = window.get_state();
+    let x = window.maximize().is_ok();
+    let s_max = window.get_state();
+    let r = window.restore().is_ok();
+    let s_res = window.get_state();
     println!("[ok] minimize={m} state={s_min:?}; maximize={x} state={s_max:?}; restore={r} state={s_res:?}");
     assert_eq!(window.is_open(), true, "переходы состояний закрыли окно");
 
@@ -80,9 +75,9 @@ fn main() {
     // раз либо отмена (dtor), никогда оба.
     let runs = Rc::new(Cell::new(0u32));
     let h = Rc::clone(&runs);
-    assert!(window.post(move || h.set(h.get() + 1)), "forma_window_post_with_dtor отказал");
+    assert!(window.post(move || h.set(h.get() + 1)).is_ok(), "forma_window_post_with_dtor отказал");
     let h = Rc::clone(&runs);
-    assert!(window.post(move || h.set(h.get() + 1)), "второй post отказал");
+    assert!(window.post(move || h.set(h.get() + 1)).is_ok(), "второй post отказал");
     for _ in 0..6 {
         window.invalidate();
         window.render();

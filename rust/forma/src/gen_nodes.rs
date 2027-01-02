@@ -11,59 +11,63 @@
 use forma_sys as f;
 use crate::handle::Widget;
 use crate::gen_enums::*;
-use crate::value::{FormaColor, FormaDimensions, FormaPadding, FormaPos, FormaSize, FormaSpacing, FormaText};
+use crate::value::{FormaBool, FormaBorder, FormaColor, FormaCount, FormaDimensions, FormaDuration,
+                FormaEffect, FormaFloat, FormaFontRef, FormaImageRegion, FormaMetric, FormaPadding,
+                FormaPos, FormaRounding, FormaSize, FormaSpinnerSelection, FormaSpacing, FormaText};
 
 #[derive(Default, Clone)]
 pub struct BoxProps {
     pub direction: Option<FormaDirection>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub padding: Option<FormaPadding>,
     pub spacing: Option<FormaSpacing>,
     pub background: Option<FormaColor>,
-    pub rounding: Option<f32>,
-    pub scrollable: Option<bool>,
-    pub clip: Option<bool>,
+    pub rounding: Option<FormaRounding>,
+    pub scrollable: Option<FormaBool>,
+    pub clip: Option<FormaBool>,
+    pub effects: Option<Vec<FormaEffect>>,
     pub name: Option<FormaText>,
     pub justify: Option<FormaJustify>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_box(p: &BoxProps, d: &mut f::FormaUIBoxNode, st: &mut crate::node::Store) {
     if let Some(v) = p.direction { d.direction = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
     if let Some(v) = p.spacing { d.spacing = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.scrollable { d.scrollable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.clip { d.clip = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.scrollable { d.scrollable = v.to_sys(); }
+    if let Some(v) = p.clip { d.clip = v.to_sys(); }
+    if let Some(v) = &p.effects { d.effects = st.effects(v); }
     if let Some(v) = &p.name { d.name = st.text(v); }
     if let Some(v) = p.justify { d.justify = v.to_sys(); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiBox` (forma_ui.h) <=> дескриптор `FormaUIBoxNode`.
@@ -74,31 +78,32 @@ impl FuiBox {
     pub fn direction(mut self, v: FormaDirection) -> Self { self.p.direction = Some(v); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn padding(mut self, v: impl Into<FormaPadding>) -> Self { self.p.padding = Some(v.into()); self }
     pub fn spacing(mut self, v: impl Into<FormaSpacing>) -> Self { self.p.spacing = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
-    pub fn scrollable(mut self, v: bool) -> Self { self.p.scrollable = Some(v); self }
-    pub fn clip(mut self, v: bool) -> Self { self.p.clip = Some(v); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
+    pub fn scrollable(mut self, v: impl Into<FormaBool>) -> Self { self.p.scrollable = Some(v.into()); self }
+    pub fn clip(mut self, v: impl Into<FormaBool>) -> Self { self.p.clip = Some(v.into()); self }
+    pub fn effects(mut self, v: impl IntoIterator<Item = impl Into<FormaEffect>>) -> Self { self.p.effects = Some(v.into_iter().map(Into::into).collect()); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
     pub fn justify(mut self, v: FormaJustify) -> Self { self.p.justify = Some(v); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     pub(crate) fn materialize(&self, st: &mut crate::node::Store) -> f::FormaUINode {
         let mut d = f::FormaUIBoxNode::default();
         fill_box(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -119,47 +124,49 @@ impl crate::node::Node for FuiBox {
 pub struct FloatProps {
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub padding: Option<FormaPadding>,
     pub background: Option<FormaColor>,
-    pub rounding: Option<f32>,
-    pub scrollable: Option<bool>,
-    pub clip: Option<bool>,
+    pub rounding: Option<FormaRounding>,
+    pub scrollable: Option<FormaBool>,
+    pub clip: Option<FormaBool>,
+    pub effects: Option<Vec<FormaEffect>>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_float(p: &FloatProps, d: &mut f::FormaUIFloatNode, st: &mut crate::node::Store) {
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.scrollable { d.scrollable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.clip { d.clip = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.scrollable { d.scrollable = v.to_sys(); }
+    if let Some(v) = p.clip { d.clip = v.to_sys(); }
+    if let Some(v) = &p.effects { d.effects = st.effects(v); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiFloat` (forma_ui.h) <=> дескриптор `FormaUIFloatNode`.
@@ -169,29 +176,30 @@ impl FuiFloat {
     pub fn new() -> Self { Self::default() }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn padding(mut self, v: impl Into<FormaPadding>) -> Self { self.p.padding = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
-    pub fn scrollable(mut self, v: bool) -> Self { self.p.scrollable = Some(v); self }
-    pub fn clip(mut self, v: bool) -> Self { self.p.clip = Some(v); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
+    pub fn scrollable(mut self, v: impl Into<FormaBool>) -> Self { self.p.scrollable = Some(v.into()); self }
+    pub fn clip(mut self, v: impl Into<FormaBool>) -> Self { self.p.clip = Some(v.into()); self }
+    pub fn effects(mut self, v: impl IntoIterator<Item = impl Into<FormaEffect>>) -> Self { self.p.effects = Some(v.into_iter().map(Into::into).collect()); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     pub(crate) fn materialize(&self, st: &mut crate::node::Store) -> f::FormaUINode {
         let mut d = f::FormaUIFloatNode::default();
         fill_float(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -213,52 +221,54 @@ pub struct LabelProps {
     pub text: Option<FormaText>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub text_color: Option<FormaColor>,
     pub padding: Option<FormaPadding>,
-    pub rounding: Option<f32>,
+    pub rounding: Option<FormaRounding>,
     pub horizontal_alignment: Option<FormaHorizontalAlign>,
     pub vertical_alignment: Option<FormaVerticalAlign>,
     pub overflow: Option<FormaTextOverflow>,
+    pub effects: Option<Vec<FormaEffect>>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_label(p: &LabelProps, d: &mut f::FormaUILabelNode, st: &mut crate::node::Store) {
     if let Some(v) = &p.text { d.text = st.text(v); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.text_color { d.text_color = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
     if let Some(v) = p.horizontal_alignment { d.horizontal_alignment = v.to_sys(); }
     if let Some(v) = p.vertical_alignment { d.vertical_alignment = v.to_sys(); }
     if let Some(v) = p.overflow { d.overflow = v.to_sys(); }
+    if let Some(v) = &p.effects { d.effects = st.effects(v); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiLabel` (forma_ui.h) <=> дескриптор `FormaUILabelNode`.
@@ -269,31 +279,32 @@ impl FuiLabel {
     pub fn text(mut self, v: impl Into<FormaText>) -> Self { self.p.text = Some(v.into()); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
     pub fn text_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.text_color = Some(v.into()); self }
     pub fn padding(mut self, v: impl Into<FormaPadding>) -> Self { self.p.padding = Some(v.into()); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
     pub fn horizontal_alignment(mut self, v: FormaHorizontalAlign) -> Self { self.p.horizontal_alignment = Some(v); self }
     pub fn vertical_alignment(mut self, v: FormaVerticalAlign) -> Self { self.p.vertical_alignment = Some(v); self }
     pub fn overflow(mut self, v: FormaTextOverflow) -> Self { self.p.overflow = Some(v); self }
+    pub fn effects(mut self, v: impl IntoIterator<Item = impl Into<FormaEffect>>) -> Self { self.p.effects = Some(v.into_iter().map(Into::into).collect()); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     pub(crate) fn materialize(&self, st: &mut crate::node::Store) -> f::FormaUINode {
         let mut d = f::FormaUILabelNode::default();
         fill_label(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -315,64 +326,64 @@ pub struct ButtonProps {
     pub text: Option<FormaText>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub active_background: Option<FormaColor>,
     pub text_color: Option<FormaColor>,
     pub hover_text_color: Option<FormaColor>,
     pub active_text_color: Option<FormaColor>,
-    pub border_color: Option<FormaColor>,
-    pub border_width: Option<f32>,
+    pub border: Option<FormaBorder>,
     pub padding: Option<FormaPadding>,
-    pub rounding: Option<f32>,
+    pub rounding: Option<FormaRounding>,
     pub horizontal_alignment: Option<FormaHorizontalAlign>,
     pub overflow: Option<FormaTextOverflow>,
-    pub disabled: Option<bool>,
+    pub disabled: Option<FormaBool>,
+    pub effects: Option<Vec<FormaEffect>>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_button(p: &ButtonProps, d: &mut f::FormaUIButtonNode, st: &mut crate::node::Store) {
     if let Some(v) = &p.text { d.text = st.text(v); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.active_background { d.active_background = v.to_sys(); }
     if let Some(v) = p.text_color { d.text_color = v.to_sys(); }
     if let Some(v) = p.hover_text_color { d.hover_text_color = v.to_sys(); }
     if let Some(v) = p.active_text_color { d.active_text_color = v.to_sys(); }
-    if let Some(v) = p.border_color { d.border.color = v.to_sys(); }
-    if let Some(v) = p.border_width { d.border.width = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.border { d.border = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
     if let Some(v) = p.horizontal_alignment { d.horizontal_alignment = v.to_sys(); }
     if let Some(v) = p.overflow { d.overflow = v.to_sys(); }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.disabled { d.disabled = v.to_sys(); }
+    if let Some(v) = &p.effects { d.effects = st.effects(v); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiButton` (forma_ui.h) <=> дескриптор `FormaUIButtonNode`.
@@ -383,32 +394,32 @@ impl FuiButton {
     pub fn text(mut self, v: impl Into<FormaText>) -> Self { self.p.text = Some(v.into()); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
     pub fn hover_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.hover_background = Some(v.into()); self }
     pub fn active_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.active_background = Some(v.into()); self }
     pub fn text_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.text_color = Some(v.into()); self }
     pub fn hover_text_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.hover_text_color = Some(v.into()); self }
     pub fn active_text_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.active_text_color = Some(v.into()); self }
-    pub fn border_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.border_color = Some(v.into()); self }
-    pub fn border_width(mut self, v: f32) -> Self { self.p.border_width = Some(v); self }
+    pub fn border(mut self, v: impl Into<FormaBorder>) -> Self { self.p.border = Some(v.into()); self }
     pub fn padding(mut self, v: impl Into<FormaPadding>) -> Self { self.p.padding = Some(v.into()); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
     pub fn horizontal_alignment(mut self, v: FormaHorizontalAlign) -> Self { self.p.horizontal_alignment = Some(v); self }
     pub fn overflow(mut self, v: FormaTextOverflow) -> Self { self.p.overflow = Some(v); self }
-    pub fn disabled(mut self, v: bool) -> Self { self.p.disabled = Some(v); self }
+    pub fn disabled(mut self, v: impl Into<FormaBool>) -> Self { self.p.disabled = Some(v.into()); self }
+    pub fn effects(mut self, v: impl IntoIterator<Item = impl Into<FormaEffect>>) -> Self { self.p.effects = Some(v.into_iter().map(Into::into).collect()); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     /// Обработчик `d.on_click` с C-`userdata` = `d.userdata`.
     pub fn on_click<F: FnMut(Widget) + 'static>(mut self, f: F) -> Self {
         self.base.h.push((0, crate::handler::pack_tr_w(f)));
@@ -418,7 +429,7 @@ impl FuiButton {
         let mut d = f::FormaUIButtonNode::default();
         fill_button(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -444,10 +455,10 @@ pub struct InputProps {
     pub placeholder: Option<FormaText>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub focus_background: Option<FormaColor>,
@@ -456,26 +467,25 @@ pub struct InputProps {
     pub cursor_color: Option<FormaColor>,
     pub selection_color: Option<FormaColor>,
     pub selected_text_color: Option<FormaColor>,
-    pub border_color: Option<FormaColor>,
-    pub border_width: Option<f32>,
+    pub border: Option<FormaBorder>,
     pub padding: Option<FormaPadding>,
-    pub cursor_width: Option<f32>,
+    pub cursor_width: Option<FormaMetric>,
     pub caret: Option<FormaInputCaret>,
-    pub rounding: Option<f32>,
-    pub max_length: Option<usize>,
-    pub read_only: Option<bool>,
-    pub select_all_on_focus: Option<bool>,
-    pub multiline: Option<bool>,
+    pub rounding: Option<FormaRounding>,
+    pub max_length: Option<FormaCount>,
+    pub read_only: Option<FormaBool>,
+    pub select_all_on_focus: Option<FormaBool>,
+    pub multiline: Option<FormaBool>,
     pub filter: Option<FormaInputFilter>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_input(p: &InputProps, d: &mut f::FormaUIInputNode, st: &mut crate::node::Store) {
@@ -483,10 +493,10 @@ pub(crate) fn fill_input(p: &InputProps, d: &mut f::FormaUIInputNode, st: &mut c
     if let Some(v) = &p.placeholder { d.placeholder = st.text(v); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.focus_background { d.focus_background = v.to_sys(); }
@@ -495,26 +505,25 @@ pub(crate) fn fill_input(p: &InputProps, d: &mut f::FormaUIInputNode, st: &mut c
     if let Some(v) = p.cursor_color { d.cursor_color = v.to_sys(); }
     if let Some(v) = p.selection_color { d.selection_color = v.to_sys(); }
     if let Some(v) = p.selected_text_color { d.selected_text_color = v.to_sys(); }
-    if let Some(v) = p.border_color { d.border.color = v.to_sys(); }
-    if let Some(v) = p.border_width { d.border.width = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.border { d.border = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
-    if let Some(v) = p.cursor_width { d.cursor_width = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.cursor_width { d.cursor_width = v.to_sys(); }
     if let Some(v) = p.caret { d.caret = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.max_length { d.max_length = f::FormaCount { value: v, set: true }; }
-    if let Some(v) = p.read_only { d.read_only = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.select_all_on_focus { d.select_all_on_focus = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.multiline { d.multiline = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.max_length { d.max_length = v.to_sys(); }
+    if let Some(v) = p.read_only { d.read_only = v.to_sys(); }
+    if let Some(v) = p.select_all_on_focus { d.select_all_on_focus = v.to_sys(); }
+    if let Some(v) = p.multiline { d.multiline = v.to_sys(); }
     if let Some(v) = p.filter { d.filter = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiInput` (forma_ui.h) <=> дескриптор `FormaUIInputNode`.
@@ -526,10 +535,10 @@ impl FuiInput {
     pub fn placeholder(mut self, v: impl Into<FormaText>) -> Self { self.p.placeholder = Some(v.into()); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
     pub fn hover_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.hover_background = Some(v.into()); self }
     pub fn focus_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.focus_background = Some(v.into()); self }
@@ -538,26 +547,25 @@ impl FuiInput {
     pub fn cursor_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.cursor_color = Some(v.into()); self }
     pub fn selection_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.selection_color = Some(v.into()); self }
     pub fn selected_text_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.selected_text_color = Some(v.into()); self }
-    pub fn border_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.border_color = Some(v.into()); self }
-    pub fn border_width(mut self, v: f32) -> Self { self.p.border_width = Some(v); self }
+    pub fn border(mut self, v: impl Into<FormaBorder>) -> Self { self.p.border = Some(v.into()); self }
     pub fn padding(mut self, v: impl Into<FormaPadding>) -> Self { self.p.padding = Some(v.into()); self }
-    pub fn cursor_width(mut self, v: f32) -> Self { self.p.cursor_width = Some(v); self }
+    pub fn cursor_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.cursor_width = Some(v.into()); self }
     pub fn caret(mut self, v: FormaInputCaret) -> Self { self.p.caret = Some(v); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
-    pub fn max_length(mut self, v: usize) -> Self { self.p.max_length = Some(v); self }
-    pub fn read_only(mut self, v: bool) -> Self { self.p.read_only = Some(v); self }
-    pub fn select_all_on_focus(mut self, v: bool) -> Self { self.p.select_all_on_focus = Some(v); self }
-    pub fn multiline(mut self, v: bool) -> Self { self.p.multiline = Some(v); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
+    pub fn max_length(mut self, v: impl Into<FormaCount>) -> Self { self.p.max_length = Some(v.into()); self }
+    pub fn read_only(mut self, v: impl Into<FormaBool>) -> Self { self.p.read_only = Some(v.into()); self }
+    pub fn select_all_on_focus(mut self, v: impl Into<FormaBool>) -> Self { self.p.select_all_on_focus = Some(v.into()); self }
+    pub fn multiline(mut self, v: impl Into<FormaBool>) -> Self { self.p.multiline = Some(v.into()); self }
     pub fn filter(mut self, v: FormaInputFilter) -> Self { self.p.filter = Some(v); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     /// Обработчик `d.on_change` с C-`userdata` = `d.userdata`.
     pub fn on_change<F: FnMut(Widget) + 'static>(mut self, f: F) -> Self {
         self.base.h.push((0, crate::handler::pack_tr_w(f)));
@@ -572,7 +580,7 @@ impl FuiInput {
         let mut d = f::FormaUIInputNode::default();
         fill_input(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -597,59 +605,59 @@ impl crate::node::Node for FuiInput {
 
 #[derive(Default, Clone)]
 pub struct CheckboxProps {
-    pub checked: Option<bool>,
+    pub checked: Option<FormaBool>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub active_background: Option<FormaColor>,
     pub checked_background: Option<FormaColor>,
     pub mark_color: Option<FormaColor>,
-    pub indicator_size: Option<f32>,
-    pub mark_inset: Option<f32>,
-    pub rounding: Option<f32>,
-    pub disabled: Option<bool>,
+    pub indicator_size: Option<FormaMetric>,
+    pub mark_inset: Option<FormaMetric>,
+    pub rounding: Option<FormaRounding>,
+    pub disabled: Option<FormaBool>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_checkbox(p: &CheckboxProps, d: &mut f::FormaUICheckboxNode, st: &mut crate::node::Store) {
-    if let Some(v) = p.checked { d.checked = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.checked { d.checked = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.active_background { d.active_background = v.to_sys(); }
     if let Some(v) = p.checked_background { d.checked_background = v.to_sys(); }
     if let Some(v) = p.mark_color { d.mark_color = v.to_sys(); }
-    if let Some(v) = p.indicator_size { d.indicator_size = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.mark_inset { d.mark_inset = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.indicator_size { d.indicator_size = v.to_sys(); }
+    if let Some(v) = p.mark_inset { d.mark_inset = v.to_sys(); }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.disabled { d.disabled = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiCheckbox` (forma_ui.h) <=> дескриптор `FormaUICheckboxNode`.
@@ -657,31 +665,31 @@ pub(crate) fn fill_checkbox(p: &CheckboxProps, d: &mut f::FormaUICheckboxNode, s
 pub struct FuiCheckbox { pub(crate) p: CheckboxProps, pub(crate) base: crate::node::Base }
 impl FuiCheckbox {
     pub fn new() -> Self { Self::default() }
-    pub fn checked(mut self, v: bool) -> Self { self.p.checked = Some(v); self }
+    pub fn checked(mut self, v: impl Into<FormaBool>) -> Self { self.p.checked = Some(v.into()); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
     pub fn hover_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.hover_background = Some(v.into()); self }
     pub fn active_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.active_background = Some(v.into()); self }
     pub fn checked_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.checked_background = Some(v.into()); self }
     pub fn mark_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.mark_color = Some(v.into()); self }
-    pub fn indicator_size(mut self, v: f32) -> Self { self.p.indicator_size = Some(v); self }
-    pub fn mark_inset(mut self, v: f32) -> Self { self.p.mark_inset = Some(v); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
-    pub fn disabled(mut self, v: bool) -> Self { self.p.disabled = Some(v); self }
+    pub fn indicator_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.indicator_size = Some(v.into()); self }
+    pub fn mark_inset(mut self, v: impl Into<FormaMetric>) -> Self { self.p.mark_inset = Some(v.into()); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
+    pub fn disabled(mut self, v: impl Into<FormaBool>) -> Self { self.p.disabled = Some(v.into()); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     /// Обработчик `d.on_change` с C-`userdata` = `d.userdata`.
     pub fn on_change<F: FnMut(Widget, bool) + 'static>(mut self, f: F) -> Self {
         self.base.h.push((0, crate::handler::pack_tr_wb(f)));
@@ -691,7 +699,7 @@ impl FuiCheckbox {
         let mut d = f::FormaUICheckboxNode::default();
         fill_checkbox(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -713,57 +721,57 @@ impl crate::node::Node for FuiCheckbox {
 
 #[derive(Default, Clone)]
 pub struct SwitchProps {
-    pub checked: Option<bool>,
+    pub checked: Option<FormaBool>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub active_background: Option<FormaColor>,
     pub checked_background: Option<FormaColor>,
     pub thumb_color: Option<FormaColor>,
-    pub rounding: Option<f32>,
+    pub rounding: Option<FormaRounding>,
     pub thumb_padding: Option<FormaPadding>,
-    pub disabled: Option<bool>,
+    pub disabled: Option<FormaBool>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_switch(p: &SwitchProps, d: &mut f::FormaUISwitchNode, st: &mut crate::node::Store) {
-    if let Some(v) = p.checked { d.checked = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.checked { d.checked = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.active_background { d.active_background = v.to_sys(); }
     if let Some(v) = p.checked_background { d.checked_background = v.to_sys(); }
     if let Some(v) = p.thumb_color { d.thumb_color = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
     if let Some(v) = p.thumb_padding { d.thumb_padding = v.to_sys(); }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.disabled { d.disabled = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiSwitch` (forma_ui.h) <=> дескриптор `FormaUISwitchNode`.
@@ -771,30 +779,30 @@ pub(crate) fn fill_switch(p: &SwitchProps, d: &mut f::FormaUISwitchNode, st: &mu
 pub struct FuiSwitch { pub(crate) p: SwitchProps, pub(crate) base: crate::node::Base }
 impl FuiSwitch {
     pub fn new() -> Self { Self::default() }
-    pub fn checked(mut self, v: bool) -> Self { self.p.checked = Some(v); self }
+    pub fn checked(mut self, v: impl Into<FormaBool>) -> Self { self.p.checked = Some(v.into()); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
     pub fn hover_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.hover_background = Some(v.into()); self }
     pub fn active_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.active_background = Some(v.into()); self }
     pub fn checked_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.checked_background = Some(v.into()); self }
     pub fn thumb_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.thumb_color = Some(v.into()); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
     pub fn thumb_padding(mut self, v: impl Into<FormaPadding>) -> Self { self.p.thumb_padding = Some(v.into()); self }
-    pub fn disabled(mut self, v: bool) -> Self { self.p.disabled = Some(v); self }
+    pub fn disabled(mut self, v: impl Into<FormaBool>) -> Self { self.p.disabled = Some(v.into()); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     /// Обработчик `d.on_change` с C-`userdata` = `d.userdata`.
     pub fn on_change<F: FnMut(Widget, bool) + 'static>(mut self, f: F) -> Self {
         self.base.h.push((0, crate::handler::pack_tr_wb(f)));
@@ -804,7 +812,7 @@ impl FuiSwitch {
         let mut d = f::FormaUISwitchNode::default();
         fill_switch(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -826,16 +834,16 @@ impl crate::node::Node for FuiSwitch {
 
 #[derive(Default, Clone)]
 pub struct SliderProps {
-    pub min: Option<f32>,
-    pub max: Option<f32>,
-    pub value: Option<f32>,
-    pub step: Option<f32>,
+    pub min: Option<FormaFloat>,
+    pub max: Option<FormaFloat>,
+    pub value: Option<FormaFloat>,
+    pub step: Option<FormaFloat>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub active_background: Option<FormaColor>,
@@ -845,36 +853,35 @@ pub struct SliderProps {
     pub thumb_color: Option<FormaColor>,
     pub thumb_hover_color: Option<FormaColor>,
     pub thumb_active_color: Option<FormaColor>,
-    pub thumb_border_color: Option<FormaColor>,
-    pub thumb_border_width: Option<f32>,
-    pub track_height: Option<f32>,
-    pub rounding: Option<f32>,
-    pub thumb_width: Option<f32>,
-    pub thumb_height: Option<f32>,
-    pub thumb_rounding: Option<f32>,
-    pub disabled: Option<bool>,
+    pub thumb_border: Option<FormaBorder>,
+    pub track_height: Option<FormaMetric>,
+    pub rounding: Option<FormaRounding>,
+    pub thumb_width: Option<FormaMetric>,
+    pub thumb_height: Option<FormaMetric>,
+    pub thumb_rounding: Option<FormaRounding>,
+    pub disabled: Option<FormaBool>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_slider(p: &SliderProps, d: &mut f::FormaUISliderNode, st: &mut crate::node::Store) {
-    if let Some(v) = p.min { d.min = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = p.max { d.max = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = p.value { d.value = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = p.step { d.step = f::FormaFloat { value: v, set: true }; }
+    if let Some(v) = p.min { d.min = v.to_sys(); }
+    if let Some(v) = p.max { d.max = v.to_sys(); }
+    if let Some(v) = p.value { d.value = v.to_sys(); }
+    if let Some(v) = p.step { d.step = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.active_background { d.active_background = v.to_sys(); }
@@ -884,23 +891,22 @@ pub(crate) fn fill_slider(p: &SliderProps, d: &mut f::FormaUISliderNode, st: &mu
     if let Some(v) = p.thumb_color { d.thumb_color = v.to_sys(); }
     if let Some(v) = p.thumb_hover_color { d.thumb_hover_color = v.to_sys(); }
     if let Some(v) = p.thumb_active_color { d.thumb_active_color = v.to_sys(); }
-    if let Some(v) = p.thumb_border_color { d.thumb_border.color = v.to_sys(); }
-    if let Some(v) = p.thumb_border_width { d.thumb_border.width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.track_height { d.track_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.thumb_width { d.thumb_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.thumb_height { d.thumb_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.thumb_rounding { d.thumb_rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.thumb_border { d.thumb_border = v.to_sys(); }
+    if let Some(v) = p.track_height { d.track_height = v.to_sys(); }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.thumb_width { d.thumb_width = v.to_sys(); }
+    if let Some(v) = p.thumb_height { d.thumb_height = v.to_sys(); }
+    if let Some(v) = p.thumb_rounding { d.thumb_rounding = v.to_sys(); }
+    if let Some(v) = p.disabled { d.disabled = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiSlider` (forma_ui.h) <=> дескриптор `FormaUISliderNode`.
@@ -908,16 +914,16 @@ pub(crate) fn fill_slider(p: &SliderProps, d: &mut f::FormaUISliderNode, st: &mu
 pub struct FuiSlider { pub(crate) p: SliderProps, pub(crate) base: crate::node::Base }
 impl FuiSlider {
     pub fn new() -> Self { Self::default() }
-    pub fn min(mut self, v: f32) -> Self { self.p.min = Some(v); self }
-    pub fn max(mut self, v: f32) -> Self { self.p.max = Some(v); self }
-    pub fn value(mut self, v: f32) -> Self { self.p.value = Some(v); self }
-    pub fn step(mut self, v: f32) -> Self { self.p.step = Some(v); self }
+    pub fn min(mut self, v: impl Into<FormaFloat>) -> Self { self.p.min = Some(v.into()); self }
+    pub fn max(mut self, v: impl Into<FormaFloat>) -> Self { self.p.max = Some(v.into()); self }
+    pub fn value(mut self, v: impl Into<FormaFloat>) -> Self { self.p.value = Some(v.into()); self }
+    pub fn step(mut self, v: impl Into<FormaFloat>) -> Self { self.p.step = Some(v.into()); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
     pub fn hover_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.hover_background = Some(v.into()); self }
     pub fn active_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.active_background = Some(v.into()); self }
@@ -927,23 +933,22 @@ impl FuiSlider {
     pub fn thumb_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.thumb_color = Some(v.into()); self }
     pub fn thumb_hover_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.thumb_hover_color = Some(v.into()); self }
     pub fn thumb_active_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.thumb_active_color = Some(v.into()); self }
-    pub fn thumb_border_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.thumb_border_color = Some(v.into()); self }
-    pub fn thumb_border_width(mut self, v: f32) -> Self { self.p.thumb_border_width = Some(v); self }
-    pub fn track_height(mut self, v: f32) -> Self { self.p.track_height = Some(v); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
-    pub fn thumb_width(mut self, v: f32) -> Self { self.p.thumb_width = Some(v); self }
-    pub fn thumb_height(mut self, v: f32) -> Self { self.p.thumb_height = Some(v); self }
-    pub fn thumb_rounding(mut self, v: f32) -> Self { self.p.thumb_rounding = Some(v); self }
-    pub fn disabled(mut self, v: bool) -> Self { self.p.disabled = Some(v); self }
+    pub fn thumb_border(mut self, v: impl Into<FormaBorder>) -> Self { self.p.thumb_border = Some(v.into()); self }
+    pub fn track_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.track_height = Some(v.into()); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
+    pub fn thumb_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.thumb_width = Some(v.into()); self }
+    pub fn thumb_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.thumb_height = Some(v.into()); self }
+    pub fn thumb_rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.thumb_rounding = Some(v.into()); self }
+    pub fn disabled(mut self, v: impl Into<FormaBool>) -> Self { self.p.disabled = Some(v.into()); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     /// Обработчик `d.on_change` с C-`userdata` = `d.userdata`.
     pub fn on_change<F: FnMut(Widget, f32) + 'static>(mut self, f: F) -> Self {
         self.base.h.push((0, crate::handler::pack_tr_wf(f)));
@@ -953,7 +958,7 @@ impl FuiSlider {
         let mut d = f::FormaUISliderNode::default();
         fill_slider(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -975,35 +980,34 @@ impl crate::node::Node for FuiSlider {
 
 #[derive(Default, Clone)]
 pub struct SpinnerProps {
-    pub index: Option<usize>,
+    pub values: Option<Vec<FormaText>>,
+    pub selected: FormaSpinnerSelection,
     pub placeholder: Option<FormaText>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub hover_background: Option<FormaColor>,
     pub active_background: Option<FormaColor>,
     pub open_background: Option<FormaColor>,
     pub text_color: Option<FormaColor>,
     pub placeholder_color: Option<FormaColor>,
-    pub border_color: Option<FormaColor>,
-    pub border_width: Option<f32>,
+    pub border: Option<FormaBorder>,
     pub padding: Option<FormaPadding>,
-    pub rounding: Option<f32>,
+    pub rounding: Option<FormaRounding>,
     pub horizontal_alignment: Option<FormaHorizontalAlign>,
-    pub disabled: Option<bool>,
+    pub disabled: Option<FormaBool>,
     pub indicator_color: Option<FormaColor>,
-    pub indicator_size: Option<f32>,
-    pub indicator_spacing: Option<f32>,
+    pub indicator_size: Option<FormaMetric>,
+    pub indicator_spacing: Option<FormaMetric>,
     pub popup_background: Option<FormaColor>,
-    pub popup_border_color: Option<FormaColor>,
-    pub popup_border_width: Option<f32>,
+    pub popup_border: Option<FormaBorder>,
     pub popup_padding: Option<FormaPadding>,
-    pub popup_offset: Option<f32>,
-    pub popup_rounding: Option<f32>,
+    pub popup_offset: Option<FormaMetric>,
+    pub popup_rounding: Option<FormaRounding>,
     pub item_background: Option<FormaColor>,
     pub item_hover_background: Option<FormaColor>,
     pub item_active_background: Option<FormaColor>,
@@ -1011,52 +1015,54 @@ pub struct SpinnerProps {
     pub item_text_color: Option<FormaColor>,
     pub item_hover_text_color: Option<FormaColor>,
     pub selected_item_text_color: Option<FormaColor>,
-    pub item_height: Option<f32>,
+    pub item_height: Option<FormaMetric>,
     pub item_padding: Option<FormaPadding>,
-    pub item_spacing: Option<f32>,
-    pub item_rounding: Option<f32>,
-    pub max_visible_items: Option<usize>,
+    pub item_spacing: Option<FormaMetric>,
+    pub item_rounding: Option<FormaRounding>,
+    pub max_visible_items: Option<FormaCount>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_spinner(p: &SpinnerProps, d: &mut f::FormaUISpinnerNode, st: &mut crate::node::Store) {
-    if let Some(v) = p.index { d.selected.index = v; }
+    if let Some(v) = &p.values {
+        let (__items, __count) = st.cstr_array(v);
+        d.values = f::FormaSpinnerValues { items: __items, count: __count, set: true };
+    }
+    d.selected = p.selected.to_sys();
     if let Some(v) = &p.placeholder { d.placeholder = st.text(v); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.hover_background { d.hover_background = v.to_sys(); }
     if let Some(v) = p.active_background { d.active_background = v.to_sys(); }
     if let Some(v) = p.open_background { d.open_background = v.to_sys(); }
     if let Some(v) = p.text_color { d.text_color = v.to_sys(); }
     if let Some(v) = p.placeholder_color { d.placeholder_color = v.to_sys(); }
-    if let Some(v) = p.border_color { d.border.color = v.to_sys(); }
-    if let Some(v) = p.border_width { d.border.width = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.border { d.border = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
     if let Some(v) = p.horizontal_alignment { d.horizontal_alignment = v.to_sys(); }
-    if let Some(v) = p.disabled { d.disabled = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.disabled { d.disabled = v.to_sys(); }
     if let Some(v) = p.indicator_color { d.indicator_color = v.to_sys(); }
-    if let Some(v) = p.indicator_size { d.indicator_size = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.indicator_spacing { d.indicator_spacing = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.indicator_size { d.indicator_size = v.to_sys(); }
+    if let Some(v) = p.indicator_spacing { d.indicator_spacing = v.to_sys(); }
     if let Some(v) = p.popup_background { d.popup_background = v.to_sys(); }
-    if let Some(v) = p.popup_border_color { d.popup_border.color = v.to_sys(); }
-    if let Some(v) = p.popup_border_width { d.popup_border.width = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.popup_border { d.popup_border = v.to_sys(); }
     if let Some(v) = p.popup_padding { d.popup_padding = v.to_sys(); }
-    if let Some(v) = p.popup_offset { d.popup_offset = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.popup_rounding { d.popup_rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.popup_offset { d.popup_offset = v.to_sys(); }
+    if let Some(v) = p.popup_rounding { d.popup_rounding = v.to_sys(); }
     if let Some(v) = p.item_background { d.item_background = v.to_sys(); }
     if let Some(v) = p.item_hover_background { d.item_hover_background = v.to_sys(); }
     if let Some(v) = p.item_active_background { d.item_active_background = v.to_sys(); }
@@ -1064,20 +1070,20 @@ pub(crate) fn fill_spinner(p: &SpinnerProps, d: &mut f::FormaUISpinnerNode, st: 
     if let Some(v) = p.item_text_color { d.item_text_color = v.to_sys(); }
     if let Some(v) = p.item_hover_text_color { d.item_hover_text_color = v.to_sys(); }
     if let Some(v) = p.selected_item_text_color { d.selected_item_text_color = v.to_sys(); }
-    if let Some(v) = p.item_height { d.item_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.item_height { d.item_height = v.to_sys(); }
     if let Some(v) = p.item_padding { d.item_padding = v.to_sys(); }
-    if let Some(v) = p.item_spacing { d.item_spacing = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.item_rounding { d.item_rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.max_visible_items { d.max_visible_items = f::FormaCount { value: v, set: true }; }
+    if let Some(v) = p.item_spacing { d.item_spacing = v.to_sys(); }
+    if let Some(v) = p.item_rounding { d.item_rounding = v.to_sys(); }
+    if let Some(v) = p.max_visible_items { d.max_visible_items = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiSpinner` (forma_ui.h) <=> дескриптор `FormaUISpinnerNode`.
@@ -1085,35 +1091,34 @@ pub(crate) fn fill_spinner(p: &SpinnerProps, d: &mut f::FormaUISpinnerNode, st: 
 pub struct FuiSpinner { pub(crate) p: SpinnerProps, pub(crate) base: crate::node::Base }
 impl FuiSpinner {
     pub fn new() -> Self { Self::default() }
-    pub fn index(mut self, v: usize) -> Self { self.p.index = Some(v); self }
+    pub fn values(mut self, v: impl IntoIterator<Item = impl Into<FormaText>>) -> Self { self.p.values = Some(v.into_iter().map(Into::into).collect()); self }
+    pub fn selected(mut self, v: impl Into<FormaSpinnerSelection>) -> Self { self.p.selected = v.into(); self }
     pub fn placeholder(mut self, v: impl Into<FormaText>) -> Self { self.p.placeholder = Some(v.into()); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
     pub fn hover_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.hover_background = Some(v.into()); self }
     pub fn active_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.active_background = Some(v.into()); self }
     pub fn open_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.open_background = Some(v.into()); self }
     pub fn text_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.text_color = Some(v.into()); self }
     pub fn placeholder_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.placeholder_color = Some(v.into()); self }
-    pub fn border_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.border_color = Some(v.into()); self }
-    pub fn border_width(mut self, v: f32) -> Self { self.p.border_width = Some(v); self }
+    pub fn border(mut self, v: impl Into<FormaBorder>) -> Self { self.p.border = Some(v.into()); self }
     pub fn padding(mut self, v: impl Into<FormaPadding>) -> Self { self.p.padding = Some(v.into()); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
     pub fn horizontal_alignment(mut self, v: FormaHorizontalAlign) -> Self { self.p.horizontal_alignment = Some(v); self }
-    pub fn disabled(mut self, v: bool) -> Self { self.p.disabled = Some(v); self }
+    pub fn disabled(mut self, v: impl Into<FormaBool>) -> Self { self.p.disabled = Some(v.into()); self }
     pub fn indicator_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.indicator_color = Some(v.into()); self }
-    pub fn indicator_size(mut self, v: f32) -> Self { self.p.indicator_size = Some(v); self }
-    pub fn indicator_spacing(mut self, v: f32) -> Self { self.p.indicator_spacing = Some(v); self }
+    pub fn indicator_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.indicator_size = Some(v.into()); self }
+    pub fn indicator_spacing(mut self, v: impl Into<FormaMetric>) -> Self { self.p.indicator_spacing = Some(v.into()); self }
     pub fn popup_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.popup_background = Some(v.into()); self }
-    pub fn popup_border_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.popup_border_color = Some(v.into()); self }
-    pub fn popup_border_width(mut self, v: f32) -> Self { self.p.popup_border_width = Some(v); self }
+    pub fn popup_border(mut self, v: impl Into<FormaBorder>) -> Self { self.p.popup_border = Some(v.into()); self }
     pub fn popup_padding(mut self, v: impl Into<FormaPadding>) -> Self { self.p.popup_padding = Some(v.into()); self }
-    pub fn popup_offset(mut self, v: f32) -> Self { self.p.popup_offset = Some(v); self }
-    pub fn popup_rounding(mut self, v: f32) -> Self { self.p.popup_rounding = Some(v); self }
+    pub fn popup_offset(mut self, v: impl Into<FormaMetric>) -> Self { self.p.popup_offset = Some(v.into()); self }
+    pub fn popup_rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.popup_rounding = Some(v.into()); self }
     pub fn item_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.item_background = Some(v.into()); self }
     pub fn item_hover_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.item_hover_background = Some(v.into()); self }
     pub fn item_active_background(mut self, v: impl Into<FormaColor>) -> Self { self.p.item_active_background = Some(v.into()); self }
@@ -1121,20 +1126,20 @@ impl FuiSpinner {
     pub fn item_text_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.item_text_color = Some(v.into()); self }
     pub fn item_hover_text_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.item_hover_text_color = Some(v.into()); self }
     pub fn selected_item_text_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.selected_item_text_color = Some(v.into()); self }
-    pub fn item_height(mut self, v: f32) -> Self { self.p.item_height = Some(v); self }
+    pub fn item_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.item_height = Some(v.into()); self }
     pub fn item_padding(mut self, v: impl Into<FormaPadding>) -> Self { self.p.item_padding = Some(v.into()); self }
-    pub fn item_spacing(mut self, v: f32) -> Self { self.p.item_spacing = Some(v); self }
-    pub fn item_rounding(mut self, v: f32) -> Self { self.p.item_rounding = Some(v); self }
-    pub fn max_visible_items(mut self, v: usize) -> Self { self.p.max_visible_items = Some(v); self }
+    pub fn item_spacing(mut self, v: impl Into<FormaMetric>) -> Self { self.p.item_spacing = Some(v.into()); self }
+    pub fn item_rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.item_rounding = Some(v.into()); self }
+    pub fn max_visible_items(mut self, v: impl Into<FormaCount>) -> Self { self.p.max_visible_items = Some(v.into()); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     /// Обработчик `d.on_select` с C-`userdata` = `d.userdata`.
     pub fn on_select<F: FnMut(Widget, usize, &std::ffi::CStr) + 'static>(mut self, f: F) -> Self {
         self.base.h.push((0, crate::handler::pack_tr_wuc(f)));
@@ -1144,7 +1149,7 @@ impl FuiSpinner {
         let mut d = f::FormaUISpinnerNode::default();
         fill_spinner(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -1166,53 +1171,53 @@ impl crate::node::Node for FuiSpinner {
 
 #[derive(Default, Clone)]
 pub struct ProgressProps {
-    pub min: Option<f32>,
-    pub max: Option<f32>,
-    pub value: Option<f32>,
+    pub min: Option<FormaFloat>,
+    pub max: Option<FormaFloat>,
+    pub value: Option<FormaFloat>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub background: Option<FormaColor>,
     pub fill_color: Option<FormaColor>,
-    pub track_height: Option<f32>,
-    pub rounding: Option<f32>,
+    pub track_height: Option<FormaMetric>,
+    pub rounding: Option<FormaRounding>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_progress(p: &ProgressProps, d: &mut f::FormaUIProgressNode, st: &mut crate::node::Store) {
-    if let Some(v) = p.min { d.min = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = p.max { d.max = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = p.value { d.value = f::FormaFloat { value: v, set: true }; }
+    if let Some(v) = p.min { d.min = v.to_sys(); }
+    if let Some(v) = p.max { d.max = v.to_sys(); }
+    if let Some(v) = p.value { d.value = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
     if let Some(v) = p.fill_color { d.fill_color = v.to_sys(); }
-    if let Some(v) = p.track_height { d.track_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
+    if let Some(v) = p.track_height { d.track_height = v.to_sys(); }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiProgress` (forma_ui.h) <=> дескриптор `FormaUIProgressNode`.
@@ -1220,33 +1225,33 @@ pub(crate) fn fill_progress(p: &ProgressProps, d: &mut f::FormaUIProgressNode, s
 pub struct FuiProgress { pub(crate) p: ProgressProps, pub(crate) base: crate::node::Base }
 impl FuiProgress {
     pub fn new() -> Self { Self::default() }
-    pub fn min(mut self, v: f32) -> Self { self.p.min = Some(v); self }
-    pub fn max(mut self, v: f32) -> Self { self.p.max = Some(v); self }
-    pub fn value(mut self, v: f32) -> Self { self.p.value = Some(v); self }
+    pub fn min(mut self, v: impl Into<FormaFloat>) -> Self { self.p.min = Some(v.into()); self }
+    pub fn max(mut self, v: impl Into<FormaFloat>) -> Self { self.p.max = Some(v.into()); self }
+    pub fn value(mut self, v: impl Into<FormaFloat>) -> Self { self.p.value = Some(v.into()); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
     pub fn fill_color(mut self, v: impl Into<FormaColor>) -> Self { self.p.fill_color = Some(v.into()); self }
-    pub fn track_height(mut self, v: f32) -> Self { self.p.track_height = Some(v); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
+    pub fn track_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.track_height = Some(v.into()); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     pub(crate) fn materialize(&self, st: &mut crate::node::Store) -> f::FormaUINode {
         let mut d = f::FormaUIProgressNode::default();
         fill_progress(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -1268,54 +1273,48 @@ pub struct ImageProps {
     pub source: Option<crate::image::FormaImage>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub fit: Option<FormaImageFit>,
     pub horizontal_alignment: Option<FormaHorizontalAlign>,
     pub vertical_alignment: Option<FormaVerticalAlign>,
-    pub region_x: Option<f32>,
-    pub region_y: Option<f32>,
-    pub region_width: Option<f32>,
-    pub region_height: Option<f32>,
+    pub region: Option<FormaImageRegion>,
     pub tint: Option<FormaColor>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_image(p: &ImageProps, d: &mut f::FormaUIImageNode, st: &mut crate::node::Store) {
     if let Some(v) = &p.source { d.source = v.as_raw_mut(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.fit { d.fit = v.to_sys(); }
     if let Some(v) = p.horizontal_alignment { d.horizontal_alignment = v.to_sys(); }
     if let Some(v) = p.vertical_alignment { d.vertical_alignment = v.to_sys(); }
-    if let Some(v) = p.region_x { d.region.x = v; }
-    if let Some(v) = p.region_y { d.region.y = v; }
-    if let Some(v) = p.region_width { d.region.width = v; }
-    if let Some(v) = p.region_height { d.region.height = v; }
+    if let Some(v) = p.region { d.region = v.to_sys(); }
     if let Some(v) = p.tint { d.tint = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiImage` (forma_ui.h) <=> дескриптор `FormaUIImageNode`.
@@ -1326,32 +1325,29 @@ impl FuiImage {
     pub fn source(mut self, v: &crate::image::FormaImage) -> Self { self.p.source = Some(v.clone()); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn fit(mut self, v: FormaImageFit) -> Self { self.p.fit = Some(v); self }
     pub fn horizontal_alignment(mut self, v: FormaHorizontalAlign) -> Self { self.p.horizontal_alignment = Some(v); self }
     pub fn vertical_alignment(mut self, v: FormaVerticalAlign) -> Self { self.p.vertical_alignment = Some(v); self }
-    pub fn region_x(mut self, v: f32) -> Self { self.p.region_x = Some(v); self }
-    pub fn region_y(mut self, v: f32) -> Self { self.p.region_y = Some(v); self }
-    pub fn region_width(mut self, v: f32) -> Self { self.p.region_width = Some(v); self }
-    pub fn region_height(mut self, v: f32) -> Self { self.p.region_height = Some(v); self }
+    pub fn region(mut self, v: impl Into<FormaImageRegion>) -> Self { self.p.region = Some(v.into()); self }
     pub fn tint(mut self, v: impl Into<FormaColor>) -> Self { self.p.tint = Some(v.into()); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     pub(crate) fn materialize(&self, st: &mut crate::node::Store) -> f::FormaUINode {
         let mut d = f::FormaUIImageNode::default();
         fill_image(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -1372,49 +1368,49 @@ impl crate::node::Node for FuiImage {
 pub struct SeparatorProps {
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub color: Option<FormaColor>,
-    pub thickness: Option<f32>,
-    pub dash_length: Option<f32>,
-    pub gap_length: Option<f32>,
+    pub thickness: Option<FormaMetric>,
+    pub dash_length: Option<FormaMetric>,
+    pub gap_length: Option<FormaMetric>,
     pub style: Option<FormaSeparatorStyle>,
     pub orientation: Option<FormaSeparatorOrientation>,
     pub name: Option<FormaText>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_separator(p: &SeparatorProps, d: &mut f::FormaUISeparatorNode, st: &mut crate::node::Store) {
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.color { d.color = v.to_sys(); }
-    if let Some(v) = p.thickness { d.thickness = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.dash_length { d.dash_length = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.gap_length { d.gap_length = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.thickness { d.thickness = v.to_sys(); }
+    if let Some(v) = p.dash_length { d.dash_length = v.to_sys(); }
+    if let Some(v) = p.gap_length { d.gap_length = v.to_sys(); }
     if let Some(v) = p.style { d.style = v.to_sys(); }
     if let Some(v) = p.orientation { d.orientation = v.to_sys(); }
     if let Some(v) = &p.name { d.name = st.text(v); }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiSeparator` (forma_ui.h) <=> дескриптор `FormaUISeparatorNode`.
@@ -1424,30 +1420,30 @@ impl FuiSeparator {
     pub fn new() -> Self { Self::default() }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn color(mut self, v: impl Into<FormaColor>) -> Self { self.p.color = Some(v.into()); self }
-    pub fn thickness(mut self, v: f32) -> Self { self.p.thickness = Some(v); self }
-    pub fn dash_length(mut self, v: f32) -> Self { self.p.dash_length = Some(v); self }
-    pub fn gap_length(mut self, v: f32) -> Self { self.p.gap_length = Some(v); self }
+    pub fn thickness(mut self, v: impl Into<FormaMetric>) -> Self { self.p.thickness = Some(v.into()); self }
+    pub fn dash_length(mut self, v: impl Into<FormaMetric>) -> Self { self.p.dash_length = Some(v.into()); self }
+    pub fn gap_length(mut self, v: impl Into<FormaMetric>) -> Self { self.p.gap_length = Some(v.into()); self }
     pub fn style(mut self, v: FormaSeparatorStyle) -> Self { self.p.style = Some(v); self }
     pub fn orientation(mut self, v: FormaSeparatorOrientation) -> Self { self.p.orientation = Some(v); self }
     pub fn name(mut self, v: impl Into<FormaText>) -> Self { self.p.name = Some(v.into()); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
     pub(crate) fn materialize(&self, st: &mut crate::node::Store) -> f::FormaUINode {
         let mut d = f::FormaUISeparatorNode::default();
         fill_separator(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
@@ -1470,28 +1466,29 @@ pub struct RecyclerProps {
     pub direction: Option<FormaDirection>,
     pub width: Option<FormaSize>,
     pub height: Option<FormaSize>,
-    pub min_width: Option<f32>,
-    pub max_width: Option<f32>,
-    pub min_height: Option<f32>,
-    pub max_height: Option<f32>,
+    pub min_width: Option<FormaMetric>,
+    pub max_width: Option<FormaMetric>,
+    pub min_height: Option<FormaMetric>,
+    pub max_height: Option<FormaMetric>,
     pub padding: Option<FormaPadding>,
     pub spacing: Option<FormaSpacing>,
     pub background: Option<FormaColor>,
-    pub rounding: Option<f32>,
-    pub scrollable: Option<bool>,
-    pub clip: Option<bool>,
+    pub rounding: Option<FormaRounding>,
+    pub scrollable: Option<FormaBool>,
+    pub clip: Option<FormaBool>,
+    pub effects: Option<Vec<FormaEffect>>,
     pub justify: Option<FormaJustify>,
-    pub default_item_height: Option<f32>,
-    pub max_instances: Option<usize>,
-    pub overscan: Option<f32>,
-    pub pos_x: Option<FormaPos>,
-    pub pos_y: Option<FormaPos>,
-    pub weight: Option<f32>,
-    pub font: Option<crate::font::FormaFont>,
-    pub font_size: Option<f32>,
+    pub default_item_height: Option<FormaMetric>,
+    pub max_instances: Option<FormaCount>,
+    pub overscan: Option<FormaMetric>,
+    pub pos_x: FormaPos,
+    pub pos_y: FormaPos,
+    pub weight: Option<FormaFloat>,
+    pub font: Option<FormaFontRef>,
+    pub font_size: Option<FormaMetric>,
     pub tooltip: Option<FormaText>,
-    pub draggable: Option<bool>,
-    pub meta_titlebar_self: Option<bool>,
+    pub draggable: Option<FormaBool>,
+    pub meta_titlebar_self: Option<FormaBool>,
 }
 
 pub(crate) fn fill_recycler(p: &RecyclerProps, d: &mut f::FormaUIRecyclerNode, st: &mut crate::node::Store) {
@@ -1499,28 +1496,29 @@ pub(crate) fn fill_recycler(p: &RecyclerProps, d: &mut f::FormaUIRecyclerNode, s
     if let Some(v) = p.direction { d.direction = v.to_sys(); }
     if let Some(v) = p.width { d.size.width = v.to_sys(); }
     if let Some(v) = p.height { d.size.height = v.to_sys(); }
-    if let Some(v) = p.min_width { d.constraints.min_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_width { d.constraints.max_width = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.min_height { d.constraints.min_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_height { d.constraints.max_height = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.min_width { d.constraints.min_width = v.to_sys(); }
+    if let Some(v) = p.max_width { d.constraints.max_width = v.to_sys(); }
+    if let Some(v) = p.min_height { d.constraints.min_height = v.to_sys(); }
+    if let Some(v) = p.max_height { d.constraints.max_height = v.to_sys(); }
     if let Some(v) = p.padding { d.padding = v.to_sys(); }
     if let Some(v) = p.spacing { d.spacing = v.to_sys(); }
     if let Some(v) = p.background { d.background = v.to_sys(); }
-    if let Some(v) = p.rounding { d.rounding = f::FormaRounding { value: v, set: true }; }
-    if let Some(v) = p.scrollable { d.scrollable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.clip { d.clip = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.rounding { d.rounding = v.to_sys(); }
+    if let Some(v) = p.scrollable { d.scrollable = v.to_sys(); }
+    if let Some(v) = p.clip { d.clip = v.to_sys(); }
+    if let Some(v) = &p.effects { d.effects = st.effects(v); }
     if let Some(v) = p.justify { d.justify = v.to_sys(); }
-    if let Some(v) = p.default_item_height { d.default_item_height = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.max_instances { d.max_instances = f::FormaCount { value: v, set: true }; }
-    if let Some(v) = p.overscan { d.overscan = f::FormaMetric { value: v, set: true }; }
-    if let Some(v) = p.pos_x { d.pos_x = v.to_sys(); }
-    if let Some(v) = p.pos_y { d.pos_y = v.to_sys(); }
-    if let Some(v) = p.weight { d.weight = f::FormaFloat { value: v, set: true }; }
-    if let Some(v) = &p.font { d.font = f::FormaFontRef { value: v.as_raw(), set: true }; }
-    if let Some(v) = p.font_size { d.font_size = f::FormaMetric { value: v, set: true }; }
+    if let Some(v) = p.default_item_height { d.default_item_height = v.to_sys(); }
+    if let Some(v) = p.max_instances { d.max_instances = v.to_sys(); }
+    if let Some(v) = p.overscan { d.overscan = v.to_sys(); }
+    d.pos_x = p.pos_x.to_sys();
+    d.pos_y = p.pos_y.to_sys();
+    if let Some(v) = p.weight { d.weight = v.to_sys(); }
+    if let Some(v) = &p.font { d.font = v.clone().to_sys(); }
+    if let Some(v) = p.font_size { d.font_size = v.to_sys(); }
     if let Some(v) = &p.tooltip { d.tooltip = st.text(v); }
-    if let Some(v) = p.draggable { d.draggable = f::FormaBool { value: v, set: true }; }
-    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = f::FormaBool { value: v, set: true }; }
+    if let Some(v) = p.draggable { d.draggable = v.to_sys(); }
+    if let Some(v) = p.meta_titlebar_self { d.meta_titlebar_self = v.to_sys(); }
 }
 
 /// Узел `FuiRecycler` (forma_ui.h) <=> дескриптор `FormaUIRecyclerNode`.
@@ -1532,37 +1530,54 @@ impl FuiRecycler {
     pub fn direction(mut self, v: FormaDirection) -> Self { self.p.direction = Some(v); self }
     pub fn width(mut self, v: impl Into<FormaSize>) -> Self { self.p.width = Some(v.into()); self }
     pub fn height(mut self, v: impl Into<FormaSize>) -> Self { self.p.height = Some(v.into()); self }
-    pub fn min_width(mut self, v: f32) -> Self { self.p.min_width = Some(v); self }
-    pub fn max_width(mut self, v: f32) -> Self { self.p.max_width = Some(v); self }
-    pub fn min_height(mut self, v: f32) -> Self { self.p.min_height = Some(v); self }
-    pub fn max_height(mut self, v: f32) -> Self { self.p.max_height = Some(v); self }
+    pub fn min_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_width = Some(v.into()); self }
+    pub fn max_width(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_width = Some(v.into()); self }
+    pub fn min_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.min_height = Some(v.into()); self }
+    pub fn max_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.max_height = Some(v.into()); self }
     pub fn padding(mut self, v: impl Into<FormaPadding>) -> Self { self.p.padding = Some(v.into()); self }
     pub fn spacing(mut self, v: impl Into<FormaSpacing>) -> Self { self.p.spacing = Some(v.into()); self }
     pub fn background(mut self, v: impl Into<FormaColor>) -> Self { self.p.background = Some(v.into()); self }
-    pub fn rounding(mut self, v: f32) -> Self { self.p.rounding = Some(v); self }
-    pub fn scrollable(mut self, v: bool) -> Self { self.p.scrollable = Some(v); self }
-    pub fn clip(mut self, v: bool) -> Self { self.p.clip = Some(v); self }
+    pub fn rounding(mut self, v: impl Into<FormaRounding>) -> Self { self.p.rounding = Some(v.into()); self }
+    pub fn scrollable(mut self, v: impl Into<FormaBool>) -> Self { self.p.scrollable = Some(v.into()); self }
+    pub fn clip(mut self, v: impl Into<FormaBool>) -> Self { self.p.clip = Some(v.into()); self }
+    pub fn effects(mut self, v: impl IntoIterator<Item = impl Into<FormaEffect>>) -> Self { self.p.effects = Some(v.into_iter().map(Into::into).collect()); self }
     pub fn justify(mut self, v: FormaJustify) -> Self { self.p.justify = Some(v); self }
-    pub fn default_item_height(mut self, v: f32) -> Self { self.p.default_item_height = Some(v); self }
-    pub fn max_instances(mut self, v: usize) -> Self { self.p.max_instances = Some(v); self }
-    pub fn overscan(mut self, v: f32) -> Self { self.p.overscan = Some(v); self }
-    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = Some(v.into()); self }
-    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = Some(v.into()); self }
-    pub fn weight(mut self, v: f32) -> Self { self.p.weight = Some(v); self }
-    pub fn font(mut self, v: &crate::font::FormaFont) -> Self { self.p.font = Some(v.clone()); self }
-    pub fn font_size(mut self, v: f32) -> Self { self.p.font_size = Some(v); self }
+    pub fn default_item_height(mut self, v: impl Into<FormaMetric>) -> Self { self.p.default_item_height = Some(v.into()); self }
+    pub fn max_instances(mut self, v: impl Into<FormaCount>) -> Self { self.p.max_instances = Some(v.into()); self }
+    pub fn overscan(mut self, v: impl Into<FormaMetric>) -> Self { self.p.overscan = Some(v.into()); self }
+    pub fn pos_x(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_x = v.into(); self }
+    pub fn pos_y(mut self, v: impl Into<FormaPos>) -> Self { self.p.pos_y = v.into(); self }
+    pub fn weight(mut self, v: impl Into<FormaFloat>) -> Self { self.p.weight = Some(v.into()); self }
+    pub fn font(mut self, v: impl Into<FormaFontRef>) -> Self { self.p.font = Some(v.into()); self }
+    pub fn font_size(mut self, v: impl Into<FormaMetric>) -> Self { self.p.font_size = Some(v.into()); self }
     pub fn tooltip(mut self, v: impl Into<FormaText>) -> Self { self.p.tooltip = Some(v.into()); self }
-    pub fn draggable(mut self, v: bool) -> Self { self.p.draggable = Some(v); self }
-    pub fn meta_titlebar_self(mut self, v: bool) -> Self { self.p.meta_titlebar_self = Some(v); self }
+    pub fn draggable(mut self, v: impl Into<FormaBool>) -> Self { self.p.draggable = Some(v.into()); self }
+    pub fn meta_titlebar_self(mut self, v: impl Into<FormaBool>) -> Self { self.p.meta_titlebar_self = Some(v.into()); self }
+    /// Обработчик `d.height_fn` с C-`userdata` = `d.height_userdata`.
+    pub fn height_fn<F: FnMut(u64) -> f32 + 'static>(mut self, f: F) -> Self {
+        self.base.h.push((0, crate::handler::pack_tr_h(f)));
+        self
+    }
+    /// Обработчик `d.template_fn` с C-`userdata` = `d.template_userdata`.
+    pub fn template_fn<F: FnMut(u64) -> u32 + 'static>(mut self, f: F) -> Self {
+        self.base.h.push((1, crate::handler::pack_tr_t(f)));
+        self
+    }
     pub(crate) fn materialize(&self, st: &mut crate::node::Store) -> f::FormaUINode {
         let mut d = f::FormaUIRecyclerNode::default();
         fill_recycler(&self.p, &mut d, st);
         let nm = self.p.name.as_ref();
-        let (named, cell) = st.slot(nm);
+        let (named, cell) = st.slot(nm, self.base.out);
         d.name = named;
         d.events = self.base.events(st);
         d.children = self.base.children(st);
         d.out = cell;
+        for (i, hb) in self.base.h.iter() {
+            if *i == 0 { d.height_fn = Some(crate::handler::tr_h); d.height_userdata = hb.ptr(); }
+        }
+        for (i, hb) in self.base.h.iter() {
+            if *i == 1 { d.template_fn = Some(crate::handler::tr_t); d.template_userdata = hb.ptr(); }
+        }
         let dp: *const f::FormaUIRecyclerNode = st.put(d);
         f::FormaUINode { kind: f::FORMA_UI_RECYCLER, anon: f::FormaUINode_anon { recycler: dp } }
     }

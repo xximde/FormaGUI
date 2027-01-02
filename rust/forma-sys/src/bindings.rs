@@ -612,8 +612,22 @@ impl Default for FormaFontRangeSpan {
 }
 
 #[allow(non_upper_case_globals)]
-pub type FormaFontRange = ::std::os::raw::c_int;
-
+pub type FormaFontRange = ::std::os::raw::c_uint;
+pub const FORMA_FONT_RANGE_LATIN: FormaFontRange = 1;
+pub const FORMA_FONT_RANGE_LATIN_EXTENDED: FormaFontRange = 2;
+pub const FORMA_FONT_RANGE_GREEK: FormaFontRange = 4;
+pub const FORMA_FONT_RANGE_CYRILLIC: FormaFontRange = 8;
+pub const FORMA_FONT_RANGE_HEBREW: FormaFontRange = 16;
+pub const FORMA_FONT_RANGE_ARABIC: FormaFontRange = 32;
+pub const FORMA_FONT_RANGE_PUNCTUATION: FormaFontRange = 64;
+pub const FORMA_FONT_RANGE_SYMBOLS: FormaFontRange = 128;
+pub const FORMA_FONT_RANGE_CJK: FormaFontRange = 256;
+pub const FORMA_FONT_RANGE_CYRILLIC_EXTENDED: FormaFontRange = 512;
+pub const FORMA_FONT_RANGE_ICONS: FormaFontRange = 1024;
+pub const FORMA_FONT_RANGE_TEXT: FormaFontRange = 73;
+pub const FORMA_FONT_RANGE_ICONS_FULL: FormaFontRange = 1097;
+pub const FORMA_FONT_RANGE_EUROPEAN: FormaFontRange = 207;
+pub const FORMA_FONT_RANGE_MULTILINGUAL: FormaFontRange = 1023;
 
 pub type FormaFontRangeMask = u32;
 
@@ -2578,6 +2592,10 @@ pub fn forma_popup_set_close_on_escape(popup: *mut FormaPopup, value: bool) -> b
 
 pub fn forma_popup_destroy(popup: *mut FormaPopup) -> bool;
 
+pub fn forma_popup_get_id(popup: *const FormaPopup) -> FormaObjectId;
+
+pub fn forma_popup_resolve(window: *mut FormaWindow, id: FormaObjectId) -> *mut FormaPopup;
+
 pub fn forma_progress_create(window: *mut FormaWindow, config: *const FormaProgressConfig) -> *mut FormaWidget;
 
 pub fn forma_progress_set(widget: *mut FormaWidget, config: *const FormaProgressConfig) -> bool;
@@ -2796,6 +2814,10 @@ pub fn forma_window_is_open(window: *const FormaWindow) -> bool;
 
 pub fn forma_window_render(window: *mut FormaWindow);
 
+pub fn forma_window_get_id(window: *const FormaWindow) -> FormaObjectId;
+
+pub fn forma_window_resolve(id: FormaObjectId) -> *mut FormaWindow;
+
 pub fn forma_window_invalidate(window: *mut FormaWindow);
 
 pub fn forma_window_wait_event(window: *mut FormaWindow, timeout_ms: u32) -> bool;
@@ -2856,13 +2878,19 @@ pub const FORMA_DIAG_FLAG_WORKER: u32 = 1;
 pub const FORMA_DIAG_FLAG_FIRST_OF_OP: u32 = 2;
 pub const FORMA_DIAG_FLAG_LATCHED: u32 = 4;
 pub const FORMA_DIAG_JOURNAL_CAPACITY_DEFAULT: u32 = 4096;
+pub const FORMA_GAUSS_BACKDROP_MAX_RADIUS: f32 = 64.0;
 pub const FORMA_EVENT_MOUSE_BUTTON_LEFT: i32 = 1;
 pub const FORMA_EVENT_MOUSE_BUTTON_MIDDLE: i32 = 2;
 pub const FORMA_EVENT_MOUSE_BUTTON_RIGHT: i32 = 3;
 pub const FORMA_EVENT_MOUSE_BUTTON_X1: i32 = 4;
 pub const FORMA_EVENT_MOUSE_BUTTON_X2: i32 = 5;
+pub const FORMA_EVENT_DRAG_THRESHOLD: f32 = 4.0;
+pub const FORMA_SPINNER_NO_SELECTION: u64 = 18446744073709551615;
 pub const FORMA_UI_MAX_DEPTH: i32 = 64;
 pub const FORMA_VERSION_MAJOR: i32 = 2;
 pub const FORMA_VERSION_MINOR: i32 = 0;
 pub const FORMA_VERSION_PATCH: i32 = 0;
+pub const FORMA_VERSION_STRING: &str = "2.0.0";
+pub const FORMA_VERSION: u32 = 131072;
+pub const FORMA_HEADER_VERSION: u32 = 131072;
 pub const FORMA_WINDOW_WAIT_FOREVER: u32 = 4294967295;

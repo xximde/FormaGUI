@@ -69,17 +69,14 @@ fn tree(n: usize, pfx: &str) -> Tree {
 
 /// Окно с шрифтом, но без дерева: сборка меряется отдельным вызовом.
 fn window() -> FormaWindow {
-    let mut w = FormaWindowConfig::new()
-        .title("forma-alloc-profile")
-        .width(900)
-        .height(700)
+    let mut w = FormaWindowConfig { title: "forma-alloc-profile".into(), width: 900, height: 700, ..Default::default() }
         .create()
         .expect("forma_window_create");
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
     let f = FormaFont::load(&w, &format!("{fonts}/sharetech.otf"), 16.0).expect("font");
-    assert!(w.set_font(&f), "forma_window_set_font");
+    assert!(w.set_font(&f).is_ok(), "forma_window_set_font");
     w
 }
 
@@ -108,7 +105,7 @@ fn build_allocation_profile() {
     for n in [1usize, 16, 128, 512] {
         // Прогрев: первая сборка платит за рост таблиц и кода ядра.
         for k in 0..3 {
-            w.set_ui(tree(n, &format!("warm{n}{k}"))).ok();
+            w.ui_build(tree(n, &format!("warm{n}{k}"))).ok();
         }
         let (t0, b0) = (TOTAL.load(Ordering::Relaxed), TOTAL_BYTES.load(Ordering::Relaxed));
         let time = Instant::now();
@@ -117,7 +114,7 @@ fn build_allocation_profile() {
             let pfx = format!("p{n}_{k}");
             // Имена уникальны на окно, а прежнее дерево живо до замены, поэтому
             // каждая итерация использует своё имя; имя освобождается пересборкой.
-            w.set_ui(tree(n, &pfx)).ok();
+            w.ui_build(tree(n, &pfx)).ok();
             names.push(pfx);
         }
         let build_ns = time.elapsed().as_nanos() as f64 / 20.0;
@@ -228,12 +225,12 @@ fn arena_headroom_estimate() {
     let mut w = window();
     let n = 128;
     for k in 0..3 {
-        w.set_ui(tree(n, &format!("ah{k}"))).ok();
+        w.ui_build(tree(n, &format!("ah{k}"))).ok();
     }
     let (t0, _b0, _l0) = snapshot();
     let time = Instant::now();
     for k in 0..20 {
-        w.set_ui(tree(n, &format!("ab{k}"))).ok();
+        w.ui_build(tree(n, &format!("ab{k}"))).ok();
     }
     let build_ns = time.elapsed().as_nanos() as f64 / 20.0;
     let allocs = (snapshot().0 - t0) as f64 / 20.0;
@@ -280,7 +277,7 @@ fn stage_split() {
     let mut fb = 0usize;
     for k in 0..10 {
         let (t0, b0, _l0) = snapshot();
-        w.set_ui(tree(n, &format!("sf{k}"))).expect("forma_ui_build");
+        w.ui_build(tree(n, &format!("sf{k}"))).expect("forma_ui_build");
         let (t1, b1, _l1) = snapshot();
         ft += t1 - t0;
         fb += b1 - b0;

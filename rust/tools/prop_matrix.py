@@ -18,12 +18,55 @@ crate (path-зависимости на ../../forma и ../../forma-macros, со�
 
 Сырые логи: build/rust-gates/PROP-MATRIX.log ; таблица: build/rust-gates/PROP-MATRIX.md.
 Сетевых зависимостей нет: только path-deps и --offline.
+
+СТРУКТУРНЫЕ ГРАНИЦЫ (блок C директивы, §5: «каждая проверка обязана уметь падать;
+пустое множество случаев не является успехом»). Правило не в магическом числе,
+скопированном из прошлого прогона, а в самой таблице C: эталон сравнивается с
+фактом этого же запуска.
+
+  1. ИНВЕНТАРЬ. Декларированный id не выполнен = отказ (`PROP-NOT-RUN`); выполненный
+     id, которого нет в таблице = отказ (`PROP-GHOST-CASE`). Число деклараций
+     нулевое = отказ (`PROP-TABLE-EMPTY`).
+  2. КВАРУМ КАТЕГОРИИ. Для каждой пары (категория, expect) таблицы число
+     ВЫПОЛНЕННЫХ кейсов обязано равняться числу ЗАДЕКЛАРИРОВАННЫХ и быть больше
+     нуля: пустая категория (`PROP-CATEGORY-EMPTY`), урезанная категория
+     (`PROP-CATEGORY-SHRUNK`), пустой или неподтверждённый класс позитивов/негативов
+     (`PROP-CLASS-EMPTY`, `PROP-CLASS-UNCONFIRMED`) — отказ. Именно так ловится
+     схлопнувшийся инвентарь: в артефакте 28.12 было написано «позитивных кейсов:
+     0» и одновременно `VERDICT: PASS`.
+  3. ВЫБРАНКА НЕ СЕРТИФИЦИРУЕТ. `--only` пишет артефакты в `*.subset.*`, печатает
+     `VERDICT: PARTIAL` и всегда возвращает 1: канонический `PROP-MATRIX.verdict`
+     не может быть перезатёр подозрением на полный прогон.
+  4. ЗАСЧИТЫВАНИЕ. Кейс `expect=err` подтверждён, только если каждый заявленный
+     маркер найден в блоке ошибки, указывающем на `src/lib.rs` самого зонда;
+     маркер, найденный в чужой диагностике (`forma/…`, `forma-macros/…`), силы не
+     имеет. Кейс `expect=ok` подтверждён только если cargo пишет `Compiling probe-…`
+     (зонд реально компилировался). Предупреждения (`dead_code` в слое) отказом не
+     считаются, но и успехом не являются; посторонние сигнатуры (нет ядра, сеть,
+     неразрешимые зависимости, ICE) переводят случай в `ФОН` — вердикт «успех» на
+     них не ставится никогда.
+  5. ОКРУЖЕНИЕ. Прогон без разрешённого образа ядра (`kernel.candidates()`) и
+     прогон, в логе которого forma-sys рапортует «FORMA_KERNEL_DIR не задан», —
+     отказ (`PROP-KERNEL-UNRESOLVED`, `PROP-NO-KERNEL-LINK`): матрица обязана
+     собираться в том же контуре, что и остальной Rust-контур.
+  6. ПРОЗА ОБЯЗАНА СООТВЕТСТВОВАТЬ ФАКТУ. Каждый id, названный в RULES_OK /
+     RULES_NO / RUNTIME_NOTES, обязан быть задекларированным (или снятым с
+     доказательством в RETIRED), выполненным и подтверждённым, иначе отказ
+     (`PROP-CITE-*`). Снятый кейс не исчезает молча: `RETIRED` требует причину и
+     file:line доказательства, а возврат снятого id в таблицу = `PROP-RETIRED-RUNS`.
+  7. ВЕРДИКТ = КОД ВОЗВРАТА. `PROP-QUARANTINE-SKIP` учитывается в вердикте, артефакт
+     вердикта пишется с LF и без времени прогона, и перед выходом перечитывается:
+     расхождение строки `VERDICT:` с кодом возврата = `PROP-VERDICT-RC` (отказ).
+
+Окружение прогона совпадает с `battery.py`/`gates.py`: каталог образа ядра
+добавляется в PATH, задаются FORMA_KERNEL_DIR / FORMA_KERNEL_LIB / FORMA_FONTS_DIR.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import re
 import shutil
 import subprocess
@@ -37,7 +80,18 @@ ROOT = RUST.parent                              # <repo>
 # работают без правки таблицы, а target и логи уходят в ignored-каталоги.
 PROBES = RUST / "probes"
 TARGET = RUST / "target-prop"
-AUDIT = ROOT / "build" / "rust-gates"
+# Канон для всех гейтов rust/tools: $RUST_GATES_DIR, иначе build/rust-gates
+# (ср. gates.py:31, coverage-соседей). Прежний захардкоженный путь писал в
+# build/rust-gates даже когда CI задавал RUST_GATES_DIR, и артефакт матрицы
+# оказывался в другом дереве — «гейт прошёл» проверялось не по тому файлу.
+AUDIT = Path(os.environ.get("RUST_GATES_DIR") or (ROOT / "build" / "rust-gates"))
+# Вердиктный артефакт: детерминированный (без времени прогона и без длительностей),
+# чтобы его можно было сверять побайтно между прогонами.
+VERDICT_FILE = "PROP-MATRIX.verdict"
+# Куда пишется этот прогон. Выбранка (`--only`) пишет в *.subset.*: канонический
+# артефакт обязан описывать только полный прогон — иначе частичная выборка
+# перезатирает сертификат, и «POSITIVES=0 + PASS» становится невидимым (28.12).
+OUT = {"log": "PROP-MATRIX.log", "md": "PROP-MATRIX.md", "verdict": VERDICT_FILE}
 
 HEADER = (
     "#![allow(dead_code, unused_variables, unused_must_use, unused_imports, "
@@ -101,9 +155,12 @@ case("p08-bool", "литералы", "scrollable: true",
 case("p09-char-in-expr", "литералы", "text: format!(\"{}\", 'A')",
      'let _t = ui! { FuiLabel[text: format!("{}", \'A\')] };', "ok",
      note="свойства типа char в C API нет; char живёт внутри выражения")
-case("p10-bytes-in-array", "литералы", "background: b'\\x1f' as u32",
-     'let _t = ui! { FuiBox[background: FormaColor::from_srgb8(b\'\\x1f\', 0, 0, 255)] };',
-     "ok", note="байтовый литерал как аргумент вызова")
+case("p10-bytes-in-array", "литералы", "background: FormaColor::rgb(b'\\x1f', 0, 0).unwrap()",
+     'let _t = ui! { FuiBox[background: FormaColor::rgb(b\'\\x1f\', 0, 0).unwrap()] };',
+     "ok", note="байтовый литерал как аргумент вызова; конструктор sRGB-u8 — "
+                "FormaColor::rgb (rust/forma/src/color.rs:193, C forma_color_rgb: "
+                "src/includes/forma/forma_color.h:138). Прежний `from_srgb8` в слое "
+                "не объявлен нигде (grep по rust/ без probes) — битый fixture, а не SDK")
 case("n01-bool-as-f32", "литералы", "padding: true",
      U.format(p="padding: true"), "err", ["E0277", "FormaPadding"],
      note="литерал не того домена")
@@ -111,8 +168,10 @@ case("n02-char-as-text", "литералы", "text: 'x'",
      'let _t = ui! { FuiLabel[text: \'x\'] };', "err", ["E0277", "FormaText"],
      note="char не конвертируется в FormaText")
 case("n03-unsized-str-const", "литералы", "min_width: \"8\"",
-     U.format(p="min_width: \"8\""), "err", ["E0308", "expected `f32`, found `&str`"],
-     note="f32 <- &str")
+     U.format(p="min_width: \"8\""), "err", ["E0277", "FormaMetric: From<&str>"],
+     note="&str <- метрика: отказ — неудовлетворённый `Into<FormaMetric>` (E0277), а не "
+          "E0308: сеттер объявлен как `impl Into<FormaMetric>` "
+          "(rust/forma/src/gen_nodes.rs:81)")
 case("n04-bytes-as-text", "литералы", "text: b\"x\"",
      'let _t = ui! { FuiLabel[text: b"x"] };', "err", ["E0277", "FormaText"])
 
@@ -160,9 +219,9 @@ case("p22-logic", "арифметика", "scrollable: n > 2 && !(n == 5)",
      note="`&&` и `!` переживают переразбор токенов")
 case("p23-unary-neg", "арифметика", "pos_x: -100.0",
      U.format(p="pos_x: -100.0"), "ok")
-case("p24-bits", "арифметика", "background: FormaColor::from_srgb8(0xff & 0x1f, 1 << 2, 3, 255)",
-     'let _t = ui! { FuiBox[background: FormaColor::from_srgb8(0xff & 0x1f, 1 << 2, 3, 255)] };',
-     "ok", note="побитовые операторы")
+case("p24-bits", "арифметика", "background: FormaColor::rgb(0xff & 0x1f, 1 << 2, 3).unwrap()",
+     'let _t = ui! { FuiBox[background: FormaColor::rgb(0xff & 0x1f, 1 << 2, 3).unwrap()] };',
+     "ok", note="побитовые операторы (конструктор — FormaColor::rgb, см. p10)")
 case("n09-arith-type", "арифметика", "padding: 1 + 1",
      U.format(p="padding: 1 + 1"), "err", ["E0277", "FormaPadding"],
      note="арифметика целых: i32 не конвертируется в FormaPadding")
@@ -171,9 +230,9 @@ case("n10-unclosed-paren", "арифметика", "min_width: (10.0 * 2.0",
      note="незакрытая `(` в значении: ловится лексером, а не макросом")
 
 # --- D. Вызовы функций и методов -------------------------------------------
-case("p25-assoc-call", "вызовы", "background: FormaColor::from_srgb8(1,2,3,255)",
-     'let _t = ui! { FuiBox[background: FormaColor::from_srgb8(1, 2, 3, 255)] };', "ok",
-     note="запятые внутри круглой группы не режут свойство")
+case("p25-assoc-call", "вызовы", "background: FormaColor::rgb(1,2,3).unwrap()",
+     'let _t = ui! { FuiBox[background: FormaColor::rgb(1, 2, 3).unwrap()] };', "ok",
+     note="запятые внутри круглой группы не режут свойство (FormaColor::rgb, см. p10)")
 case("p26-method-chain", "вызовы", "min_width: (800 as f32).floor()",
      U.format(p="min_width: (800 as f32).floor()"), "ok")
 case("p27-option-unwrap", "вызовы", "background: FormaColor::from_hex(\"#f00\").unwrap()",
@@ -210,10 +269,10 @@ case("p36-struct-lit", "массивы/структуры", "padding: FormaPaddi
 case("p37-index-expr", "массивы/структуры", "padding: PAL[1]",
      'const PAL: [f32; 3] = [1.0, 2.0, 3.0];\n    let _t = ui! { FuiBox[padding: PAL[1]] };',
      "ok", note="индексация: квадратные скобки внутри значения")
-case("p38-slice-expr", "массивы/структуры", "background: COL[0..3].try_into().unwrap()",
+case("p38-slice-expr", "массивы/структуры", "background: FormaColor::rgb(COL[0..3][0], COL[0..3][1], COL[0..3][2]).unwrap()",
      'const COL: [u8; 4] = [1, 2, 3, 4];\n'
-     '    let _t = ui! { FuiBox[background: FormaColor::from_srgb8(COL[0], COL[1], COL[2], COL[3])] };',
-     "ok", note="срезы/индексы в аргументах")
+     '    let _t = ui! { FuiBox[background: FormaColor::rgb(COL[0..3][0], COL[0..3][1], COL[0..3][2]).unwrap()] };',
+     "ok", note="срезы и индексы в аргументах (конструктор — FormaColor::rgb, см. p10)")
 case("n12-vec-unsupported", "массивы/структуры", "background: vec![1u8, 2, 3, 4]",
      'let _t = ui! { FuiBox[background: vec![1u8, 2, 3, 4]] };', "err", ["E0277", "Vec<u8>"],
      note="Heap-коллекции не имеют From в доменные типы")
@@ -265,7 +324,11 @@ case("p47-nested-ui", "format!/макросы", "tooltip: { let _ = ui!{...}; \"
      "ok", note="вложенный вызов ui! работает только внутри выражения-блока")
 case("n18-nested-ui-as-child", "format!/макросы", "FuiBox[] { ui! { FuiLabel[] } }",
      'let _t = ui! { FuiBox[] { ui! { FuiLabel[text: "x"] } } };', "err",
-     ["лишний токен после `ui`"], note="в списка детей ui! не принимает макросы")
+     ["E0277", "forma::Tree: Node"],
+     note="в списка детей ui! не принимает макросы, НО диагноз сместился: раньше был "
+          "структурный «лишний токен после `ui`», теперь макрос разбирает вложенный вызов "
+          "и отказ рождает rustc на типе (`Tree` не является `Node`). Дыры нет "
+          "(код не собирается), качество диагностики упало")
 
 # --- H. if / match / блоки ----------------------------------------------------
 case("p48-if-expr", "if/match/блоки", "direction: if v { Vertical } else { Horizontal }",
@@ -356,11 +419,18 @@ case("p65-in-fn-body-expr", "контексты", "ui! как аргумент �
 case("p66-window-root", "контексты", "FormaWindow[...]{...} как выражение",
      'pub fn c() {\n'
      '    let _w = ui! { FormaWindow[title: "t", width: 800, height: 600] { FuiBox[] { FuiLabel[text: "x"] } } };\n}',
-     "ok", top=True, note="значение — Result<FormaWindow, BuildFailure>")
+     "err", top=True, markers=["корень FormaWindow удалён"],
+     note="ОЖИДАНИЕ ПЕРЕВЕРНУТО (триаж 28.12): раньше кейс позитивный — `ui!` понижал "
+          "корень FormaWindow в `Result<FormaWindow, BuildFailure>`. Макрос корень окна "
+          "удалил (рабочая копия rust/forma-macros/src/lib.rs, dispatch имён корня; "
+          "замена — императивный `FormaWindowConfig::create()` -> C forma_window_create, "
+          "src/includes/forma/forma_window.h:108), так чтоProbe обязан отвергаться")
 case("p67-popup-root", "контексты", "FormaPopup[window: w]{...}",
      'pub fn c(mut w: FormaWindow) {\n'
      '    let _p = ui! { FormaPopup[window: w, modal: true, rounding: 4.0] { FuiBox[] } };\n}',
-     "ok", top=True)
+     "err", top=True, markers=["корень FormaPopup удалён"],
+     note="то же, что p66: корень панели удалён из макроса, панель создаётся "
+          "`window.ui_popup(FormaPopupConfig { .. }, ui! { … })`")
 case("n25-const-item", "контексты", "pub const T: Tree = ui! { ... }",
      'pub const T: Tree = ui! { FuiBox[padding: 1.0] };', "err", ["E0015", "non-const"], top=True,
      note="билдеры не const-fn — макрос понижается в рантайм-код")
@@ -381,15 +451,19 @@ case("p68-empty-props", "грамматика", "FuiBox[]",
 case("p69-empty-children", "грамматика", "FuiBox[] {}",
      'let _t = ui! { FuiBox[] {} };', "ok")
 case("p70-no-brackets", "грамматика", "FuiBox { FuiLabel[..] }",
-     'let _t = ui! { FuiBox { FuiLabel[text: "x"] } };', "ok",
-     note="квадратные скобки свойств факультативны")
+     'let _t = ui! { FuiBox { FuiLabel[text: "x"] } };', "err",
+     ["после имени ожидается `[props]`"],
+     note="ОЖИДАНИЕ ПЕРЕВЕРНУТО (триаж 28.12): скобки свойств больше не факультативны — "
+          "`read_name()`/разбор узла требуют `[..]` сразу после имени, пустые свойства — `[]`")
 case("p71-trailing-comma", "грамматика", "FuiBox[padding: 1.0,]",
      'let _t = ui! { FuiBox[padding: 1.0,] };', "ok")
 case("p72-trailing-comma-children", "грамматика", "{ A[], B[], }",
      'let _t = ui! { FuiBox[] { FuiLabel[text: "a"], FuiLabel[text: "b"], } };', "ok")
 case("p73-brace-before-bracket", "грамматика", "FuiBox {} [padding: 1.0]",
-     'let _t = ui! { FuiBox {} [padding: 1.0] };', "ok",
-     note="порядок `[свойства]` и `{дети}` не фиксирован — скрытая свобода грамматики")
+     'let _t = ui! { FuiBox {} [padding: 1.0] };', "err",
+     ["после имени ожидается `[props]`"],
+     note="ОЖИДАНИЕ ПЕРЕВЕРНУТО (триаж 28.12): порядок `[свойства]`-then-`{дети}` зафиксирован, "
+          "`{}` перед `[..]` разбирается как мусор после имени узла")
 case("p74-bracket-delim", "грамматика", "ui! [ FuiBox[..] ]",
      'let _t = ui! [ FuiBox[padding: 8.0] ];', "ok",
      note="макрос принимает любой внешний делимитер")
@@ -421,7 +495,12 @@ case("n29-attr-in-props", "грамматика", "FuiBox[#[cfg(unix)] padding: 
      ["некорректное имя свойства"], note="атрибуты внутри ui! не поддерживаются")
 case("n30-attr-on-child", "грамматика", "FuiBox[] { #[allow] FuiLabel[..] }",
      'let _t = ui! { FuiBox[] { #[allow(dead_code)] FuiLabel[text: "x"] } };', "err",
-     ["ожидалось имя узла"])
+     ["ожидалось имя узла"],
+     note="КАРАНТИН (см. QUARANTINE ниже): атрибут в списке детей отвергается, но не "
+          "диагнозом макроса, а синтаксической ошибкой rustc + «macro expansion ignores "
+          "`)` and any tokens following» — то есть макрос выдаёт наружу поток токенов с "
+          "хвостом, который ему не принадлежит. Дефект диагностики forma-macros, SDK не "
+          "правится этим гейтом")
 case("n31-attr-on-root", "грамматика", "#[allow] FuiBox[] как корень",
      'let _t = ui! { #[allow(dead_code)] FuiBox[] };', "err", ["ожидалось имя узла"])
 case("n32-missing-colon", "грамматика", "FuiBox[1.0]",
@@ -463,20 +542,22 @@ case("n45-dup-prop", "невидимые ошибки", "FuiBox[padding: 1.0, pa
      'let _t = ui! { FuiBox[padding: 1.0, padding: 2.0] };', "err", ["указано дважды"],
      note="проверка дубликата есть в parse_props (добавлена параллельным прогоном "
           "по мотивам этого же кейса; в первой версии матрицы случай собирался молча)")
-case("n46-window-no-child", "невидимые ошибки", "FormaWindow[title:..] без детей",
-     'let _w = ui! { FormaWindow[title: "t"] };', "err",
-     ["FormaWindow требует ровно один корневой контейнер, найдено 0"])
-case("n47-window-two-children", "невидимые ошибки", "FormaWindow[..]{ A, B }",
-     'let _w = ui! { FormaWindow[title: "t"] { FuiBox[], FuiBox[] } };', "err",
-     ["FormaWindow требует ровно один корневой контейнер, найдено 2"])
-case("n48-popup-no-window", "невидимые ошибки", "FormaPopup[] без window:",
-     'let _p = ui! { FormaPopup[] { FuiBox[] } };', "err",
-     ["FormaPopup требует свойство `window:`"])
+# УДАЛЕНЫ (28.12, триаж блока C) — не из-за ядра, а из- правки `forma-macros`:
+# ветка разбора корня `FormaWindow` вынесена из макроса целиком (рабочая копия
+# rust/forma-macros/src/lib.rs, dispatch по именам корня: раньше `FormaWindow =>`
+# проверял «ровно один корневой контейнер, найдено N», теперь — единый отказ
+# «корень FormaWindow удалён»). Проверяемый диагноз больше недостижим ни на каком
+# входе, а сам отказ корня покрывают p66/p67 (переключены на err). Создание окна
+# перешло на императивный путь: `FormaWindowConfig::create()` -> C
+# `forma_window_create` (src/includes/forma/forma_window.h:108).
 case("n49-unknown-root", "невидимые ошибки", "ui! { NotARoot[] }",
      'let _t = ui! { NotARoot[] };', "err", ["неизвестная корневая сущность `NotARoot`"])
 case("n50-floatwin-root", "невидимые ошибки", "ui! { FormaFloatWin[] {} }",
      'let _t = ui! { FormaFloatWin[] { FuiBox[] } };', "err",
-     ["корень FormaFloatWin пока не понижается"])
+     ["корень FormaFloatWin удалён"],
+     note="свойство кейса («FloatWin-корень отвергается») живо, диагноз переписан: "
+          "форма корня удалена из макроса, спутник создаётся "
+          "`window.ui_floatwin(FormaFloatWinConfig { .. }, ui! { … })`")
 case("n51-unknown-child", "невидимые ошибки", "FuiBox[] { Nope[] }",
      'let _t = ui! { FuiBox[] { Nope[] } };', "err", ["E0433", "Nope"],
      note="имя узла не проверяется макросом: падает путь forma::Nope::new()")
@@ -492,17 +573,412 @@ case("p81-brace-string", "невидимые ошибки", 'text: "count {n}" �
      note="СОБРАЛОСЬ, но интерполяции нет: в edition 2021 `{n}` остаётся литералом — "
           "тихая ловушка, компилятор не предупреждает")
 case("n57-two-bad-values", "невидимые ошибки", 'FuiBox[padding: "a", min_width: "b"]',
-     'let _t = ui! { FuiBox[padding: "a", min_width: "b"] };', "err", ["E0277", "E0308"],
-     note="оба несовместимых значения показаны за один прогон (rustc не останавливается на первом)")
+     'let _t = ui! { FuiBox[padding: "a", min_width: "b"] };', "err",
+     ["E0277", "FormaPadding", "FormaMetric"],
+     note="оба несовместимых значения показаны за один прогон (rustc не останавливается на первом); "
+          "E0308 больше нет: сеттеры метрик принимают `impl Into<FormaMetric>`/`Into<FormaPadding>`, "
+          "поэтому отказ — неудовлетворённый трейт-бинд, а не mismatch типов "
+          "(rust/forma/src/gen_nodes.rs:81,85)")
 case("n52-no-type", "невидимые ошибки", "ui! { [padding: 1.0] }",
      'let _t = ui! { [padding: 1.0] };', "err", ["ожидалось имя узла"])
 case("n53-brace-root", "невидимые ошибки", "ui! { { FuiBox[] } }",
      'let _t = ui! { { FuiBox[] } };', "err", ["ожидалось имя узла"])
 case("n54-empty-ui", "невидимые ошибки", "ui! {}",
-     'let _t = ui! {};', "err", ["ui! требует корневую сущность"])
+     'let _t = ui! {};', "err", ["ui! требует узел содержимого"],
+     note="диагноз переименован вместе с удалением корневых сущностей окна: `ui!` "
+          "теперь понижает только содержимое (материализация window.ui_build и т.п.)")
 case("n55-ident-root-only", "невидимые ошибки", "ui! { FormaWindow }",
-     'let _w = ui! { FormaWindow };', "err", ["FormaWindow требует ровно один корневой контейнер"],
-     note="без [] и {} корень всё равно считается FormaWindow")
+     'let _w = ui! { FormaWindow };', "err", ["без `[props]` — скобки обязательны"],
+     note="отказ живой, диагноз другой: проверка «ровно один корневой контейнер» снята вместе "
+          "с корнем окна, теперь узел ловится на обязательности `[props]` ещё до разбора имени "
+          "корня")
+
+
+# ---------------------------------------------------------------------------
+# КАРАНТИН ОЖИДАЕМЫХ ОТКАЗОВ (expected-failure quarantine).
+#
+# Сюда попадают кейсы, вскрывшие РЕАЛЬНЫЙ дефект SDK. Гейт их не чинит (правкой
+# forma/forma-macros занят другой инженер) и не делает из них «успех»: запись
+# обязана сходиться с фактом прогона, иначе прогон падает. ПроверяетсяMachine:
+#   QUARANTINE-UNKNOWN   id карантина нет в таблице кейсов;
+#   QUARANTINE-DUP       один id дважды;
+#   QUARANTINE-META      пустое поле defect/reason/symptom/evidence;
+#   QUARANTINE-NOT-RUN   на полном прогоне (без --only) кейс не выполнен;
+#   QUARANTINE-EXPIRED   кейс прошёл (OK) — дефект исправлен, запись надо снять;
+#   QUARANTINE-SYMPTOM   заявленный симптом не найден в cargo-логе — отказ сменил
+#                        форму, карантин больше не описывает этот дефект.
+# Поля: id — кейс; defect — идентификатор дефекта; symptom — подстрока, обязанная
+# быть в stderr сборки; reason — почему кейс не может пройти сейчас; evidence —
+# где живёт дефект.
+QUARANTINE: list[dict] = [
+    dict(
+        id="n30-attr-on-child",
+        defect="DM-MACROS-ATTR-TOKEN-TAIL",
+        symptom="macro expansion ignores",
+        reason="Атрибут в списке детей отвергается, но не диагностикой `ui!` "
+               "(«ожидалось имя узла»), а синтаксической ошибкой rustc «expected one "
+               "of … found `:`» плюс «macro expansion ignores `)` and any tokens "
+               "following»: макрос возвращает наружу поток токенов с чужим хвостом, "
+               "то есть его раскрытие синтаксически некорректно. Дыры нет — код не "
+               "собирается; дефект качества диагностики.",
+        evidence="rust/forma-macros/src/lib.rs (разбор детей: атрибутные токены "
+                 "прокидываются в выходной stream вместо domain-диагноза)",
+    ),
+]
+
+# ---------------------------------------------------------------------------
+# СНЯТЫЕ КЕЙСЫ (RETIRED). Кейс не имеет права исчезнуть из таблицы молча: запись
+# обязана объяснять, почему проверяемое свойство больше не существует, и ссылаться
+# на доказательство удаления. Машина сверяет:
+#   RETIRED-META      пустое поле reason/evidence — «снято» без доказательства;
+#   PROP-RETIRED-RUNS снятый id снова появился в таблице C (свойство вернулось —
+#                     запись надо снять или кейс должен снова подтверждаться);
+#   PROP-CITE-UNKNOWN ссылка прозы на id, которого нет ни в C, ни здесь.
+# id — прежний id кейса (стебель), symptom — прежний диагноз, который больше
+# недостижим ни на каком входе.
+RETIRED: list[dict] = [
+    dict(
+        id="n46-window-no-child",
+        symptom="FormaWindow требует ровно один корневой контейнер",
+        reason="Ветка «FormaWindow => проверка ровно одного корневого контейнера» "
+               "удалена из макроса целиком: корень окна больше не понизается ни при "
+               "каком входе, поэтому прежний диагноз недостижим. Отказ корня окна "
+               "покрывают p66-window-root (ожидаемый err) и n55-ident-root-only.",
+        evidence="rust/forma-macros/src/lib.rs:504-509 (lower(): FormaWindow -> Err "
+                 "«корень FormaWindow удалён»); grep «требует ровно один корневой "
+                 "контейнер» по rust/forma-macros — 0 совпадений",
+    ),
+    dict(
+        id="n47-window-two-children",
+        symptom="FormaWindow требует ровно один корневой контейнер",
+        reason="Тот же удалённый корень: подсчёт детей окна больше не существует, "
+               "вход `FormaWindow[..] { A[], B[] }` отвергается раньше — на dispatch "
+               "имени корня.",
+        evidence="rust/forma-macros/src/lib.rs:506-508 (dispatch по имени корня до "
+                 "разбора детей); замена — window.ui_build (src/includes/forma/"
+                 "forma_window.h:108 — forma_window_create)",
+    ),
+    dict(
+        id="n48-popup-no-window",
+        symptom="FormaPopup требует свойство `window:`",
+        reason="Корень FormaPopup удалён из `ui!`: панель создаётся "
+               "`window.ui_popup(FormaPopupConfig { .. }, ui! { … })`, свойство "
+               "`window:` в позиции корня макроса больше не разбирается, диагноз "
+               "недостижим. Отказ корня панели покрывает p67-popup-root.",
+        evidence="rust/forma-macros/src/lib.rs:510-513 (FormaPopup -> Err «корень "
+                 "FormaPopup удалён»); grep «требует свойство window:» по "
+                 "rust/forma-macros — 0 совпадений",
+    ),
+]
+
+# Посторонние сигнатуры отказа сборки: проблема не в грамматике зонда, а в
+# окружении/тулчейне/зависимостях. Такой прогон ничего не подтверждает (§12).
+UNRELATED_SIG: tuple[str, ...] = (
+    "FORMA_KERNEL_DIR не задан",       # forma-sys/build.rs — паник без каталога ядра
+    "не содержит образ",               # forma-sys/build.rs — каталог есть, образа нет
+    "— каталог не найден",             # forma-sys/build.rs — FORMA_KERNEL_DIR битый
+    "error: failed to get `forma",     # path-зависимость не читается
+    "failed to load source for dependency",
+    "failed to download",
+    "no matching package",
+    "attempting to make a network request",
+    "failed to select a version",
+    "can't find crate for `forma",     # E0463: слой не виден зонду
+    "error: could not execute process",
+    "the compiler panicked",
+    "internal compiler error",
+)
+
+
+def stem(cid: str) -> str:
+    """Стебель id: `n46-window-no-child` -> `n46` (проза ссылается коротко)."""
+    return cid.split("-")[0]
+
+
+def fwd(p) -> str:
+    """Путь через `/` — на Windows os.sep это обратная косая черта, на Unix она же.
+
+    Нужен, чтобы сверка маркеров не зависела от разделителя: cargo печатает span
+    зонда как `src\\lib.rs` или `src/lib.rs`, а проверка обязана ловить оба вида,
+    не зная платформы (cross-platform гейт).
+    """
+    return str(p).replace(os.sep, "/")
+
+
+def norm_text(t: str) -> str:
+    return t.replace(os.sep, "/") if os.sep != "/" else t
+
+
+def aud_rel() -> str:
+    """Каталог артефактов в отчётах — только относительный путь, если он вообще
+    лежит в репозитории: абсолютный путь содержит имя машины и делает артефакт
+    несовпадающим между Windows- и Linux-раннерами (и useless в diff)."""
+    try:
+        return fwd(AUDIT.relative_to(ROOT))
+    except ValueError:
+        return fwd(AUDIT.name)
+
+
+# Вердикт judge() -> ASCII для машинного артефакта (в человекочитаемых файлах
+# остаётся русская формулировка).
+VERDICT_ASCII = {"OK": "OK", "НЕ ПОДТВЕРЖДЁН": "UNCONFIRMED", "ФОН": "BACKGROUND"}
+
+
+def quarantine_index():
+    by = {}
+    errs = []
+    for q in QUARANTINE:
+        cid = q.get("id", "")
+        if cid in by:
+            errs.append("QUARANTINE-DUP     id `%s` записан в карантин дважды" % cid)
+            continue
+        by[cid] = q
+        for field in ("defect", "reason", "symptom", "evidence"):
+            if not str(q.get(field, "")).strip():
+                errs.append("QUARANTINE-META    %s: поле `%s` пустое — карантин без "
+                            "причины/симптома неотличим от оправдания" % (cid or "(без id)", field))
+    return by, errs
+
+
+def quarantine_check(by, cases_by_id, ran, selected_all):
+    """Машина сверяет карантин с фактом прогона. Возвращает список отказов.
+
+    На выбранке (`--only`) кейс может не попасть в прогон осознанно — это не отказ,
+    а непроверенный карантин; он помечается отдельной строкой в вердикте. На полном
+    прогоне невыполненный карантинный кейс = отказ.
+    """
+    errs = []
+    for cid, q in sorted(by.items()):
+        if cid not in cases_by_id:
+            errs.append("QUARANTINE-UNKNOWN %s: кейс из карантина отсутствует в таблице C "
+                        "(%s)" % (cid, q["defect"]))
+            continue
+        if cid not in ran:
+            if not selected_all:
+                continue
+            errs.append("QUARANTINE-NOT-RUN %s: на полном прогоне кейс не выполнен — "
+                        "карантин нечем подтвердить" % cid)
+            continue
+        verdict, log = ran[cid]
+        if verdict == "OK":
+            errs.append("QUARANTINE-EXPIRED %s: кейс проходит (OK) — дефект %s исправлен, "
+                        "запись из карантина надо снять" % (cid, q["defect"]))
+            continue
+        if q["symptom"] not in log:
+            errs.append("QUARANTINE-SYMPTOM %s: заявленный симптом %r не найден в логе сборки "
+                        "— отказ сменил форму, карантин (дефект %s) неактуален"
+                        % (cid, q["symptom"], q["defect"]))
+    return errs
+
+
+def table_check(cases: list, retired_by_stem: dict, qby: dict) -> list:
+    """Целостность таблицы ДО прогонов: кейс, который не может упасть, кейсом не считается.
+
+    Правила структурные, без чисел из прошлого прогона: сравниваются только
+    декларации самой таблицы (`C`) между собой — сколько их заявлено, столько и
+    обязано быть выполнено. Порождения (`slug`) не должны сталкиваться: два id с
+    одним slug пишут один и тот же crate, и второй кейс молча не выполняется.
+    """
+    errs = []
+    if not cases:
+        return ["PROP-TABLE-EMPTY таблица C пуста — матрица не проверяет ничего; "
+                "пустое множество кейсов не является успехом (§5 директивы)"]
+    seen_id, seen_slug, seen_stem = {}, {}, {}
+    for c in cases:
+        cid = c["id"]
+        if not re.match(r"^[pn][0-9]{2}[a-z]?-[a-z0-9-]+$", cid):
+            errs.append("PROP-ID-FORMAT     %s: id вне формы `[pn]NN[-a-z]+` — проза и "
+                        "фильтры ссылаются на стебель, а он здесь не читается" % cid)
+        if cid in seen_id:
+            errs.append("PROP-ID-DUP        %s: одинаковые id в таблице — второй кейс "
+                        "перезатирает первый" % cid)
+        seen_id[cid] = True
+        s = slug(cid)
+        if s in seen_slug:
+            errs.append("PROP-SLUG-DUP      %s и %s дают один crate `%s`" % (seen_slug[s], cid, s))
+        seen_slug[s] = cid
+        st = stem(cid)
+        if st in seen_stem:
+            errs.append("PROP-STEM-DUP      %s и %s: стебель `%s` однозначен быть обязан"
+                        % (seen_stem[st], cid, st))
+        seen_stem[st] = cid
+        if c["expect"] not in ("ok", "err"):
+            errs.append("PROP-EXPECT        %s: expect=%r (только ok|err)" % (cid, c["expect"]))
+        if c["expect"] == "err" and not c["markers"]:
+            errs.append("PROP-NO-MARKER     %s: expect=err без маркера — нельзя отличить "
+                        "ожидаемый отказ от побочного, кейс не умеет падать (§5)" % cid)
+        if c["expect"] == "ok" and c["markers"]:
+            errs.append("PROP-MARKERS-ON-OK %s: маркеры заданы у позитивного кейса — для "
+                        "rc==0 они не проверяются никогда, проверка мёртвая" % cid)
+        if stem(cid) in retired_by_stem:
+            errs.append("PROP-RETIRED-RUNS  %s: id снят (RETIRED), но снова стоит в таблице — "
+                        "запись надо снять либо удалить кейс" % cid)
+    for q in qby.values():
+        if stem(q["id"]) not in seen_stem and q["id"] not in seen_id:
+            errs.append("QUARANTINE-UNKNOWN %s: кейса из карантина нет в таблице C" % q["id"])
+    for r in RETIRED:
+        for field in ("id", "symptom", "reason", "evidence"):
+            if not str(r.get(field, "")).strip():
+                errs.append("RETIRED-META       %s: поле `%s` пустое — снятие кейса без "
+                            "причины и доказательства неотличимо от пропажи"
+                            % (r.get("id") or "(без id)", field))
+    return errs
+
+
+def inventory_guard(cases: list, results: list, selected_all: bool) -> list:
+    """Сравнение декларированного инвентаря с фактом прогона (§5, §12).
+
+    Это и есть та грань, из-за которой артефакт 28.12 показывал «позитивных
+    кейсов: 0» при `VERDICT: PASS`: вердикт считался только по выполненным
+    кейсам, а пустой набор выполнений пустым и не выглядел.
+    """
+    if not selected_all:
+        return []                      # выбранка не сертифицируется вообще
+    errs = []
+    ran = [r[0] for r in results]
+    ran_ids = {c["id"] for c in ran}
+    decl_ids = {c["id"] for c in cases}
+    for c in cases:
+        if c["id"] not in ran_ids:
+            errs.append("PROP-NOT-RUN       %s (%s, expect=%s): задекларирован, но не выполнен "
+                        "— инвентарь схлопнулся или прогон прерван"
+                        % (c["id"], c["cat"], c["expect"]))
+    for c in ran:
+        if c["id"] not in decl_ids:
+            errs.append("PROP-GHOST-CASE    %s: выполнен, но не задекларирован" % c["id"])
+    if len(ran) < len(cases):
+        errs.append("PROP-INVENTORY     выполнено %d из %d задекларированных"
+                    % (len(ran), len(cases)))
+    decl_pairs, ran_pairs, ok_pairs = {}, {}, {}
+    for c in cases:
+        decl_pairs[(c["cat"], c["expect"])] = decl_pairs.get((c["cat"], c["expect"]), 0) + 1
+    for c, rc, verdict, note, dur, log in results:
+        k = (c["cat"], c["expect"])
+        ran_pairs[k] = ran_pairs.get(k, 0) + 1
+        if verdict == "OK":
+            ok_pairs[k] = ok_pairs.get(k, 0) + 1
+    for k, n in sorted(decl_pairs.items()):
+        got = ran_pairs.get(k, 0)
+        if got == 0:
+            errs.append("PROP-CATEGORY-EMPTY %s/expect=%s: ни один кейс категории не выполнен — "
+                        "пустое множество не является успехом" % k)
+        elif got < n:
+            errs.append("PROP-CATEGORY-SHRUNK %s/expect=%s: выполнено %d из %d" % (k[0], k[1], got, n))
+    for cls in ("ok", "err"):
+        declared = sum(v for k, v in decl_pairs.items() if k[1] == cls)
+        executed = sum(v for k, v in ran_pairs.items() if k[1] == cls)
+        confirmed = sum(v for k, v in ok_pairs.items() if k[1] == cls)
+        if declared and executed == 0:
+            errs.append("PROP-CLASS-EMPTY   класс expect=%s: задекларировано %d, выполнено 0 — "
+                        "прогон не проверяет это направление грамматики" % (cls, declared))
+        elif declared and confirmed == 0:
+            errs.append("PROP-CLASS-UNCONFIRMED класс expect=%s: выполнено %d, подтверждено 0 — "
+                        "успеха в этом направлении нет" % (cls, executed))
+    return errs
+
+
+RANGE_RE = re.compile(r"\b([pn])([0-9]{2})[a-z]?\s*[–—-]\s*[pn]([0-9]{2})\b")
+CITE_RE = re.compile(r"\b([pn][0-9]{2}[a-z]?)(?![0-9a-z-])")
+
+
+def cited_stems(*texts) -> set:
+    """Стебли кейсов, названные в прозе: отдельно `p37` и диапазонами `p01–p79`."""
+    out = set()
+    for t in texts:
+        for pre, a, b in RANGE_RE.findall(t):
+            for i in range(int(a), int(b) + 1):
+                out.add("%s%02d" % (pre, i))
+        out.update(CITE_RE.findall(t))
+    return out
+
+
+def prose_check(cases: list, results: list, retired_by_stem: dict, selected_all: bool) -> list:
+    """Проза отчёта обязана сходиться с фактом прогона (§12).
+
+    Каждый id, названный в RULES_OK/RULES_NO/RUNTIME_NOTES, обязан существовать
+    (в таблице или в RETIRED с доказательством), быть выполненным и подтверждённым.
+    Так «Подтверждено: p01–p79» перестаёт быть утверждением на слово: 28.12 этот
+    абзац жил в отчёте, где не побежал ни один позитивный кейс.
+    """
+    errs = []
+    if not selected_all:
+        return errs
+    by_stem = {stem(c["id"]): c for c in cases}
+    verdict = {r[0]["id"]: r[2] for r in results}
+    all_text = "\n".join(RULES_OK + RULES_NO + RUNTIME_NOTES)
+    for st in sorted(cited_stems(all_text)):
+        if st in retired_by_stem:
+            continue
+        c = by_stem.get(st)
+        if c is None:
+            errs.append("PROP-CITE-UNKNOWN  %s: проза ссылается на кейс, которого нет ни в C, "
+                        "ни в RETIRED — свойство удалено без записи или id опечатка" % st)
+            continue
+        if c["id"] not in verdict:
+            errs.append("PROP-CITE-NOT-RUN  %s: процитирован в выводах, но не выполнен" % c["id"])
+        elif verdict[c["id"]] != "OK":
+            errs.append("PROP-CITE-UNCONFIRMED %s: процитирован в выводах как подтверждение, "
+                        "но вердикт %s" % (c["id"], verdict[c["id"]]))
+    pos_ok = [c for c in cases if c["expect"] == "ok" and verdict.get(c["id"]) == "OK"]
+    if RULES_OK and not pos_ok:
+        errs.append("PROP-RULES-NO-POSITIVE RULES_OK описывает разрешения, но ни один "
+                    "позитивный кейс не подтверждён сборкой")
+    return errs
+
+
+def quarantine_meta_check(by: dict, retired: dict) -> list:
+    """Пересечение карантина и снятия: снятый кейс не может «ждать» подтверждения."""
+    errs = []
+    for cid in sorted(by):
+        if stem(cid) in retired:
+            errs.append("QUARANTINE-RETIRED %s: кейс одновременно в карантине и в RETIRED — "
+                        "опредитесь, он живой или снятый" % cid)
+    return errs
+
+
+def verdict_lines(results, qby, qerrs, selected_all, guards=()):
+    """Машинный вердикт матрицы: (ok, строки отказа, счётчики).
+
+    Прежний `main()` заканчивался безусловным `return 0` (строка 648 до правки),
+    поэтому 138 прогонных кейсов не могли уронить сборку никогда: «гейт PASS» не
+    значил ничего. Теперь не-OK вердикт = отказ гейта.
+
+    Дополнительно учитывается структурная часть (`guards`: инвентарь, кворум
+    категорий, проза, окружение) и то, что выбранка не сертифицирует прогон:
+    строка `PROP-QUARANTINE-SKIP` раньше печаталась, но в `ok` не входила —
+    partial-прогон оставался «зелёным».
+    """
+    unexpected = []
+    for c, rc, verdict, note, dur, log in results:
+        if verdict == "OK":
+            continue
+        if c["id"] in qby:
+            continue
+        if verdict == "ФОН":
+            unexpected.append((c, verdict, "прогон прерван: не собирается сама библиотека — "
+                                           "матрица неинформативна, успех не доказан"))
+        else:
+            unexpected.append((c, verdict, note))
+    counts = dict(cases=len(results),
+                  declared=len(C),
+                  ok=sum(1 for r in results if r[2] == "OK"),
+                  unconfirmed=sum(1 for r in results if r[2] == "НЕ ПОДТВЕРЖДЁН"),
+                  background=sum(1 for r in results if r[2] == "ФОН"),
+                  quarantined=len(qby),
+                  unexpected=len(unexpected))
+    lines = []
+    for c, verdict, note in unexpected:
+        lines.append("PROP-UNEXPECTED    %s (%s, expect=%s): %s — %s"
+                     % (c["id"], c["cat"], c["expect"], verdict, note[:220]))
+    lines += list(guards)
+    lines += qerrs
+    if qby and not selected_all:
+        lines.append("PROP-QUARANTINE-SKIP выбранка --only: карантин (%s) не проверен "
+                     "полностью — на полном прогоне это отказ"
+                     % ", ".join(sorted(qby)))
+    # Выбранка не сертифицирует гейт: она не знает про всё, что не запускалось.
+    ok = bool(selected_all) and not unexpected and not qerrs and not guards
+    return ok, lines, counts
 
 
 # ---------------------------------------------------------------------------
@@ -535,7 +1011,7 @@ def prepare(case: dict) -> Path:
 
 
 def run_build(d: Path, timeout: int) -> tuple[int, str, float]:
-    env = dict(os_environ())
+    env = dict(BUILD_ENV if BUILD_ENV else os_environ())
     env["CARGO_TARGET_DIR"] = str(TARGET)
     env["CARGO_TERM_COLOR"] = "never"
     t0 = time.time()
@@ -555,11 +1031,89 @@ def os_environ():
     return os.environ
 
 
+# Окружение сборки зондов: задаётся в main() один раз (тот же контракт, что у
+# battery.py:84-92 и gates.py:47-70). Пустой dict = os.environ как есть.
+BUILD_ENV: dict = {}
+
+
+def kernel_build_env() -> tuple[dict, tuple | None, list]:
+    """Каталог образа ядра в PATH + FORMA_KERNEL_* — как у остальных гейтов.
+
+    Зонды матрицы только компилируются (lib-crate не линкуется), но сборка без
+    разрешённого ядра — это другой контур: forma-sys/build.rs при пустом
+    `FORMA_KERNEL_DIR` печатает warning и НЕ выдаёт link-флагов
+    (rust/forma-sys/build.rs:86-92), т.е. артефакт матрицы описывал бы не тот
+    конфигурационный набор, что проверяется в CI. Поэтому отсутствие ядра —
+    отказ прогона, а не тихий пропуск. `candidates()` (в отличие от `resolve()`)
+    не завершает процесс: отказ обязан быть в вердиктном артефакте, а не в
+    stderr до его записи.
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import kernel  # noqa: E402  (соседний модуль инструментов гейтов)
+    e = dict(os_environ())
+    e["PYTHONIOENCODING"] = "utf-8"
+    dirs, libs = kernel.candidates()
+    found = None
+    for d in dirs:
+        for l in libs:
+            if os.path.exists(os.path.join(d, kernel.image_name(l))):
+                found = (d, l)
+                break
+        if found:
+            break
+    errs = []
+    if found:
+        key = next((k for k in e if k.upper() == "PATH"), "PATH")
+        if os.name == "nt":
+            e[key] = found[0] + os.pathsep + e.get(key, "")
+        e.setdefault("FORMA_KERNEL_DIR", fwd(found[0]))
+        e.setdefault("FORMA_KERNEL_LIB", found[1])
+        e.setdefault("FORMA_FONTS_DIR", fwd(ROOT / "fonts"))
+    else:
+        errs.append("PROP-KERNEL-UNRESOLVED образ ядра не найден (искали %s в %s) — "
+                    "соберите ядро или задайте FORMA_KERNEL_DIR; без него forma-sys "
+                    "линкуется в другом контуре, и матрица описывает не ту сборку"
+                    % (", ".join(kernel.image_name(l) for l in libs),
+                       ", ".join(fwd(d) for d in dirs)))
+    return e, found, errs
+
+
+def unrelated_failure(log: str) -> str:
+    """Признак постороннего отказа сборки (не грамматики зонда) — или пустая строка."""
+    t = norm_text(log)
+    for sig in UNRELATED_SIG:
+        if sig in t:
+            return sig
+    return ""
+
+
+def probe_compiled(case: dict, log: str) -> bool:
+    """Cargo обязан написать `Compiling probe-<slug>`: без этого строчки зонд не
+    собирался вообще (кэш, пропуск, битая обёртка) — подтверждать нечего."""
+    return ("Compiling " + slug(case["id"])) in norm_text(log)
+
+
+# Span зонда: cargo печатает его относительным путём (`--> src\lib.rs:5:14`), а
+# чужую диагностику — абсолютным (`--> …/rust/forma/src/value.rs:477:1`). После
+# нормализации разделителя достаточно префикса `src/`, но требуются пробелы
+# после стрелки: они отличают span от упоминания файла в тексте сообщения.
+PROBE_SPAN = re.compile(r"-->\s+src/lib\.rs")
+
+
+def probe_error_blocks(log: str) -> list:
+    """Блоки `error…` cargo-лога, указывающие на исходник самого зонда.
+
+    Маркер, найденный только в чужом блоке (слой не собрался, зависимости
+    не разрешились), кейсу не засчитывается: иначе побочный отказ выглядит
+    как подтверждённое свойство грамматики.
+    """
+    blocks = re.split(r"\n(?=error(?:\[E[0-9]+\])?: )", norm_text(log))
+    return [b for b in blocks if PROBE_SPAN.search(b)]
+
+
 def first_error_lines(text: str, n: int = 3) -> str:
     keep = [ln for ln in text.splitlines() if ln.startswith("error")]
     return " | ".join(keep[:n]) if keep else ""
-
-
 
 
 def background_failure(log: str) -> bool:
@@ -582,9 +1136,23 @@ def lib_stamp() -> str:
 
 
 def judge(case: dict, rc: int, log: str) -> tuple[str, str]:
-    """-> (вердикт, примечание)"""
+    """-> (вердикт, примечание)
+
+    Усилено против ложного «успеха»: сначала отсекаются посторонние причины
+    (не собирается слой, нет ядра, сеть/тулчейн) и случай, когда зонд вообще не
+    компилировался, а уже потом сравнивается ожидание с фактом. Для `expect=err`
+    маркер ищется не по всему логу, а в блоках ошибок, указывающих на `src/lib.rs`
+    зонда, — иначе отказ соседнего crate выглядел бы подтверждённым свойством.
+    """
     if rc != 0 and background_failure(log):
         return "ФОН", "не собирается сама библиотека (параллельная правка forma-macros) — кейс не информативен"
+    # Проверка не привязана к rc: FormaWindow-зависимый зонд собирается и с rc=0,
+    # но лог с «FORMA_KERNEL_DIR не задан» описывает не тот контур сборки, что CI.
+    sig = unrelated_failure(log)
+    if sig:
+        return "ФОН", f"посторонняя причина сборки ({sig!r}) — окружение/тулчейн, а не грамматика зонда"
+    if not probe_compiled(case, log):
+        return "ФОН", "cargo не пишет `Compiling probe-…` — зонд не компилировался, подтверждать нечего"
     if case["expect"] == "ok":
         if rc == 0:
             return "OK", ""
@@ -593,42 +1161,136 @@ def judge(case: dict, rc: int, log: str) -> tuple[str, str]:
         return "НЕ ПОДТВЕРЖДЁН", "ожидалось отклонение, но код собрался (дыра грамматики)"
     if not case["markers"]:
         return "НЕ ПОДТВЕРЖДЁН", "маркер не задан — нельзя отличить ожидаемую ошибку от побочной"
-    missing = [m for m in case["markers"] if m not in log]
+    blocks = probe_error_blocks(log)
+    if not blocks:
+        return "НЕ ПОДТВЕРЖДЁН", ("сборка упала, но ни один блок `error` не указывает на "
+                                  "src/lib.rs зонда — диагноз относится не к кейсу; факт: "
+                                  f"{first_error_lines(log) or log.strip()[:200]}")
+    missing = [m for m in case["markers"] if not any(m in b for b in blocks)]
     if missing:
         return "НЕ ПОДТВЕРЖДЁН", (
-            f"сборка упала, но ожидаемого маркера нет (не {missing}); факт: "
+            f"сборка упала, но ожидаемого маркера нет в диагностике зонда (не {missing}); факт: "
             f"{first_error_lines(log) or log.strip()[:200]}")
     return "OK", ""
 
 
+def write_artifact(path: Path, lines: list) -> None:
+    """Артефакт всегда с LF: на Windows `write_text` переводит `\\n` в CRLF, и файл
+    перестаёт совпадать побайтно между платформами CI (§8 детерминизм)."""
+    with open(str(path), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def prune_probes(declared: set, keep: bool) -> list:
+    """Снятые кейсы не должны оставлять живой зонд в rust/probes.
+
+    Каталог вне Git, но пропущенный зонд — это тот самый молча исчезнувший кейс:
+    он продолжает собираться руками, числиться в дереве и не попадает ни в одну
+    таблицу. Полный прогон сносит всё, чего нет в таблице (список — в лог).
+    """
+    if keep or not PROBES.is_dir():
+        return []
+    removed = []
+    for d in sorted(PROBES.iterdir()):
+        if d.is_dir() and d.name not in declared:
+            shutil.rmtree(str(d), ignore_errors=True)
+            if not d.exists():
+                removed.append(d.name)
+    return removed
+
+
+def verdict_selfcheck(path: Path, vword: str, rc: int, n_results: int) -> list:
+    """Артефакт перечитывается против кода возврата (§12: не объявлять успех без факта)."""
+    errs = []
+    try:
+        txt = open(str(path), encoding="utf-8").read()
+    except OSError as e:
+        return ["PROP-VERDICT-RC    вердиктный файл %s не читается: %s" % (path.name, e)]
+    tail = [l for l in txt.splitlines() if l.startswith("VERDICT:")]
+    if (rc == 0) != (vword == "PASS"):
+        errs.append("PROP-VERDICT-RC    вердикт %r не согласуется с кодом возврата %d: "
+                    "PASS объявляется только при rc=0, иначе gates.py читает зелёный "
+                    "артефакт там, где прогон упал" % (vword, rc))
+    if len(tail) != 1:
+        errs.append("PROP-VERDICT-FORMAT вердиктный файл содержит %d строк `VERDICT:` "
+                    "(ожидается ровно одна) — артефакт не машиночитаем" % len(tail))
+    elif tail[0] != "VERDICT: " + vword:
+        errs.append("PROP-VERDICT-RC    файл говорит %r, прогон возвращает rc=%d (%s)"
+                    % (tail[0], rc, vword))
+    rows = len([l for l in txt.splitlines() if l.startswith("CASE\t")])
+    if rows != n_results:
+        errs.append("PROP-VERDICT-ROWS  строк CASE: %d, выполненных кейсов: %d — инвентарь "
+                    "артефакта расходится с прогоном" % (rows, n_results))
+    return errs
+
+
 def main() -> int:
+    global RUST, PROBES, TARGET, BUILD_ENV
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", default="", help="фильтр по префиксу id или категории")
+    ap.add_argument("--only", default="", help="фильтр по префиксу id или категории "
+                                              "(выбранка: артефакты в *.subset.*, вердикт "
+                                              "PARTIAL, rc=1 — гейт она не сертифицирует)")
     ap.add_argument("--timeout", type=int, default=420, help="сек на сборку")
-    ap.add_argument("--keep", action="store_true", help="не пересоздавать каталоги кейсов")
+    ap.add_argument("--keep", action="store_true",
+                    help="не пересоздавать каталоги кейсов и не сносить зонды снятых кейсов")
+    ap.add_argument("--rust", default=str(RUST),
+                    help="rust-дерево с crate'ами forma/forma-macros (для проверок на копии)")
+    ap.add_argument("--no-stamp", action="store_true",
+                    help="не писать время прогона в сырой лог (побайтная сверка артефактов)")
     args = ap.parse_args()
+
+    RUST = Path(os.path.abspath(args.rust))
+    PROBES = RUST / "probes"
+    TARGET = RUST / "target-prop"
 
     sel = [c for c in C
            if not args.only or c["id"].startswith(args.only) or args.only.lower() in c["cat"].lower()]
+    selected_all = not args.only
+    if not selected_all:
+        OUT.update(log="PROP-MATRIX.subset.log", md="PROP-MATRIX.subset.md",
+                   verdict="PROP-MATRIX.subset.verdict")
+
+    BUILD_ENV, kernel_found, kerrs = kernel_build_env()
+    guards = list(kerrs)
 
     PROBES.mkdir(parents=True, exist_ok=True)
     TARGET.mkdir(parents=True, exist_ok=True)
+    pruned = prune_probes({c["id"] for c in C}, args.keep)
+
+    qby, qerrs = quarantine_index()
+    cases_by_id = {c["id"]: c for c in C}
+    retired_by_stem = {stem(r["id"]): r for r in RETIRED}
+    # Структура таблицы проверяется до единственной сборки: битый инвентарь
+    # должен быть виден как отказ, а не как «мало кейсов прошло».
+    guards += table_check(C, retired_by_stem, qby)
+    guards += quarantine_meta_check(qby, retired_by_stem)
+    if not sel:
+        guards.append("PROP-EMPTY-SELECTION фильтр --only=%r не зацепил ни одного кейса — "
+                      "прогон с пустым множеством случаев не является успехом" % args.only)
 
     results = []
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    raw = [f"# PROP-MATRIX raw log  {stamp}",
+    raw = ["# PROP-MATRIX raw log  %s" % ("(нет штампа: --no-stamp)" if args.no_stamp else stamp),
+           "# ЕДИНСТВЕННАЯ недетерминированная строка сырого лога — первая (штамп времени);"
+           " для побайтной сверки запускайте --no-stamp."
+           " Детерминированные артефакты: %s, %s." % (OUT["md"], OUT["verdict"]),
            f"библиотека на момент прогона: {lib_stamp()}",
            f"cargo_target_dir = {TARGET}",
-           f"случаев = {len(sel)} из {len(C)}", ""]
+           "ядро: %s" % (f"{fwd(kernel_found[0])} ({kernel_found[1]})" if kernel_found
+                         else "НЕ РАЗРЕШЕНО — см. PROP-KERNEL-UNRESOLVED в вердикте"),
+           "режим: %s" % ("полный прогон" if selected_all else "ВЫБРАНКА --only=%s" % args.only),
+           f"случаев = {len(sel)} из {len(C)}",
+           "зондов снесено (снятые кейсы): %d%s" % (
+               len(pruned), (": " + ", ".join(pruned)) if pruned else ""), ""]
+    # Неразрешённое ядро: гнать 135 сборок в заведомо другом контуре бессмысленно,
+    # отказ объявляется сразу (иначе артефакт описал бы не ту сборку, что CI).
+    if kerrs:
+        sel = []
     for c in sel:
         d = prepare(c)
         rc, log, dur = run_build(d, args.timeout)
         verdict, note = judge(c, rc, log)
-        results.append((c, rc, verdict, note, dur))
-        if verdict == "ФОН":
-            print(f"!! {c['id']}: библиотека не собирается — прогон прерван, "
-                  "дождитесь, пока параллельный процесс закончит правку forma-macros")
-            break
+        results.append((c, rc, verdict, note, dur, log))
         raw.append("=" * 78)
         raw.append(f"[{c['id']}] cat={c['cat']} expect={c['expect']} "
                    f"markers={c['markers']} -> rc={rc} {verdict} ({dur:.1f}s)")
@@ -636,24 +1298,100 @@ def main() -> int:
         body = log if len(log) < 20000 else log[:12000] + "\n... [усечено] ...\n" + log[-4000:]
         raw.append(f"--- cargo output ---\n{body.strip()}")
         raw.append("")
+        if verdict == "ФОН":
+            # Срыв прогона обязан быть виден в артефакте, а не только на stdout:
+            # без этого «ФОН» невозможно разобрать после того, как терминал закрыли.
+            print(f"!! {c['id']}: прогон прерван — {note or 'библиотека не собирается'}; "
+                  "если причина в параллельной правке forma-macros, дождитесь её конца")
+            break
         print(f"{c['id']:<28} {c['expect']:<4} {verdict:<16} {dur:5.1f}s  {note[:90]}")
 
+    ran = {r[0]["id"]: (r[2], r[5]) for r in results}
+    qerrs += quarantine_check(qby, cases_by_id, ran, selected_all)
+    # Якобы успешная сборка без линковки с ядром — отдельная, явная строка отказа:
+    # судя по артефакту 28.12 этот warning в логе был и никого не остановил.
+    nolink = [r[0]["id"] for r in results
+              if "FORMA_KERNEL_DIR не задан" in norm_text(r[5])]
+    if nolink:
+        guards.append("PROP-NO-KERNEL-LINK    %s: forma-sys рапортует «FORMA_KERNEL_DIR не задан"
+                      " — линковка с FormaGUI пропущена» (rust/forma-sys/build.rs:86-92): зонды "
+                      "шли в контур без ядра, вердикт по ним не доказывает ничего"
+                      % ", ".join(nolink[:6]))
+    # Сравнение деклараций с фактом — после прогона, до вердикта. При отказе
+    # окружения не считается: ничего не выполнялось намеренно, и 135 строк
+    # PROP-NOT-RUN только заглушили бы настоящую причину.
+    if not kerrs:
+        guards += inventory_guard(sel, results, selected_all)
+        guards += prose_check(C, results, retired_by_stem, selected_all)
+    ok, vlines, counts = verdict_lines(results, qby, qerrs, selected_all, guards)
+    vword = "PASS" if ok else ("PARTIAL" if not selected_all else "FAIL")
+
     AUDIT.mkdir(parents=True, exist_ok=True)
-    (AUDIT / "PROP-MATRIX.log").write_text("\n".join(raw), encoding="utf-8")
-    write_md(results)
+    write_artifact(AUDIT / OUT["log"], raw)
+    write_md(results, counts, ok, vword)
+    write_verdict(results, qby, ok, counts, vlines, vword)
+    # Вердикт обязан совпадать с кодом возврата: файл перечитывается фактически.
+    rc = 0 if ok else 1
+    sc = verdict_selfcheck(AUDIT / OUT["verdict"], vword, rc, len(results))
+    if sc:
+        # Артефакт и код возврата расходятся — приоритет у отказа, файл переписывается.
+        rc = 1
+        vlines += sc
+        write_verdict(results, qby, False, counts, vlines, "FAIL")
 
-    ok = sum(1 for r in results if r[2] == "OK")
-    bad = len(results) - ok
-    print(f"\nИТОГО: подтверждено {ok}, неподтверждено {bad}; лог: {AUDIT / 'PROP-MATRIX.log'}")
-    return 0
+    print(f"\nИТОГО: кейсов {counts['cases']} из {counts['declared']} задекларированных, "
+          f"подтверждено {counts['ok']}, неподтверждено {counts['unconfirmed']}, "
+          f"фон {counts['background']}, в карантине {counts['quarantined']}, "
+          f"вне ожидания {counts['unexpected']}; снесено зондов: {len(pruned)}; "
+          f"лог: {AUDIT / OUT['log']}")
+    for l in vlines:
+        print("  " + l)
+    print("VERDICT: %s" % vword)
+    # Отказ обязателен: до правки main() возвращал 0 безусловно, и 138 кейсов не
+    # могли уронить сборку ни при каком расхождении факта с ожиданием.
+    return rc
 
 
-def write_md(results) -> None:
+def write_verdict(results, qby, ok, counts, vlines, vword=None) -> None:
+    """Детерминированный артефакт вердикта: без времени, без длительностей, без rc.
+
+    Позволяет сверять прогоны побайтно и отделяет «матрица пройдена» от «матрица
+    пройдена на другой ревизии библиотеки» (штамп ревизии — в .md и сыром логе).
+
+    Строка `declared=` пишется рядом с `cases=` по той же причине, по которой этот
+    гейт вообще переписывался: из `cases=8 ok=8` нельзя понять, что задекларировано
+    кейсов в двадцать раз больше. `vword` задаётся вызывающим кодом и обязан
+    совпадать с кодом возврата (проверяется `verdict_selfcheck`).
+    """
+    if vword is None:
+        vword = "PASS" if ok else "FAIL"
+    out = ["PROP-MATRIX verdict",
+           "declared=%d cases=%d ok=%d unconfirmed=%d background=%d quarantined=%d "
+           "unexpected=%d"
+           % (counts.get("declared", counts["cases"]), counts["cases"], counts["ok"],
+              counts["unconfirmed"], counts["background"], counts["quarantined"],
+              counts["unexpected"])]
+    out += ["FAILURE " + l for l in vlines]
+    for c, rc, verdict, note, dur, log in results:
+        out.append("CASE\t%s\t%s\t%s\t%s" % (c["id"], c["expect"],
+                                             VERDICT_ASCII.get(verdict, "UNKNOWN"),
+                                             "quarantined" if c["id"] in qby else "-"))
+    out.append("VERDICT: %s" % vword)
+    write_artifact(AUDIT / OUT["verdict"], out)
+
+
+def write_md(results, counts, ok, vword=None) -> None:
+    if vword is None:
+        vword = "PASS" if ok else "FAIL"
+    declared = counts.get("declared", len(C))
+    pos_all = [c for c in C if c["expect"] == "ok"]
     pos = [r for r in results if r[0]["expect"] == "ok"]
     neg = [r for r in results if r[0]["expect"] == "err"]
     ok_pos = sum(1 for r in pos if r[2] == "OK")
     ok_neg = sum(1 for r in neg if r[2] == "OK")
     unconf = [r for r in results if r[2] != "OK"]
+    qby = {q["id"]: q for q in QUARANTINE}
+    free = [r for r in unconf if r[0]["id"] not in qby]
 
     def esc(s: str) -> str:
         return s.replace("|", "\\|").replace("\n", " ⏎ ")
@@ -678,16 +1416,27 @@ def write_md(results) -> None:
            "",
            f"Ревизия библиотеки на финальном прогоне: `{lib_stamp()}`.",
            "",
-           f"- позитивных кейсов: {len(pos)}, подтверждено сборкой: **{ok_pos}**",
-           f"- негативных кейсов: {len(neg)}, подтверждено ожидаемой ошибкой: **{ok_neg}** "
+           f"- задекларировано кейсов: **{declared}**, выполнено в этом прогоне: "
+           f"**{len(results)}** ({'полный прогон' if len(results) == declared else 'ВЫБРАНКА — гейт не сертифицирован'})",
+           f"- позитивных кейсов: {len(pos)} из {len(pos_all)} задекларированных, "
+           f"подтверждено сборкой: **{ok_pos}**",
+           f"- негативных кейсов: {len(neg)} из {len(C) - len(pos_all)} задекларированных, "
+           f"подтверждено ожидаемой ошибкой: **{ok_neg}** "
            f"(из них диагнозом `ui!`: {sum(1 for r in neg if r[2] == 'OK' and diag_src(r[0]) == 'ui!')}, "
            f"остальные — диагностикой rustc)",
            f"- неподтверждённых (падение по другой причине / код собрался вопреки "
-           f"ожиданию / не собрался вопреки ожиданию / фон): **{len(unconf)}**",
+           f"ожиданию / не собрался вопреки ожиданию / фон): **{len(unconf)}**, "
+           f"из них снято в карантин: **{len(unconf) - len(free)}**",
+           f"- отказов вне карантина: **{len(free)}**",
+           f"- снято из таблицы как утратившее свойство: **{len(RETIRED)}** "
+           f"({', '.join('`%s`' % r['id'] for r in RETIRED) if RETIRED else 'нет'})",
+           f"- **VERDICT: {vword}** (машинная копия — "
+           f"`{aud_rel()}/{OUT['verdict']}`; код возврата прогона = этому вердикту)",
            "",
            "Легенда: `OK` — факт совпал с ожиданием, и в stderr найден именно тот маркер, который "
-           "заявлен (иначе кейс считался бы побочным); `НЕ ПОДТВЕРЖДЁН` — случай не доказан, "
-           "причина в последней графе; `ФОН` — не собиралась сама библиотека, прогон прерван.",
+           "заявлен **в диагностике, указывающей на `src/lib.rs` самого зонда** (иначе кейс "
+           "считался бы побочным); `НЕ ПОДТВЕРЖДЁН` — случай не доказан, причина в последней "
+           "графе; `ФОН` — не собиралась сама библиотека или прогон прерван по посторонней причине.",
            "",
            "| id | категория | фрагмент | ожидание | вердикт | маркер ошибки | диагноз | комментарий |",
            "|---|---|---|---|---|---|---|---|"]
@@ -695,12 +1444,14 @@ def write_md(results) -> None:
         # маркеры сами содержат ` (цитаты макроса) — нужен двойной фенс, иначе таблица ломается
         return f"`` {mk} ``" if "`" in mk else f"`{mk}`"
 
-    for c, rc, verdict, note, dur in results:
+    for c, rc, verdict, note, dur, log in results:
         mk = ", ".join(code_span(m) for m in c["markers"]) or "—"
         frag = esc(c["frag"])
+        q = qby.get(c["id"])
+        vd = "OK" if verdict == "OK" else ("⚠️ " + verdict + ("" if not q else " (карантин)"))
         out.append(f"| `{c['id']}` | {c['cat']} | {code_span(frag)} | "
                    f"{'соберётся' if c['expect'] == 'ok' else 'отклонение'} | "
-                   f"{'OK' if verdict == 'OK' else '⚠️ ' + verdict} | {mk} | "
+                   f"{vd} | {mk} | "
                    f"{diag_src(c)} | "
                    f"{esc(c['note'])}{(' — ' + esc(note)) if note else ''} |")
     out += ["", "## Вывод: разрешённая грамматика выражений", "",
@@ -710,25 +1461,52 @@ def write_md(results) -> None:
     out += ["", "### Неподтверждённые случаи", ""]
     if not unconf:
         out.append("(нет: каждый кейс либо собрался, либо упал с заявленным маркером)")
-    for c, rc, verdict, note, dur in unconf:
-        out.append(f"- `{c['id']}` ({c['cat']}): {verdict} — {note or c['note']}")
+    for c, rc, verdict, note, dur, log in unconf:
+        tag = " — КАРАНТИН" if c["id"] in qby else ""
+        out.append(f"- `{c['id']}` ({c['cat']}): {verdict}{tag} — {note or c['note']}")
+    out += ["", "### Карантин ожидаемых отказов (машинно проверяется)", ""]
+    if not QUARANTINE:
+        out.append("(пусто: ни одного задокументированного дефекта SDK в карантине нет)")
+    out.append("| дефект | кейс | симптом в логе | причина | где лежит |")
+    out.append("|---|---|---|---|---|")
+    for q in QUARANTINE:
+        out.append("| `%s` | `%s` | %s | %s | %s |"
+                   % (q["defect"], q["id"], code_span(q["symptom"]),
+                      esc(q["reason"]), esc(q["evidence"])))
+    out += ["", "Карантин не является оправданием: если кейс пройдёт (`OK`) или заявленный "
+                "симптом перестанет появляться в логе, прогон падает с "
+                "`QUARANTINE-EXPIRED`/`QUARANTINE-SYMPTOM`.", ""]
+    out += ["", "### Снятые кейсы (свойство больше не существует)", ""]
+    if not RETIRED:
+        out.append("(пусто: из таблицы не снято ничего)")
+    out.append("| кейс | прежний диагноз | почему свойства больше нет | доказательство удаления |")
+    out.append("|---|---|---|---|")
+    for r in RETIRED:
+        out.append("| `%s` | %s | %s | %s |"
+                   % (r["id"], code_span(r["symptom"]), esc(r["reason"]), esc(r["evidence"])))
+    out += ["", "Снятие кейса — не исчезновение: `RETIRED-META` валит прогон на пустой "
+                "причине, `PROP-RETIRED-RUNS` — на возврате снятого id в таблицу, а ссылка "
+                "прозы на снятый id разрешена только здесь (§5, §12).", ""]
     out += ["", "### Наблюдения по ходу прогонов", ""]
     for note in RUNTIME_NOTES:
         out.append(f"- {note}")
     out += ["", "### Не подтверждается / ограничения грамматики", ""]
     for rule in RULES_NO:
         out.append(f"- {rule}")
-    (AUDIT / "PROP-MATRIX.md").write_text("\n".join(out) + "\n", encoding="utf-8")
+    write_artifact(AUDIT / OUT["md"], out)
 
 
 RULES_OK: list[str] = [
     "**Значение свойства = сырой поток токенов, переносимый в вызов сеттера.** "
     "`ui!` не разбирает выражения: `prop: expr` понижается в `.prop(expr)` посимвольно "
     "(`chain()` в forma-macros/src/lib.rs). Разрешено всё, что синтаксически может быть "
-    "аргументом вызова и что принимает тип сеттера. Подтверждено: p01–p79.",
+    "аргументом вызова и что принимает тип сеттера. Подтверждено позитивными кейсами "
+    "p01–p65, p68–p69, p71–p72, p74–p81 (кейс p52b — блок с побочным эффектом); из того "
+    "же диапазона p66, p67, p70, p73 собраны как ОТКАЗЫ и подтверждают правила про "
+    "удалённые корни и обязательные `[props]` ниже.",
     "**Единственные разделители верхнего уровня внутри `[ ]` — запятая (между свойствами) "
     "и первое «одиночное» `:` (между именем и значением).** Запятые и двоеточия внутри "
-    "`( ) { } [ ]` безопасны: `from_srgb8(1, 2, 3, 255)`, `[40, 120, 255]`, "
+    "`( ) { } [ ]` безопасны: `FormaColor::rgb(1, 2, 3).unwrap()`, `[40, 120, 255]`, "
     "`FormaPadding { top: 1.0, right: 2.0, .. }`, ветки `match`. (p25, p32, p36, p50)",
     "**Пути `A::B` не конфликтуют с разделителем `name: value`:** в `::` первый `:` имеет "
     "Spacing::Joint и не считается разделителем, поэтому `FormaSize::Fill`, "
@@ -758,12 +1536,16 @@ RULES_OK: list[str] = [
     "`f32`/`bool`/`i32` строго типизированы, `direction`/`justify` — только свой enum. "
     "(p11, p32, p57–p60, n01, n03, n05, n09)",
     "**Контексты:** `ui!` — выражение, работает в `fn` (в том числе дженерик-функции), внутри "
-    "замыкания, как аргумент вызова, в `let`/`return`; корень `FormaWindow` даёт "
-    "`Result<FormaWindow, BuildFailure>`, `FormaPopup` требует `window:`. (p31, p63–p67)",
+    "замыкания, как аргумент вызова, в `let`/`return`. Корневые сущности окна/панели/спутника "
+    "из `ui!` **удалены**: макрос понижает только содержимое, а создаются они императивно — "
+    "`FormaWindowConfig { .. }.create()` (C `forma_window_create`, "
+    "src/includes/forma/forma_window.h:108), `window.ui_popup(..)`, `window.ui_floatwin(..)`. "
+    "Отказ корней подтверждают p66, p67, n50, n55; живые контексты — p31, p63–p65.",
     "**Структурная свобода грамматики подтверждена:** внешний делимитер произволен (`ui! { }`, "
-    "`ui! [ ]`, `ui!( )`), `[]` свойств факультативен, `[свойства]` и `{дети}` могут идти в любом "
-    "порядке, trailing comma разрешён, пустые `[]`/`{}` допустимы, комментарии игнорируются, "
-    "глубина вложенности не ограничена (подтверждено 7). (p68–p79)",
+    "`ui! [ ]`, `ui!( )`), trailing comma разрешён, пустые `[]`/`{}` допустимы, комментарии "
+    "игнорируются, глубина вложенности не ограничена (подтверждено 7). (p68, p69, p71, p72, "
+    "p74–p79, p80) Свободы, которых больше НЕТ: скобки `[props]` обязательны сразу после имени "
+    "узла (p70 — отказ), порядок `[свойства]` → `{дети}` зафиксирован (p73 — отказ).",
 ]
 
 RUNTIME_NOTES: list[str] = [
@@ -787,8 +1569,12 @@ RULES_NO: list[str] = [
     "запятая, несовместимый тип ловит компилятор (E0599/E0433/E0277/E0308/E0282, «expected one "
     "of», «mismatched closing delimiter»). Изнутри макроса подтверждён только структурный набор "
     "сообщений: «свойство без :», «некорректное имя свойства», «без значения», «ожидалось имя "
-    "узла», «лишний токен после», «требует ровно один корневой контейнер», «требует свойство "
-    "window:», «неизвестная корневая сущность», «не понижается», «указано дважды».",
+    "узла», «лишний токен после», «после имени ожидается `[props]`», «без `[props]` — скобки "
+    "обязательны», «корень FormaWindow/FormaPopup/FormaFloatWin удалён», «ui! требует узел "
+    "содержимого», «неизвестная корневая сущность», «не понижается», «указано дважды». "
+    "Диагнозов «требует ровно один корневой контейнер» и «требует свойство window:» в "
+    "текущей ревизии макроса достичь нечем — вместе с корнями удалены и эти ветки "
+    "(кейсы n46/n47/n48 из таблицы сняты).",
     "**Макрос не знает ни имён свойств, ни типов узлов** (`n43`, `n44`, `n51`, `n35`, `n36`): "
     "`nope:`, чужое `on_click:` у `FuiLabel`, несуществующий узел `Nope[]` падают на rustc "
     "(E0599/E0433), а не на диагностике `ui!`. Проверка имени свойства — лишь «буквы/цифры/_» "
@@ -804,22 +1590,26 @@ RULES_NO: list[str] = [
     "ошибку компилятора (не макроса).",
     "**Запятая верхнего уровня в значение читается как новое свойство** (`n32`, `n40`): "
     "`padding: 1.0, 2.0` → «свойство без `:`»; специального диагноза для «значение с голой запятой» нет.",
-    "**Вложенный `ui!` в списке детей не раскрывается** (`n18`): `FuiBox[] { ui! { .. } }` → "
-    "«лишний токен после `ui`». Обход — хелпер-функция, возвращающая `Tree` (или `Tree::add`).",
+    "**Вложенный `ui!` в списке детей не работает** (`n18`): `FuiBox[] { ui! { .. } }` в текущей "
+    "ревизии разбирается макросом, а отказ рождает rustc на типе — E0277 «the trait bound "
+    "`forma::Tree: Node` is not satisfied» (раньше был структурный «лишний токен после `ui`»). "
+    "Дыры нет, диагностики стала хуже. Обход — хелпер-функция, возвращающая `Tree` (или `Tree::add`).",
     "**Путь `forma::` захардкожен в генерируемом коде** (`n28`): dependency, переименованный в "
     "`fm = { path = \"../../forma\", package = \"forma\" }`, ломает раскрытие (E0433 на `forma`).",
     "**Контексты сборки не констны** (`n25`–`n27`): в `const`/`static`/`const fn` макрос не годится, "
     "поскольку билдеры `Fui*::new()` и `.padding()` — обычные fn (E0015).",
     "**Несовместимость подтверждается только типом сеттера, а привязки к свойству нет** (`n43`, "
     "`n57`): несколько несовместимых значений в одном узле rustc показывает за один прогон "
-    "(E0277 + E0308), "
+    "(E0277; отдельного E0308 в текущей ревизии нет — сеттеры метрик и цвета объявлены как "
+    "`impl Into<..>`, поэтому оба несовместимых значения дают неудовлетворённый трейт-бинд), "
     "но span указывает на весь вызов `ui! {...}`, и в диагностики стоит `note: this error originates "
     "in the macro `ui`` — на конкретное свойство не указывает ничего.",
     "**Интерполяция в строковом литерале не работает и не предупреждает** (`p81`): "
     "`text: \"count {n}\"` собирается в `{n}` как обычные символы (edition 2021); интерполяция "
     "требуется через `format!`.",
-    "**Форма `FormaFloatWin` как корень не понижается** (`n50`) — зарезервировано контрактом макроса, "
-    "подтвердить выражение для неё presently нельзя.",
+    "**Форма `FormaFloatWin` как корень из `ui!` удалена** (`n50`) — вместе с окном и панелью: "
+    "спутник создаётся `window.ui_floatwin(FormaFloatWinConfig { .. }, ui! { … })`, понизить её "
+    "как выражение больше нельзя ни на каком входе.",
 ]
 
 

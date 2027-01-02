@@ -1,0 +1,64 @@
+class	symbol	detail
+handler-is-widget-method	cfg_forma_button_config.on_click	FormaButtonClickFn
+handler-is-widget-method	cfg_forma_checkbox_config.on_change	FormaCheckboxChangeFn
+handler-is-widget-method	cfg_forma_file_dialog_config.callback	FormaFileDialogCallbackFn
+handler-is-widget-method	cfg_forma_input_config.on_change	FormaInputChangeFn
+handler-is-widget-method	cfg_forma_input_config.on_submit	FormaInputSubmitFn
+handler-is-widget-method	cfg_forma_recycler_config.height_fn	FormaRecyclerHeightFn
+handler-is-widget-method	cfg_forma_recycler_config.template_fn	FormaRecyclerTemplateFn
+handler-is-widget-method	cfg_forma_slider_config.on_change	FormaSliderChangeFn
+handler-is-widget-method	cfg_forma_spinner_config.on_select	FormaSpinnerSelectFn
+handler-is-widget-method	cfg_forma_switch_config.on_change	FormaSwitchChangeFn
+handler-is-widget-method	x.callback	FormaFileDialogCallbackFn
+handler-is-widget-method	x.height_fn	FormaRecyclerHeightFn
+handler-is-widget-method	x.on_change	FormaCheckboxChangeFn
+handler-is-widget-method	x.on_change	FormaInputChangeFn
+handler-is-widget-method	x.on_change	FormaSliderChangeFn
+handler-is-widget-method	x.on_change	FormaSwitchChangeFn
+handler-is-widget-method	x.on_click	FormaButtonClickFn
+handler-is-widget-method	x.on_select	FormaSpinnerSelectFn
+handler-is-widget-method	x.on_submit	FormaInputSubmitFn
+handler-is-widget-method	x.template_fn	FormaRecyclerTemplateFn
+no-trampoline	forma_widget_on	FormaEventCallbackFn
+reverse-mapping	forma_box_get	*mut FormaBoxConfig
+reverse-mapping	forma_button_get	*mut FormaButtonConfig
+reverse-mapping	forma_checkbox_get	*mut FormaCheckboxConfig
+reverse-mapping	forma_float_get	*mut FormaFloatConfig
+reverse-mapping	forma_image_get	*mut FormaImageConfig
+reverse-mapping	forma_input_get	*mut FormaInputConfig
+reverse-mapping	forma_label_get	*mut FormaLabelConfig
+reverse-mapping	forma_progress_get	*mut FormaProgressConfig
+reverse-mapping	forma_recycler_item_get_height	*mut f32
+reverse-mapping	forma_separator_get	*mut FormaSeparatorConfig
+reverse-mapping	forma_slider_get	*mut FormaSliderConfig
+reverse-mapping	forma_spinner_get	*mut FormaSpinnerConfig
+reverse-mapping	forma_switch_get	*mut FormaSwitchConfig
+reverse-mapping	forma_widget_get_constraints	*mut FormaConstraints
+reverse-mapping	forma_widget_get_pivot	*mut f32
+reverse-mapping	forma_widget_get_position	*mut FormaPos
+reverse-mapping	forma_widget_set_font	*mut FormaFont
+unmapped-field	cfg_forma_button_config.userdata	*mut std::ffi::c_void
+unmapped-field	cfg_forma_checkbox_config.userdata	*mut std::ffi::c_void
+unmapped-field	cfg_forma_file_dialog_config.filters	*const FormaFileDialogFilter
+unmapped-field	cfg_forma_file_dialog_config.userdata	*mut std::ffi::c_void
+unmapped-field	cfg_forma_input_config.userdata	*mut std::ffi::c_void
+unmapped-field	cfg_forma_recycler_config.height_userdata	*mut std::ffi::c_void
+unmapped-field	cfg_forma_recycler_config.template_userdata	*mut std::ffi::c_void
+unmapped-field	cfg_forma_slider_config.userdata	*mut std::ffi::c_void
+unmapped-field	cfg_forma_spinner_config.userdata	*mut std::ffi::c_void
+unmapped-field	cfg_forma_switch_config.userdata	*mut std::ffi::c_void
+unmapped-field	x.filters	*const FormaFileDialogFilter
+unmapped-field	x.height_userdata	*mut std::ffi::c_void
+unmapped-field	x.template_userdata	*mut std::ffi::c_void
+unmapped-field	x.userdata	*mut std::ffi::c_void
+unmapped-field	x.userdata	*mut std::ffi::c_void
+unmapped-field	x.userdata	*mut std::ffi::c_void
+unmapped-field	x.userdata	*mut std::ffi::c_void
+unmapped-field	x.userdata	*mut std::ffi::c_void
+unmapped-field	x.userdata	*mut std::ffi::c_void
+unmapped-field	x.userdata	*mut std::ffi::c_void
+unsupported-arg	forma_recycler_add_template:template_	*const FormaRecyclerTemplate
+unsupported-arg	forma_ui_add:node	*const FormaUINode
+unsupported-arg	forma_widget_set_constraints:constraints	*const FormaConstraints
+unsupported-return	forma_widget_get_font	*mut FormaFont
+unsupported-return	forma_widget_get_id	FormaObjectId

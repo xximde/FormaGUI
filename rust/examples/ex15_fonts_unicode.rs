@@ -16,19 +16,21 @@ use forma::prelude::*;
 
 // Значения маски — из forma_font.h (enum FormaFontRange); safe-слой константы
 // не реэкспортирует, числа зафиксированы контрактом заголовка.
-const RANGE_LATIN: u32 = 1 << 0;
-const RANGE_CYRILLIC: u32 = 1 << 3;
-const RANGE_PUNCTUATION: u32 = 1 << 6;
+const RANGE_LATIN: forma::FormaFontRange = forma::FormaFontRange::LATIN;
+const RANGE_CYRILLIC: forma::FormaFontRange = forma::FormaFontRange::CYRILLIC;
+const RANGE_PUNCTUATION: forma::FormaFontRange = forma::FormaFontRange::PUNCTUATION;
 
 fn main() {
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — fonts & unicode")
-        .width(460)
-        .height(360)
-        .resizable(true)
-        .root_color(FormaColor::from_hex("#0b1020").unwrap())
-        .create()
-        .expect("forma_window_create");
+    let mut window = FormaWindowConfig {
+        title: "Andromeda — fonts & unicode".into(),
+        width: 460,
+        height: 360,
+        resizable: forma_bool(true),
+        root_color: FormaColor::from_hex("#0b1020").unwrap(),
+        ..Default::default()
+    }
+    .create()
+    .expect("forma_window_create");
 
     // База реестра — до построения дерева и до загрузки шрифтов.
     let base = forma::handle_count();
@@ -40,7 +42,7 @@ fn main() {
     //    отклоняет font_size без default font окна.
     let default_font = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0)
         .expect("forma_font_load(sharetech)");
-    assert!(window.set_font(&default_font), "forma_window_set_font");
+    assert!(window.set_font(&default_font).is_ok(), "forma_window_set_font");
     assert!(window.has_own_font() && window.font_is(&default_font), "default font окна");
 
     // 2) Целевой кириллический набор: маска диапазонов вместо полного текста.
@@ -54,8 +56,8 @@ fn main() {
         RANGE_LATIN | RANGE_CYRILLIC | RANGE_PUNCTUATION,
     )
     .expect("forma_font_load_ranges(sharetech)");
-    assert!(cyr.set_ranges(RANGE_CYRILLIC | RANGE_PUNCTUATION), "forma_font_set_ranges");
-    assert!(cyr.set_size(15.5), "forma_font_set_size");
+    assert!(cyr.set_ranges(RANGE_CYRILLIC | RANGE_PUNCTUATION).is_ok(), "forma_font_set_ranges");
+    assert!(cyr.set_size(15.5).is_ok(), "forma_font_set_size");
 
     // 3) Явные spans (диапазон кодовых точек 0x400..=0x52F): доменный
     //    FormaFontSpan, а не тип из forma-sys, — конструктор обычный, `unsafe`
@@ -66,7 +68,7 @@ fn main() {
         .expect("forma_font_load_spans(cascadia)");
     d.spans[0].first = 0x460;
     d.spans[0].last = 0x52F;
-    assert!(spans_font.set_spans(&d.spans), "forma_font_set_spans");
+    assert!(spans_font.set_spans(&d.spans).is_ok(), "forma_font_set_spans");
 
     // 4) Иконки: forma_font_load_glyphs(FORMA_FONT_GLYPHS_ICONS).
     let icons = FormaFont::load_glyphs(
@@ -101,19 +103,19 @@ fn main() {
         forma::FormaFontDesc { path: format!("{fonts}/definitely-missing-font.ttf"), size: 13.0,
                                ..Default::default() },
     ];
-    assert!(FormaFont::load_many(&window, &bad_pair).is_none(),
+    assert!(FormaFont::load_many(&window, &bad_pair).is_err(),
         "пакет с отсутствующим файлом обязан дать общий отказ, а не частичный успех");
     assert_eq!(forma::handle_count(), hc_after_good,
         "откат пакета оставил дескрипторы в реестре: {} != {}",
         forma::handle_count(), hc_after_good);
-    assert!(FormaFont::load_many(&window, &[]).map(|v| v.is_empty()) == Some(true),
+    assert!(FormaFont::load_many(&window, &[]).map(|v| v.is_empty()) == Ok(true),
         "пустой пакет — успешный no-op (forma_font.c:425)");
     println!("[ok] load_many: отказ откатил пакет целиком, реестр = {hc_after_good}");
 
     // Дерево: кириллические строки + font_size на узле (работает, т.к. default
     // font окна задан выше).
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 16.0, spacing: 6.0] {
                 FuiLabel[name: "headline", text: "ЭКИПАЖ «АНДРОМЕДА»", font_size: 22.0,
                          text_color: [120u8, 190, 255]],
@@ -131,9 +133,9 @@ fn main() {
     }
 
     // Побайтовый round-trip кириллицы через обратное чтение ядра.
-    let head = window.widget("headline").expect("find(headline)");
-    let sub = window.widget("subhead").expect("find(subhead)");
-    let callsign = window.widget("callsign").expect("find(callsign)");
+    let head = window.find_widget("headline").expect("find(headline)");
+    let sub = window.find_widget("subhead").expect("find(subhead)");
+    let callsign = window.find_widget("callsign").expect("find(callsign)");
     let head_cfg = head.label_get().expect("forma_label_get");
     assert_eq!(
         head_cfg.text.as_ref().map(|t| t.as_cstr().to_str().unwrap()),
@@ -146,13 +148,13 @@ fn main() {
     // различают «свой» шрифт и наследование default окна.
     assert!(sub.has_own_font() && sub.font_is(&cyr), "узловой font не привязан");
     assert!(!head.has_own_font(), "у label без font: своего шрифта быть не может");
-    let root = window.root().expect("forma_window_get_root");
+    let root = window.get_root().expect("forma_window_get_root");
     assert!(!root.has_own_font(), "корень наследует default font окна");
 
     // Императивная подмена шрифта + кегль (forma_widget_set_font / _size).
-    assert!(head.set_font(&spans_font), "forma_widget_set_font");
+    assert!(head.set_font(&spans_font).is_ok(), "forma_widget_set_font");
     assert!(head.font_is(&spans_font) && !head.font_is(&default_font));
-    assert!(head.set_font_size(20.0), "forma_widget_set_font_size");
+    assert!(head.set_font_size(20.0).is_ok(), "forma_widget_set_font_size");
     println!("[ok] headline font_size echo = {}", head.get_font_size());
     assert!((head.get_font_size() - 20.0).abs() < 0.01, "kegel echo рассогласован");
 
@@ -160,7 +162,7 @@ fn main() {
     assert!(callsign.input_set(&FormaInputConfig {
         text: Some(FormaText::from("Щукапей-42")),
         ..Default::default()
-    }), "forma_input_set");
+    }).is_ok(), "forma_input_set");
     let filled = callsign.input_get().expect("forma_input_get");
     assert_eq!(
         filled.text.as_ref().map(|t| t.as_cstr().to_str().unwrap()),
@@ -170,7 +172,7 @@ fn main() {
     // Fallback-контракт на уровне API: глифы вне загруженного диапазона не
     // считаются ошибкой загрузки (forma_font.h) — проверяем, что узкий
     // spans-ресурс всё равно привязывается и строка разложена.
-    let b = head.bounds().expect("forma_widget_get_bounds");
+    let b = head.get_bounds().expect("forma_widget_get_bounds");
     println!("[ok] headline bounds = {}x{} @ {},{}", b.width, b.height, b.x, b.y);
     assert!(b.width > 50.0 && b.height > 5.0, "кириллическая строка не разложена: {b:?}");
 

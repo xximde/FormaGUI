@@ -5,9 +5,9 @@
 Отказ приходит из трёх мест, и у каждого своя форма:
 
 1. проверка слоя до входа в ядро — зарезервированное/дублирующееся/занятое имя,
-   мёртвый дескриптор, не разобранный цвет (`rust/forma/src/error.rs:23-43`);
+   мёртвый дескриптор, не разобранный цвет (`rust/forma/src/error.rs:40-60`);
 2. код ядра `FormaUIError` (`src/includes/forma/forma_ui.h:96-120`),
-   переведённый в `FormaError` 1:1 (`rust/forma/src/error.rs:47-64`);
+   переведённый в `FormaError` 1:1 (`rust/forma/src/error.rs:70-87`);
 3. запись в Diagnostic Journal — единственный источник, объясняющий причины
    отказов, у которых нет кода (возврат `bool`/`NULL`).
 
@@ -15,33 +15,34 @@
 pub enum FormaError {
     Null, Kind, ConfigMissing, Property, Create, Add, Event, Depth,
     RootKind, RootInstall, Component, Thread, Meta, Unknown(i32),
-    Stale, RootLost, Panicked(String), ReservedName(String),
-    BadColor(String), DuplicateName(String), NameOccupied(String),
+    Stale, RootLost, Panicked(String),
+    BadColor(String), BadPath(String), Busy,
+    DuplicateName(String), NameOccupied(String), Rejected,
 }
 ```
 
 `Unknown(i32)` — страховка от рассинхрона версий: код, которого нет в зеркале,
-сохраняется как число (`rust/forma/src/error.rs:62`) и тем же числом уходит
-обратно в ядро при запросе имени (`rust/forma/src/error.rs:159-177`), поэтому
+сохраняется как число (`rust/forma/src/error.rs:85`) и тем же числом уходит
+обратно в ядро при запросе имени (`rust/forma/src/error.rs:204-215`), поэтому
 новое ядро не ломает старый слой.
 
 Машиночитаемое имя варианта — `FormaError::name()`
-(`rust/forma/src/error.rs:67-91`): имена ядра (`null`, `kind`, `property`, `create`,
+(`rust/forma/src/error.rs:90-117`): имена ядра (`null`, `kind`, `property`, `create`,
 `add`, `thread`, `meta` и т. д. плюс слоем заведённые `stale_handle`,
-`root_lost`, `handler_panic`, `reserved_name`, `bad_color`, `duplicate_name`,
-`name_occupied`, `unknown`. `Display` печатает по-русски и переносит данные
-варианта (`rust/forma/src/error.rs:105-116`); `std::error::Error` реализован для
-обоих типов (`rust/forma/src/error.rs:118`, `:194`).
+`root_lost`, `handler_panic`, `bad_color`, `bad_path`, `busy`,
+`duplicate_name`, `name_occupied`, `rejected`, `unknown`. `Display` печатает по-русски и переносит данные
+варианта (`rust/forma/src/error.rs:118-131`); `std::error::Error` реализован для
+обоих типов (`rust/forma/src/error.rs:133`, `:343`).
 
 ## Формы возврата: `Result`, `Option`, `bool`, `0`
 
 | Операция | Форма | Отказ |
 | --- | --- | --- |
-| `FormaWindowConfig::create`, `build`, `set_ui`, `floatwin`, `add_ui` | `Result<_, FormaError/BuildFailure>` | код + контекст |
-| `FormaWindow::widget`, `root`, `popup`, `satellite`, `FormaFont::load` | `Option` | мёртвый/нет/отказ ядра |
-| `Widget::bounds`, `name`, `dimensions`, `is_detached`, `item_height` | `Option` | дескриптор не резолвится |
+| `FormaWindowConfig::create`, `ui_build`, `ui_add`, `ui_popup`, `ui_floatwin` | `Result<_, FormaError/BuildFailure>` | код + контекст |
+| `FormaWindow::find_widget`, `get_root`, `widgets` | `Option`/`Vec` | мёртвый/нет |
+| `Widget::get_bounds`, `get_name`, `get_dimensions`, `is_detached`, `get_item_height` | `Option` | дескриптор не резолвится |
 | `Widget::set_*`, `detach`, `attach`, `set_focus`, `delete`, `reorder` | `bool` | `false` + журнал |
-| `Widget::on`, `FormaWindow::on` | `u64` | `0` (`rust/forma/src/widget.rs:42-45`) |
+| `Widget::on`, `FormaWindow::on` | `Result<u64>` | `Err` (`rust/forma/src/widget.rs:51`) |
 
 Правило слоя: там, где у ядра один путь отказа, тип не разрастается до
 `Result` — причина ложится в журнал, а не в возврат
@@ -66,16 +67,17 @@ pub struct BuildFailure {
 пользовательского кода, перехваченной трамплином в том же вызове: ядро о панике
 не знает (она для него `FORMA_UI_ERR_COMPONENT`), поэтому код остаётся
 классификацией отказа, а причина лежит отдельным полем. `kernel_name()` спрашивает
-имя кода у ядра через `forma_ui_error_name` (`rust/forma/src/error.rs:180-188`).
+имя кода у ядра через `forma_ui_error_name` (`rust/forma/src/error.rs:207-215`).
 Отказы слоя оформляются тем же типом с пустым build-контекстом: наружу это делает
 конверсия `From`, а `BuildFailure::layer` — внутренний конструктор слоя,
-недоступный приложению (`rust/forma/src/error.rs:236-246`). Конверсии `From` в обе
-стороны (`rust/forma/src/error.rs:242-246`) теряют `kind`/`depth`/`child_index` — для
+недоступный приложению (`rust/forma/src/error.rs:342-345`). Конверсии `From` в обе
+стороны (`rust/forma/src/error.rs:347-360`) теряют `kind`/`depth`/`child_index` — для
 вопроса «кто в дереве отказал» матчить надо сам `BuildFailure`.
 
-Слой различает имена до вызова ядра: `reserved_name` (префикс `__fui_` или
-грамматика вне `^[a-z0-9_]+$`), `duplicate_name` (два узла одного дерева),
-`name_occupied` (имя держит живой виджет прежнего дерева) — отметки ставятся в
+Слой различает имена до вызова ядра: `duplicate_name` (два узла одного дерева),
+`name_occupied` (имя держит живой виджет прежнего дерева); имя вне ядерной
+грамматики `^[a-z0-9_]+$` отклоняет ядро при сборке (ERR_CREATE; префикс
+`__fui_` разрешён) — отметки ставятся в
 `Store::slot` (`rust/forma/src/node.rs:177-184`), читаются в
 `window.rs:169-173`. Закреплено тестами
 `rust/forma/tests/naming.rs:188, 215, 238`; отказ валидации имени у ядра даёт
@@ -88,28 +90,28 @@ pub struct BuildFailure {
 оставляет окно без UI. `FormaError::root_lost()` перечисляет коды, после которых
 это так (`rust/forma/src/error.rs:96-102`): `Property`, `Add`, `Event`, `Depth`,
 `RootKind`, `Component`, `Meta`, `RootLost`. `BuildFailure.root_lost`
-заполняется из него (`rust/forma/src/error.rs:144-153`). Единственное восстановление
+заполняется из него (`rust/forma/src/error.rs:161-184`). Единственное восстановление
 — повторная сборка; если потерять UI неприемлемо, есть инкрементальный путь
-`Widget::add_ui` (`rust/forma/src/widget.rs:96-121`). Отказ до установки
+`Widget::ui_add` (`rust/forma/src/widget.rs:129`). Отказ до установки
 (некорректный config, мёртвый дескриптор) прежнее дерево не трогает
 (`rust/forma/src/window.rs:169-173`).
 
 ## Паника пользовательского кода
 
 Через C-стек паника не выпускается ни в одном трамплине: `handler::guard`
-(`rust/forma/src/handler.rs:69-83`), декларативные слоты событий
-(`rust/forma/src/events.rs:326-340`), задачи `post`
-(`rust/forma/src/window.rs:552-558`), сборка компонента
-(`rust/forma/src/component.rs:229-233` — паника становится
+(`rust/forma/src/handler.rs:81-95`), декларативные слоты событий
+(`rust/forma/src/events.rs:433-447`), задачи `post`
+(`rust/forma/src/window.rs:750-756`), сборка компонента
+(`rust/forma/src/component.rs:158-170` — паника становится
 `FORMA_UI_ERR_COMPONENT`). Сообщение складывается в поток-локальную корзину
-(`node::note_panic`, `rust/forma/src/node.rs:395-402`) и поднимается наружу на
-границе вызова: `set_ui` (`rust/forma/src/window.rs:192-194`) и `add_ui`
-(`rust/forma/src/widget.rs:117-119`) отдают `BuildFailure` с обоими фактами —
-ядерным `error` и `panic`, `floatwin` — так же (`rust/forma/src/popup.rs:362`),
-`run()` (`rust/forma/src/window.rs:264-281`) — `FormaError::Panicked`.
+(`node::note_panic`, `rust/forma/src/node.rs:521-528`) и поднимается наружу на
+границе вызова: `ui_build` (`rust/forma/src/window.rs:132`) и `ui_add`
+(`rust/forma/src/widget.rs:174-180`) отдают `BuildFailure` с обоими фактами —
+ядерным `error` и `panic`, `ui_floatwin` — так же (`rust/forma/src/popup.rs:357`),
+`run()` (`rust/forma/src/window.rs:296-313`) — `FormaError::Panicked`.
 
 Снятие обязано быть полным: отказ, вернувший управление ядру, забирает всю
-корзину (`node::first_panic`, `rust/forma/src/node.rs:405-419`), иначе паника
+корзину (`node::first_panic`, `rust/forma/src/node.rs:531-545`), иначе паника
 этого вызова была бы приписана следующему — тому, которое само по себе прошло бы
 успешно. Регрессия — `panicking_component_build_is_reported_and_window_stays_usable`:
 после отказа сборки с паникой окно пересобирается без ошибок
@@ -128,16 +130,27 @@ pub struct BuildFailure {
 (`journal_snapshot`/`journal_capacity`/`journal_set_capacity`,
 `rust/forma/src/diag.rs:438-461`), отчёт операции (`op_report`,
 `:463`). Запись — копия 48-байтного POD
-(`FormaDiagRecord`, `rust/forma/src/diag.rs:333-366`) с типизированными
+(`FormaDiagRecord`, `rust/forma/src/diag.rs:306-339`) с типизированными
 `kind`/`category`/`reason`; реестр причин отражён целиком
-(`FormaDiagReason`, `rust/forma/src/diag.rs:159-288`). `FormaDiagError` несёт
+(`FormaDiagReason`, `rust/forma/src/diag.rs:132-261`). `FormaDiagError` несёт
 `detail_available` — жива ли ещё запись в кольце
-(`rust/forma/src/diag.rs:371-375`); без кольца курсор остаётся читаемым, а
+(`rust/forma/src/diag.rs:344-348`); без кольца курсор остаётся читаемым, а
 флаг падает (`rust/forma/tests/diag.rs:32-51`).
 
 Строковые отчёты читаются двухфазно («запрос размера → запись»), с тремя
 попытками на случай рассинхрона кольца (`read_report`,
-`rust/forma/src/diag.rs:405-428`).
+`rust/forma/src/diag.rs:381-404`).
+
+`BuildFailure` от `ui_build`/`ui_popup`/`ui_floatwin` умеет поднимать
+diag-записи обратно: `diag_record()` возвращает коррелирующую запись отказавшего
+узла — ядро пишет её ERROR-записью с персональным `UI_ERR_*`-кодом и упаковкой
+`child_index<<8 | depth` (`rust/forma/src/error.rs:235`). Это различение
+причин среди одноимённых `FormaError::Property`: одна запись говорит, какое
+свойство какого узла ядро отклонило. Корреляция строгая (kind, category, reason
+и value одновременно), чужая запись не подставляется; `None` — в том числе при
+выключенном кольце (cursor-only) — читается как «причина недоступна», а не «отказа
+не было» (тест `build_failure_property_cause_correlates_diag_record`,
+`rust/forma/tests/diag.rs:192-227`).
 
 ## Исключение `forma_diag_print(FILE *)`
 
@@ -155,7 +168,7 @@ owned `String` из того же `journal_snapshot` (`rust/forma/src/diag.rs:1-
 ```rust
 use forma::prelude::*;
 
-if let Err(err) = window.set_ui(tree) {
+if let Err(err) = window.ui_build(tree) {
     if err.root_lost {
         // Окно осталось без корня: причина — в курсоре потока.
         if let Some(d) = forma::diag::error_last() {

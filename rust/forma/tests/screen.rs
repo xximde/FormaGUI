@@ -6,19 +6,19 @@ use forma::prelude::*;
 use forma::screen::FormaScreenManager;
 
 fn win(tag: &str) -> FormaWindow {
-    FormaWindowConfig::new().title(tag).width(360).height(280).create().expect("forma_window_create")
+    FormaWindowConfig { title: tag.into(), width: 360, height: 280, ..Default::default() }.create().expect("forma_window_create")
 }
 
 fn pages(tag: &str) -> (FormaWindow, Widget, Widget) {
     let mut w = win(tag);
-    w.set_ui(Tree::new(
+    w.ui_build(Tree::new(
         FuiBox::new()
             .add(FuiBox::new().name("page_a").add(FuiLabel::new().text("A-a-a")))
             .add(FuiBox::new().name("page_b").add(FuiLabel::new().text("B-b-b"))),
     ))
     .expect("сборка двух страниц");
-    let a = w.widget("page_a").expect("page_a");
-    let b = w.widget("page_b").expect("page_b");
+    let a = w.find_widget("page_a").expect("page_a");
+    let b = w.find_widget("page_b").expect("page_b");
     (w, a, b)
 }
 
@@ -62,8 +62,8 @@ fn manager_register_switch_active_contracts() {
 #[test]
 fn manager_switch_survives_frames_and_repeated_use() {
     let (mut w, _a, _b) = pages("screen-frames");
-    let a = w.widget("page_a").unwrap();
-    let b = w.widget("page_b").unwrap();
+    let a = w.find_widget("page_a").unwrap();
+    let b = w.find_widget("page_b").unwrap();
     let mut m = FormaScreenManager::create(&w).unwrap();
     assert!(m.register("s1", &a));
     assert!(m.register("s2", &b));
@@ -86,11 +86,11 @@ fn manager_dropped_before_window_is_single_destroy() {
     // последующий shutdown окна (destroy_all) видит уже удалённый объект.
     {
         let mut w = win("screen-order");
-        w.set_ui(Tree::new(
+        w.ui_build(Tree::new(
             FuiBox::new().add(FuiBox::new().name("only").add(FuiLabel::new().text("X"))),
         ))
         .expect("сборка");
-        let only = w.widget("only").unwrap();
+        let only = w.find_widget("only").unwrap();
         let mut m = FormaScreenManager::create(&w).unwrap();
         assert!(m.register("p", &only));
         w.render();
@@ -106,8 +106,8 @@ fn window_root_itself_is_not_registerable() {
     // forma_screen.c: страницей может быть layout-root cap, но не сам корень
     // окна (он не является страницей топологии).
     let mut w = win("screen-rootreject");
-    w.set_ui(Tree::new(FuiBox::new().name("thebox").add(FuiLabel::new().text("R")))).expect("сборка");
-    let root = w.root().expect("корень окна");
+    w.ui_build(Tree::new(FuiBox::new().name("thebox").add(FuiLabel::new().text("R")))).expect("сборка");
+    let root = w.get_root().expect("корень окна");
     let mut m = FormaScreenManager::create(&w).unwrap();
     assert!(!m.register("root", &root), "сам корень окна страницей не становится");
 }

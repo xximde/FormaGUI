@@ -1,135 +1,84 @@
-//! Компоненты: эквивалент `FormaUIComponent{build, userdata}`.
+//! Компоненты: ядерный `FormaUIComponent{build, userdata}` (forma_ui.h:159-164).
 //!
-//! В C компонент — это функция с userdata, которую walker вызывает в точке
-//! узла; содержимое она строит сама через `forma_ui_add` (forma_ui.h:139-164).
-//! Rust-слой сохраняет эту форму: компонент = замыкание, получающее `Host`
-//! (точку добавления) и вызываемое синхронно внутри той же materialize-сессии.
-//! Отдельного trait-объекта, обязательного `Default` или реестра состояний при
-//! этом нет: состояние компонент держит в захватах, как C-компонент в `userdata`.
-//!
-//! Дети, объявленные вокруг компонента (`ui! { FuiComponent[..] { ... } }`),
-//! добавляются тем же `forma_ui_add` перед вызовом замыкания — у
-//! `FormaUIComponentNode` собственного слота children нет (forma_ui.h:781-787),
-//! поэтому понижение идёт через последовательные вызовы ядра, а не через поле.
+//! C-контракт колбэка `FormaUIComponentFn(FormaWidget *parent, void *userdata)`
+//! отображён в Rust напрямую: колбэк получает проверенный дескриптор родителя и
+//! типизированный userdata, содержимое строит публичным `parent.ui_add(ui!{…})`
+//! — тем же API, что и снаружи сборки (отдельного обязательного `Host` нет —
+//! Р-11). Отказ колбэка — `Err(BuildFailure)`: ядро на границе узла переводит
+//! его в `ERR_COMPONENT` узла и откатывает построенное колбэком по watermark
+//! ObjectId (forma_ui.c:1114-1190); паника удерживается трамплином.
 
+use crate::error::BuildFailure;
 use crate::handle::Widget;
 use crate::node::{self, Base, Node, Store};
 use forma_sys as f;
 use std::cell::RefCell;
 use std::ffi::c_void;
-use std::ptr::NonNull;
+use std::rc::Rc;
 
-type Inner = Box<dyn FnMut(&mut Host)>;
-type Boxed = Box<Inner>;
-
-/// Payload компоненты: адрес внутренней коробки + (опционально) адрес
-/// объявленных детей. Оба указателя ведут в билдер, владеющий которым является
-/// `Tree`; живость совпадает с materialize-сессией, в которой их читает ядро.
-struct Ud {
-    f: NonNull<Inner>,
-    kids: Option<NonNull<Vec<Box<dyn Node>>>>,
+/// Стираемое состояние компоненты: типизированный userdata + колбэк над ним.
+struct Slot<T> {
+    ud: T,
+    build: Box<dyn FnMut(&mut Widget, &mut T) -> Result<(), BuildFailure>>,
 }
 
-/// Точка сборки внутри компонента: `parent` уже создан ядром, узлы добавляются
-/// в него тем же `Store`, что и остальное дерево (значит `.out`, имена и
-/// подписки работают для содержимого компонента как для обычного узла).
-pub struct Host {
-    parent: *mut f::FormaWidget,
-    win: *mut f::FormaWindow,
-    err: Option<f::FormaUIResult>,
+trait Call: 'static {
+    fn call(&mut self, parent: &mut Widget) -> Result<(), BuildFailure>;
 }
 
-impl Host {
-    /// Родительский виджет как проверенный дескриптор.
-    pub fn parent(&self) -> Widget {
-        unsafe { node::adopt_widget(self.parent) }
-    }
-
-    /// Текущее окно сборки. Внутренний мост: компоненту он не нужен — дети
-    /// добавляются через `add`, а императивные операции доступны от
-    /// `parent()` (проверенный дескриптор). Наружу — `forma::raw::host_window`
-    /// под `--features internals`.
-    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
-    pub(crate) fn window(&self) -> *mut f::FormaWindow {
-        self.win
-    }
-
-    /// Добавить узел (`forma_ui_add`). Ошибка ядра запоминается и превращается
-    /// в отказ компонента: ядро тогда уничтожит добавленное этим вызовом
-    /// (forma_ui.h:142-150).
-    pub fn add<N: Node + 'static>(&mut self, n: N) -> &mut Self {
-        if self.err.is_some() {
-            return self;
-        }
-        let kind = n.kind();
-        let Some(st) = node::cur_store() else {
-            self.err = Some(f::FormaUIResult {
-                error: f::FORMA_UI_ERR_NULL,
-                kind,
-                depth: 0,
-                child_index: 0,
-                root: std::ptr::null_mut(),
-            });
-            return self;
-        };
-        let d = n.materialize(st);
-        let r = unsafe { f::forma_ui_add(self.parent, &d) };
-        if r.error != f::FORMA_UI_OK {
-            self.err = Some(r);
-        }
-        self
-    }
-
-    /// Добавить узел по ссылке (набор `Vec<Box<dyn Node>>` из объявленных детей).
-    /// `materialize` берёт `&self`, поэтому дерево билдера не изменяется и
-    /// повторная сборка даёт то же содержимое.
-    fn add_ref(&mut self, k: &dyn Node) {
-        if self.err.is_some() {
-            return;
-        }
-        let Some(st) = node::cur_store() else {
-            self.err = Some(f::FormaUIResult {
-                error: f::FORMA_UI_ERR_NULL,
-                kind: k.kind(),
-                depth: 0,
-                child_index: 0,
-                root: std::ptr::null_mut(),
-            });
-            return;
-        };
-        let d = k.materialize(st);
-        let r = unsafe { f::forma_ui_add(self.parent, &d) };
-        if r.error != f::FORMA_UI_OK {
-            self.err = Some(r);
-        }
-    }
-
-    /// Был ли отказ.
-    pub fn failed(&self) -> bool {
-        self.err.is_some()
+impl<T: 'static> Call for Slot<T> {
+    fn call(&mut self, parent: &mut Widget) -> Result<(), BuildFailure> {
+        let Slot { ud, build } = self;
+        build(parent, ud)
     }
 }
 
-/// Узел `FuiComponent`: замыкание вместо пары (функция, userdata).
-///
-/// Замыкание живёт в этом билдере (владелец — `Tree`), поэтому payload
-/// переживает `forma_ui_build` и освобождается вместе с деревом.
+/// Компонент: пара (колбэк, типизированный userdata) — зеркало
+/// `FormaUIComponent{build, userdata}`. Поддержаны именованные функции
+/// (`fn build(parent: &mut Widget, ud: &mut T) -> Result<(), BuildFailure>`) и
+/// замыкания; userdata живёт в компоненте, а не в захвате — как `void *userdata`
+/// в C. `Clone` разделяет состояние (в C один static const объект может стоять
+/// в нескольких узлах). Повторный вход в живой колбэк того же экземпляра
+/// (компонента внутри собственного содержимого) паникует `RefCell` и
+/// классифицируется ядром как отказ компоненты — реентерабельность C-парой
+/// (build, userdata) не выражается.
+#[derive(Clone)]
+pub struct FormaUIComponent {
+    inner: Rc<RefCell<dyn Call>>,
+}
+
+impl FormaUIComponent {
+    /// Содержимое строится внутри колбэка публичным `parent.ui_add(ui! { … })`;
+    /// `Ok(())` — успех, `Err(BuildFailure)` — отказ: ядро уничтожит построенное
+    /// колбэком и откажет узлу компоненты.
+    pub fn new<T, F>(userdata: T, build: F) -> Self
+    where
+        T: 'static,
+        F: FnMut(&mut Widget, &mut T) -> Result<(), BuildFailure> + 'static,
+    {
+        Self { inner: Rc::new(RefCell::new(Slot { ud: userdata, build: Box::new(build) })) }
+    }
+}
+
+/// Узел `FuiComponent`. Единственное свойство — `component: <FormaUIComponent>`
+/// (forma_ui.h:781-787: узловые свойства и `.out` для узла-компоненты не
+/// применяются, children-слота нет — содержимое строит колбэк). Без свойства
+/// ядро отвечает `ERR_CONFIG_MISSING` ровно на этом узле (forma_ui.c:478:
+/// проверяется и внешний descriptor, и сам component).
 pub struct FuiComponent {
     pub(crate) base: Base,
-    f: RefCell<Boxed>,
+    comp: Option<FormaUIComponent>,
 }
 
 impl FuiComponent {
-    pub fn new<F>(f: F) -> Self
-    where
-        F: FnMut(&mut Host) + 'static,
-    {
-        Self { base: Base::default(), f: RefCell::new(Box::new(Box::new(f))) }
+    pub fn new() -> Self {
+        Self { base: Base::default(), comp: None }
     }
 
-    /// Компонент из уже упакованного замыкания (для `ui!`).
-    pub fn from_boxed(f: Boxed) -> Self {
-        Self { base: Base::default(), f: RefCell::new(f) }
+    /// Свойство `component: …` в `ui!` / императивно.
+    pub fn component(mut self, c: FormaUIComponent) -> Self {
+        self.comp = Some(c);
+        self
     }
 }
 
@@ -143,27 +92,25 @@ impl Node for FuiComponent {
     }
 
     fn materialize(&self, st: &mut Store) -> f::FormaUINode {
-        let fp: NonNull<Inner> = unsafe {
-            NonNull::new_unchecked(std::ptr::from_mut::<Inner>(&mut *self.f.borrow_mut()))
+        assert!(self.base.kids.is_empty(), "FuiComponent не принимает детей");
+        let Some(comp) = &self.comp else {
+            // Без компонента — descriptor есть, `component = NULL`: ядро даёт
+            // канонический `ERR_CONFIG_MISSING` на этом узле.
+            let cn: *const f::FormaUIComponentNode =
+                st.put(f::FormaUIComponentNode { component: std::ptr::null() });
+            return f::FormaUINode { kind: f::FORMA_UI_COMPONENT, anon: f::FormaUINode_anon { component: cn } };
         };
-        let kids: Option<NonNull<Vec<Box<dyn Node>>>> = if self.base.kids.is_empty() {
-            None
-        } else {
-            let p: *const Vec<Box<dyn Node>> = std::ptr::from_ref::<Vec<Box<dyn Node>>>(&self.base.kids);
-            NonNull::new(p.cast_mut())
-        };
-        let ud: *const Ud = st.put(Ud { f: fp, kids });
-        // `FormaUIComponentNode.component` — указатель на структуру, а не она
-        // сама (forma_ui.h), поэтому компонент тоже кладётся в корзину.
+        // `Rc` кладётся копией в корзину: цель (`RefCell` в heap-блоке `Rc`)
+        // живёт, пока жив хоть один клон — узел дерева или эта копия; трамплин
+        // читает её в пределах ядерного вызова, корзина освобождается вместе с
+        // materialize-сессией.
+        let ud: *const Rc<RefCell<dyn Call>> = st.put(Rc::clone(&comp.inner));
         let cp: *const f::FormaUIComponent = st.put(f::FormaUIComponent {
             build: Some(tr_build),
             userdata: ud.cast_mut().cast(),
         });
         let cn: *const f::FormaUIComponentNode = st.put(f::FormaUIComponentNode { component: cp });
-        f::FormaUINode {
-            kind: f::FORMA_UI_COMPONENT,
-            anon: f::FormaUINode_anon { component: cn },
-        }
+        f::FormaUINode { kind: f::FORMA_UI_COMPONENT, anon: f::FormaUINode_anon { component: cn } }
     }
 }
 
@@ -192,9 +139,10 @@ impl Node for Placeholder {
     }
 }
 
-/// Трамплин компоненты: сначала declared-дети, затем замыкание; паника
-/// удерживается, отказ переводится в `FormaUIResult`, который ядро пробросит
-/// как `FORMA_UI_ERR_COMPONENT`.
+/// Трамплин компоненты: reconstruct состояния из `userdata`, вызов колбэка с
+/// `(&mut parent, &mut userdata)`. Отказ колбэка возвращается классификацией
+/// `Err(BuildFailure)` (ядро на границе узла переводит его в `ERR_COMPONENT`),
+/// паника удерживается и запоминается — наружу через C не выпускается.
 unsafe extern "C" fn tr_build(parent: *mut f::FormaWidget, ud: *mut c_void) -> f::FormaUIResult {
     let mut res = f::FormaUIResult {
         error: f::FORMA_UI_OK,
@@ -208,25 +156,14 @@ unsafe extern "C" fn tr_build(parent: *mut f::FormaWidget, ud: *mut c_void) -> f
         return res;
     }
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let u = &*(ud as *const Ud);
-        let mut host = Host {
-            parent,
-            win: node::current_window(),
-            err: None,
-        };
-        if let Some(k) = u.kids {
-            for kid in &*k.as_ptr() {
-                host.add_ref(&**kid);
-            }
-        }
-        if !host.failed() {
-            (*u.f.as_ptr())(&mut host);
-        }
-        host.err
+        let comp = &*(ud as *const Rc<RefCell<dyn Call>>);
+        let mut slot = comp.borrow_mut();
+        let mut w = node::adopt_widget(parent);
+        slot.call(&mut w)
     }));
     match r {
-        Ok(None) => res,
-        Ok(Some(e)) => e,
+        Ok(Ok(())) => res,
+        Ok(Err(bf)) => bf.to_sys(),
         Err(p) => {
             node::note_panic(p);
             res.error = f::FORMA_UI_ERR_COMPONENT;

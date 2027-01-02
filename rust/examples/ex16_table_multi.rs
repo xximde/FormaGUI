@@ -24,25 +24,21 @@ use std::rc::Rc;
 use forma::prelude::*;
 
 fn main() {
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — multi-template table")
-        .width(520)
-        .height(420)
-        .root_color(FormaColor::from_hex("#070b18").unwrap())
+    let mut window = FormaWindowConfig { title: "Andromeda — multi-template table".into(), width: 520, height: 420, root_color: FormaColor::from_hex("#070b18").unwrap(), ..Default::default() }
         .create()
         .expect("forma_window_create");
 
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
-    if let Some(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
-        assert!(window.set_font(&f), "forma_window_set_font");
+    if let Ok(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
+        assert!(window.set_font(&f).is_ok(), "forma_window_set_font");
     } else {
         eprintln!("[skip] шрифт не найден — font_size в дереве не задаётся");
     }
 
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 12.0, spacing: 8.0,
                    clip: true] {
                 FuiLabel[name: "title", text: "CARGO MANIFEST", font_size: 18.0,
@@ -55,7 +51,7 @@ fn main() {
         })
         .expect("forma_ui_build");
 
-    let grid = window.widget("grid").expect("find(grid)");
+    let grid = window.find_widget("grid").expect("find(grid)");
 
     // База — до регистрации payload шаблонов.
     let base = forma::handle_count();
@@ -76,13 +72,13 @@ fn main() {
                 direction: Some(FormaDirection::Horizontal),
                 padding: Some(FormaPadding::xy(8.0, 3.0)),
                 ..Default::default()
-            })
+            }).ok()
         },
         move |item, index| {
             *b1.borrow_mut() += 1;
             let want = if index % 2 == 0 { 40.0 } else { 20.0 };
-            assert!(item.recycler_item_set_height(want), "forma_recycler_item_set_height");
-            let got = item.item_height().unwrap_or(-1.0);
+            assert!(item.recycler_item_set_height(want).is_ok(), "forma_recycler_item_set_height");
+            let got = item.get_item_height().unwrap_or(-1.0);
             hl.borrow_mut().push((index, want, got));
             let _ = item.set_background(FormaColor::from(if index % 2 == 0 {
                 [24u8, 34, 66]
@@ -102,15 +98,15 @@ fn main() {
             ctx.box_create(&FormaBoxConfig {
                 direction: Some(FormaDirection::Horizontal),
                 ..Default::default()
-            })
+            }).ok()
         },
         move |_item, _index| {},
     );
 
-    assert!(grid.add_template(tpl1), "forma_recycler_add_template(1) отказал");
-    assert!(grid.add_template(tpl2), "forma_recycler_add_template(2) отказал");
+    assert!(grid.add_template(tpl1).is_ok(), "forma_recycler_add_template(1) отказал");
+    assert!(grid.add_template(tpl2).is_ok(), "forma_recycler_add_template(2) отказал");
 
-    assert!(grid.recycler_set_count(30), "forma_recycler_set_count(30) отказал");
+    assert!(grid.recycler_set_count(30).is_ok(), "forma_recycler_set_count(30) отказал");
     assert_eq!(grid.recycler_get_count(), 30);
 
     for _ in 0..4 {
@@ -146,15 +142,15 @@ fn main() {
     // пересчитались; вернули — те же экземпляры привязались заново.
     let b_before = *t1_bound.borrow();
     let c_before = *t1_created.borrow();
-    assert!(grid.recycler_set_count(6), "set_count(6) отказал");
+    assert!(grid.recycler_set_count(6).is_ok(), "set_count(6) отказал");
     for _ in 0..2 {
         window.invalidate();
         window.render();
         let _ = window.wait_event(1);
     }
-    assert!(grid.recycler_set_count(30), "set_count(30) отказал");
-    assert!(grid.recycler_notify_changed(0, 30), "notify_changed отказал");
-    assert!(grid.recycler_refresh(), "refresh отказал");
+    assert!(grid.recycler_set_count(30).is_ok(), "set_count(30) отказал");
+    assert!(grid.recycler_notify_changed(0, 30).is_ok(), "notify_changed отказал");
+    assert!(grid.recycler_refresh().is_ok(), "refresh отказал");
     for _ in 0..2 {
         window.invalidate();
         window.render();
@@ -174,15 +170,15 @@ fn main() {
     assert!(c_after - c_before <= b_after - b_before, "создано больше, чем переиспользовано");
 
     // Геометрия после прокрутки: строка, привязанная к индексу 20+, видима.
-    assert!(grid.recycler_scroll_to(24), "scroll_to(24) отказал");
+    assert!(grid.recycler_scroll_to(24).is_ok(), "scroll_to(24) отказал");
     window.render();
-    let gb = grid.bounds().expect("bounds(grid)");
+    let gb = grid.get_bounds().expect("bounds(grid)");
     assert!(gb.height > 100.0, "viewport списка схлопнулся: {gb:?}");
     println!("[ok] viewport = {}x{} @ {},{}", gb.width, gb.height, gb.x, gb.y);
 
     // Уничтожение освобождает оба payload-шаблона и экземпляры (отсрочка до
     // render уже выполнена выше; сам destroy — перед drop окна).
-    assert!(grid.recycler_destroy(), "recycler_destroy отказал");
+    assert!(grid.recycler_destroy().is_ok(), "recycler_destroy отказал");
     window.render();
     println!("[ok] handles after destroy = {} (base {base})", forma::handle_count());
     // Счётчик слоя = число записей поведения, а не число виджетов: destroy грида

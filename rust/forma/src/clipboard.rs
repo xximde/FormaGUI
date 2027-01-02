@@ -48,7 +48,7 @@ const MIME_MAX_SCAN: usize = 4096;
 /// Записывает UTF-8 текст (`forma_clipboard_set_text`). Пустая строка —
 /// очистка текста (эквивалент по контракту forma_clipboard.h:22-24);
 /// встроенный NUL отклоняется слоем (ядро отвергает NULL-аргумент).
-pub fn set_text(text: &str) -> bool {
+pub fn forma_clipboard_set_text(text: &str) -> bool {
     match CString::new(text) {
         Ok(c) => unsafe { f::forma_clipboard_set_text(c.as_ptr()) },
         Err(_) => false,
@@ -59,12 +59,12 @@ pub fn set_text(text: &str) -> bool {
 /// Блок снимается `forma_free` ровно один раз (`adopt_string`).
 /// `None` — отказ/чужой поток; `Some("")` — буфер пуст (различает
 /// [`has_text`], как и предписано заголовком).
-pub fn get_text() -> Option<String> {
+pub fn forma_clipboard_get_text() -> Option<String> {
     adopt_string(unsafe { f::forma_clipboard_get_text() })
 }
 
 /// Есть ли непустой текст (`forma_clipboard_has_text`). false — нет или отказ.
-pub fn has_text() -> bool {
+pub fn forma_clipboard_has_text() -> bool {
     unsafe { f::forma_clipboard_has_text() }
 }
 
@@ -72,7 +72,7 @@ pub fn has_text() -> bool {
 /// байт в owned `Vec<u8>` и освобождает kernel-блок ровно один раз.
 /// `None` — типа нет, отказ, чужой поток. Терминальный NUL (для текстовых
 /// типов) в размер не входит и не копируется.
-pub fn get_data(mime_type: &str) -> Option<Vec<u8>> {
+pub fn forma_clipboard_get_data(mime_type: &str) -> Option<Vec<u8>> {
     let m = CString::new(mime_type).ok()?;
     let mut size = 0usize;
     let p = unsafe { f::forma_clipboard_get_data(m.as_ptr(), std::ptr::from_mut(&mut size)) };
@@ -85,7 +85,7 @@ pub fn get_data(mime_type: &str) -> Option<Vec<u8>> {
 }
 
 /// Есть ли данные MIME-типа (`forma_clipboard_has_data`).
-pub fn has_data(mime_type: &str) -> bool {
+pub fn forma_clipboard_has_data(mime_type: &str) -> bool {
     match CString::new(mime_type) {
         Ok(c) if !c.as_bytes().is_empty() => unsafe { f::forma_clipboard_has_data(c.as_ptr()) },
         _ => false,
@@ -95,7 +95,7 @@ pub fn has_data(mime_type: &str) -> bool {
 /// Список MIME-типов (`forma_clipboard_get_mime_types`): одна аллокация
 /// ядра, один `forma_free` (блоком, не строками). `Vec` пуст — буфер пуст
 /// либо отказ; `count`-аргумент C отражён длиной вектора.
-pub fn get_mime_types() -> Vec<String> {
+pub fn forma_clipboard_get_mime_types() -> Vec<String> {
     let mut count = 0usize;
     let arr = unsafe { f::forma_clipboard_get_mime_types(std::ptr::from_mut(&mut count)) };
     if arr.is_null() {
@@ -278,7 +278,7 @@ where
 ///    (ядро отвергает это же, forma_system.c:120-124).
 ///
 /// Возвращает RAII-публикацию; `Drop` = `forma_clipboard_clear_data`.
-pub fn set_data<Fb, Cl>(provider: Fb, cleanup: Cl, mime_types: &[&str]) -> Option<FormaClipboardPublication>
+pub fn forma_clipboard_set_data<Fb, Cl>(provider: Fb, cleanup: Cl, mime_types: &[&str]) -> Option<FormaClipboardPublication>
 where
     Fb: FnMut(&str) -> Option<Vec<u8>> + 'static,
     Cl: FnOnce() + 'static,
@@ -323,6 +323,6 @@ where
 
 /// Снимает публикацию данных приложения (`forma_clipboard_clear_data`).
 /// Текст, записанный [`set_text`], снимается той же операцией (форма — как C).
-pub fn clear_data() -> bool {
+pub fn forma_clipboard_clear_data() -> bool {
     unsafe { f::forma_clipboard_clear_data() }
 }

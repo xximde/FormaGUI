@@ -15,8 +15,28 @@ glob), а метод достижим тогда, когда достижим е
 в `lib.rs` как `#[cfg(feature = "internals")] pub mod raw;`: вне этого
 флага его нет, и счётчик `RAW-*` обязан быть нулевым.
 
-Выход: build/rust-gates/PUB-SURFACE.log. Код возврата 0 — только если сырых указателей 0.
+Достижимость (то, что раньше не гейтилось кодом возврата, а только печаталось):
+  PS-INVENTORY-EMPTY — пустой инвентарь (нет `lib.rs`, нет исходников, ноль
+                       объявленных модулей) неотличим от чистой поверхности;
+  PS-UNWIRED-FILE    — `src/<m>.rs` не объявлен ни в одном `mod <m>;`: такой файл
+                       не компилируется, и его сырые указатели выпадали из счёта
+                       молча (мут-тест 28.12: `*mut` в необъявленном bar.rs, rc=0);
+  PS-MOD-NOFILE      — обратная сторона: `mod <m>;` без файла (`<m>.rs`);
+  PS-DOC-HIDDEN      — `pub`-объявление с ABI-следом, единственная дорога к которому
+                       идёт через `#[doc(hidden)]` (публично достижимо, но
+                       спрятано от документации — обход заморозки поверхности);
+  PS-ROOT-SYS        — `pub use forma_sys::…` в КОРНЕ crate: раньше lib.rs целиком
+                       не сканировался (`files()` исключает lib.rs), и реэкспорт
+                       sys-символов в корень был слепым пятном. Разрешены только
+                       константы-маски в ВЕРХНЕМ РЕГИСТРЕ (`FORMA_FONT_RANGE_*`);
+                       sys-функция или sys-тип в корне отдаёт сырое FFI каждому
+                       пользователю, а glob — ещё и делает поверхность
+                       непредсказуемой.
+
+Выход: $RUST_GATES_DIR/PUB-SURFACE.log. Код возврата 0 — только если сырых
+указателей нет И ни одно из правил достижимости не сработало.
 """
+import argparse
 import io
 import os
 import re
@@ -34,6 +54,12 @@ ALIAS_RE = re.compile(r"^\s*pub\s+type\s+(\w+)")
 CONST_RE = re.compile(r"^\s*pub\s+(?:const|static)\s+(?:mut\s+)?(\w+)\s*:\s*(.+?)\s*=")
 GATE_RE = re.compile(r"#\[(cfg\(\s*feature|cfg_attr\([^)]*feature)")
 DEF_RE = re.compile(r"^\s*(pub(?:\([^)]*\))?)\s+(struct|enum|trait|union)\s+(\w+)")
+# Объявление модуля, живущего в файле: `mod x;` / `pub mod x;`. Фигурные формы
+# (`mod tests { .. }`, `pub mod prelude { .. }`) сюда не попадают сознательно —
+# у них нет файла, а значит, и невыловленного исходника быть не может.
+MOD_DECL_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;")
+# Константы-маски из forma-sys — единственная форма sys-имени, разрешённая в корне.
+SYS_CONST_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 FFI_SCALARS = ("c_void", "c_char", "c_uchar", "c_int", "c_uint", "c_float", "c_double", "c_long")
 
 
@@ -46,16 +72,19 @@ def files():
 
 
 def load_visibility():
-    """mod -> {pub, glob, names, gated}: из объявлений `mod` и `pub use` в `lib.rs`.
+    """mod -> {pub, glob, names, gated, hidden}: из объявлений `mod` и `pub use` в `lib.rs`.
 
     Разбирается только область до `pub mod prelude` — предlude повторяет те же
     имена и при наивном разборе рождает фантомные модули вроде `crate::{...`.
     Сегмент считается модулем, только если совпадает с именем файла в `src`.
     `gated` — модь объявлен под `#[cfg(feature = ...)]`: в сборке по умолчанию
     его нет вовсе, поэтому его объявления не входят в публичную поверхность.
+    `hidden` — объявление под `#[doc(hidden)]`: наружу достижимо, из документации
+    спрята́но (для правил достижимости — отдельный класс, см. PS-DOC-HIDDEN).
     """
     known = set(files())
-    mods = dict((m, {"pub": False, "glob": False, "names": set(), "gated": False}) for m in known)
+    mods = dict((m, {"pub": False, "glob": False, "names": set(), "gated": False,
+                     "hidden": False}) for m in known)
     lines = read(os.path.join(SRC, "lib.rs"))
     body = []
     for ln in lines:
@@ -66,9 +95,11 @@ def load_visibility():
     text = re.sub(r"\s+", " ", text)
     for m in re.finditer(r"(?:^|\s)(#\[([^\]]*)\]\s*)?(pub\s+)mod\s+(\w+)\s*;", text):
         attr, mod = m.group(2), m.group(4)
-        e = mods.setdefault(mod, {"pub": False, "glob": False, "names": set(), "gated": False})
+        e = mods.setdefault(mod, {"pub": False, "glob": False, "names": set(),
+                                  "gated": False, "hidden": False})
         e["pub"] = bool(m.group(3))
         e["gated"] = bool(attr and "feature" in attr)
+        e["hidden"] = bool(attr and "doc(hidden)" in attr)
     for stmt in re.findall(r"pub\s+use\s+[^;]+;", text):
         for mm in re.finditer(r"(\w+)::\{([^{}]*)\}", stmt):
             mod, inner = mm.group(1), mm.group(2)
@@ -93,6 +124,81 @@ def load_visibility():
             if mm.group(1) in known:
                 mods[mm.group(1)]["glob"] = True
     return mods, known
+
+
+def load_mod_tree():
+    """(объявленные_модули -> множество файлов-объявителей, все объявления).
+
+    Собирается по всем `src/*.rs` включая lib.rs: `mod x;` имеет право быть не
+    только в корне crate. Возвращает ({имя: объявивший файл}, [(файл, строка, имя)]).
+    """
+    decl = {}
+    all_decls = []
+    for fn in sorted(os.listdir(SRC)):
+        if not fn.endswith(".rs"):
+            continue
+        for i, ln in enumerate(read(os.path.join(SRC, fn)), 1):
+            m = MOD_DECL_RE.match(ln)
+            if m:
+                decl.setdefault(m.group(1), fn)
+                all_decls.append((fn, i, m.group(1)))
+    return decl, all_decls
+
+
+def load_doc_hidden():
+    """[(файл, строка, объявление)] — всё, что закрыто `#[doc(hidden)]`.
+
+    Отдельный проход по строкам (а не разбор склеенного текста, как в
+    load_visibility): аттрибут обычно стоит на своей строке над `pub mod` /
+    `pub use`, и при склейке он теряется вместе с признаком скрытия.
+    """
+    out = []
+    for fn in sorted(os.listdir(SRC)):
+        if not fn.endswith(".rs"):
+            continue
+        lines = read(os.path.join(SRC, fn))
+        for i, ln in enumerate(lines, 1):
+            if "doc(hidden)" not in ln:
+                continue
+            for nxt in lines[i:i + 4]:
+                s = nxt.strip()
+                if not s or s.startswith("///") or s.startswith("//"):
+                    continue
+                out.append((fn, i, s[:120]))
+                break
+    return out
+
+
+def load_root_sys_reexports():
+    """[(строка, имя)] — `pub use forma_sys::…` в корне crate (lib.rs).
+
+    Это ABI-поверхность, доступная каждому без всяких фич: lib.rs предыдущим
+    разбором исключался совсем (`files()` отбрасывает lib.rs), поэтому корневые
+    реэкспорты sys не попадали ни в rows, ни в hidden, ни в gated.
+    """
+    out = []
+    p = os.path.join(SRC, "lib.rs")
+    if not os.path.isfile(p):
+        return out
+    stmt = None
+    for i, ln in enumerate(read(p), 1):
+        if stmt is None:
+            m = re.search(r"^\s*pub\s+use\s+forma_sys\s*::\s*(.*)$", ln)
+            if not m:
+                continue
+            stmt = m.group(1)
+            start = i
+        else:
+            stmt += " " + ln.strip()
+        if ";" in stmt:
+            body = stmt.split(";", 1)[0]
+            inner = body[body.find("{") + 1:body.rfind("}")] if "{" in body else body
+            for piece in inner.split(","):
+                nm = piece.split(" as ")[0].strip().strip("{}")
+                if nm:
+                    out.append((start, nm))
+            stmt = None
+    return out
 
 
 def load_types(known):
@@ -199,8 +305,66 @@ def classify(sig):
 
 
 def main():
-    mods, known = load_visibility()
-    types = load_types(known)
+    global SRC
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", default=SRC,
+                    help="каталог исходников слоя (для проверок на копии дерева)")
+    a = ap.parse_args()
+    SRC = os.path.abspath(a.src)
+    errors = []
+
+    # --- PS-INVENTORY-EMPTY: пустой инвентарь != чистая поверхность ---------
+    # Считается до разбора видимости: без lib.rs предыдущая версия падала с
+    # FileNotFoundError вместо вердикта, а без исходников вообще выдавала «пустой
+    # ноль» как успех.
+    absent = (not os.path.isdir(SRC) or not os.path.isfile(os.path.join(SRC, "lib.rs")))
+    if not os.path.isdir(SRC):
+        errors.append("PS-INVENTORY-EMPTY  %s: каталог исходников слоя не найден" % SRC)
+    elif not os.path.isfile(os.path.join(SRC, "lib.rs")):
+        errors.append("PS-INVENTORY-EMPTY  %s/lib.rs: нет корневого файла — видимость "
+                      "модулей неоткуда брать, счётчик поверхности неинформативен" % SRC)
+    elif not files():
+        errors.append("PS-INVENTORY-EMPTY  %s: ни одного .rs кроме lib.rs — скан нечего "
+                      "считать" % SRC)
+
+    if absent:
+        mods, known, types, decl, all_decls = {}, set(), {}, {}, []
+        hidden_paths, root_sys = [], []
+    else:
+        mods, known = load_visibility()
+        types = load_types(known)
+        decl, all_decls = load_mod_tree()
+        hidden_paths = load_doc_hidden()
+        root_sys = load_root_sys_reexports()
+        if not all_decls:
+            errors.append("PS-INVENTORY-EMPTY  %s: в дереве нет ни одного объявления "
+                          "`mod <имя>;` — модель видимости пуста, утечки не будут найдены "
+                          "никогда" % SRC)
+
+    # --- PS-UNWIRED-FILE / PS-MOD-NOFILE -----------------------------------
+    for f in sorted(files()):
+        if f not in decl:
+            errors.append("PS-UNWIRED-FILE   %s: файл слоя не объявлен ни одним `mod %s;` — "
+                          "он не компилируется, и его ABI-след выпадал из счёта молча"
+                          % (os.path.join(SRC, f + ".rs"), f))
+    for name, fn in sorted(decl.items()):
+        if name not in known:
+            errors.append("PS-MOD-NOFILE     %s: `mod %s;` объявлен, файла %s.rs нет — "
+                          "поверхность разбирается по неполному дереву" % (fn, name, name))
+
+    # --- PS-DOC-HIDDEN ------------------------------------------------------
+    # Проверяется ниже, когда известны все ABI-следы: скрытым путям подлежит только
+    # то объявление, за которым стоит реальный ABI-след (иначе это штатный
+    # `#[doc(hidden)]`-хелпер, а не обход заморозки поверхности).
+
+    # --- PS-ROOT-SYS --------------------------------------------------------
+    for ln, nm in root_sys:
+        if not SYS_CONST_RE.match(nm):
+            errors.append("PS-ROOT-SYS       %s:%d: `pub use forma_sys::%s` — в корень crate "
+                          "реэкспортирован sys-символ, не являющийся константой в ВЕРХНЕМ "
+                          "РЕГИСТРЕ: сырое FFI (функция, тип или glob) становится доступно "
+                          "каждому без feature-флага" % (os.path.join(SRC, "lib.rs"), ln, nm))
+
     rows = []
     gated = []
     hidden = []
@@ -264,6 +428,25 @@ def main():
     ffi = [r for r in rows if any(k.startswith("FFI:") for k in r[4])]
     uniq_types = sorted({k.split(":", 1)[1] for r in rows for k in r[4] if k.startswith("ABI:")})
 
+    # --- PS-DOC-HIDDEN: ABI-след, к которому ведёт только скрытый путь ------
+    traced_idents, traced_mods = set(), set()
+    for r in rows + hidden + gated:
+        traced_mods.add(r[0][:-3])
+        tok = r[2].split()
+        if len(tok) == 2:
+            traced_idents.add(tok[1])
+    for r in closed_fields:
+        traced_mods.add(r[0][:-3])
+    STOP = {"pub", "use", "mod", "crate", "doc", "hidden", "forma_sys", "cfg", "feature"}
+    for fn, ln, stmt in hidden_paths:
+        names = [t for t in re.findall(r"\w+", stmt) if t not in STOP]
+        hit = [t for t in names if t in traced_idents or t in traced_mods]
+        if hit:
+            errors.append("PS-DOC-HIDDEN     %s:%d: %s — публичный путь к ABI-следам %s закрыт "
+                          "`#[doc(hidden)]`: наружу достижимо, из документации спря́тано "
+                          "(обход заморозки публичной поверхности)"
+                          % (os.path.join(SRC, fn), ln, stmt, ", ".join(sorted(set(hit)))))
+
     out = []
     out.append("PUB-SURFACE SCAN — forma (безопасный слой)")
     out.append("каталог: %s" % SRC)
@@ -283,6 +466,10 @@ def main():
     out.append("объявлений под #[cfg(feature=...)]: %d" % len(gated))
     out.append("объявлений с ABI-следом, но недостижимых наружу: %d" % len(hidden))
     out.append("pub-полей с ABI-следом в непубличных struct (наружу не видны): %d" % len(closed_fields))
+    out.append("модулей в инвентаре: %d (объявлений `mod …;`: %d)" % (len(known), len(all_decls)))
+    out.append("корневых реэкспортов из forma_sys (lib.rs): %d %s" % (
+        len(root_sys), ", ".join(sorted({n for _, n in root_sys}))[:160]))
+    out.append("путей под #[doc(hidden)]: %d" % len(hidden_paths))
     out.append("")
     out.append("%-16s %5s %-26s %s" % ("file", "line", "item", "kinds"))
     for r in rows:
@@ -299,6 +486,16 @@ def main():
         out.append("--- под feature-гейтом (в сборке по умолчанию недоступно) ---")
         for r in gated:
             out.append("%-16s %5d %-26s %s" % (r[0], r[1], r[2], ",".join(r[4])))
+    out.append("")
+    out.append("--- правила достижимости (отказы) ---")
+    out.append("сырых указателей в публично достижимых сигнатурах: %d" % len(raw))
+    out.append("прочих отказов: %d" % len(errors))
+    for e in errors:
+        out.append("  " + e)
+    # Код возврата: раньше только `raw`. Пустой инвентарь, невырожденный mod-дерево,
+    # скрытый doc(hidden)-путь и sys-реэкспорт в корне теперь тоже отказы.
+    ok = not raw and not errors
+    out.append("VERDICT: %s" % ("PASS" if ok else "FAIL"))
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     io.open(OUT, "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
     print("\n".join(out[:14]))
@@ -309,7 +506,10 @@ def main():
     print("=== HIDDEN ===")
     for r in hidden:
         print("  %s:%d  %s  %s" % (r[0], r[1], r[2], ",".join(r[4])))
-    return 1 if raw else 0
+    for e in errors:
+        print("  " + e)
+    print("VERDICT: %s" % ("PASS" if ok else "FAIL"))
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

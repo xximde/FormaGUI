@@ -44,23 +44,25 @@ fn main() {
     // обязана вернуть именно холодное значение, а не «окно минус дерево».
     let base = forma::handle_count();
 
-    let mut window = FormaWindowConfig::new()
-        .title("Build task")
-        .width(460)
-        .height(280)
-        .root_color(FormaColor::from_hex("#0d1117").unwrap())
-        .create()
-        .expect("forma_window_create");
+    let mut window = FormaWindowConfig {
+        title: "Build task".into(),
+        width: 460,
+        height: 280,
+        root_color: FormaColor::from_hex("#0d1117").unwrap(),
+        ..Default::default()
+    }
+    .create()
+    .expect("forma_window_create");
 
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
-    if let Some(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 15.0) {
-        assert!(window.set_font(&f), "forma_window_set_font");
+    if let Ok(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 15.0) {
+        assert!(window.set_font(&f).is_ok(), "forma_window_set_font");
     }
 
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 16.0, spacing: 8.0] {
                 FuiProgress[name: "pg", min: 0.0, max: 100.0, value: 0.0, width: FormaSize::Fill,
                             height: 10.0, fill_color: [40u8, 160, 90], rounding: 5.0],
@@ -73,26 +75,26 @@ fn main() {
     window.render();
     let _ = window.wait_event(1);
 
-    let pg = window.widget("pg").expect("find(pg)");
-    let stage = window.widget("stage").expect("find(stage)");
+    let pg = window.find_widget("pg").expect("find(pg)");
+    let stage = window.find_widget("stage").expect("find(stage)");
 
     // 1. Эхо декларации и нормализация значения ядром.
     let decl = pg.progress_get().expect("forma_progress_get");
-    assert_eq!((decl.min, decl.max, decl.value), (Some(0.0), Some(100.0), Some(0.0)));
-    assert!(pg.progress_set(&FormaProgressConfig { value: Some(40.0), ..Default::default() }));
+    assert_eq!((decl.min, decl.max, decl.value), (Some(forma_float(0.0)), Some(forma_float(100.0)), Some(forma_float(0.0))));
+    assert!(pg.progress_set(&FormaProgressConfig { value: Some(forma_float(40.0)), ..Default::default() }).is_ok());
     let mid = pg.progress_get().unwrap();
-    assert_eq!((mid.min, mid.max, mid.value), (Some(0.0), Some(100.0), Some(40.0)),
+    assert_eq!((mid.min, mid.max, mid.value), (Some(forma_float(0.0)), Some(forma_float(100.0)), Some(forma_float(40.0))),
                "частичный set не должен менять границу");
     // Выше максимала и ниже минимума: ядро формально clamp'ит значение (forma_progress.c:107).
-    assert!(pg.progress_set(&FormaProgressConfig { value: Some(150.0), ..Default::default() }));
-    assert_eq!(pg.progress_get().unwrap().value, Some(100.0), "верхний clamp не сработал");
-    assert!(pg.progress_set(&FormaProgressConfig { value: Some(-5.0), ..Default::default() }));
-    assert_eq!(pg.progress_get().unwrap().value, Some(0.0), "нижний clamp не сработал");
+    assert!(pg.progress_set(&FormaProgressConfig { value: Some(forma_float(150.0)), ..Default::default() }).is_ok());
+    assert_eq!(pg.progress_get().unwrap().value, Some(forma_float(100.0)), "верхний clamp не сработал");
+    assert!(pg.progress_set(&FormaProgressConfig { value: Some(forma_float(-5.0)), ..Default::default() }).is_ok());
+    assert_eq!(pg.progress_get().unwrap().value, Some(forma_float(0.0)), "нижний clamp не сработал");
     println!("[ok] progress: декларация 0 в [0..100], set -> {}, clamp(150) -> 100, clamp(-5) -> 0",
-             mid.value.unwrap());
+             mid.value.unwrap().value);
 
     // 2. Структурная мутация из posted-задачи: добавление.detach'а в живой корень.
-    let root = window.root().expect("forma_window_get_root");
+    let root = window.get_root().expect("forma_window_get_root");
     let task_row = window
         .label_create(&FormaLabelConfig {
             name: Some(FormaText::from("from_task")),
@@ -105,16 +107,16 @@ fn main() {
     // forma_widget.c:568-575). «Ещё не добавлен» различается отсутствием
     // геометрии, а не detached-флагом.
     assert_eq!(task_row.is_detached(), Some(false), "вне дерева is_detached=false по контракту");
-    assert_eq!(task_row.bounds(), None, "непристыкованный виджет не имеет геометрии");
+    assert_eq!(task_row.get_bounds(), None, "непристыкованный виджет не имеет геометрии");
 
     let added = Rc::new(RefCell::new(None));
     let model = Rc::new(RefCell::new(0u32));
     let (r1, r2) = (Rc::clone(&added), Rc::clone(&model));
     assert!(window.post(move || {
         // Задача исполняется до открытия кадра: отсюда легальны и add, и *_set.
-        *r1.borrow_mut() = Some(root.add(&task_row));
+        *r1.borrow_mut() = Some(root.add(&task_row).is_ok());
         *r2.borrow_mut() += 1;
-    }), "forma_window_post_with_dtor");
+    }).is_ok(), "forma_window_post_with_dtor");
 
     window.invalidate();
     window.render();
@@ -122,8 +124,8 @@ fn main() {
     assert_eq!(*added.borrow(), Some(true), "forma_widget_add из задачи отказал");
     assert_eq!(*model.borrow(), 1, "задача исполнена не один раз");
     // Видимость в том же кадре: у добавленного узла уже есть геометрия.
-    let live = window.widget("from_task").expect("find(from_task) после задачи");
-    let b = live.bounds().expect("forma_widget_get_bounds из задачи");
+    let live = window.find_widget("from_task").expect("find(from_task) после задачи");
+    let b = live.get_bounds().expect("forma_widget_get_bounds из задачи");
     assert!(b.width > 1.0 && b.height > 1.0, "мутация не попала в кадр: {b:?}");
     println!("[ok] post: add исполнен до открытия кадра, bounds = {}x{}", b.width, b.height);
 
@@ -138,7 +140,7 @@ fn main() {
         *w.borrow_mut() += 1;
         let _ = stage.label_set(&FormaLabelConfig {
             text: Some(FormaText::from("работа отменена не была")), ..Default::default() });
-    }));
+    }).is_ok());
     *cancel.borrow_mut() = true;
     window.invalidate();
     window.render();
@@ -153,7 +155,7 @@ fn main() {
         let payload = Payload { drops: Rc::clone(&drops), runs: Rc::clone(&runs) };
         assert!(window.post(move || {
             *payload.runs.borrow_mut() += 1;
-        }), "post отменённой пары");
+        }).is_ok(), "post отменённой пары");
     }
     // Кадр не поднимается: обе задачи уходят в teardown очереди.
 

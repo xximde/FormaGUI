@@ -19,12 +19,12 @@ static CALLS: AtomicUsize = AtomicUsize::new(0);
 static CLEANS: AtomicUsize = AtomicUsize::new(0);
 
 fn win(tag: &str) -> FormaWindow {
-    FormaWindowConfig::new().title(tag).width(320).height(240).create().expect("forma_window_create")
+    FormaWindowConfig { title: tag.into(), width: 320, height: 240, ..Default::default() }.create().expect("forma_window_create")
 }
 
 fn publish(mime: &'static str) -> clipboard::FormaClipboardPublication {
     let data: Vec<u8> = b"\x00\x01\x02 forma payload \xff\xfe".to_vec();
-    clipboard::set_data(
+    clipboard::forma_clipboard_set_data(
         move |m| {
             CALLS.fetch_add(1, Ordering::Relaxed);
             (m == mime).then(|| data.clone())
@@ -41,15 +41,15 @@ fn publish(mime: &'static str) -> clipboard::FormaClipboardPublication {
 fn text_roundtrip_has_text_before_after() {
     let _w = win("clip-text");
     // «До»: очищаем состояние (пустая строка = очистка текста по контракту).
-    assert!(clipboard::set_text(""));
-    assert!(!clipboard::has_text(), "после очистки текста быть не должно");
-    let t = clipboard::get_text();
+    assert!(clipboard::forma_clipboard_set_text(""));
+    assert!(!clipboard::forma_clipboard_has_text(), "после очистки текста быть не должно");
+    let t = clipboard::forma_clipboard_get_text();
     assert!(matches!(t.as_deref(), Some("") | None), "пустой буфер: пустая строка или NULL, получено {t:?}");
 
     // «После»: непустой UTF-8 текст проходит круг и читается побайтово.
-    assert!(clipboard::set_text("FormaGUI ✓ прото — клипборд"));
-    assert!(clipboard::has_text());
-    assert_eq!(clipboard::get_text().as_deref(), Some("FormaGUI ✓ прото — клипборд"));
+    assert!(clipboard::forma_clipboard_set_text("FormaGUI ✓ прото — клипборд"));
+    assert!(clipboard::forma_clipboard_has_text());
+    assert_eq!(clipboard::forma_clipboard_get_text().as_deref(), Some("FormaGUI ✓ прото — клипборд"));
 }
 
 #[test]
@@ -60,24 +60,24 @@ fn data_publish_roundtrip_mime_and_single_free() {
 
     let p = publish(MIME_A);
 
-    assert!(clipboard::has_data(MIME_A), "тип обязан быть доступен");
-    let mimes = clipboard::get_mime_types();
+    assert!(clipboard::forma_clipboard_has_data(MIME_A), "тип обязан быть доступен");
+    let mimes = clipboard::forma_clipboard_get_mime_types();
     assert!(mimes.iter().any(|m| m == MIME_A), "список MIME должен содержать {MIME_A}: {mimes:?}");
 
-    let got = clipboard::get_data(MIME_A).expect("get_data");
+    let got = clipboard::forma_clipboard_get_data(MIME_A).expect("get_data");
     assert_eq!(got, b"\x00\x01\x02 forma payload \xff\xfe", "байты равны опубликованным");
     assert!(CALLS.load(Ordering::Relaxed) >= 1, "provider обязан вызываться лениво при запросе");
 
     // Отсутствие типа — None без паники.
-    assert!(clipboard::get_data("application/x-forma-proto-missing").is_none());
-    assert!(!clipboard::has_data("application/x-forma-proto-missing"));
+    assert!(clipboard::forma_clipboard_get_data("application/x-forma-proto-missing").is_none());
+    assert!(!clipboard::forma_clipboard_has_data("application/x-forma-proto-missing"));
 
     // Drop публикации = forma_clipboard_clear_data: cleanup ровно один раз.
     drop(p);
     assert_eq!(CLEANS.load(Ordering::Relaxed), 1, "cleanup обязан отработать ровно один раз");
-    assert!(!clipboard::has_data(MIME_A), "после снятия публикация исчезает");
-    assert!(clipboard::get_data(MIME_A).is_none());
-    assert!(!clipboard::get_mime_types().iter().any(|m| m == MIME_A));
+    assert!(!clipboard::forma_clipboard_has_data(MIME_A), "после снятия публикация исчезает");
+    assert!(clipboard::forma_clipboard_get_data(MIME_A).is_none());
+    assert!(!clipboard::forma_clipboard_get_mime_types().iter().any(|m| m == MIME_A));
 }
 
 #[test]
@@ -85,14 +85,14 @@ fn explicit_clear_data_removes_publication_and_text() {
     let _w = win("clip-clear");
     CLEANS.store(0, Ordering::Relaxed);
     let p = publish(MIME_A);
-    assert!(clipboard::clear_data(), "forma_clipboard_clear_data");
+    assert!(clipboard::forma_clipboard_clear_data(), "forma_clipboard_clear_data");
     assert_eq!(CLEANS.load(Ordering::Relaxed), 1, "cleanup на явном clear — ровно один раз");
-    assert!(!clipboard::has_data(MIME_A));
+    assert!(!clipboard::forma_clipboard_has_data(MIME_A));
     // Текст, записанный set_text, снимается той же операцией (forma_clipboard.h:71-73).
-    assert!(clipboard::set_text("doomed"));
-    assert!(clipboard::has_text());
-    assert!(clipboard::clear_data());
-    assert!(!clipboard::has_text(), "clear_data снимает и текст");
+    assert!(clipboard::forma_clipboard_set_text("doomed"));
+    assert!(clipboard::forma_clipboard_has_text());
+    assert!(clipboard::forma_clipboard_clear_data());
+    assert!(!clipboard::forma_clipboard_has_text(), "clear_data снимает и текст");
     drop(p); // уже снят ядром повторно — double-free/panic недопустимы
     assert_eq!(CLEANS.load(Ordering::Relaxed), 1, "второго cleanup быть не может");
 }
@@ -110,10 +110,10 @@ fn replacement_cleans_previous_publication_exactly_once() {
     while CLEANS.load(Ordering::Relaxed) < 1 && frames < 16 {
         // окно в этом тесте не mut; очистка идёт через сам pump SDL —
         // подёргаем get_mime_types (он вызывает платформенный опрос).
-        let _ = clipboard::get_mime_types();
+        let _ = clipboard::forma_clipboard_get_mime_types();
         frames += 1;
     }
-    assert!(clipboard::has_data(MIME_B), "активна последняя публикация");
+    assert!(clipboard::forma_clipboard_has_data(MIME_B), "активна последняя публикация");
     drop(b);
     // Обе публикации освобождены: и вытесненная A, и снятая B.
     assert_eq!(CLEANS.load(Ordering::Relaxed), 2, "обе публикации освобождены ровно по разу");
@@ -136,9 +136,9 @@ fn publication_cleaned_on_runtime_shutdown() {
 fn set_data_rejects_empty_mime_list_without_touching_kernel() {
     let _w = win("clip-reject");
     CLEANS.store(0, Ordering::Relaxed);
-    let r = clipboard::set_data(|_| None, || { CLEANS.fetch_add(1, Ordering::Relaxed); }, &[]);
+    let r = clipboard::forma_clipboard_set_data(|_| None, || { CLEANS.fetch_add(1, Ordering::Relaxed); }, &[]);
     assert!(r.is_none(), "пустой список MIME отклоняется (как и ядром)");
     assert_eq!(CLEANS.load(Ordering::Relaxed), 0, "отклонённый слой-вызов ничего не освобождает");
     // Ядро тоже должно отвергнуть прямой вызов с count=0 (форма — без утечек).
-    assert!(!clipboard::has_data(""));
+    assert!(!clipboard::forma_clipboard_has_data(""));
 }

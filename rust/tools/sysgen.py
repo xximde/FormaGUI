@@ -26,6 +26,32 @@ HDRS = os.path.join(ROOT, 'src', 'includes', 'forma')
 OUT_RS = os.path.join(RUST, 'forma-sys', 'src', 'bindings.rs')
 OUT_C = os.path.join(HERE, 'abi_probe.c')
 OUT_LOG = os.path.join(ROOT, 'build', 'rust-gates', 'SYSGEN-REPORT.txt')
+OUT_MODEL = os.path.join(ROOT, 'build', 'rust-gates', 'API-MODEL.json')
+
+# Блок C: песочница для проверок. FORMA_GEN_OUT=<каталог> перенаправляет ВСЕ
+# записи генераторов туда, сохраняя относительную структуру, — так гейт
+# сравнения («сгенерируй в песочницу и сверь с деревом») и мутационный
+# самоконтроль работают, не трогая рабочее дерево. Пусто = писать в дерево.
+GEN_SANDBOX = os.environ.get('FORMA_GEN_OUT') or ''
+
+
+def gen_out(rel):
+    """Путь выхода генератора: `rel` — путь относительно каталога rust/.
+
+    В песочнице (`FORMA_GEN_OUT`) выходные артефакты не имеют права выходить из
+    его корня: `../build/...` трактуется как `build/...` внутри песочницы, иначе
+    проверка «сгенерируй и сверь» молча писала бы в рабочее дерево.
+    """
+    if not GEN_SANDBOX:
+        return os.path.join(RUST, *rel.split('/'))
+    while rel.startswith('../'):
+        rel = rel[3:]
+    p = os.path.join(GEN_SANDBOX, *rel.split('/'))
+    # Каталог-получатель создаётся здесь, а не в каждом писателе: иначе первый
+    # же новый выход генератора в песочнице падает FileNotFoundError, и гейт
+    # сравнения выглядит как регрессия генерации (FORMA_GEN_OUT=... abigen).
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    return p
 
 PRIM = {
     'void': None, 'bool': 'bool', '_Bool': 'bool',
@@ -44,6 +70,9 @@ PRIM = {
 
 
 def strip_comments(text):
+    """Удаляет комментарии, СОХРАНЯЯ нумерацию строк (переносы внутри
+    блочного комментария возвращаются) — по этому тексту гейты определяют
+    номера строк объявлений, и сдвиг молча указал бы неверное место."""
     out = []
     i = 0
     n = len(text)
@@ -51,6 +80,8 @@ def strip_comments(text):
         c = text[i]
         if c == '/' and i + 1 < n and text[i + 1] == '*':
             j = text.find('*/', i + 2)
+            seg = text[i + 2:j] if j >= 0 else text[i + 2:]
+            out.append('\n' * seg.count('\n'))
             out.append(' ')
             i = (j + 2) if j >= 0 else n
         elif c == '/' and i + 1 < n and text[i + 1] == '/':
@@ -154,6 +185,7 @@ def map_type(ctype, known, todo, ctx):
     if m:
         return map_type(m.group(1) + ' *', known, todo, ctx)
     if t == 'FILE':
+        NOTES.append(('opaque-type', ctx, 'FILE -> c_void'))
         return 'std::ffi::c_void'
     # pointers
     m = re.match(r'^(.*?)\s*\*\s*$', t)
@@ -184,6 +216,17 @@ def map_type(ctype, known, todo, ctx):
 LAYOUT = {}
 CSUB = {}
 TYPES = []  # (kind, name, body) — сырые тела, нужны safegen.py для enum'ов
+# Замены, которые генератор выполнил «по правилу», а не по типу из заголовка:
+# FILE -> c_void, подставленный аргумент, неразобранный тип. Каждая запись
+# обязана иметь строку в rust/tools/LEDGER.tsv — иначе гейт conform FAIL
+# (молчаливое упрощение типа запрещено: блок C, §4.7).
+NOTES = []
+# C-имя -> C-тип каждого поля разобранного агрегата: {type: [(c_name, c_type_text)]}.
+# LAYOUT хранит типы Rust, а гейтам нужна именно C-форма (conform.py, §6).
+CFIELDS = {}
+# Заполняются run(): классификация #define и каноническая модель API.
+DEFS = {}
+MODEL = {}
 
 
 def parse_fields(body, name, known, types, todo):
@@ -222,6 +265,7 @@ def parse_fields(body, name, known, types, todo):
             types.append((kind, sub, agg_body))
             CSUB[sub] = (name, member)
             fields.append((rust_field(member), sub, member))
+            CFIELDS.setdefault(name, []).append((member, '%s {…}' % kind))
             continue
         # function pointer field: `bool (*fn)(void *a, void *b)`
         m = re.match(r'^(.*?)\(\s*\*\s*(\w+)\s*\)\s*\((.*)\)$', ' '.join(decl.split()))
@@ -236,6 +280,8 @@ def parse_fields(body, name, known, types, todo):
             rt = ret if ret else ''
             sig = 'unsafe extern "C" fn(%s)%s' % (', '.join(args), (' -> ' + rt) if rt else '')
             fields.append((rust_field(m.group(2)), 'Option<%s>' % sig, m.group(2)))
+            CFIELDS.setdefault(name, []).append(
+                (m.group(2), ' '.join(decl.split())))
             continue
         # ordinary declarator list: `type a, b[3], *c;`
         m = re.match(r'^(.*?)(\w+)\s*(\[[^\]]*\])?\s*(?:=\s*(.*))?$', ' '.join(decl.split()))
@@ -248,6 +294,7 @@ def parse_fields(body, name, known, types, todo):
         if decls:
             for d in decls:
                 fields.append((rust_field(d[1]), map_decl(base, d[0], known, todo, name), d[1]))
+                CFIELDS.setdefault(name, []).append((d[1], '%s %s' % (base, d[0])))
             continue
         # ctype уже содержит все звёздочки декларатора (`FormaWidget **out` ->
         # 'FormaWidget **'); дополнительно умножать указатель нельзя.
@@ -259,6 +306,8 @@ def parse_fields(body, name, known, types, todo):
             size = {'FORMA_MAX_EFFECTS': 'FORMA_MAX_EFFECTS'}.get(n, n)
             rt = '[%s; %s]' % (rt, size)
         fields.append((rust_field(nm), rt, nm))
+        CFIELDS.setdefault(name, []).append(
+            (nm, ' '.join(('%s %s%s' % (ctype, nm, arr or '')).split())))
     return fields
 
 
@@ -407,11 +456,141 @@ def collect(headers):
     return types, protos, defines, opaque, counts
 
 
+_HDR_TXT = {}
+
+
+def hdr_text(h):
+    if h not in _HDR_TXT:
+        _HDR_TXT[h] = strip_comments(io.open(os.path.join(HDRS, h), encoding='utf-8',
+                                             errors='replace').read())
+    return _HDR_TXT[h]
+
+
+def locate(h, *pats):
+    """Номер строки объявления в заголовке (комментарии сняты, нумерация
+    совпадает с оригиналом). Первый совпавший шаблон выигрывает; 0 — не найдено."""
+    txt = hdr_text(h)
+    for p in pats:
+        m = re.search(p, txt, re.M)
+        if m:
+            return txt.count('\n', 0, m.start()) + 1
+    return 0
+
+
+def build_model(headers, protos, types, opaque, known):
+    """Каноническая модель публичного C API — единственный источник для гейтов
+    соответствия (conform.py, coverage.py, gate_selftest.py). Всё извлечено из
+    заголовков этим же парсером; ничего не добавляет от себя и не содержит
+    ни времени, ни путей."""
+    fn = {}
+    for h, st in protos:
+        m = re.match(r'^(.*?)\b(forma_\w+)\s*\((.*)\)\s*$', ' '.join(st.split()))
+        if not m:
+            continue
+        ret, nm, args = m.group(1).strip(), m.group(2), m.group(3)
+        plist = []
+        if args.strip() and args.strip() != 'void':
+            for part in split_args(args):
+                mm = re.match(r'^(.*?)(\w+)\s*(\[[^\]]*\])?$', ' '.join(part.split()))
+                if mm:
+                    plist.append({'c_type': ' '.join(mm.group(1).split()),
+                                  'name': mm.group(2), 'array': (mm.group(3) or '').strip()})
+                else:
+                    plist.append({'c_type': ' '.join(part.split()), 'name': '', 'array': ''})
+        fn[nm] = {
+            'header': h,
+            'line': locate(h, r'^\s*FORMA_API\b[^;]*?\b%s\s*\(' % re.escape(nm),
+                           r'\b%s\s*\(' % re.escape(nm)),
+            'ret': ret,
+            'args': plist,
+        }
+    ty = {}
+    for nm in sorted(LAYOUT):
+        kind, flds = LAYOUT[nm]
+        hdr = next((h for h in headers
+                    if re.search(r'\b%s\b\s*;' % re.escape(nm), hdr_text(h))
+                    or re.search(r'\benum\s+%s\b' % re.escape(nm), hdr_text(h))), '')
+        cf = CFIELDS.get(nm, [])
+        ty[nm] = {
+            'kind': kind, 'header': hdr,
+            'line': locate(hdr, r'\}\s*%s\s*;' % re.escape(nm),
+                           r'\benum\s+%s\b' % re.escape(nm),
+                           r'\b(?:struct|union)\s+%s\s*\{' % re.escape(nm)) if hdr else 0,
+            'fields': [{'rs_name': rn, 'rs_type': rt, 'c_name': cn,
+                        'c_type': next((ct for cnm, ct in cf if cnm == cn), '')}
+                       for rn, rt, cn in flds],
+        }
+    en = {}
+    for kind, nm, body in types:
+        if kind != 'enum':
+            continue
+        items = []
+        for part in split_args(body):
+            m = re.match(r'^(\w+)\s*(?:=\s*(.+))?$', ' '.join(part.split()))
+            if m:
+                items.append([m.group(1), (m.group(2) or '').strip()])
+        en[nm] = {'header': next((h for h in headers if re.search(r'\b%s\b' % re.escape(nm),
+                                                                 hdr_text(h))), ''),
+                  'line': locate(next((h for h in headers
+                                       if re.search(r'\b%s\b' % re.escape(nm),
+                                                    hdr_text(h))), ''),
+                                 r'typedef\s+enum', r'\benum\s+%s' % re.escape(nm)),
+                  'members': items}
+    return {
+        'headers': list(headers),
+        'functions': fn,
+        'types': ty,
+        'enums': en,
+        'defines': {k: dict(v) for k, v in sorted(DEFS.items())},
+        'node_builders': sorted([v['name'], v['member'], v['descriptor'], v['kind_const']]
+                                for v in DEFS.values() if v['kind'] == 'node-builder'),
+        'opaque': sorted(set(opaque)),
+        'notes': [list(x) for x in sorted(set(NOTES))],
+        'fntypedefs': sorted(nm for kind, nm, _b in types if kind == 'fntypedef'),
+        'aliases': sorted(nm for kind, nm, _b in types if kind == 'alias'),
+    }
+
+
+def jesc(s):
+    return (s.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
+             .replace('\r', '\\r').replace('\t', '\\t'))
+
+
+def jval(v, indent):
+    pad = '  ' * (indent + 1)
+    if v is None:
+        return 'null'
+    if isinstance(v, bool):
+        return 'true' if v else 'false'
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return repr(v)
+    if isinstance(v, str):
+        return '"%s"' % jesc(v)
+    if isinstance(v, (list, tuple)):
+        if not v:
+            return '[]'
+        return ('[\n' + ',\n'.join(pad + jval(x, indent + 1) for x in v) + '\n'
+                + '  ' * indent + ']')
+    if isinstance(v, dict):
+        if not v:
+            return '{}'
+        return ('{\n' + ',\n'.join('%s"%s": %s' % (pad, k, jval(v[k], indent + 1))
+                                   for k in sorted(v)) + '\n' + '  ' * indent + '}')
+    raise TypeError(type(v))
+
+
+def dump_json(obj):
+    return jval(obj, 0) + '\n'
+
+
 def run():
     headers = sorted(f for f in os.listdir(HDRS) if f.endswith('.h'))
+    del NOTES[:]
+    CFIELDS.clear()
     types, protos, defines, opaque, counts = collect(headers)
-    del TYPES[:]
-    TYPES.extend(types)
+    TYPES[:] = types
     todo = []
     known = {}
     for kind, nm, b in types:
@@ -464,10 +643,12 @@ def run():
     out.append('#[allow(dead_code, non_snake_case, clippy::missing_safety_doc)]\nextern "C" {')
     out.extend(ext)
     out.append('}')
-    # defines
+    # константы заголовков: каждый #define классифицирован, ничего не теряется
+    DEFS.clear()
+    DEFS.update(classify_defines(headers))
     dlines = []
     for h, nm, val in defines:
-        r = render_define(nm, val)
+        r = render_define(nm, DEFS.get(nm) or {'kind': 'manual'})
         if r:
             dlines.append(r)
     out.append('\n'.join(dlines))
@@ -478,19 +659,38 @@ def run():
            '//! и rust/forma-sys/examples/abi_dump.rs (обе программы генерирует abigen.py).\n'
            '#![allow(non_camel_case_types, non_upper_case_globals, dead_code, non_snake_case)]\n'
            '#![allow(clippy::all)]\n')
-    os.makedirs(os.path.dirname(OUT_RS), exist_ok=True)
-    io.open(OUT_RS, 'w', encoding='utf-8', newline='\n').write(hdr + '\n\n'.join(out) + '\n')
+    p_rs = gen_out('forma-sys/src/bindings.rs')
+    os.makedirs(os.path.dirname(p_rs), exist_ok=True)
+    io.open(p_rs, 'w', encoding='utf-8', newline='\n').write(hdr + '\n\n'.join(out) + '\n')
+    global MODEL
+    MODEL = build_model(headers, protos, types, opaque, known)
+    p_model = gen_out('../build/rust-gates/API-MODEL.json')
+    os.makedirs(os.path.dirname(p_model), exist_ok=True)
+    io.open(p_model, 'w', encoding='utf-8', newline='\n').write(dump_json(MODEL))
     log = []
     log.append('заголовков: %d' % len(headers))
     log.append('типов объявлено: %d (struct/union/enum/alias/fntypedef)' % len(done))
     log.append('функций в extern-блоке: %d' % len(ext))
-    log.append('#define обработано: %d' % len(dlines))
+    log.append('#define в заголовках: %d (классифицировано)' % len(DEFS))
+    for k in ('const', 'guard', 'visibility', 'c-constructor', 'manual'):
+        n = sum(1 for v in DEFS.values() if v['kind'] == k)
+        log.append('  %-14s %d' % (k, n))
+    log.append('#define сгенерировано констант: %d' % len(dlines))
+    log.append('замен по правилу (нужен реестр): %d' % len(set(NOTES)))
+    for cls, ctx, txt in sorted(set(NOTES)):
+        log.append('  %-14s %-40s %s' % (cls, ctx, txt))
     log.append('не распознано/на доработку: %d' % len(todo))
     for t in todo[:200]:
         log.append('  ' + t)
-    os.makedirs(os.path.dirname(OUT_LOG), exist_ok=True)
-    io.open(OUT_LOG, 'w', encoding='utf-8', newline='\n').write('\n'.join(log) + '\n')
-    print('structs=%d fns=%d todo=%d' % (len(done), len(ext), len(todo)))
+    p_log = gen_out('../build/rust-gates/SYSGEN-REPORT.txt')
+    os.makedirs(os.path.dirname(p_log), exist_ok=True)
+    io.open(p_log, 'w', encoding='utf-8', newline='\n').write('\n'.join(log) + '\n')
+    print('structs=%d fns=%d todo=%d defs=%d manual_defs=%d notes=%d'
+          % (len(done), len(ext), len(todo), len(DEFS),
+             sum(1 for v in DEFS.values() if v['kind'] == 'manual'),
+             len(set(NOTES))))
+    # Блок C: неразобранная конструкция — это провал шага, а не строчка в логе.
+    return 1 if todo else 0
 
 
 def render_aggregate(kind, name, fields):
@@ -509,21 +709,52 @@ def render_aggregate(kind, name, fields):
 
 
 def render_enum(name, body):
-    items = []
-    auto = 0
+    def eval_const(e, vals):
+        e = e.strip()
+        if '|' in e:
+            acc = 0
+            for t in e.split('|'):
+                tv = eval_const(t, vals)
+                if tv is None:
+                    return None
+                acc |= tv
+            return acc
+        m = re.match(r'^(-?0[xX][0-9a-fA-F]+|-?\d+)([uUlL]*)$', e)
+        if m:
+            return int(m.group(1), 0)
+        m = re.match(r'^(-?\d+)([uUlL]*)\s*<<\s*(\d+)([uUlL]*)$', e)
+        if m:
+            return int(m.group(1), 0) << int(m.group(3))
+        return vals.get(e)
+
+    items, vals, auto, unsigned = [], {}, 0, False
     for part in split_args(body):
         part = part.strip().rstrip(',')
         if not part:
             continue
-        m = re.match(r'^(\w+)\s*(?:=\s*(-?0[xX][0-9a-fA-F]+|-?\d+))?$', part)
+        m = re.match(r'^(\w+)\s*(?:=\s*(.+))?$', part)
         if not m:
             continue
-        val = m.group(2)
-        v = auto if val is None else int(val, 0)
+        nm, expr = m.group(1), m.group(2)
+        if expr is None:
+            v = auto
+        else:
+            # Битовые маски C (`1u << N`) и композитные пресеты (`A | B | C`)
+            # разбираются; u-суффикс в литералах делает тип беззнаковым —
+            # в C такой enum и есть беззнаковая маска (FormaFontRange).
+            if re.search(r'\d[uU]', expr):
+                unsigned = True
+            v = eval_const(expr, vals)
+            if v is None:
+                continue
+        if v < 0:
+            unsigned = False
         auto = v + 1
-        items.append('pub const %s: %s = %d;' % (m.group(1), name, v))
-    return ('#[allow(non_upper_case_globals)]\npub type %s = ::std::os::raw::c_int;\n%s'
-            % (name, '\n'.join(items)))
+        vals[nm] = v
+        items.append('pub const %s: %s = %d;' % (nm, name, v))
+    rt = '::std::os::raw::c_uint' if unsigned else '::std::os::raw::c_int'
+    return ('#[allow(non_upper_case_globals)]\npub type %s = %s;\n%s'
+            % (name, rt, '\n'.join(items)))
 
 
 def render_fntypedef(name, stmt, known, todo):
@@ -571,26 +802,297 @@ def render_proto(st, known, todo, seen_fn):
     return 'pub fn %s(%s)%s;' % (fn, ', '.join(args), ret_rs)
 
 
-def render_define(nm, val):
-    m = re.match(r'^\(?\s*(?:\(?\s*(?:unsigned|signed)\s+)?(?:int|long|void\s*\*)?\s*\)?\s*\+?(-?0[xX][0-9a-fA-F]+|-?\d+)([uUlL]*)\s*$', val)
-    if not m:
-        m = re.match(r'^\+?(-?0[xX][0-9a-fA-F]+|-?\d+)([uUlL]*)$', val.strip())
-    if not m:
+# ---------------------------------------------------------------------------
+# Константы и макросы заголовков. Блок C: ни один `#define` публичного
+# заголовка не имеет права молча исчезнуть из зеркала — каждый получает
+# классификацию (kind), а неразрешимые без компилятора требуют строки реестра.
+# ---------------------------------------------------------------------------
+INTERNAL_DEFINE = ('FORMA_API', 'FORMA_EXTERN_C_BEGIN', 'FORMA_EXTERN_C_END')
+LIMIT_CONST = {
+    'SIZE_MAX': ('usize', 'usize::MAX'), 'UINTPTR_MAX': ('usize', 'usize::MAX'),
+    'UINT8_MAX': ('u8', 'u8::MAX'), 'INT8_MAX': ('i8', 'i8::MAX'),
+    'UINT16_MAX': ('u16', 'u16::MAX'), 'INT16_MAX': ('i16', 'i16::MAX'),
+    'UINT32_MAX': ('u32', 'u32::MAX'), 'INT32_MAX': ('i32', 'i32::MAX'),
+    'UINT64_MAX': ('u64', 'u64::MAX'), 'INT64_MAX': ('i64', 'i64::MAX'),
+}
+CAST_RE = re.compile(r'\(\s*(?:unsigned\s+|signed\s+)?'
+                     r'(?:u?int(?:8|16|32|64)_t|size_t|ptrdiff_t|intptr_t|uintptr_t|'
+                     r'long\s+long|long|int|short|char|bool|_Bool|float|double)\s*\)')
+ARITH_OK = re.compile(r"^[0-9A-Za-z_.()<>&|+\-*/%,\s]*$")
+NODE_RE = re.compile(r'\.kind\s*=\s*(FORMA_UI_\w+)\s*,\s*\.(\w+)\s*=.*?(FormaUI\w+Node)')
+
+
+def scan_defines(raw):
+    """Все `#define` заголовка (комментарии уже сняты) с номерами строк;
+    продолжения через backslash склеены. -> [(name, params|None, value, line)]"""
+    out = []
+    lines = raw.split('\n')
+    for idx, ln in enumerate(lines):
+        m = re.match(r'^\s*#\s*define\s+([A-Za-z_]\w*)(\([^\n)]*\))?[ \t]*(.*)$', ln)
+        if not m:
+            continue
+        val = m.group(3).strip()
+        j = idx
+        while val.endswith('\\') and j + 1 < len(lines):
+            j += 1
+            val = val[:-1].strip() + ' ' + lines[j].strip()
+        out.append((m.group(1), m.group(2), ' '.join(val.split()), idx + 1))
+    return out
+
+
+def _int_lit(tok):
+    m = re.fullmatch(r'(-?0[xX][0-9a-fA-F]+|-?\d+)([uUlL]*)', tok.strip())
+    return int(m.group(1), 0) if m else None
+
+
+LIMIT_VALUES = {
+    'SIZE_MAX': (1 << 64) - 1, 'UINTPTR_MAX': (1 << 64) - 1,
+    'UINT8_MAX': 0xFF, 'INT8_MAX': 127, 'UINT16_MAX': 0xFFFF, 'INT16_MAX': 32767,
+    'UINT32_MAX': (1 << 32) - 1, 'INT32_MAX': (1 << 31) - 1,
+    'UINT64_MAX': (1 << 64) - 1, 'INT64_MAX': (1 << 63) - 1,
+}
+CALL_RE = re.compile(r'\b([A-Za-z_]\w*)\s*\(')
+
+
+def inline_calls(t, macros, depth=0):
+    """Подставляет тела function-like макросов (`FORMA_VERSION_MAKE(a, b, c)`),
+    чтобы арифметическое выражение стало сворачиваемым. Неизвестный вызов -> None.
+    `sizeof` сворачивать нельзя: его знает только компилятор."""
+    if depth > 8:
+        return None
+    pos = 0
+    while True:
+        m = CALL_RE.search(t, pos)
+        if not m:
+            return t
+        nm = m.group(1)
+        if CAST_RE.match(t, m.start()):
+            # приведение типа (`(uint32_t)x`) — не вызов макроса
+            pos = m.end()
+            continue
+        if nm == 'sizeof' or nm not in macros:
+            return None
+        break
+    open_i = m.end() - 1
+    depth_p = 0
+    close = -1
+    for j in range(open_i, len(t)):
+        if t[j] == '(':
+            depth_p += 1
+        elif t[j] == ')':
+            depth_p -= 1
+            if depth_p == 0:
+                close = j
+                break
+    if close < 0:
+        return None
+    params, body = macros[nm]
+    args = split_args(t[open_i + 1:close])
+    if len(args) != len(params):
+        return None
+    sub = body
+    for pn, av in zip(params, args):
+        sub = re.sub(r'\b%s\b' % re.escape(pn), '( %s )' % av, sub)
+    return inline_calls(sub, macros, depth + 1)
+
+
+def fold_define(val, env, macros=None):
+    """Арифметика `#define` -> ('i', int) | ('u', int) | ('f', float) | None.
+
+    Разрешены: литералы (в том числе с суффиксами `u`/`f`), ссылки на уже
+    свёрнутые имена этого дерева, стандартные лимиты (`SIZE_MAX`), приведения
+    типов, битовые и арифметические операторы, тела арифметических
+    function-like макросов. `sizeof` и любые прочие вызовы не сворачиваются:
+    их знает только компилятор, и такая константа требует строки LEDGER.tsv со
+    сверкой по дампу C (`abigen.py` печатает значения макросов)."""
+    if not val or not ARITH_OK.match(val):
+        return None
+    unsigned = [False]
+
+    def drop_casts(text):
+        """Снимает приведения типов, запоминая беззнаковые: тип целой константы
+        в C задаётся именно приведением (в теле `FORMA_VERSION_MAKE`)."""
+        for m in CAST_RE.finditer(text):
+            c = m.group(0)
+            if ('unsigned' in c or 'uint' in c or 'size_t' in c
+                    or 'uintptr' in c or 'wchar' in c):
+                unsigned[0] = True
+        return CAST_RE.sub(' ', text)
+
+    def drop_suffixes(text):
+        """Убирает суффиксы целых литералов; `u`/`U` означает беззнаковый тип."""
+        def rep(m):
+            if 'u' in m.group(2) or 'U' in m.group(2):
+                unsigned[0] = True
+            return m.group(1)
+        return re.sub(r'\b(0[xX][0-9a-fA-F]+|\d+)([uUlL]{1,3})\b', rep, text)
+
+    t = drop_suffixes(drop_casts(val))
+    is_float = bool(re.search(r'\d\.\d|\d[fF]\b', t))
+    t = re.sub(r'\b([0-9][0-9.]*)[fF]\b', r'\1', t)
+
+    def sub(m):
+        key = m.group(0)
+        if key in ('true', 'false'):
+            return '1' if key == 'true' else '0'
+        if macros and key in macros:
+            return key
+        if key in LIMIT_VALUES:
+            return str(LIMIT_VALUES[key])
+        v = env.get(key)
+        if v is None:
+            return '?'
+        if v[0] == 'u':
+            unsigned[0] = True   # `#define B A`: alias сохраняет беззнаковый тип A
+        return repr(v[1])
+
+    t = re.sub(r'[A-Za-z_]\w*', sub, t)
+    if '?' in t:
+        return None
+    for _ in range(8):
+        if not CALL_RE.search(t):
+            break
+        t = inline_calls(t, macros or {})
+        if t is None:
+            return None
+        # тело макроса приносит свои суффиксы, приведения и имена
+        t = re.sub(r'[A-Za-z_]\w*', sub, drop_suffixes(drop_casts(t)))
+        if '?' in t:
+            return None
+    t = re.sub(r'(?<=\d)\s*/\s*(?=[\d(])', '//', t)
+    if not re.fullmatch(r'[0-9a-fA-Fx_.()<>&|+\-*/%\s]*', t):
+        return None
+    try:
+        v = eval(t, {'__builtins__': {}}, {})   # noqa: S307 — класс символов ограничен выше
+    except Exception:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    if isinstance(v, float) and v.is_integer() and not is_float:
+        v = int(v)
+    if isinstance(v, float):
+        return ('f', float(v))
+    return ('u', int(v)) if unsigned[0] else ('i', int(v))
+
+
+def int_type(v):
+    """Тип Rust, вмещающий целое значение C-литерала."""
+    if -(1 << 31) <= v < (1 << 31):
+        return 'i32', str(v)
+    if 0 <= v < (1 << 32):
+        return 'u32', str(v)
+    if -(1 << 63) <= v < (1 << 63):
+        return 'i64', str(v)
+    return 'u64', str(v)
+
+
+def classify_defines(headers):
+    """-> {name: disposition} по всем `#define` публичных заголовков.
+
+    kind:
+      guard          — охранка включения
+      visibility     — `FORMA_API`, `FORMA_EXTERN_C_*` (слой сборки, не API)
+      c-constructor  — function-like макрос-конструктор (`__VA_ARGS__`,
+                       compound literal, `static_cast`): синтаксис C, в зеркале
+                       не нужен
+      const          — свёрнут, сгенерирован в bindings.rs
+      manual         — публичное значение, которое Python свернуть не смог:
+                       обязательна строка LEDGER.tsv со сверкой по дампу C
+    """
+    raws, order = {}, []
+    for h in headers:
+        txt = strip_comments(io.open(os.path.join(HDRS, h), encoding='utf-8',
+                                     errors='replace').read())
+        for nm, params, val, line in scan_defines(txt):
+            key = nm if nm not in raws else '%s@%s:%d' % (nm, h, line)
+            raws[key] = (val, params, h, line)
+            order.append(key)
+    env = {}
+    macros = {}
+    for key in order:
+        val, params, _h, _l = raws[key]
+        if not params or '{' in val or '__VA_ARGS__' in val or 'static_cast' in val:
+            continue
+        ps = [x.strip() for x in params.strip('()').split(',') if x.strip()]
+        macros.setdefault(key.split('@')[0], (ps, val))
+    for _ in range(6):
+        for key in order:
+            val, params, _h, _l = raws[key]
+            nm = key.split('@')[0]
+            if params or nm in env:
+                continue
+            base = _int_lit(val)
+            if base is None:
+                env[nm] = fold_define(val, env, macros)
+            else:
+                env[nm] = ('u' if re.search('[uU]', val) else 'i', base)
+            if env[nm] is None:
+                del env[nm]
+    out = {}
+    for key in order:
+        val, params, h, line = raws[key]
+        nm = key.split('@')[0]
+        row = {'name': nm, 'header': h, 'line': line, 'raw': val,
+               'params': bool(params)}
+        constructor = bool(params) and ('{' in val or '__VA_ARGS__' in val
+                                        or 'static_cast' in val)
+        node = NODE_RE.search(val) if params else None
+        if row['params'] and not val:
+            row['kind'] = 'guard'
+        elif not val or (nm.endswith('_H') and val.startswith('#')):
+            row['kind'] = 'guard'
+        elif node and nm.startswith('Fui'):
+            # Макрос-строитель декларативного узла: несёт всю тройку
+            # «имя билдера -> участник FormaUINode -> дескриптор -> FormaUIKind»,
+            # поэтому таблица KINDS в safegen.py из него выводится, а не ведется
+            # руками (блок C, §4.2).
+            row['kind'] = 'node-builder'
+            row['kind_const'], row['member'], row['descriptor'] = (
+                node.group(1), node.group(2), node.group(3))
+        elif constructor:
+            row['kind'] = 'c-constructor'
+        elif params:
+            # function-like макрос без составного литерала: C-хелпер
+            # (`FORMA_COUNT_OF`, `FORMA_VERSION_MAKE`). Значением константы не
+            # является, в зеркале не нужен; участвует в свёртке других констант.
+            row['kind'] = 'c-helper'
+        elif nm in INTERNAL_DEFINE or val.startswith('#') or '__declspec' in val \
+                or '__attribute' in val or val.startswith('extern'):
+            row['kind'] = 'visibility'
+        elif val.startswith('"') and val.endswith('"') and len(val) >= 2:
+            row['kind'] = 'const'
+            row['rust_type'], row['rust_expr'] = '&str', val
+        elif nm in LIMIT_CONST:
+            row['kind'] = 'const'
+            row['rust_type'], row['rust_expr'] = LIMIT_CONST[nm]
+            row['value'] = None
+        else:
+            f = env.get(nm)
+            if f is None:
+                row['kind'] = 'manual'
+            else:
+                row['kind'] = 'const'
+                row['value'] = f[1]
+                if f[0] == 'f':
+                    row['rust_type'], row['rust_expr'] = 'f32', repr(f[1])
+                elif f[0] == 'u' or re.search(r'\b0[xX][0-9a-fA-F]+[uU]\b|\b\d+[uU]\b|\(\s*unsigned', val):
+                    v = f[1]
+                    row['rust_type'] = 'u32' if 0 <= v <= 0xFFFFFFFF else 'u64'
+                    row['rust_expr'] = str(v)
+                else:
+                    row['rust_type'], row['rust_expr'] = int_type(f[1])
+        prev = out.get(nm)
+        if prev is not None and prev.get('kind') != row['kind']:
+            row['conflict'] = '%s:%d -> %s' % (prev['header'], prev['line'], prev['kind'])
+        out.setdefault(nm, row)
+    return out
+
+
+def render_define(nm, info):
+    if info['kind'] != 'const':
         return ''
-    v = int(m.group(1), 0)
-    uns = 'u' in m.group(2).lower()
-    if uns:
-        ty = 'u32' if 0 <= v <= 0xFFFFFFFF else 'u64'
-    elif -(1 << 31) <= v < (1 << 31):
-        ty = 'i32'
-    elif 0 <= v < (1 << 32):
-        ty = 'u32'
-    elif -(1 << 63) <= v < (1 << 63):
-        ty = 'i64'
-    else:
-        ty = 'u64'
-    return 'pub const %s: %s = %d;' % (nm, ty, v)
+    return 'pub const %s: %s = %s;' % (nm, info['rust_type'], info['rust_expr'])
 
 
 if __name__ == '__main__':
-    run()
+    sys.exit(run())

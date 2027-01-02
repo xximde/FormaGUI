@@ -10,19 +10,16 @@
 //! (`…/src/includes/forma`). Заголовки — источник истины ABI;
 //! расхождение ловится гейтами `tools/abi_diff.py` и `tools/coverage.py`, а не
 //! молча.
+//!
+//! Переменная обязана быть задана и указывать на каталог с образом. Раньше
+//! отсутствующий `FORMA_KERNEL_DIR` печатал warning и молча пропускал линковку:
+//! сборка оставалась зелёной, а тесты падали позже — на загрузчике DLL
+//! (0xC0000135) или не падали вовсе там, где линковка не нужна. Для сборки без
+//! линковки (`cargo check`, `cargo doc`) предусмотрен явный отказ
+//! `FORMA_SYS_NO_KERNEL=1`.
 
 use std::env;
 use std::path::{Path, PathBuf};
-
-fn kernel_dir() -> Option<PathBuf> {
-    let raw = env::var_os("FORMA_KERNEL_DIR")?;
-    let p = PathBuf::from(raw);
-    if p.is_dir() {
-        Some(p)
-    } else {
-        None
-    }
-}
 
 /// Имя библиотеки ядра без префиксов/расширений: `FormaGUI` по умолчанию.
 /// `FORMA_KERNEL_LIB` переключает сборку — тот же механизм, что у C-тестов
@@ -77,19 +74,74 @@ fn header_version(inc: &Path) -> Option<String> {
     }
 }
 
+/// Образ ядра обязан лежать в указанном каталоге: проверка по именам артефактов
+/// CMake (`CMakeLists.txt:553-557` снимает `lib`-префикс только на Windows), а
+/// не по угаданной раскладке. Импортная библиотека MinGW (`lib<name>.dll.a`) и
+/// MSVC (`<name>.lib`) добавлены, потому что без них линковка слепая: каталог
+/// есть, образа в нём нет.
+fn image_present(dir: &Path, lib: &str) -> bool {
+    let stem = if lib.starts_with("lib") {
+        lib.to_string()
+    } else {
+        format!("lib{lib}")
+    };
+    let mut cands: Vec<String> = if env::consts::OS == "windows" {
+        vec![
+            format!("{lib}.dll"),
+            format!("lib{lib}.dll.a"),
+            format!("{lib}.lib"),
+        ]
+    } else if env::consts::OS == "macos" {
+        vec![format!("{stem}.dylib")]
+    } else {
+        vec![format!("{stem}.so")]
+    };
+    cands.retain(|c| dir.join(c).is_file());
+    !cands.is_empty()
+}
+
 fn main() {
     println!("cargo:rerun-if-env-changed=FORMA_KERNEL_DIR");
     println!("cargo:rerun-if-env-changed=FORMA_KERNEL_LIB");
     println!("cargo:rerun-if-env-changed=FORMA_KERNEL_INC");
+    println!("cargo:rerun-if-env-changed=FORMA_SYS_NO_KERNEL");
     println!("cargo:rerun-if-changed=build.rs");
 
-    let Some(dir) = kernel_dir() else {
-        // Объявления `forma-sys` самодостаточны: crate компилируется и без
-        // библиотеки (например для `cargo check` без сборки ядра), поэтому это
-        // предупреждение, а не ошибка. Линковка обязана задать каталог.
-        println!("cargo:warning=FORMA_KERNEL_DIR не задан — линковка с FormaGUI пропущена");
-        return;
+    let lib = kernel_lib();
+    let dir = match env::var_os("FORMA_KERNEL_DIR") {
+        None => {
+            // Объявления `forma-sys` самодостаточны, и `cargo check`/`cargo doc`
+            // не линкуют: для них предусмотрен явный отказ. Молча пропускать
+            // линковку больше нельзя — сборка «зелёная без ядра» маскирует и
+            // опечатку в пути, и незакоммиченный образ (прогоны падали позже на
+            // загрузчике DLL, 0xC0000135, а не на шаге сборки).
+            if env::var_os("FORMA_SYS_NO_KERNEL").is_some() {
+                println!("cargo:warning=FORMA_SYS_NO_KERNEL задан — линковка с {lib} пропущена намеренно");
+                return;
+            }
+            panic!(
+                "FORMA_KERNEL_DIR не задан: укажите каталог сборки ядра \
+                 (build/<preset> или build/<preset>/tests) либо соберите ядро; \
+                 для сборки без линковки (cargo check, cargo doc) задайте \
+                 FORMA_SYS_NO_KERNEL=1"
+            );
+        }
+        Some(v) => {
+            let p = PathBuf::from(v);
+            if !p.is_dir() {
+                panic!("FORMA_KERNEL_DIR={} — каталог не найден", p.display());
+            }
+            p
+        }
     };
+    if !image_present(&dir, &lib) {
+        panic!(
+            "FORMA_KERNEL_DIR={} не содержит образ {lib} (.dll/.so/.dylib или \
+             импортной библиотеки) — пересоберите ядро или поправьте \
+             FORMA_KERNEL_DIR/FORMA_KERNEL_LIB",
+            dir.display()
+        );
+    }
     println!("cargo:rustc-link-search=native={}", dir.display());
 
     if let Some(inc) = include_dir(&dir) {
@@ -101,7 +153,6 @@ fn main() {
         println!("cargo:warning=forma-sys: каталог заголовков не найден");
     }
 
-    let lib = kernel_lib();
     // Имя библиотеки задаётся параметром линковки, а не веткой cfg: на Windows
     // это `<lib>.dll` (+ `lib<lib>.dll.a` для MinGW из link-search), на Unix —
     // `lib<lib>.so` / `lib<lib>.dylib` с soname сборки CMake.

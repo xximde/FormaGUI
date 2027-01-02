@@ -23,10 +23,7 @@
 //!
 //! Имена взяты из C без украшений: `forma_color_hsl` ->
 //! `FormaColor::hsl`, `forma_color_to_lab` -> `to_lab`,
-//! `forma_color_delta_e2000` -> `delta_e2000`. Единственное отступление:
-//! `forma_color_rgb` (u8-каналы) назван `rgb8`, т.к. имя `rgb` в этом
-//! crate уже занято сырым линейным конструктором `FormaColor::rgb`
-//! (value.rs); причина и предлагаемый ремонт — в audit/MAP-COLOR.md.
+//! `forma_color_delta_e2000` -> `delta_e2000`.
 
 use forma_sys as f;
 use crate::value::FormaColor;
@@ -192,9 +189,8 @@ impl FormaColor {
     pub fn linear_rgba(r: f32, g: f32, b: f32, a: f32) -> Option<Self> {
         Self::from_sys(unsafe { f::forma_color_linear_rgba(r, g, b, a) })
     }
-    /// sRGB-кодированные u8-каналы (`forma_color_rgb`). Имя `rgb` занято
-    /// сырым конструктором value.rs — см. шапку модуля и MAP-COLOR.md.
-    pub fn rgb8(r: u8, g: u8, b: u8) -> Option<Self> {
+    /// sRGB-кодированные u8-каналы (`forma_color_rgb`).
+    pub fn rgb(r: u8, g: u8, b: u8) -> Option<Self> {
         Self::from_sys(unsafe { f::forma_color_rgb(r, g, b) })
     }
     /// sRGB-кодированные float-каналы (`forma_color_rgbf`); кламп [0,1] — домен

@@ -1,9 +1,9 @@
 # События
 
 Слой отдаёт оба механизма ядра — именованные слоты дескрипторов и универсальную
-подписку — одним набором типов: `FormaEventType`, `Event<'a>`, `Events`,
-`Pointer`, `KeyInfo` (`rust/forma/src/events.rs`, ре-экспорт
-`rust/forma/src/lib.rs:51`).
+подписку — одним набором типов: `FormaEventType`, `FormaEventTargetKind`,
+`Event<'a>`, `Events`, `Pointer`, `KeyInfo`, `Wheel`, `DragInfo`
+(`rust/forma/src/events.rs`, ре-экспорт `rust/forma/src/lib.rs:51`).
 
 ## Два механизма C
 
@@ -21,7 +21,7 @@
 ## Типы событий
 
 `FormaEventType` — зеркало 21 значения, дискриминанты взяты из C
-(`rust/forma/src/events.rs:27-49`). Разделение по адресу доставки задаёт ядро
+(`rust/forma/src/events.rs:66-88`). Разделение по адресу доставки задаёт ядро
 (`forma_event.h:21-36`):
 
 - widget-level: `MouseMove`, `MouseDown`, `MouseUp`, `MouseDoubleClick`,
@@ -33,50 +33,59 @@
 Смешивать нельзя: `forma_widget_on` с window-level типом отклоняется, кроме
 `KeyDown`/`KeyUp`/`TextInput` (исключение EVT-30), а `forma_window_on` с
 widget-level типом отклоняется всегда
-(`rust/examples/ex10_drop_files.rs:81-88`). Отклонение видно по `id == 0`
-(`rust/forma/src/widget.rs:47-58`, `rust/forma/src/window.rs:403-413`).
+(`rust/examples/ex10_drop_files.rs:81-88`). Отклонение видно по `Err`
+(`FormaError::Event`; мёртвый дескриптор — `FormaError::Stale`):
+`Widget::on`/`FormaWindow::on` возвращают `FormaResult<u64>`.
 
 ## Что даёт `Event`
 
 `Event<'a>` заимует событие ядра на время диспетча — параметр жизни равен стеку
-вызова, наружу обработчик ничего не выносит (`rust/forma/src/events.rs:78-86`,
+вызова, наружу обработчик ничего не выносит (`rust/forma/src/events.rs:144-152`,
 мотив — `13-15`).
 
 - `kind()` — `Option<FormaEventType>`: число вне 0..=20 даёт `None`
-  (`rust/forma/src/events.rs:55-60`, `88-90`).
-- `target()` — виджет-мишень как проверенный дескриптор, `None` если мишень окно
-  (`rust/forma/src/events.rs:93-98`).
+  (`rust/forma/src/events.rs:94-99`, `88-90`).
+- `target()` — виджет-мишень как проверенный дескриптор, `None` если мишень окно,
+  событие блокировано или мишени не было; `target_kind()` различает `None`/`Blocked`/
+  `Widget` (`FormaEventTargetKind`, зеркало forma_event.h:85-89).
 - `handled()/set_handled()`, `default_prevented()/prevent_default()`
-  (`rust/forma/src/events.rs:103-117`) — два независимых флага: остановка доставки
+  (`rust/forma/src/events.rs:177-191`) — два независимых флага: остановка доставки
   остальным подписчикам этого уровня и отмена built-in действия
   (`forma_event.h:176-177`).
 - payload-геттеры возвращают `Option` и согласованы с типом: `pointer()`,
-  `button()`, `wheel()`, `key() -> Option<KeyInfo>`, `focus_gained()`, `size()`,
-  `drag_delta()` (`rust/forma/src/events.rs:119-212`).
+  `button()`, `clicks()` (счётчик платформы, `2` — double-click), `wheel() ->
+  Option<Wheel>` (`x`/`y`/`flipped`), `key() -> Option<KeyInfo>` (включая `down`),
+  `focus_gained()`, `size()`, `drag() -> Option<DragInfo>` (полный payload,
+  включая `last_dx`/`last_dy` — forma_event.h:200-211).
 - `text()` и `drop_data()` копируют строку в `String`, потому что указатель C
   валиден только до следующего pump-цикла SDL3
-  (`rust/forma/src/events.rs:182-203`, `forma_event.h:196-204`).
+  (`rust/forma/src/events.rs:269-290`, `forma_event.h:196-204`).
 
-`KeyInfo` — `keycode: u32`, `scancode: i32`, `mods: u32`, `repeat: bool`
-(`rust/forma/src/events.rs:70-76`); констант модификаторов слой не добавляет, `mods`
-— битовая маска ядра.
+`KeyInfo` — `keycode: u32`, `scancode: i32`, `mods: u32`, `down: bool`,
+`repeat: bool` (полное зеркало union-члена `key`); констант модификаторов слой не
+добавляет, `mods` — битовая маска ядра.
 
 ## Регистрация
 
 Декларативно, через `.events(...)` узла:
 
 ```rust
-// rust/examples/ex10_drop_files.rs:58-60
+// Каноническая форма (Р-10): `FuiEvents[…]` понижается в
+// `.events(Events::new().on(...))` (rust/forma-macros/src/lib.rs:263-271).
 FuiInput[name: "target", placeholder: "focused field",
-         events: Events::new().on(FormaEventType::TextInput, move |e| {
+         events: FuiEvents[on_text_input: move |e| {
              if let Some(s) = e.text() { t.borrow_mut().push(s); }
-         })],
+         }]],
 ```
 
+Прежняя форма `events: Events::new().on(FormaEventType::TextInput, move |e| …)`
+тоже принимается — именно она записана в примере
+(`rust/examples/ex10_drop_files.rs:58-61`).
+
 `Events::on` принимает `for<'e> FnMut(Event<'e>) + 'static`
-(`rust/forma/src/events.rs:259-265`); повторная подписка на тот же тип заменяет
+(`rust/forma/src/events.rs:359-365`); повторная подписка на тот же тип заменяет
 обработчик, а не добавляет второй (`insert` — `HashMap::insert`,
-`rust/forma/src/events.rs:267-272`).
+`rust/forma/src/events.rs:367-372`).
 
 Декларативно, через точечный слот вида (сигнатура — как у C-колбэка, виджет
 приходит проверенным дескриптором):
@@ -90,29 +99,29 @@ FuiCheckbox[name: "chk_autostart", checked: false,
 Такие сеттеры есть у видов с соответствующим полем дескриптора:
 `FuiButton::on_click(Widget)`, `FuiCheckbox::on_change(Widget, bool)`,
 `FuiSlider::on_change(Widget, f32)`, `FuiSpinner::on_select(Widget, usize, &CStr)`
-(`rust/forma/src/gen_nodes.rs:412-415`, `rust/forma/src/handler.rs:22-25`).
+(`rust/forma/src/gen_nodes.rs:423-426`, `rust/forma/src/handler.rs:22-25`).
 
-Императивно — `Widget::on`/`FormaWindow::on` с возвратом `u64`-id подписки
-(`rust/forma/src/widget.rs:47-63`, `rust/forma/src/window.rs:408-421`) и
+Императивно — `Widget::on`/`FormaWindow::on` с возвратом `FormaResult<u64>`
+(отказ ядра не глотается) и
 `off` для снятия (`rust/examples/ex10_drop_files.rs:105-108`):
 
 ```rust
 // rust/examples/ex20_keyboard_focus.rs:76-78
-let s_mail_txt = f_mail.on(FormaEventType::TextInput, move |_ev| h.set(h.get() + 1));
-let s_name_key = f_name.on(FormaEventType::KeyDown, move |_ev| h.set(h.get() + 1));
+let s_mail_txt = f_mail.on(FormaEventType::TextInput, move |_ev| h.set(h.get() + 1)).expect("подписка");
+let s_name_key = f_name.on(FormaEventType::KeyDown, move |_ev| h.set(h.get() + 1)).expect("подписка");
 ```
 
 ## Как таблицы попадают в ядро
 
 `Events` держит `RefCell<Box<EvTable>>` с `HashMap<i32, BoxedHandler>`
-(`rust/forma/src/events.rs:215-233`): `Box` даёт стабильный адрес, который уходит
+(`rust/forma/src/events.rs:315-333`): `Box` даёт стабильный адрес, который уходит
 в C как общий `userdata`. При materialize заполняются только те именованные слоты,
 на которые есть подписка, и все они указывают на один трамплин `tr_decl`
-(`rust/forma/src/events.rs:236-304`), а типы без именованного слота добираются до
+(`rust/forma/src/events.rs:319-333`), а типы без именованного слота добираются до
 `forma_widget_on` уже после сборки (`universal()` —
-`rust/forma/src/events.rs:312-322`, постановка — `rust/forma/src/popup.rs:398-412`).
+`rust/forma/src/events.rs:410-420`, постановка — `rust/forma/src/popup.rs:442-466`).
 Заполненный слот повторно не подписывается, иначе обработчик вызывался бы дважды
-за кадр (`rust/forma/src/events.rs:312-314`).
+за кадр (`rust/forma/src/events.rs:419-421`).
 
 ## Порядок доставки
 
@@ -155,24 +164,25 @@ window-подписок и только если событие не `handled` (
 кадра. `FormaWindow::post` требует `&FormaWindow`, которого у колбэка нет
 (`rust/examples/ex09_dynamic_children.rs:15-18`), для этого слой даёт ручку
 `WindowRef`: `window.handle()` (`rust/forma/src/window.rs:333-337`), методы
-`invalidate`/`request_close`/`post`/`find` (`rust/forma/src/window.rs:492-544`).
-Ручка — монотонный номер окна, а не указатель, поэтому после закрытия окна
-возвращает `false`/`None`.
+`invalidate`/`request_close`/`post`/`find` (`rust/forma/src/window.rs:680-742`).
+Ручка — ядерный `FormaObjectId` окна, а не указатель: после уничтожения окна
+ядерный реестр её больше не разрешает, и методы ручки отвечают
+`false`/`None`/`Err(Stale)`.
 
 ## Паники
 
 Каждый трамплин обернут в `catch_unwind(AssertUnwindSafe)`, паника не
 раскручивается сквозь C-стек: `guard` для именованных обработчиков и подписок
-(`rust/forma/src/handler.rs:69-83`), `tr_event` (`rust/forma/src/handler.rs:110-119`),
-`tr_decl` (`rust/forma/src/events.rs:326-341`), `tr_build` для компоненты
-(`rust/forma/src/component.rs:210-235`). Записанный payload откладывается через
-`node::note_panic` (`rust/forma/src/node.rs:395-407`) и поднимается наружу на
+(`rust/forma/src/handler.rs:81-95`), `tr_event` (`rust/forma/src/handler.rs:139-148`),
+`tr_decl` (`rust/forma/src/events.rs:433-448`), `tr_build` для компоненты
+(`rust/forma/src/component.rs:158-173`). Записанный payload откладывается через
+`node::note_panic` (`rust/forma/src/node.rs:521-533`) и поднимается наружу на
 выходе из ядра: `run()` отдаёт `FormaError::Panicked`, а сборочные точки
-(`set_ui()`, `add_ui()`, `floatwin()`) — `BuildFailure` с обоими фактами,
-ядерным `error` и `panic` (`rust/forma/src/window.rs:192-194`,
-`rust/forma/src/widget.rs:117-119`, `rust/forma/src/error.rs:30`). Снимается
+(`ui_build()`, `ui_add()`, `ui_floatwin()`) — `BuildFailure` с обоими фактами,
+ядерным `error` и `panic` (`rust/forma/src/window.rs:209-215`,
+`rust/forma/src/widget.rs:174-180`, `rust/forma/src/error.rs:43-45`). Снимается
 корзина целиком тем же вызовом, который её поднял
-(`node::first_panic`, `rust/forma/src/node.rs:405-419`), иначе остаток был бы
+(`node::first_panic`, `rust/forma/src/node.rs:531-545`), иначе остаток был бы
 приписан следующему, успешному вызову. Обработчик,
 вызванный ядром напрямую, не имеет где вернуться: паника в подписке
 декларативного слота видна только как `Panicked` на ближайшей точке выхода.
@@ -185,10 +195,8 @@ window-подписок и только если событие не `handled` (
 - Нет синтетического ввода: обработчики в headless-кадрах не вызываются
   (`rust/examples/ex09_dynamic_children.rs:19-20`).
 - Нет всплытия, capture-фазы и приоритетов подписок — только порядок регистрации.
-- Нет `clicks` и `last_dx/last_dy` в `Event`: C-поля есть
-  (`forma_event.h:184-201`), геттеров слой не публикует.
 - Нет `Send`/`'static` для `Event`: он живёт на стеке диспетча
-  (`rust/forma/src/events.rs:78-81`); за пределы кадра выносите скопированные
+  (`rust/forma/src/events.rs:144-147`); за пределы кадра выносите скопированные
   данные.
 
 ## Чем проверено

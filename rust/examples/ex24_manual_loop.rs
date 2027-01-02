@@ -20,11 +20,7 @@ use std::rc::Rc;
 use forma::prelude::*;
 
 fn main() {
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — manual loop")
-        .width(420)
-        .height(300)
-        .root_color(FormaColor::from_hex("#070b18").unwrap())
+    let mut window = FormaWindowConfig { title: "Andromeda — manual loop".into(), width: 420, height: 300, root_color: FormaColor::from_hex("#070b18").unwrap(), ..Default::default() }
         .create()
         .expect("forma_window_create");
 
@@ -32,13 +28,13 @@ fn main() {
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
-    if let Some(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
-        assert!(window.set_font(&f), "forma_window_set_font");
+    if let Ok(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
+        assert!(window.set_font(&f).is_ok(), "forma_window_set_font");
     } else {
         eprintln!("[skip] шрифт не найден");
     }
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 12.0] {
                 FuiLabel[name: "tick", text: "manual", width: FormaSize::Fill],
             }
@@ -62,7 +58,7 @@ fn main() {
         }
         let h = Rc::clone(&ticks);
         let posted = window.post(move || h.set(h.get() + 1));
-        assert!(posted, "post задачи в кадре {frame} отказал");
+        assert!(posted.is_ok(), "post задачи в кадре {frame} отказал");
         window.render();
     }
     println!("[ok] manual cycle: 4 frame(s), wait_event woke={woke} timeout={timed_out}");
@@ -77,7 +73,7 @@ fn main() {
 
     // Окно живо без run(): флаг open не зависит от наличия главного цикла.
     assert!(window.is_open(), "окно закрылось без request_close");
-    let rb = window.root().expect("root").bounds().expect("bounds(root)");
+    let rb = window.get_root().expect("root").get_bounds().expect("bounds(root)");
     println!("[ok] root still laid out without run(): {:.0}x{:.0}", rb.width, rb.height);
     assert!(rb.width > 100.0);
 

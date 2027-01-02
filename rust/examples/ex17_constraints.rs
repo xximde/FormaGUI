@@ -15,11 +15,7 @@
 use forma::prelude::*;
 
 fn main() {
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda — size constraints")
-        .width(480)
-        .height(360)
-        .root_color(FormaColor::from_hex("#0b1020").unwrap())
+    let mut window = FormaWindowConfig { title: "Andromeda — size constraints".into(), width: 480, height: 360, root_color: FormaColor::from_hex("#0b1020").unwrap(), ..Default::default() }
         .create()
         .expect("forma_window_create");
 
@@ -27,14 +23,14 @@ fn main() {
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts").to_string()
     });
-    if let Some(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
-        assert!(window.set_font(&f), "forma_window_set_font");
+    if let Ok(f) = FormaFont::load(&window, &format!("{fonts}/sharetech.otf"), 16.0) {
+        assert!(window.set_font(&f).is_ok(), "forma_window_set_font");
     } else {
         eprintln!("[skip] шрифт не найден");
     }
 
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical, padding: 20.0, spacing: 6.0] {
                 // Настройка — Percent(60) от внутренней ширины 440 = 264, но
                 // declared max_width=260 обязан урезать факт до 260.
@@ -57,29 +53,29 @@ fn main() {
         let _ = window.wait_event(1);
     }
 
-    let panel = window.widget("panel").expect("find(panel)");
-    let stubborn = window.widget("stubborn").expect("find(stubborn)");
-    let loose = window.widget("loose").expect("find(loose)");
+    let panel = window.find_widget("panel").expect("find(panel)");
+    let stubborn = window.find_widget("stubborn").expect("find(stubborn)");
+    let loose = window.find_widget("loose").expect("find(loose)");
 
     // 1) Эхо декларации: get_constraints возвращает ровно заданные числа,
     //    незадоминированные поля — None.
     let pc = panel.get_constraints().expect("forma_widget_get_constraints(panel)");
-    assert_eq!(pc.min_width, Some(120.0));
-    assert_eq!(pc.max_width, Some(260.0));
+    assert_eq!(pc.min_width, Some(forma_metric(120.0)));
+    assert_eq!(pc.max_width, Some(forma_metric(260.0)));
     assert_eq!(pc.min_height, None, "unset обязан быть None, не нулём");
     println!("[ok] panel constraints echo = {pc:?}");
 
     // 2) Факт layout: настройка Percent(60) → 264px, кламп max_width → 260px.
-    let pd = panel.dimensions().expect("forma_widget_get_dimensions(panel)");
+    let pd = panel.get_dimensions().expect("forma_widget_get_dimensions(panel)");
     assert!(matches!(pd.width, FormaSize::Percent(p) if (p - 60.0).abs() < 0.01),
         "настройка ширины не вернулась: {:?}", pd.width);
-    let pb = panel.bounds().expect("forma_widget_get_bounds(panel)");
+    let pb = panel.get_bounds().expect("forma_widget_get_bounds(panel)");
     println!("[ok] panel: настройка Percent(60) → bounds {:.1}x{:.1}", pb.width, pb.height);
     assert!((pb.width - 260.0).abs() < 1.5, "max_width не клампит: {pb:?}");
     assert!((pb.height - 24.0).abs() < 1.5);
 
     // 3) min_width поднимает Fixed(10), max_height режет Fixed(400).
-    let sb = stubborn.bounds().expect("bounds(stubborn)");
+    let sb = stubborn.get_bounds().expect("bounds(stubborn)");
     println!("[ok] stubborn: Fixed(10)xFixed(400) → bounds {:.1}x{:.1}", sb.width, sb.height);
     assert!(sb.width >= 47.0, "min_width не поднят: {sb:?}");
     assert!(sb.height <= 12.5, "max_height не срезан: {sb:?}");
@@ -94,18 +90,18 @@ fn main() {
                                          min_height: None, max_height: None },
         "у чистого виджета ограничения обязаны быть unset-полями");
     let c = FormaConstraints::new().min_width(220.0).max_height(40.0);
-    assert!(loose.set_constraints(&c), "forma_widget_set_constraints");
+    assert!(loose.set_constraints(&c).is_ok(), "forma_widget_set_constraints");
     let echo = loose.get_constraints().expect("эхо после set");
-    assert_eq!(echo, FormaConstraints { min_width: Some(220.0), max_width: None,
-                                        min_height: None, max_height: Some(40.0) });
+    assert_eq!(echo, FormaConstraints { min_width: Some(forma_metric(220.0)), max_width: None,
+                                        min_height: None, max_height: Some(forma_metric(40.0)) });
     window.invalidate();
     window.render();
-    let lb = loose.bounds().expect("bounds(loose)");
+    let lb = loose.get_bounds().expect("bounds(loose)");
     println!("[ok] loose: Fixed(200) с min_width(220) → bounds {:.1}x{:.1}", lb.width, lb.height);
     assert!(lb.width >= 219.0, "min_width проигнорирован layout: {lb:?}");
     assert!(lb.height <= 40.5, "max_height проигнорирован layout: {lb:?}");
 
-    assert!(loose.clear_constraints(), "forma_widget_clear_constraints");
+    assert!(loose.clear_constraints().is_ok(), "forma_widget_clear_constraints");
     let after = loose.get_constraints();
     assert!(after.as_ref().map_or(true, |x| x == &FormaConstraints::new()),
         "constraints пережили clear: {after:?}");

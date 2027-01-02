@@ -11,14 +11,18 @@ use forma::prelude::*;
 
 fn main() {
     // 1. Конфигурация окна -> живое окно (forma_window_create).
-    let mut window = FormaWindowConfig::new()
-        .title("Andromeda")
-        .width(420)
-        .height(320)
-        .resizable(true)
-        .root_color(FormaColor::from_hex("#0b1020").unwrap())
-        .create()
-        .expect("forma_window_create");
+    //    Опциональные поля несут unset внутри своего типа (Р-13):
+    //    не заданное поле = zero-init C-структуры.
+    let mut window = FormaWindowConfig {
+        title: forma_string("Andromeda"),
+        width: 420,
+        height: 320,
+        resizable: forma_bool(true),
+        root_color: FormaColor::from_hex("#0b1020").unwrap(),
+        ..Default::default()
+    }
+    .create()
+    .expect("forma_window_create");
 
     // 2. Базовый шрифт окна — до сборки дерева.
     let fonts = std::env::var("FORMA_FONTS_DIR").unwrap_or_else(|_| {
@@ -30,7 +34,7 @@ fn main() {
 
     // 3. Дерево виджетов одним вызовом.
     window
-        .set_ui(ui! {
+        .ui_build(ui! {
             FuiBox[name: "root", direction: FormaDirection::Vertical,
                    padding: 20.0, spacing: 10.0] {
                 FuiLabel[name: "headline", text: "Andromeda", font_size: 22.0],
@@ -46,39 +50,38 @@ fn main() {
 }
 ```
 
-Та же форма (окно из `ui!`, затем шрифт, затем пересборка) лежит в
-`rust/forma/examples/e02_ui_macro.rs:11-30`, а развёрнутый вариант с проверками
-— в `rust/examples/ex01_login.rs:15-51`.
+Та же форма (окно из `create()`, шрифт, затем `ui_build`) лежит в
+`rust/forma/examples/e02_ui_macro.rs:31-59`, а развёрнутый вариант с проверками
+— в `rust/examples/ex01_login.rs:13-64`.
 
 ## Что делает каждая строка
 
 - `use forma::prelude::*` выносит в область видимости `FormaWindow`,
   `FormaWindowConfig`, `WindowRef`, все `Fui*`-билдеры, `Widget`, `Node`,
   `Tree`, `ui!`, `FormaColor`/`FormaSize`/`FormaText`, `BuildFailure` и
-  `FormaError` (`rust/forma/src/lib.rs:67-89`). Без предлюда имена тоже
+  `FormaError` (`rust/forma/src/lib.rs:97-124`). Без предлюда имена тоже
   достижимы: слой реэкспортирует `window::*`, `node::*`, `gen_*::*` из корня
   crate (`rust/forma/src/lib.rs:47-65`).
-- `FormaWindowConfig::new()` — билдер конфигурации окна
-  (`rust/forma/src/window.rs:27`), сеттеры потребляют `self` и возвращают
-  билдер (`rust/forma/src/window.rs:46-56`): `title`, `width`, `height`,
+- `FormaWindowConfig { .. }` — конфигурация окна с публичными полями
+  (`rust/forma/src/window.rs:36-48`): `title`, `width`, `height`,
   `min_width`, `min_height`, `max_width`, `max_height`, `resizable`,
   `root_color`, `transparent`, `rounding`.
 - `create()` — ровно `forma_window_create`; отказ ядра (в том числе NULL у
   конфигурации) превращается в `FormaError::Create`
-  (`rust/forma/src/window.rs:86-103`). Дерева у такого окна ещё нет: `tree()`
-  вернёт `None` (`rust/forma/src/window.rs:234`).
+  (`rust/forma/src/window.rs:67-81`). Дерева у такого окна ещё нет:
+  `get_root()` вернёт `None` (`rust/forma/src/window.rs:208`).
 - `FormaFont::load(&window, path, size)` — `forma_font_load`, ресурс создаётся
-  под окно и возвращается как `Option` (`rust/forma/src/font.rs:41-44`);
+  под окно и возвращается как `FormaResult` (`rust/forma/src/font.rs:182`);
   `set_font(&font)` делает его шрифтом по умолчанию и удерживает клон до конца
-  жизни окна (`rust/forma/src/window.rs:381-387`, `rust/forma/src/window.rs:397`).
+  жизни окна (`rust/forma/src/window.rs:501-515`).
 - `ui! { FuiBox[…] { … } }` понижается в цепочку билдеров и обёртывается в
-  `Tree::new` (`rust/forma-macros/src/lib.rs:192-247`); `set_ui` вызывает
+  `Tree::new` (`rust/forma-macros/src/lib.rs:493-519`); `ui_build` вызывает
   `forma_ui_build`, а при отказе возвращает `BuildFailure`
-  (`rust/forma/src/window.rs:162-201`).
+  (`rust/forma/src/window.rs:132-176`).
 - `run()` — цикл `forma_window_wait_event(FORMA_WINDOW_WAIT_FOREVER)` +
   `render()` покуда окно открыто; паника пользовательского обработчика
   возвращается как `FormaError::Panicked`, а не раскручивается через C
-  (`rust/forma/src/window.rs:267-287`).
+  (`rust/forma/src/window.rs:297-313`).
 
 Про окно: ядро создаёт видимое окно, а скрытым его делает `forma_window_hide`,
 который выставляет флаг `window->hidden`
@@ -98,7 +101,7 @@ fn main() {
 
 Вместо `run()` цикл можно вести вручную — `invalidate` → `wait_event(timeout)` →
 `render` (`rust/forma/src/window.rs:294-314`); так сделаны
-`rust/examples/ex24_manual_loop.rs` и `rust/examples/ex01_login.rs:66-70`:
+`rust/examples/ex24_manual_loop.rs` и `rust/examples/ex01_login.rs:68-71`:
 
 ```rust
 for _ in 0..3 {
@@ -107,31 +110,31 @@ for _ in 0..3 {
     let _ = window.wait_event(1);
 }
 
-let btn = window.widget("connect").expect("forma_window_find_widget");
-let bounds = btn.bounds().expect("после кадра геометрия есть");
+let btn = window.find_widget("connect").expect("forma_window_find_widget");
+let bounds = btn.get_bounds().expect("после кадра геометрия есть");
 println!("{}x{} @ {},{}", bounds.width, bounds.height, bounds.x, bounds.y);
 ```
 
-`widget(name)` — поиск по имени, присвоенному в дереве
-(`rust/forma/src/window.rs:248-252`), `root()` — корень текущего дерева
+`find_widget(name)` — поиск по имени, присвоенному в дереве
+(`rust/forma/src/window.rs:303`), `get_root()` — корень текущего дерева
 (`rust/forma/src/window.rs:233`). До первого `render()` дескрипторы уже живы, а
-геометрии ещё нет: границы снимает traversal, поэтому `bounds()` возвращает `None`,
-а не нулевой прямоугольник (`rust/forma/src/handle.rs:476-482`, `forma_widget.c:770-772`);
+геометрии ещё нет: границы снимает traversal, поэтому `get_bounds()` возвращает `None`,
+а не нулевой прямоугольник (`rust/forma/src/handle.rs:613-619`, `forma_widget.c:770-772`);
 тот же ответ — у виджета, вынесенного из обхода (`forma_widget.c:784-789`,
-`rust/forma/examples/e01_imperative.rs:66`). Возврат `Widget` — проверенный
+`rust/forma/examples/e01_imperative.rs:71`). Возврат `Widget` — проверенный
 дескриптор `(окно, ядреный id)`, а не указатель
-(`rust/forma/src/handle.rs:391`), поэтому операция над уничтоженным виджетом
+(`rust/forma/src/handle.rs:535`), поэтому операция над уничтоженным виджетом
 невозможна: дескриптор резолвится ядром перед каждым вызовом
 (`rust/forma/src/gen_widgets.rs:3-9`).
 
-Закрытие — `request_close()` (`rust/forma/src/window.rs:320`), после выхода из
-цикла окно достаточно отдать: `Drop` вызывает `forma_window_destroy` и снимает
-привязанные к окну дескрипторы (`rust/forma/src/window.rs:442-462`).
+Закрытие — `request_close()` (`rust/forma/src/window.rs:361`), после выхода из
+цикла окно достаточно отдать: `Drop` снимает записи слоя и вызывает
+`forma_window_destroy` (`rust/forma/src/window.rs:746-747`).
 
 ## То же дерево императивно
 
 `ui!` — синтаксический сахар над билдерами, и тот же интерфейс собирается без
-макроса (`rust/forma/src/node.rs:213-220` для `Tree`, `rust/forma/src/gen_nodes.rs:71`
+макроса (`rust/forma/src/node.rs:301-312` для `Tree::new`, `rust/forma/src/gen_nodes.rs:75`
 для `FuiBox`):
 
 ```rust
@@ -151,24 +154,24 @@ let tree = Tree::new(
                 .on_click(|_w| println!("connect pressed")),
         ),
 );
-window.set_ui(tree).expect("forma_ui_build");
+window.ui_build(tree).expect("forma_ui_build");
 ```
 
 Дословно этот вариант (с `Rc`-счётчиком вместо `println!`) работает в
-`rust/forma/examples/e01_imperative.rs:38-54`, а его `ui!`-эквивалент описан в
-шапке того же файла (`rust/forma/examples/e01_imperative.rs:3-5`). Совпадение не
+`rust/forma/examples/e01_imperative.rs:44-55`, а его `ui!`-эквивалент описан в
+шапке того же файла (`rust/forma/examples/e01_imperative.rs:1-3`). Совпадение не
 случайно: макрос на каждый `prop: expr` порождает одноимённый метод билдера, а на
-каждого ребёнка — `.add(child)` (`rust/forma-macros/src/lib.rs:12-16`), так что
+каждого ребёнка — `.add(child)` (`rust/forma-macros/src/lib.rs:21-28`), так что
 обе формы дают один и тот же код.
 
 Одно отличие формы записи: `width: FormaSize::Fill` внутри `ui!` — это путь к
-варианту enum'а (`rust/forma/src/value.rs:119`), в цепочке билдеров тот же
-смысл даёт `FormaSize::fill()` (`rust/forma/src/value.rs:130-141`).
+варианту enum'а (`rust/forma/src/value.rs:294`), в цепочке билдеров тот же
+смысл даёт `FormaSize::fill()` (`rust/forma/src/value.rs:305-316`).
 
 ## Дальше
 
-- `FormaWindowConfig::build(tree)` создаёт окно и сразу собирает дерево одним
-  вызовом (`rust/forma/src/window.rs:107-111`).
+- Окно создаётся `FormaWindowConfig { .. }.create()`, содержимое —
+  `window.ui_build(ui! { … })` (`rust/docs/03-declarative.md`).
 - Синтаксис `ui!`, свойства и композиция — `rust/docs/03-declarative.md`.
 - Изменение живого дерева, пересборка, динамические списки —
   `rust/docs/04-imperative.md`.

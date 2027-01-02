@@ -14,16 +14,23 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 
-/// Общее для всех узлов: дети, подписки, именованные обработчики.
+/// Общее для всех узлов: дети, подписки, именованные обработчики, out-слот.
 pub struct Base {
     pub(crate) kids: Vec<Box<dyn Node>>,
     pub(crate) ev: Option<Events>,
     pub(crate) h: Vec<(u8, Handler)>,
+    /// Пользовательская out-ячейка (`NodeExt::out`): после успешной сборки
+    /// `bind_widgets` кладёт в неё дескриптор созданного виджета, при отказе
+    /// слой пишет `None` (транзакционность). Сырой указатель хранится
+    /// внутри: публичная сигнатура принимает `&mut Option<Widget>`, наружу
+    /// адрес ячейки не отдаётся. У component-узлов слота нет (у
+    /// `FormaUIComponentNode` нет поля `out`), цель остаётся `None`.
+    pub(crate) out: Option<*mut Option<Widget>>,
 }
 
 impl Default for Base {
     fn default() -> Self {
-        Self { kids: Vec::new(), ev: None, h: Vec::new() }
+        Self { kids: Vec::new(), ev: None, h: Vec::new(), out: None }
     }
 }
 
@@ -69,9 +76,24 @@ pub trait NodeExt: Node + Sized {
         self.base().kids.push(Box::new(c));
         self
     }
+    /// Добавить серию узлов (итератор — низложение `for` в `ui!`).
+    fn extend<N: Node + 'static, I: IntoIterator<Item = N>>(mut self, iter: I) -> Self {
+        self.base().kids.extend(iter.into_iter().map(|n| Box::new(n) as Box<dyn Node>));
+        self
+    }
     /// Подписка на события узла. В C — поле `.events` дескриптора.
     fn events(mut self, e: Events) -> Self {
         self.base().ev = Some(e);
+        self
+    }
+    /// Транзакционный out-слот (Р-9): после успешной операции материализации
+    /// (`ui_build`/`ui_add`/`ui_popup`/`ui_floatwin`) ячейка получает
+    /// дескриптор созданного виджета; при любом отказе слой пишет `None`.
+    /// Слот узла-компонента невозможен (у `FormaUIComponentNode` нет поля
+    /// `out`) — цель останется `None`. Повторный `out` с той же ячейкой
+    /// разрешает последняя запись.
+    fn out(mut self, slot: &mut Option<Widget>) -> Self {
+        self.base().out = Some(std::ptr::from_mut(slot));
         self
     }
 }
@@ -82,6 +104,9 @@ pub(crate) struct Slot {
     pub cell: *mut *mut f::FormaWidget,
     /// Таблица событий узла (для universal subscription после materialize).
     pub ev: Option<*const Events>,
+    /// Пользовательская out-цель узла (`NodeExt::out`), заполняется в
+    /// `bind_widgets` после успеха; отказной путь пишет `None`.
+    pub out: Option<*mut Option<Widget>>,
 }
 
 /// Бump-арена стабильных адресов: блоки по `CHUNK` значений, значения не
@@ -132,9 +157,15 @@ pub struct Store {
     keep: Vec<Box<dyn Any>>,
     cellz: Chunks<*mut f::FormaWidget>,
     nodes: Vec<Slot>,
-    /// Пользовательское имя, отклонённое слоем (резерв/дубликат/занято): до отказа
-    /// сборки, не доходя до ядра.
-    name_error: Option<crate::error::FormaError>,
+    /// Окно сессии: kernel-ячейки слотов журналируются в журнале ЭТОГО окна
+    /// (forma_ui.c:1089); содержимое floatwin — в журнале нового окна,
+    /// вложенные сессии — в журнале своей внешней. Нужно `settle_parked_outs`
+    /// для сверки пользовательских out-целей с ядерной истиной.
+    pub(crate) win: *mut f::FormaWindow,
+    /// Отказ, отклонённый слоем до вызова ядра (резерв/дубликат/занятое имя,
+    /// непадающие на виджет window-level события): сборка не начинается,
+    /// прежнее дерево и дескрипторы не затронуты.
+    layer_error: Option<crate::error::FormaError>,
     /// Имена, выданные в этой сборке: дубликаты ловятся до вызова ядра.
     seen: std::collections::HashSet<String>,
 }
@@ -159,35 +190,63 @@ impl Store {
         t.to_sys()
     }
 
+    /// Список эффектов как `FormaEffects`: пустой список = явная очистка
+    /// (`set:true, count:0` = ядерный forma_effects_clear), ненулевой —
+    /// временный массив, живущий в Store на время вызова.
+    pub(crate) fn effects(&mut self, v: &[crate::value::FormaEffect]) -> f::FormaEffects {
+        if v.is_empty() {
+            return f::FormaEffects { items: std::ptr::null(), count: 0, set: true };
+        }
+        let sys: Vec<f::FormaEffect> = v.iter().map(|e| e.to_sys()).collect();
+        let items = self.put_vec(sys);
+        f::FormaEffects { items, count: v.len(), set: true }
+    }
+
+    /// Массив C-строк (значения спиннера): сами `CString` и массив указателей
+    /// держит Store — указатели валидны в течение вызова ядра.
+    pub(crate) fn cstr_array(&mut self, v: &[FormaText])
+                             -> (*const *const std::os::raw::c_char, usize) {
+        if v.is_empty() {
+            return (std::ptr::null(), 0);
+        }
+        let owned: Vec<std::ffi::CString> = v.iter()
+            .map(|t| std::ffi::CString::new(t.as_cstr().to_bytes()).unwrap_or_default())
+            .collect();
+        let ptrs: Vec<*const std::os::raw::c_char> =
+            owned.iter().map(|c| c.as_ptr()).collect();
+        let items = self.put_vec(ptrs);
+        self.keep.push(Box::new(owned));
+        (items, v.len())
+    }
+
     /// Имя узла для дескриптора + ячейка `.out`. Пользовательское `name`
-    /// передаётся ядру как есть (кроме зарезервированного префикса SDK — он
-    /// отклоняется и записывается в `name_error`); узел без имени остаётся
-    /// безымянным (`set == false`): имя нужно только пользователю для
+    /// передаётся ядру как есть; узел без имени остаётся безымянным
+    /// (`set == false`): имя нужно только пользователю для
     /// `forma_window_find_widget`, живость дескриптора держится на ядреном id.
     /// Прежние авто-имена `__fui_*` давали по аллокации и по запросу в живое
-    /// дерево на каждый безымянный узел.
-    pub(crate) fn slot(&mut self, name: Option<&FormaText>) -> (f::FormaString,
-                                                                *mut *mut f::FormaWidget) {
+    /// дерево на каждый безымянный узел. `out` — адрес пользовательской
+    /// ячейки transactional out-слота (Р-9); `None` = слот не запрошен.
+    pub(crate) fn slot(&mut self, name: Option<&FormaText>,
+                       out: Option<*mut Option<Widget>>) -> (f::FormaString,
+                                                             *mut *mut f::FormaWidget) {
         let mut named = f::FormaString::default();
         if let Some(t) = name {
             let raw = t.as_cstr();
             let s = std::str::from_utf8(raw.to_bytes()).unwrap_or("").to_string();
-            if self.name_error.is_none() {
-                if crate::handle::name_reserved(&s) {
-                    self.name_error = Some(crate::error::FormaError::ReservedName(s));
-                } else if !self.seen.insert(s.clone()) {
-                    self.name_error = Some(crate::error::FormaError::DuplicateName(s));
+            if self.layer_error.is_none() {
+                if !self.seen.insert(s.clone()) {
+                    self.layer_error = Some(crate::error::FormaError::DuplicateName(s));
                 } else if matches!(crate::node::name_window(), Some(w) if crate::handle::live_name_taken(w, raw)) {
                     // Проверка занятости идёт готовой C-строкой `FormaText`:
                     // отдельный `CString` на каждый именованный узел был бы
                     // лишней аллокацией (замер — `tests/alloc_profile.rs`).
-                    self.name_error = Some(crate::error::FormaError::NameOccupied(s));
+                    self.layer_error = Some(crate::error::FormaError::NameOccupied(s));
                 }
             }
             named = self.text(t);
         }
         let cell: *mut *mut f::FormaWidget = self.cellz.put(std::ptr::null_mut());
-        self.nodes.push(Slot { cell, ev: None });
+        self.nodes.push(Slot { cell, ev: None, out });
         (named, cell)
     }
 
@@ -202,9 +261,33 @@ impl Store {
         &self.nodes
     }
 
-    /// Отклонённое SDK имя (см. `handle::NAME_PREFIX`).
-    pub(crate) fn take_name_error(&mut self) -> Option<crate::error::FormaError> {
-        self.name_error.take()
+    /// Изменяемый доступ к слотам: `settle_parked_outs` сверяет пользовательские
+    /// out-цели с kernel-ячейками после возврата ядра.
+    pub(crate) fn nodes_mut(&mut self) -> &mut [Slot] {
+        &mut self.nodes
+    }
+
+    /// Отказ, зафиксированный слоем при materialize (имя, события).
+    pub(crate) fn take_layer_error(&mut self) -> Option<crate::error::FormaError> {
+        self.layer_error.take()
+    }
+
+    /// Слойный отказ от внешнего материала сессии (события узла).
+    pub(crate) fn note_layer_error(&mut self, e: crate::error::FormaError) {
+        if self.layer_error.is_none() {
+            self.layer_error = Some(e);
+        }
+    }
+
+    /// Транзакционная очистка out-целей (Р-9): вызывается на любом отказном
+    /// пути сборки — пользовательские ячейки получают `None` независимо от
+    /// того, дошёл ли вызов до ядра.
+    pub(crate) fn clear_outs(&mut self) {
+        for s in &self.nodes {
+            if let Some(t) = s.out {
+                unsafe { *t = None; }
+            }
+        }
     }
 }
 
@@ -364,14 +447,57 @@ pub(crate) fn enter_store(st: &mut Store) -> StoreGuard {
     StoreGuard { prev }
 }
 
-/// Текущая сессия; `None` вне сборки (компонент нельзя добавить в отрыве).
-pub(crate) fn cur_store() -> Option<&'static mut Store> {
-    let p = CUR_STORE.with(|c| c.get());
-    if p.is_null() {
-        None
-    } else {
-        Some(unsafe { &mut *p })
-    }
+/// Активна ли materialize-сессия (текущий вызов вложен в component-колбэк).
+pub(crate) fn store_active() -> bool {
+    CUR_STORE.with(|c| !c.get().is_null())
+}
+
+thread_local! {
+    /// Store-накопители вложенных materialize-сессий (`ui_add` из
+    /// component-колбэка). Ядро регистрирует out-ячейки этих накопителей в
+    /// журнале внешней сессии (forma_ui.c:1089) и пишет в них до её конца
+    /// (journal_clear/journal_release — forma_ui.c:1141, 1315-1316, 1522),
+    /// поэтому накопитель обязан пережить вызов `ui_add`, из которого ушёл.
+    /// Самый внешний вызов операции сверяет пользовательские out-цели с
+    /// ядерной истиной (`settle_parked_outs`) и дренирует парковку после
+    /// возврата ядра.
+    static PARKED_STORES: RefCell<Vec<Box<Store>>> = RefCell::new(Vec::new());
+}
+
+/// Удержать Store вложенной сессии до конца внешней операции.
+pub(crate) fn park_store(st: Store) {
+    PARKED_STORES.with(|p| p.borrow_mut().push(Box::new(st)));
+}
+
+/// Финальная сверка пользовательских out-целей припаркованных вложенных сессий
+/// с ядерной истиной (kernel-ячейка): NULL — ядро зануило ячейку по журналу
+/// (граница отказной компоненты forma_ui.c:1141 или отказ внешней сессии
+/// :1315-1316/:1409-1410/:1517) — виджет уничтожен откатом, ячейка `None`;
+/// живой виджет — `Some` (успех: журнал освобождён, :1335/:1430/:1522).
+/// Легально в самом внешнем вызове после возврата ядра и после `bind_widgets`
+/// внешней сессии (порядок записи в одну ячейку совпадает с порядком ядра), до
+/// снятия парковки: kernel-ячейки ещё живы. Записи идут в порядке парковки —
+/// повторный `.out` с той же ячейкой разрешает последняя запись.
+pub(crate) fn settle_parked_outs() {
+    PARKED_STORES.with(|p| {
+        for st in p.borrow_mut().iter_mut() {
+            let win = st.win;
+            for s in st.nodes_mut() {
+                let Some(t) = s.out else { continue };
+                unsafe {
+                    let cell = *s.cell;
+                    *t = if cell.is_null() { None }
+                         else { crate::handle::Widget::of(win, cell) };
+                }
+            }
+        }
+    });
+}
+
+/// Освободить накопленные вложенные Store; легально только в самом внешнем
+/// вызове после возврата ядра.
+pub(crate) fn drain_parked_stores() {
+    PARKED_STORES.with(|p| p.borrow_mut().clear());
 }
 
 /// Принять виджет, о котором ядро заявило само (аргумент колбэка): дескриптор

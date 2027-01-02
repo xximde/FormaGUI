@@ -13,8 +13,10 @@
 //!    освобождаются вместе с ним;
 //!  * паника пользовательского кода через C-стек не раскручивается (`handler::guard`).
 
+use crate::error::{FormaError, FormaResult};
 use crate::gen_cfg::{FormaFileDialogConfig, FormaTooltipStyle};
 use crate::handle::{self, Widget};
+use crate::value::FormaFontRef;
 use crate::window::FormaWindow;
 use forma_sys as f;
 use std::ffi::CString;
@@ -35,16 +37,14 @@ pub(crate) fn created(win: *mut f::FormaWindow, w: *mut f::FormaWidget) -> Optio
     Widget::of(win, w)
 }
 
-/// `forma_widget_name_valid`: допустимо ли имя как пользовательское.
-///
-/// Слой дополнительно отклоняет зарезервированный префикс: автоматические имена
-/// SDK не должны быть достижимы из кода приложения (гарантия коллизий).
-pub fn name_valid(name: &str) -> bool {
-    !handle::name_reserved(name)
-        && match CString::new(name) {
-            Ok(c) => unsafe { f::forma_widget_name_valid(c.as_ptr()) },
-            Err(_) => false,
-        }
+/// `forma_widget_name_valid`: проходит ли имя ядерную грамматику.
+/// Слой резервов не добавляет: авто-имён у SDK больше нет, каждое имя
+/// принадлежит пользователю и проверяется ядром как есть.
+pub fn forma_widget_name_valid(name: &str) -> bool {
+    match CString::new(name) {
+        Ok(c) => unsafe { f::forma_widget_name_valid(c.as_ptr()) },
+        Err(_) => false,
+    }
 }
 
 // --- контекст построения для колбэков ядра ----------------------------------
@@ -79,7 +79,7 @@ impl<'a> FormaUiContext<'a> {
 
     /// `forma_window_find_widget`: виджет окна по имени (тот же путь
     /// подтвержденния живости, что и у дескрипторов).
-    pub fn find(&self, name: &str) -> Option<Widget> {
+    pub fn find_widget(&self, name: &str) -> Option<Widget> {
         let n = CString::new(name).ok()?;
         let w = unsafe { f::forma_window_find_widget(self.win, n.as_ptr()) };
         Widget::of(self.win, w)
@@ -94,43 +94,59 @@ impl FormaWindow {
     /// Ядро уничтожает прежнее дерево внутри вызова; новый корень создан до
     /// замены, поэтому его виджеты живы и сохраняют дескрипторы. Сборщик снимает
     /// ровно payload'ы умерших виджетов — поколения деревьев больше нет.
-    pub fn set_root(&self, root: &Widget) -> bool {
-        let Some(r) = root.resolve() else { return false };
+    /// `None` — NULL ядра: корень сброшен, окно без дерева
+    /// (`forma_window.c:1349`: NULL без прежнего корня — no-op `true`).
+    ///
+    /// Коды ошибок: `Err(Stale)` — дескриптор корня мёртв (прежняя версия
+    /// молча превращала его в NULL, то есть в сброс корня — скрытая порча
+    /// состояния вместо отказа); `Err(Rejected)` — отказ ядра, причины
+    /// перечислены в `forma_window_set_root_refused` (кадр/уничтожение,
+    /// чужое окно, виджет без capability корня, активная topology, OOM —
+    /// forma_window.c:1330-1395, каждая причина пишет запись diag).
+    pub fn set_root<'a>(&self, root: impl Into<Option<&'a Widget>>) -> FormaResult<()> {
+        let r = match root.into() {
+            None => std::ptr::null_mut(),
+            Some(w) => w.resolve().ok_or(FormaError::Stale)?,
+        };
         if !unsafe { f::forma_window_set_root(self.raw(), r) } {
-            return false;
+            return Err(FormaError::Rejected);
         }
         handle::prune();
-        true
+        Ok(())
     }
 
     /// `forma_window_get_custom_titlebar` как проверенный дескриптор.
-    pub fn custom_titlebar(&self) -> Option<Widget> {
+    pub fn get_custom_titlebar(&self) -> Option<Widget> {
         let w = unsafe { f::forma_window_get_custom_titlebar(self.raw() as *const _) };
         Widget::of(self.raw(), w)
     }
 
     /// `forma_window_set_custom_titlebar`: `None` снимает titlebar и возвращает
     /// нативные украшения (NULL в C значим).
-    pub fn set_custom_titlebar(&self, widget: Option<&Widget>) -> bool {
+    /// Коды ошибок: `Err(Stale)` — дескриптор мёртв; `Err(Rejected)` — отказ
+    /// ядра (кадр/уничтожение/роль спутника — forma_window.c:1416).
+    pub fn set_custom_titlebar(&self, widget: Option<&Widget>) -> FormaResult<()> {
         let p = match widget {
-            Some(w) => match w.resolve() {
-                Some(p) => p,
-                None => return false,
-            },
+            Some(w) => w.resolve().ok_or(FormaError::Stale)?,
             None => std::ptr::null_mut(),
         };
         let ok = unsafe { f::forma_window_set_custom_titlebar(self.raw(), p) };
-        if ok && widget.is_some() {
-            handle::prune();
+        if ok {
+            if widget.is_some() {
+                handle::prune();
+            }
+            Ok(())
+        } else {
+            Err(FormaError::Rejected)
         }
-        ok
     }
 
     /// `forma_window_set_tooltip_style`: `None` — стиль по умолчанию (NULL).
     ///
     /// Переданный шрифт обязан жить вместе с окном: ядро хранит указатель, а не
     /// копию ресурса, поэтому клон закрепляется за окном.
-    pub fn set_tooltip_style(&self, style: Option<&FormaTooltipStyle>) -> bool {
+    /// `Err(Rejected)` — отказ ядра (forma_window.c).
+    pub fn set_tooltip_style(&self, style: Option<&FormaTooltipStyle>) -> FormaResult<()> {
         let mut st = crate::node::Store::default();
         let mut sys = f::FormaTooltipStyle::default();
         if let Some(s) = style {
@@ -138,11 +154,15 @@ impl FormaWindow {
         }
         let ok = unsafe { f::forma_window_set_tooltip_style(self.raw(), if style.is_some() { &sys } else { std::ptr::null() }) };
         if ok {
-            if let Some(font) = style.and_then(|s| s.font.clone()) {
+            // C хранит указатель шрифта, а не копию ресурса: клон закрепляется
+            // за окном (FormaFontRef::Default = set+NULL, закреплять нечего).
+            if let Some(FormaFontRef::Font(font)) = style.and_then(|s| s.font.clone()) {
                 self.pin_font(&font);
             }
+            Ok(())
+        } else {
+            Err(FormaError::Rejected)
         }
-        ok
     }
 
     /// `forma_window_get_tooltip_style`: текущий стиль, включая unset-поля.
@@ -178,6 +198,14 @@ impl Widget {
         !unsafe { f::forma_widget_get_font(w as *const _) }.is_null()
     }
 
+    /// Текущий шрифт виджета (`forma_widget_get_font`): дескриптор живого
+    /// ресурса из реестра; `None` = наследование шрифта окна.
+    pub fn font(&self) -> Option<crate::font::FormaFont> {
+        let Some(w) = self.resolve() else { return None };
+        let p = unsafe { f::forma_widget_get_font(w as *const _) };
+        crate::font::FormaFont::from_raw(p)
+    }
+
     /// Совпадает ли шрифт виджета с переданным (`forma_widget_get_font`).
     pub fn font_is(&self, font: &crate::font::FormaFont) -> bool {
         let Some(w) = self.resolve() else { return false };
@@ -191,9 +219,13 @@ impl Widget {
 impl Widget {
     /// `forma_widget_set_constraints`: ядро копирует значения, поэтому
     /// transient-копия на время вызова достаточна (forma_widget.h).
-    pub fn set_constraints(&self, c: &crate::value::FormaConstraints) -> bool {
-        let Some(w) = self.resolve() else { return false };
-        unsafe { f::forma_widget_set_constraints(w, &c.to_sys()) }
+    /// `Err(Stale)` — виджет мёртв; `Err(Rejected)` — отказ ядра.
+    pub fn set_constraints(&self, c: &crate::value::FormaConstraints) -> FormaResult<()> {
+        match self.resolve() {
+            Some(w) => unsafe { f::forma_widget_set_constraints(w, &c.to_sys()) }
+                .then_some(()).ok_or(FormaError::Rejected),
+            None => Err(FormaError::Stale),
+        }
     }
 }
 
@@ -204,10 +236,13 @@ impl FormaWindow {
     ///
     /// Указатель владельца наружу не отдаётся: у ядра нет tombstone-реестров
     /// (forma_floatwin.h:123-126), а спутник и так закреплён за владельцем —
-    /// `FormaWindow::satellite` выдаёт его по id, поэтому запрос «чей это
-    /// спутник» в безопасном слое не нужен.
+    /// владеющая обёртка спутника возвращается `floatwin_create`/`ui_floatwin`.
+    /// Мёртвая обёртка — `false`.
     pub fn is_floatwin(&self) -> bool {
-        !unsafe { f::forma_floatwin_get_owner(self.raw() as *const _) }.is_null()
+        match self.live() {
+            Some(w) => !unsafe { f::forma_floatwin_get_owner(w as *const _) }.is_null(),
+            None => false,
+        }
     }
 }
 
@@ -260,11 +295,12 @@ impl FormaTemplate {
 }
 
 impl Widget {
-    /// `forma_recycler_add_template`. Отказ ядра (`template_id == 0`, дубликат,
-    /// активная мутация списка, отсутствие create/bind) — `false`; payload при
-    /// этом не закрепляется, то есть утечки нет.
-    pub fn add_template(&self, t: FormaTemplate) -> bool {
-        let (Some(w), Some(win)) = (self.resolve(), self.window()) else { return false };
+    /// `forma_recycler_add_template`. Payload при отказе не закрепляется —
+    /// утечки нет. Коды ошибок: `Err(Stale)` — виджет мёртв;
+    /// `Err(Rejected)` — отказ ядра (`template_id == 0`, дубликат,
+    /// активная мутация списка, отсутствие create/bind).
+    pub fn add_template(&self, t: FormaTemplate) -> FormaResult<()> {
+        let (Some(w), Some(win)) = (self.resolve(), self.window()) else { return Err(FormaError::Stale) };
         let has_unbind = t.unbind.is_some();
         let has_fill = t.fill.is_some();
         let payload = Box::new(crate::handler::RecTpl {
@@ -286,8 +322,10 @@ impl Widget {
         let ok = unsafe { f::forma_recycler_add_template(w, &sys) };
         if ok {
             handle::pin_res(self.id, payload);
+            Ok(())
+        } else {
+            Err(FormaError::Rejected)
         }
-        ok
     }
 }
 
@@ -385,7 +423,11 @@ impl FormaWindow {
     ///
     /// Вызов поднимает нативный модальный диалог системы: он требует ввода
     /// человека и потому не автоматизируется (см. `fill_file_dialog`).
-    pub fn show_file_dialog<F>(&self, cfg: &FormaFileDialogConfig, filters: &[FormaFileFilter], cb: F) -> bool
+    /// Сам запуск — операция: `Err(Rejected)` — ядро не запустило диалог
+    /// (платформа снята, окно уничтожается — forma_window.c:1592); в этом
+    /// случае колбэк не придёт никогда, поэтому отказ обязан быть виден.
+    /// Результат диалога остаётся предметным типом `FormaFilePick` (A9.4).
+    pub fn show_file_dialog<F>(&self, cfg: &FormaFileDialogConfig, filters: &[FormaFileFilter], cb: F) -> FormaResult<()>
     where
         F: FnOnce(FormaFilePick) + 'static,
     {
@@ -399,8 +441,10 @@ impl FormaWindow {
         let ok = unsafe { f::forma_window_show_file_dialog(self.raw(), &sys) };
         if ok {
             self.pin(payload);
+            Ok(())
+        } else {
+            Err(FormaError::Rejected)
         }
-        ok
     }
 }
 

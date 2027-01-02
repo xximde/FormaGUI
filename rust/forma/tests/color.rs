@@ -34,7 +34,7 @@ fn every_constructor_yields_set_color() {
     let cases: Vec<(&str, Option<FormaColor>)> = vec![
         ("linear_rgb", FormaColor::linear_rgb(0.2, 0.4, 0.6)),
         ("linear_rgba", FormaColor::linear_rgba(0.2, 0.4, 0.6, 0.5)),
-        ("rgb8", FormaColor::rgb8(255, 128, 0)),
+        ("rgb", FormaColor::rgb(255, 128, 0)),
         ("rgbf", FormaColor::rgbf(1.0, 0.5, 0.0)),
         ("rgbaf", FormaColor::rgbaf(0.0, 1.0, 0.5, 0.25)),
         ("hsl", FormaColor::hsl(120.0, 1.0, 0.5)),
@@ -98,7 +98,7 @@ fn non_finite_inputs_produce_unset() {
     assert_eq!(un.grayscale(), None);
     assert_eq!(un.complementary(), None);
     assert_eq!(un.clip_srgb(), None);
-    let red = FormaColor::rgb8(255, 0, 0).unwrap();
+    let red = FormaColor::rgb(255, 0, 0).unwrap();
     assert_eq!(red.mix(None, 0.5, FormaColorMix::Srgb), None);
     assert_eq!(None.mix(Some(red), 0.5, FormaColorMix::Srgb), None);
     assert_eq!(red.over(None), None);
@@ -235,8 +235,8 @@ fn kernel_calls_are_bitwise_deterministic() {
 
 #[test]
 fn predicates_match_contract() {
-    let red = FormaColor::rgb8(255, 0, 0).unwrap();
-    let green = FormaColor::rgb8(0, 255, 0).unwrap();
+    let red = FormaColor::rgb(255, 0, 0).unwrap();
+    let green = FormaColor::rgb(0, 255, 0).unwrap();
     assert!(red.close(red, 0.0), "цвет близок сам себе при tol=0");
     assert!(!red.close(green, 0.05), "красный и зелёный не близки");
     assert!(red.close(green, 500.0), "достаточный tol сближает что угодно");
@@ -263,9 +263,9 @@ fn predicates_match_contract() {
 
 #[test]
 fn metrics_match_contract() {
-    let white = FormaColor::rgb8(255, 255, 255).unwrap();
-    let black = FormaColor::rgb8(0, 0, 0).unwrap();
-    let red = FormaColor::rgb8(255, 0, 0).unwrap();
+    let white = FormaColor::rgb(255, 255, 255).unwrap();
+    let black = FormaColor::rgb(0, 0, 0).unwrap();
+    let red = FormaColor::rgb(255, 0, 0).unwrap();
     assert!((white.luminance() - 1.0).abs() <= 1e-5, "L(white) == 1");
     assert_eq!(black.luminance(), 0.0, "L(black) == 0");
     let un: Option<FormaColor> = None;
@@ -312,7 +312,7 @@ fn hex_format_parse_symmetry() {
     let semi = FormaColor::rgbaf(1.0, 0.0, 0.0, 0.5).unwrap();
     let h = semi.to_hex();
     assert!(h.starts_with("#ff0000") && h.len() == 9, "a=0.5 обязан дать 8 цифр: {h}");
-    assert_eq!(FormaColor::rgb8(255, 0, 0).unwrap().to_hex(), "#ff0000", "a=1 даёт 6 цифр");
+    assert_eq!(FormaColor::rgb(255, 0, 0).unwrap().to_hex(), "#ff0000", "a=1 даёт 6 цифр");
     // Ёмкость: <10 ядро отвергает (контракт capacity >= 10).
     assert_eq!(semi.format_hex(9), None, "capacity 9 должен отвергаться ядром");
     assert_eq!(semi.format_hex(0), None, "нулевая ёмкость не передаётся ядру");
@@ -374,7 +374,7 @@ fn rust_twin_rows() -> Vec<String> {
     // конструкторы
     pc(&mut r, "linear_rgb", FormaColor::linear_rgb(0.2, 0.4, 0.6));
     pc(&mut r, "linear_rgba", FormaColor::linear_rgba(0.2, 0.4, 0.6, 0.5));
-    pc(&mut r, "rgb", FormaColor::rgb8(255, 128, 0));
+    pc(&mut r, "rgb", FormaColor::rgb(255, 128, 0));
     pc(&mut r, "rgbf", FormaColor::rgbf(1.0, 0.5, 0.0));
     pc(&mut r, "rgbaf", FormaColor::rgbaf(0.0, 1.0, 0.5, 0.25));
     pc(&mut r, "hsl", FormaColor::hsl(120.0, 1.0, 0.5));
@@ -398,7 +398,7 @@ fn rust_twin_rows() -> Vec<String> {
     pc(&mut r, "xyz_clamp", FormaColor::xyz(2.0, -1.0, 0.5, 1.0));
     pc(&mut r, "hsl_angle", FormaColor::hsl(400.0, 0.5, 0.5));
     // декомпозиции
-    let red8 = FormaColor::rgb8(255, 0, 0).unwrap();
+    let red8 = FormaColor::rgb(255, 0, 0).unwrap();
     let mid = FormaColor::oklch(0.7, 0.18, 145.0, 0.9).unwrap();
     let un: Option<FormaColor> = None;
     let lr = mid.to_linear();
@@ -426,7 +426,7 @@ fn rust_twin_rows() -> Vec<String> {
     let dp = mid.to_display_p3();
     p3(&mut r, "to_p3_mid", dp.r, dp.g, dp.b);
     // операции
-    let green8 = FormaColor::rgb8(0, 255, 0).unwrap();
+    let green8 = FormaColor::rgb(0, 255, 0).unwrap();
     let mixa = FormaColor::oklch(0.7, 0.16, 30.0, 1.0).unwrap();
     let mixb = FormaColor::oklch(0.5, 0.19, 260.0, 0.5).unwrap();
     pc(&mut r, "mix_srgb", red8.mix(green8, 0.35, FormaColorMix::Srgb));

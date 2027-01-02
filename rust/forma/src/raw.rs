@@ -13,10 +13,10 @@
 
 use forma_sys as f;
 
-use crate::component::Host;
 use crate::font::FormaFont;
-use crate::handle::{Popup, Widget};
+use crate::handle::Widget;
 use crate::image::FormaImage;
+use crate::popup::FormaPopup;
 use crate::screen::FormaScreenManager;
 use crate::tray::FormaTray;
 use crate::window::FormaWindow;
@@ -42,9 +42,10 @@ pub fn widget(w: &Widget) -> Option<*mut f::FormaWidget> {
     w.resolve()
 }
 
-/// `FormaPopup*` панели; `None` — панель уничтожена.
-pub fn popup(p: &Popup) -> Option<*mut f::FormaPopup> {
-    p.raw()
+/// `FormaPopup*` панели; `None` — панель уничтожена (окно-носитель умерло
+/// раньше обёртки).
+pub fn popup(p: &FormaPopup) -> Option<*mut f::FormaPopup> {
+    p.raw_ptr()
 }
 
 /// Окно, к которому привязан менеджер экранов.
@@ -57,9 +58,15 @@ pub fn tray_window(t: &FormaTray) -> *mut f::FormaWindow {
     t.window_raw()
 }
 
-/// Окно текущей сборки внутри компонента (`FuiComponent::build`).
-pub fn host_window(h: &Host) -> *mut f::FormaWindow {
-    h.window()
+/// Окно активной materialize-сессии (`ui_build`/`ui_add`/`ui_popup`/
+/// `ui_floatwin`, включая колбэки компонент); `None` — сборка не идёт.
+pub fn build_window() -> Option<*mut f::FormaWindow> {
+    let w = crate::node::current_window();
+    if w.is_null() {
+        None
+    } else {
+        Some(w)
+    }
 }
 
 /// Число записей sparse-таблицы слоя: payload'ы виджетов плюс слойные записи
@@ -75,7 +82,7 @@ pub fn window_seq(w: &FormaWindow) -> Option<u64> {
 }
 
 /// (наполнение, освобождение) `Store` в наносекундах с момента последнего снятия —
-/// метрика «стоимость уничтожения». Копится на путях `set_ui`; попапы и
+/// метрика «стоимость уничтожения». Копится на путях `ui_build`; попапы и
 /// отказные ветки сборки в счёт не входят.
 pub fn store_cycle() -> (u64, u64) {
     crate::node::cycle::take()
