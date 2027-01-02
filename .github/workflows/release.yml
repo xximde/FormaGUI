@@ -38,6 +38,10 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       package: true
+      # Релиз проверяется долгим контуром: матрица свойств и поведенческий
+      # самоконтроль гейтов (§9) стоят минут, но именно они отличают зелёный
+      # гейт от работающего. Пуш в main остаётся на быстром контуре.
+      deep_matrix: true
 
   release:
     name: Verify dists and publish GitHub Release

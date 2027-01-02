@@ -40,10 +40,23 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      deep_matrix:
+        description: >-
+          Долгий контур Rust-гейтов: матрица свойств (prop_matrix.py) и
+          поведенческий самоконтроль гейтов (gate_selftest.py --behavioral).
+          Быстрый структурный контур (`gates.py`) идёт на каждом пуше; долгий
+          добавляет ~15 минут и по умолчанию выключен.
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       package:
         description: 'Pack SDK archives with CPack and upload release artifacts'
+        type: boolean
+        default: false
+      deep_matrix:
+        description: 'Long Rust gate contour (property matrix + behavioral gate self-check)'
         type: boolean
         default: false
 
@@ -672,8 +685,38 @@ jobs:
           cargo -V
           ${{ matrix.py }} -V
 
+      # Структурный контур обязателен в каждом пуше; матрица свойств (сотни
+      # компиляций `ui!`) и поведенческий tier самоконтроля стоят минут десять
+      # каждый, поэтому заводятся только долгим прогоном (блок C, §10).
       - name: Gates (зеркала, ABI, покрытие, публичная поверхность, зависимости)
-        run: ${{ matrix.py }} rust/tools/gates.py
+        run: |
+          set -eu
+          if [ "${{ inputs.deep_matrix }}" = "true" ]; then
+            ${{ matrix.py }} rust/tools/gates.py --prop
+          else
+            ${{ matrix.py }} rust/tools/gates.py
+          fi
+
+      # Самоконтроль гейтов (§9): внедряем управляемые расхождения в песочницу и
+      # требуем, чтобы каждый гейт упал с внятным диагнозом. Зелёный гейт,
+      # который никогда не падал, ничего не доказывает, поэтому контур
+      # обязательный — он же ловит деградацию самих проверок, а не только SDK.
+      # Поведенческий кейс (`cargo test`) трогает ядро, поэтому на Linux — под
+      # Xvfb с припаркованным курсором, как батареи выше.
+      - name: Gate self-check (управляемые расхождения)
+        run: |
+          set -eu
+          if [ "${{ inputs.deep_matrix }}" = "true" ]; then
+            SELFTEST="${{ matrix.py }} rust/tools/gate_selftest.py --behavioral"
+          else
+            SELFTEST="${{ matrix.py }} rust/tools/gate_selftest.py"
+          fi
+          if [ "${{ matrix.id }}" = linux ]; then
+            XDG_RUNTIME_DIR=/tmp/xdg-runtime xvfb-run -a bash -c \
+              "xdotool mousemove 99999 99999 && exec dbus-run-session -- $SELFTEST"
+          else
+            bash -c "$SELFTEST"
+          fi
 
       # Rust-батареи (сборка по умолчанию и с internals) и прогон примеров —
       # под Xvfb с припаркованным курсором, как в C-батарее выше.
@@ -735,6 +778,11 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: rust-gates-${{ matrix.id }}
-          path: build/rust-gates/
+          # Журнал самоконтроля гейтов — отдельный каталог (песочница не должна
+          # смешиваться с артефактами основного контура), но без него прогон
+          # невоспроизводим: именно там видно, какой кейс чем упал.
+          path: |
+            build/rust-gates/
+            build/rust-gates-selftest/
           if-no-files-found: warn
           retention-days: 14
