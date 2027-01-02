@@ -8,7 +8,7 @@
  *   nuklear.h:14446-14449  cfg->ttf_blob = permanent.alloc(...); if (!blob)
  *                          goto failed; atlas->config and font_num are
  *                          published only after success (nuklear.h:14455)
- *   nuklear.h:16286-16293  page = pool->alloc.alloc(...); if (!page) return 0;
+ *   nuklear.h:16281-16288  page = pool->alloc.alloc(...); if (!page) return 0;
  *                          before page->next = pool->pages
  * Every guard landed in stage 2; the harness fails one allocator on demand
  * and checks the call returns NULL without writing through it.

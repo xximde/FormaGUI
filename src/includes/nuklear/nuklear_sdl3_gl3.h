@@ -4210,6 +4210,15 @@ NK_API void nk_sdl3_device_release_heap(struct nk_sdl3_device *dev) {
     dev->iso_open_at = NULL;
     dev->iso_close_at = NULL;
     dev->iso_marker_cap = 0;
+    /* Хост-массивы пула и стека проходов аллоцируются лениво в nk_sdl3_render;
+     * отказной teardown освобождает их так же, как device_destroy. */
+    free(dev->iso_pool.tex);
+    free(dev->iso_pool.fbo);
+    dev->iso_pool.tex = dev->iso_pool.fbo = NULL;
+    dev->iso_pool.cap = 0;
+    free(dev->iso_stack);
+    dev->iso_stack = NULL;
+    dev->iso_stack_cap = 0;
     nk_free(&dev->ctx);
     nk_sdl3_group_unregister(dev);
     nk_buffer_free(&dev->cmds);

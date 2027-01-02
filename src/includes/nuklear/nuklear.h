@@ -15218,11 +15218,6 @@ nk_default_color_style[NK_COLOR_COUNT][4] = {
 	NK_COLOR_MAP(NK_COLOR)
 #undef NK_COLOR
 };
-NK_GLOBAL const char *nk_color_names[NK_COLOR_COUNT] = {
-#define NK_COLOR(a,b,c,d,e) #a,
-	NK_COLOR_MAP(NK_COLOR)
-#undef NK_COLOR
-};
 
 NK_API struct nk_style_item nk_style_item_color(struct nk_color col)
 {

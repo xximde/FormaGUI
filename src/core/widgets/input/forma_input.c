@@ -260,7 +260,7 @@ static FormaVisitResult forma_input_enter(FormaWidget *widget, void *context) {
 	forma_scope_set_editor_override(widget->window, focused || editor_mouse_visible);
 	/* K6: резидуум делегированного редактора. Многострочный edit при hover
 	 * сам прокручивает содержимое и обнуляет nk_input.scroll_delta.y
-	 * (nuklear.h:21426-21428). Forma-маршрутизация дельту не читает, поэтому
+	 * (nuklear.h:21421-21423). Forma-маршрутизация дельту не читает, поэтому
 	 * факт «ось Y уже потреблена нативным потребителем» фиксируется флагом
 	 * кадра; вместе с nk_edit путь уходит на K3. */
 	float wheel_y_before = nk->input.mouse.scroll_delta.y;
