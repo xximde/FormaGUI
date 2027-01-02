@@ -28,6 +28,12 @@ static float stub_width(nk_handle handle, float height, const char *text, int le
 
 static struct nk_user_font stub_font;
 
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо `nk_begin`: под
+ * тестом геометрия гейта nk_widget, кадру нужны только layout и canvas.
+ * Носитель — память теста (кадрового GC больше нет), поэтому снимается со
+ * списка явно перед nk_free. */
+static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
+
 #define ROW_H 100.6f
 
 static int grid_edge(float edge, float q) {
@@ -53,11 +59,13 @@ int main(void) {
 	nk_input_begin(&ctx);
 	nk_input_motion(&ctx, 10, 0);
 	nk_input_end(&ctx);
-	if (!nk_begin(&ctx, "snap", nk_rect(0, 0, 200, 600), NK_WINDOW_NO_SCROLLBAR)) return 11;
+	nk_scope_publish(&ctx, &carrier);      /* порядок списка = порядок открытий */
+	nk_scope_set_active(&ctx, &carrier);   /* зеркало ctx->active — решение теста */
+	if (!nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 200, 600), NK_WINDOW_NO_SCROLLBAR)) return 11;
 	nk_layout_row_dynamic(&ctx, ROW_H, 1);
 	sa = nk_widget(&a, &ctx);
 	sb = nk_widget(&b, &ctx);
-	nk_end(&ctx);
+	nk_scope_close(&ctx);
 
 	/* Общая грань: обе квантованные версии совпадают (мост без зазоров). */
 	if (fabsf(b.y - (a.y + a.h)) > 1e-4f) {
@@ -88,17 +96,20 @@ int main(void) {
 	nk_input_begin(&ctx);
 	nk_input_motion(&ctx, 10, my);
 	nk_input_end(&ctx);
-	if (!nk_begin(&ctx, "snap", nk_rect(0, 0, 200, 600), NK_WINDOW_NO_SCROLLBAR)) return 15;
+	nk_scope_publish(&ctx, &carrier);
+	nk_scope_set_active(&ctx, &carrier);
+	if (!nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 200, 600), NK_WINDOW_NO_SCROLLBAR)) return 15;
 	nk_layout_row_dynamic(&ctx, ROW_H, 1);
 	sa = nk_widget(&a, &ctx);
 	sb = nk_widget(&b, &ctx);
-	nk_end(&ctx);
+	nk_scope_close(&ctx);
 	if (sa != NK_WIDGET_VALID || sb != NK_WIDGET_ROM) {
 		printf("lay15: ownership sa=%d sb=%d (ожидалось VALID=%d ROM=%d)\n",
 			(int)sa, (int)sb, (int)NK_WIDGET_VALID, (int)NK_WIDGET_ROM);
 		nk_free(&ctx);
 		return 16;
 	}
+	nk_scope_unlink(&ctx, &carrier);
 	nk_free(&ctx);
 
 	/* --- 2: q == 0 — прежнее усечение сохранено ------------------------- */
@@ -108,17 +119,20 @@ int main(void) {
 	nk_input_begin(&ctx);
 	nk_input_motion(&ctx, 10, 0);
 	nk_input_end(&ctx);
-	if (!nk_begin(&ctx, "legacy", nk_rect(0, 0, 200, 600), NK_WINDOW_NO_SCROLLBAR)) return 21;
+	nk_scope_publish(&ctx, &carrier);
+	nk_scope_set_active(&ctx, &carrier);
+	if (!nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 200, 600), NK_WINDOW_NO_SCROLLBAR)) return 21;
 	nk_layout_row_dynamic(&ctx, ROW_H, 1);
 	sa = nk_widget(&a, &ctx);
 	sb = nk_widget(&b, &ctx);
-	nk_end(&ctx);
+	nk_scope_close(&ctx);
 	/* trunc: высота усекается до 100, следующий слот начинается с int-грани. */
 	if (fabsf(a.h - 100.0f) > 1e-4f || fabsf(b.y - (a.y + 100.0f)) > 1e-4f) {
 		printf("lay15: legacy trunc a.h=%f b.y=%f (a.y=%f)\n", a.h, b.y, a.y);
 		nk_free(&ctx);
 		return 22;
 	}
+	nk_scope_unlink(&ctx, &carrier);
 	nk_free(&ctx);
 
 	printf("test_nuklear_lay15_gate: OK\n");

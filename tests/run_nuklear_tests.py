@@ -32,7 +32,6 @@ TIMEOUT_S = 180
 
 SOURCE = {
     "test_polygon_negative_count": "test_polygon_negative_count.c",
-    "test_combo_invalid_selected": "test_combo_invalid_selected.c",
     "test_font_atlas_wrong_allocator": "test_font_atlas_wrong_allocator.c",
     "test_font_atlas_clear_leak": "test_font_atlas_clear_leak.c",
     "test_utf8_truncated_read": "test_utf8_truncated_read.c",
@@ -43,8 +42,6 @@ SOURCE = {
 RUNS = [
     ("test_polygon_negative_count", [], "assert"),
     ("test_polygon_negative_count", [], "release"),
-    ("test_combo_invalid_selected", [], "assert"),
-    ("test_combo_invalid_selected", [], "release"),
     ("test_font_atlas_wrong_allocator", [], "assert"),
     ("test_font_atlas_wrong_allocator", [], "release"),
     ("test_font_atlas_clear_leak", [], "assert"),

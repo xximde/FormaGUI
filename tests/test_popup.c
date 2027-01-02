@@ -1,15 +1,20 @@
 #include <stdio.h>
 #include <string.h>
+#include <inttypes.h>
 
 #include <SDL3/SDL.h>
 
 #include <forma/forma.h>
+#include "nuklear_config.h"
+#include <nuklear/nuklear.h>
 #include "core/components/popup/forma_popup_internal.h"
 #include "core/object/forma_object_internal.h"
 #include "core/overlay/forma_overlay_internal.h"
 #include "core/scroll/forma_scroll_internal.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/window/forma_window_internal.h"
+#include "platform/platform.h"
+#include "forma_test_scope_pin.h"
 
 /*
  * Popup-компонент (0.9.3): единый механизм popup/модальности.
@@ -1343,7 +1348,7 @@ static int test_popup_area_scroll_out(void) {
  *    по content_id (живость проверяется деревом), не разыменовывая
  *    освобождённый хост; get_content возвращает NULL.
  * 2) destroy popup'а из built-in on_click ребёнка во время render-фазы
- *    overlay: после render панели ещё выполняются nk_end/after_end с
+ *    overlay: после render панели ещё выполняются forma_scope_close/after_end с
  *    popup как userdata — финализация откладывается до конца фазы
  *    (forma_overlay_defer_free). Регрессия была use-after-free в
  *    forma_popup_style_after_end.
@@ -1439,6 +1444,591 @@ static int test_popup_destroy_from_content_click(void) {
 	return 0;
 }
 
+/* ---------- 17. K1 (Stage 3): единственный авторитет z-порядка/ROM/active ----------
+ *
+ * До K1 z-порядок носителей (nk->begin -> nk->end), расстановка
+ * NK_WINDOW_ROM и выбор ctx->active принадлежали форку: window-overlapping
+ * ветка в nk_begin_titled давала окну ROM, перекладывала ctx->active и
+ * физически переставляла окно в хвост списка, а хвост списка рисуется
+ * последним, то есть оказывается поверх. После K1/WP2d все три решения
+ * принадлежат Forma: nk_scope_publish публикует носитель механически,
+ * ROM и ctx->active пишет forma_scope_open, а подъём по клику выполняет
+ * forma_window_raise_overlay_on_press через forma_overlay_promote.
+ * Наведение z-порядок не меняет (решение владельца, директива К1, п. А8).
+ * Строки "[K1PIN] ..." на stderr — наблюдение контракта после миграции;
+ * их сверка с пре-K1 съёмкой выполнена при приёмке WP3 и в этот файл не
+ * переносится: пин ниже кодирует результат, а не журнал съёмки.
+ *
+ * Ассерты ниже кодируют СОГЛАСОВАННОЕ поведение K1 (клик поднимает панель и
+ * доставляется ей ровно один раз; наведение порядок не меняет).
+ */
+
+static int g_popup1_clicks;
+static int g_popup2_clicks;
+
+typedef struct {
+	char order[384];   /* метки носителей в порядке nk->begin -> next */
+	char rom[192];     /* метки носителей с NK_WINDOW_ROM */
+	char active[64];   /* метка ctx->active, "none" - NULL или вне списка */
+	char seq[128];     /* seq носителей через запятую */
+	int count;
+	const struct nk_window *wins[8];
+	const FormaWindow *owner; /* K1: метка берётся из владения записью */
+} K1Carriers;
+
+static const char *k1_name(const K1Carriers *c, const struct nk_window *w,
+	char *buf, size_t cap) {
+	return forma_test_scope_label(buf, cap, c->owner, w);
+}
+
+static void k1_append(char *buf, size_t cap, size_t *len, const char *text, bool comma) {
+	if (comma && *len && *len + 1 < cap) buf[(*len)++] = ',';
+	if (*len + 1 >= cap) return;
+	buf[*len] = '\0';
+	int n = snprintf(buf + *len, cap - *len, "%s", text);
+	if (n < 0) return;
+	*len += (size_t)n;
+	if (*len >= cap) *len = cap - 1;
+}
+
+static void k1_read(const FormaWindow *window, struct nk_context *nk, K1Carriers *c) {
+	size_t ol = 0, rl = 0, sl = 0;
+	memset(c, 0, sizeof(*c));
+	c->owner = window;
+	if (!nk) return;
+	snprintf(c->active, sizeof(c->active), "none");
+	int idx = 0;
+	for (const struct nk_window *w = nk->begin; w; w = w->next, idx++) {
+		char label[FORMA_TEST_SCOPE_BUFSIZE];
+		k1_name(c, w, label, sizeof(label));
+		k1_append(c->order, sizeof(c->order), &ol, label, idx != 0);
+		char num[24];
+		snprintf(num, sizeof(num), "%u", w->seq);
+		k1_append(c->seq, sizeof(c->seq), &sl, num, idx != 0);
+		if (w->flags & NK_WINDOW_ROM) k1_append(c->rom, sizeof(c->rom), &rl, label, rl != 0);
+		if (w == (const struct nk_window *)nk->active) snprintf(c->active, sizeof(c->active), "%s", label);
+		if (idx < 8) c->wins[idx] = w;
+	}
+	c->count = idx < 8 ? idx : 8;
+}
+
+static int k1_count_named(const K1Carriers *c, const char *name) {
+	int n = 0;
+	char label[FORMA_TEST_SCOPE_BUFSIZE];
+	for (int i = 0; i < c->count; i++)
+		if (strcmp(k1_name(c, c->wins[i], label, sizeof(label)), name) == 0) n++;
+	return n;
+}
+
+static int k1_index_of(const K1Carriers *c, const char *name) {
+	char label[FORMA_TEST_SCOPE_BUFSIZE];
+	for (int i = 0; i < c->count; i++)
+		if (strcmp(k1_name(c, c->wins[i], label, sizeof(label)), name) == 0) return i;
+	return -1;
+}
+
+static bool k1_is_rom(const K1Carriers *c, const char *name) {
+	char label[FORMA_TEST_SCOPE_BUFSIZE];
+	for (int i = 0; i < c->count; i++)
+		if (strcmp(k1_name(c, c->wins[i], label, sizeof(label)), name) == 0)
+			return (c->wins[i]->flags & NK_WINDOW_ROM) != 0;
+	return false;
+}
+
+static bool k1_has_no_input(const K1Carriers *c, const char *name) {
+	char label[FORMA_TEST_SCOPE_BUFSIZE];
+	for (int i = 0; i < c->count; i++)
+		if (strcmp(k1_name(c, c->wins[i], label, sizeof(label)), name) == 0)
+			return (c->wins[i]->flags & NK_WINDOW_NO_INPUT) != 0;
+	return false;
+}
+
+static void k1_log(const char *kase, int frame, const K1Carriers *c) {
+	fprintf(stderr, "[K1PIN] case=%s frame=%d order=%s rom=%s active=%s seq=%s\n",
+		kase, frame, c->order, c->rom[0] ? c->rom : "none", c->active, c->seq);
+}
+
+/* Один кадр: навести мышь, отрендерить, снять список носителей с логом. */
+static void k1_frame(FormaWindow *window, struct nk_context *nk, const char *kase,
+	int frame, float mx, float my, K1Carriers *c) {
+	forma_test_push_motion(mx, my);
+	forma_window_render(window);
+	k1_read(window, nk, c);
+	k1_log(kase, frame, c);
+}
+
+/* Кнопка, заполняющая контент-хост popup целиком (FILLxFILL): любая точка
+ * панели попадает по виджету, поэтому клик отвечает на вопрос "какая панель
+ * владеет точкой пересечения". */
+static FormaWidget *k1_fill_button(FormaWindow *window, FormaPopup *popup, int *counter) {
+	FormaWidget *host = forma_popup_get_content(popup);
+	if (!host) return NULL;
+	FormaWidget *button = forma_button_create(window, forma_button_config(
+		.text = forma_string("fill"), .on_click = forma_test_click_cb, .userdata = counter));
+	if (!button || !forma_widget_add(host, button)) return NULL;
+	if (!forma_widget_set_dimensions(button, (FormaDimensions){
+		.width = forma_size_fill(), .height = forma_size_fill()})) return NULL;
+	return button;
+}
+
+static bool k1_region_is(const FormaPlatformHitRegion *r, const FormaOverlayBounds *b) {
+	return forma_test_near(r->x, b->x) && forma_test_near(r->y, b->y) &&
+		forma_test_near(r->width, b->width) && forma_test_near(r->height, b->height);
+}
+
+/* Регион-подложка панели регистрируется ДО контента (forma_overlay.c
+ * 645-651), то есть в списке регионов панели идут в порядке обхода
+ * менеджера, а контент каждой панели - сразу за своей подложкой. */
+static int k1_plate_index(FormaWindow *window, const FormaOverlayBounds *b) {
+	for (size_t i = 0; i < window->hit_region_count; i++)
+		if (k1_region_is(&window->hit_regions[i], b)) return (int)i;
+	return -1;
+}
+
+/* ---------- 17a. две ПЕРЕКРЫВАЮЩИЕСЯ интерактивные панели ---------- */
+
+static int k1_case_overlapping(void) {
+	g_main_clicks = 0;
+	g_popup1_clicks = 0;
+	g_popup2_clicks = 0;
+	FormaWindow *window = forma_test_window("K1 pin overlapping popups");
+	if (!window) return 1;
+	FormaWidget *root = forma_test_main_tree(window);
+	if (!root) { forma_window_destroy(window); return 2; }
+	struct nk_context *nk = forma_platform_nuklear(window->platform);
+	if (!nk) { forma_window_destroy(window); return 3; }
+	forma_window_render(window);
+
+	FormaPopup *p1 = forma_popup_create(window, forma_popup_config(
+		.close_on_outside_click = forma_bool(false)));
+	if (!p1) { forma_window_destroy(window); return 4; }
+	FormaWidget *b1 = k1_fill_button(window, p1, &g_popup1_clicks);
+	if (!b1) { forma_window_destroy(window); return 5; }
+	if (!forma_popup_set_bounds(p1, 100.0f, 100.0f, 300.0f, 200.0f)) { forma_window_destroy(window); return 6; }
+	if (!forma_popup_open(p1)) { forma_window_destroy(window); return 7; }
+	forma_window_render(window);
+
+	FormaPopup *p2 = forma_popup_create(window, forma_popup_config(
+		.close_on_outside_click = forma_bool(false)));
+	if (!p2) { forma_window_destroy(window); return 8; }
+	FormaWidget *b2 = k1_fill_button(window, p2, &g_popup2_clicks);
+	if (!b2) { forma_window_destroy(window); return 9; }
+	if (!forma_popup_set_bounds(p2, 200.0f, 150.0f, 300.0f, 200.0f)) { forma_window_destroy(window); return 10; }
+	if (!forma_popup_open(p2)) { forma_window_destroy(window); return 11; }
+	forma_window_render(window);
+
+	char name1[64], name2[64];
+	snprintf(name1, sizeof(name1), "FormaOverlay:%" PRIu64, p1->overlay_id);
+	snprintf(name2, sizeof(name2), "FormaOverlay:%" PRIu64, p2->overlay_id);
+
+	K1Carriers base, cur;
+	k1_read(window, nk, &base);
+	k1_log("overlap", 0, &base);
+
+	/* Структура кадра: ровно три носителя, каждый по одному разу, порядок =
+	 * порядок создания панелей (корень, p1, p2). */
+	if (base.count != 3) { forma_window_destroy(window); return 12; }
+	if (k1_count_named(&base, "FormaGUI") != 1 || k1_count_named(&base, name1) != 1 ||
+		k1_count_named(&base, name2) != 1) { forma_window_destroy(window); return 13; }
+	if (k1_index_of(&base, "FormaGUI") != 0 || k1_index_of(&base, name1) != 1 ||
+		k1_index_of(&base, name2) != 2) { forma_window_destroy(window); return 14; }
+
+	/* 1) мышь над корневым участком (внутри окна, вне обеих панелей) —
+	 * ветка "root получает ROM, активный оверлей переезжает в хвост" не
+	 * срабатывает: корень уже ROM от вставки первого оверлея. */
+	bool reordered = false;
+	for (int i = 1; i <= 6; i++) {
+		k1_frame(window, nk, "overlap", i, 700.0f, 550.0f, &cur);
+		if (strcmp(cur.order, base.order) != 0) reordered = true;
+		if (strcmp(cur.active, base.active) != 0) { forma_window_destroy(window); return 15; }
+	}
+	/* КЛЮЧЕВОЕ НАБЛЮДЕНИЕ: при перекрывающихся панелях список стабилен —
+	 * перестановки и осцилляции между кадрами нет. */
+	if (reordered) { forma_window_destroy(window); return 16; }
+
+	/* 2) мышь над точкой пересечения панелей (250,200) ∈ p1 ∩ p2. */
+	for (int i = 7; i <= 12; i++) {
+		k1_frame(window, nk, "overlap", i, 250.0f, 200.0f, &cur);
+		if (strcmp(cur.order, base.order) != 0) { forma_window_destroy(window); return 17; }
+		if (strcmp(cur.active, base.active) != 0) { forma_window_destroy(window); return 18; }
+	}
+
+	/* ROM/active сегодняшнего кадра: ROM держат корень и НЕпоследняя
+	 * панель; ctx->active - последний носитель (верхняя панель). */
+	if (!k1_is_rom(&cur, "FormaGUI")) { forma_window_destroy(window); return 19; }
+	if (!k1_is_rom(&cur, name1)) { forma_window_destroy(window); return 20; }
+	if (k1_is_rom(&cur, name2)) { forma_window_destroy(window); return 21; }
+	if (k1_has_no_input(&cur, name1) || k1_has_no_input(&cur, name2)) { forma_window_destroy(window); return 22; }
+	if (strcmp(cur.active, name2) != 0) { forma_window_destroy(window); return 23; }
+	if (nk->current != NULL) { forma_window_destroy(window); return 24; }
+
+	/* (a) обе панели отрисованы и зарегистрировали регионы. */
+	FormaOverlayBounds r1, r2;
+	if (!forma_overlay_get_resolved_bounds(&window->overlays, p1->overlay_id, &r1)) { forma_window_destroy(window); return 25; }
+	if (!forma_overlay_get_resolved_bounds(&window->overlays, p2->overlay_id, &r2)) { forma_window_destroy(window); return 26; }
+	if (!forma_test_near(r1.x, 100.0f) || !forma_test_near(r1.y, 100.0f) ||
+		!forma_test_near(r1.width, 300.0f) || !forma_test_near(r1.height, 200.0f)) { forma_window_destroy(window); return 27; }
+	if (!forma_test_near(r2.x, 200.0f) || !forma_test_near(r2.y, 150.0f) ||
+		!forma_test_near(r2.width, 300.0f) || !forma_test_near(r2.height, 200.0f)) { forma_window_destroy(window); return 28; }
+	int plate1 = k1_plate_index(window, &r1), plate2 = k1_plate_index(window, &r2);
+	if (plate1 < 0 || plate2 < 0 || plate1 >= plate2) { forma_window_destroy(window); return 29; }
+	if (window->hit_region_count < 4) { forma_window_destroy(window); return 30; }
+
+	/* Гейтинг Forma: верхняя (созданная позже) панель блокирует чужой
+	 * контент в точке пересечения и не блокирует свой. */
+	FormaObjectId id1 = forma_object_id(&b1->object);
+	FormaObjectId id2 = forma_object_id(&b2->object);
+	if (!forma_overlay_input_blocked_for(window, id1, 250.0f, 200.0f)) { forma_window_destroy(window); return 31; }
+	if (forma_overlay_input_blocked_for(window, id2, 250.0f, 200.0f)) { forma_window_destroy(window); return 32; }
+	if (!forma_overlay_pointer_blocked(window, 250.0f, 200.0f)) { forma_window_destroy(window); return 33; }
+
+	/* (b) клик в точке пересечения выигрывает верхняя панель p2 (регионы
+	 * контента перекладываются в порядке обхода менеджера), а НЕ та,
+	 * которую nk-перестановка поставила бы в хвост списка. */
+	forma_test_push_motion(250.0f, 200.0f);
+	forma_test_push_button(1, true, 250.0f, 200.0f);
+	forma_window_render(window);
+	forma_test_push_button(1, false, 250.0f, 200.0f);
+	forma_window_render(window);
+	if (g_popup2_clicks != 1 || g_popup1_clicks != 0 || g_main_clicks != 0) {
+		fprintf(stderr, "K1 overlap click: p1=%d p2=%d main=%d\n",
+			g_popup1_clicks, g_popup2_clicks, g_main_clicks);
+		forma_window_destroy(window);
+		return 34;
+	}
+	k1_read(window, nk, &cur);
+	k1_log("overlap", 13, &cur);
+	if (strcmp(cur.order, base.order) != 0) { forma_window_destroy(window); return 35; }
+
+	/* Клик по неперекрываемой части p1 доходит до p1: панель не потеряла
+	 * интерактивность из-за соседства. */
+	g_popup1_clicks = 0;
+	g_popup2_clicks = 0;
+	FormaRect rect1;
+	if (!forma_widget_get_bounds(b1, &rect1)) { forma_window_destroy(window); return 36; }
+	float p1_only_x = rect1.x + 10.0f;
+	float p1_only_y = rect1.y + 10.0f;
+	if (forma_overlay_input_blocked_for(window, id1, p1_only_x, p1_only_y)) {
+		fprintf(stderr, "K1 p1-only point %.1f %.1f unexpectedly blocked\n", p1_only_x, p1_only_y);
+		forma_window_destroy(window);
+		return 37;
+	}
+	forma_test_push_motion(p1_only_x, p1_only_y);
+	forma_test_push_button(1, true, p1_only_x, p1_only_y);
+	forma_window_render(window);
+	forma_test_push_button(1, false, p1_only_x, p1_only_y);
+	forma_window_render(window);
+	if (g_popup1_clicks != 1 || g_popup2_clicks != 0) { forma_window_destroy(window); return 38; }
+	k1_read(window, nk, &cur);
+	k1_log("overlap", 14, &cur);
+
+	/* EFFECT К1/WP2d (frame=14): клик по точке, принадлежащей ТОЛЬКО нижней
+	 * по списку панели, поднимает её в хвост списка отрисовки (Forma-решение
+	 * forma_window_raise_overlay_on_press -> forma_overlay_promote), снимает с
+	 * неё ROM и отдаёт ей ctx->active; прежняя верхняя панель получает ROM.
+	 * Наведение на перекрываемые панели (frames 1..13) список не меняет:
+	 * наведение само по себе z-порядок не меняет (решение владельца, п. А8). */
+	char swapped[384];
+	snprintf(swapped, sizeof(swapped), "FormaGUI,%s,%s", name2, name1);
+	if (strcmp(cur.order, swapped) != 0) { forma_window_destroy(window); return 39; }
+	if (!k1_is_rom(&cur, name2) || k1_is_rom(&cur, name1)) { forma_window_destroy(window); return 40; }
+	if (strcmp(cur.active, name1) != 0) { forma_window_destroy(window); return 41; }
+
+	/* Переставленный список стабилен, пока мышь и ввод не меняются:
+	 * межкадровой осцилляции нет, перестановка однократна на событие. */
+	for (int i = 15; i <= 17; i++) {
+		k1_frame(window, nk, "overlap", i, p1_only_x, p1_only_y, &cur);
+		if (strcmp(cur.order, swapped) != 0) { forma_window_destroy(window); return 42; }
+	}
+
+	/* Единственный авторитет порядка (K1/WP2d): после того как клик поднял p1
+	 * в хвост списка отрисовки, она же владеет и точкой пересечения - ни
+	 * nk-ROM, ни hit-регионы Forma не расходятся. Пре-K1 здесь наблюдался
+	 * дефект S9 (потерянный клик: Forma-гейтинг считал верхней позже созданную
+	 * p2, а nk-список - p1, и ROM-панель p2 не принимала ввод). Решение
+	 * владельца (директива К1, п. А7): клик по доступной части нижней
+	 * интерактивной панели поднимает её и доставляется ей ровно один раз,
+	 * остальные панели этот клик не получают. */
+	g_popup1_clicks = 0;
+	g_popup2_clicks = 0;
+	g_main_clicks = 0;
+	forma_test_push_motion(250.0f, 200.0f);
+	forma_test_push_button(1, true, 250.0f, 200.0f);
+	forma_window_render(window);
+	k1_read(window, nk, &cur);
+	k1_log("overlap", 18, &cur);
+	forma_test_push_button(1, false, 250.0f, 200.0f);
+	forma_window_render(window);
+	k1_read(window, nk, &cur);
+	k1_log("overlap", 19, &cur);
+	if (forma_overlay_input_blocked_for(window, id1, 250.0f, 200.0f) != false) {
+		forma_window_destroy(window);
+		return 43;
+	}
+	if (forma_overlay_input_blocked_for(window, id2, 250.0f, 200.0f) != true) {
+		forma_window_destroy(window);
+		return 46;
+	}
+	if (g_popup1_clicks != 1 || g_popup2_clicks != 0 || g_main_clicks != 0) {
+		fprintf(stderr, "K1 overlap click after swap: p1=%d p2=%d main=%d\n",
+			g_popup1_clicks, g_popup2_clicks, g_main_clicks);
+		forma_window_destroy(window);
+		return 44;
+	}
+	/* Порядок после подъёма не восстанавливается: список переворачивается
+	 * только следующим событием мыши (наведение порядка не меняет - п. А8). */
+	if (strcmp(cur.order, swapped) != 0) { forma_window_destroy(window); return 45; }
+
+	forma_popup_destroy(p1);
+	forma_popup_destroy(p2);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* ---------- 17b. две НЕперекрывающиеся панели: наведение ≠ подъём ----------
+ *
+ * Решение владельца (директива К1, п. А8): наведение само по себе z-порядок
+ * не меняет. Единственный источник перестановки списка отрисовки - клик по
+ * доступной части панели (п. А7), решаемый Forma
+ * (forma_window_raise_overlay_on_press). Пин фиксирует обе половины:
+ * кадры 1..12 (наведение то на нижнюю, то на верхнюю панель) держат список в
+ * порядке создания, кадры 13/14 (DOWN+UP по нижней) переворачивают его. */
+
+static int k1_case_separated(void) {
+	FormaWindow *window = forma_test_window("K1 pin separated popups");
+	if (!window) return 40;
+	FormaWidget *root = forma_test_main_tree(window);
+	if (!root) { forma_window_destroy(window); return 41; }
+	struct nk_context *nk = forma_platform_nuklear(window->platform);
+	if (!nk) { forma_window_destroy(window); return 42; }
+	forma_window_render(window);
+
+	FormaPopup *p1 = forma_popup_create(window, forma_popup_config(
+		.close_on_outside_click = forma_bool(false)));
+	if (!p1) { forma_window_destroy(window); return 43; }
+	FormaWidget *b1 = k1_fill_button(window, p1, &g_popup1_clicks);
+	if (!b1) { forma_window_destroy(window); return 44; }
+	if (!forma_popup_set_bounds(p1, 40.0f, 40.0f, 180.0f, 120.0f)) { forma_window_destroy(window); return 45; }
+	if (!forma_popup_open(p1)) { forma_window_destroy(window); return 46; }
+	forma_window_render(window);
+
+	FormaPopup *p2 = forma_popup_create(window, forma_popup_config(
+		.close_on_outside_click = forma_bool(false)));
+	if (!p2) { forma_window_destroy(window); return 47; }
+	FormaWidget *b2 = k1_fill_button(window, p2, &g_popup2_clicks);
+	if (!b2) { forma_window_destroy(window); return 48; }
+	if (!forma_popup_set_bounds(p2, 500.0f, 400.0f, 180.0f, 120.0f)) { forma_window_destroy(window); return 49; }
+	if (!forma_popup_open(p2)) { forma_window_destroy(window); return 50; }
+	forma_window_render(window);
+
+	char name1[64], name2[64];
+	snprintf(name1, sizeof(name1), "FormaOverlay:%" PRIu64, p1->overlay_id);
+	snprintf(name2, sizeof(name2), "FormaOverlay:%" PRIu64, p2->overlay_id);
+
+	K1Carriers base, cur;
+	k1_read(window, nk, &base);
+	k1_log("separated", 0, &base);
+	if (base.count != 3 || k1_index_of(&base, name1) != 1 || k1_index_of(&base, name2) != 2) {
+		forma_window_destroy(window);
+		return 51;
+	}
+
+	/* Наведение на НИЖНЮЮ по созданию панель список не меняет (п. А8).
+	 * Роман/активный скоуп при этом держит «правило S»: ROM у всего, над чем
+	 * в порядке открытий есть интерактивный слой, актив - последний
+	 * опубликованный (p2), независимо от позиции курсора. */
+	for (int i = 1; i <= 4; i++) k1_frame(window, nk, "separated", i, 120.0f, 100.0f, &cur);
+	if (strcmp(cur.order, base.order) != 0) { forma_window_destroy(window); return 52; }
+	/* Стабильно, пока мышь не двигается: осцилляции кадр-в-кадр нет. */
+	for (int i = 5; i <= 8; i++) {
+		k1_frame(window, nk, "separated", i, 120.0f, 100.0f, &cur);
+		if (strcmp(cur.order, base.order) != 0) { forma_window_destroy(window); return 53; }
+	}
+	if (!k1_is_rom(&cur, "FormaGUI") || !k1_is_rom(&cur, name1) || k1_is_rom(&cur, name2)) {
+		forma_window_destroy(window);
+		return 57;
+	}
+	if (strcmp(cur.active, name2) != 0) { forma_window_destroy(window); return 58; }
+	/* Гейтинг Forma по порядку создания (клавиатурный контур: Escape
+	 * закрывает позже созданную панель) совпадает со списком отрисовки,
+	 * потому что наведение порядок не переворачивало. */
+	if (!forma_overlay_is_topmost_open(&window->overlays, p2->overlay_id) ||
+		forma_overlay_is_topmost_open(&window->overlays, p1->overlay_id)) {
+		forma_window_destroy(window);
+		return 54;
+	}
+
+	/* Перемещение мыши на другую панель - тоже не событие порядка: список
+	 * остаётся порядком создания (ни переворота на наведении, ни
+	 * «возврата» после него). */
+	k1_frame(window, nk, "separated", 9, 560.0f, 460.0f, &cur);
+	if (strcmp(cur.order, base.order) != 0) { forma_window_destroy(window); return 55; }
+	for (int i = 10; i <= 12; i++) {
+		k1_frame(window, nk, "separated", i, 560.0f, 460.0f, &cur);
+		if (strcmp(cur.order, base.order) != 0) { forma_window_destroy(window); return 56; }
+	}
+
+	/* Клик по нижней панели поднимает её (п. А7) и доставляется ей ровно
+	 * один раз; чужой контент в этой точке блокируется верхней панелью.
+	 * Панели не пересекаются, поэтому подъём меняет только z-порядок, а не
+	 * владельца точки: p2 остаётся вне точки и клик к ней не приходит. */
+	g_popup1_clicks = 0;
+	g_popup2_clicks = 0;
+	g_main_clicks = 0;
+	FormaObjectId id1 = forma_object_id(&b1->object);
+	FormaObjectId id2 = forma_object_id(&b2->object);
+	forma_test_push_motion(120.0f, 100.0f);
+	forma_test_push_button(1, true, 120.0f, 100.0f);
+	forma_window_render(window);
+	k1_read(window, nk, &cur);
+	k1_log("separated", 13, &cur);
+	forma_test_push_button(1, false, 120.0f, 100.0f);
+	forma_window_render(window);
+	k1_read(window, nk, &cur);
+	k1_log("separated", 14, &cur);
+	char raised[384];
+	snprintf(raised, sizeof(raised), "FormaGUI,%s,%s", name2, name1);
+	if (strcmp(cur.order, raised) != 0) { forma_window_destroy(window); return 59; }
+	if (!k1_is_rom(&cur, name2) || k1_is_rom(&cur, name1)) { forma_window_destroy(window); return 60; }
+	if (strcmp(cur.active, name1) != 0) { forma_window_destroy(window); return 61; }
+	if (g_popup1_clicks != 1 || g_popup2_clicks != 0 || g_main_clicks != 0) {
+		fprintf(stderr, "K1 separated click: p1=%d p2=%d main=%d\n",
+			g_popup1_clicks, g_popup2_clicks, g_main_clicks);
+		forma_window_destroy(window);
+		return 62;
+	}
+	if (forma_overlay_input_blocked_for(window, id1, 120.0f, 100.0f) != false ||
+		forma_overlay_input_blocked_for(window, id2, 120.0f, 100.0f) != true) {
+		forma_window_destroy(window);
+		return 63;
+	}
+
+	forma_popup_destroy(p1);
+	forma_popup_destroy(p2);
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_popup_carrier_order_pin(void) {
+	int rc = k1_case_overlapping();
+	if (rc) return rc;
+	return k1_case_separated();
+}
+
+/* ---------- 18. K1: повторный проход рендера / ре-ентерабельность overlay ----------
+ *
+ * Кадр окна защищён двумя гейтами: forma_window_render() выходит сразу при
+ * window->render_depth != 0, а forma_overlay_render() выходит при
+ * manager->rendering. Пин: ни один из вызовов не публикует overlay-носитель
+ * второй раз и не портит состояние; второй render(root) подряд - это НОВЫЙ
+ * цикл (два кадра), а не второй проход того же цикла. */
+
+static int g_reentry_depth;
+static int g_reentry_manager_rendering;
+static int g_reentry_calls;
+static int g_reentry_layout_frame_before;
+static int g_reentry_layout_frame_after;
+static int g_reentry_self_count;
+static int g_reentry_total;
+static bool g_reentry_current_is_self;
+static char g_reentry_name[64];
+
+static void reentry_overlay_render(FormaWindow *window, struct nk_context *nk, void *userdata) {
+	(void)userdata;
+	g_reentry_calls++;
+	g_reentry_depth = (int)window->render_depth;
+	g_reentry_manager_rendering = window->overlays.rendering ? 1 : 0;
+	g_reentry_layout_frame_before = (int)window->layout_frame;
+	struct nk_context *self = forma_platform_nuklear(window->platform);
+	char current_label[FORMA_TEST_SCOPE_BUFSIZE];
+	g_reentry_current_is_self = (self && self->current &&
+		strcmp(forma_test_scope_label(current_label, sizeof(current_label), window,
+			(const struct nk_window *)self->current), g_reentry_name) == 0);
+	/* Единственный публичный способ "второй проход в том же кадре": render из
+	 * render-фазы оверлея. Гейт render_depth обязан сделать его no-op. */
+	forma_window_render(window);
+	g_reentry_layout_frame_after = (int)window->layout_frame;
+	{
+		K1Carriers c;
+		k1_read(window, self, &c);
+		g_reentry_self_count = k1_count_named(&c, g_reentry_name);
+		g_reentry_total = c.count;
+	}
+	(void)nk;
+	nk_label(nk, "reentry", 0);
+}
+
+static int k1_case_overlay_reentry(void) {
+	g_reentry_calls = 0;
+	g_reentry_self_count = 0;
+	g_reentry_total = 0;
+	g_reentry_current_is_self = false;
+	FormaWindow *window = forma_test_window("K1 overlay reentry");
+	if (!window) return 60;
+	if (!forma_test_main_tree(window)) { forma_window_destroy(window); return 61; }
+	struct nk_context *nk = forma_platform_nuklear(window->platform);
+	if (!nk) { forma_window_destroy(window); return 62; }
+	forma_window_render(window);
+
+	FormaWidget *root = forma_window_get_root(window);
+	FormaObjectId owner = forma_object_id(&root->object);
+	FormaOverlayId ov = forma_overlay_add(&window->overlays, owner,
+		(FormaOverlayBounds){60.0f, 60.0f, 200.0f, 120.0f}, reentry_overlay_render, NULL);
+	if (!ov) { forma_window_destroy(window); return 63; }
+	if (!forma_overlay_set_flags(&window->overlays, ov, NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
+		forma_window_destroy(window);
+		return 64;
+	}
+	if (!forma_overlay_set_open(&window->overlays, ov, true)) { forma_window_destroy(window); return 65; }
+	snprintf(g_reentry_name, sizeof(g_reentry_name), "FormaOverlay:%" PRIu64, ov);
+
+	forma_window_render(window);
+	if (g_reentry_calls != 1) { forma_window_destroy(window); return 66; }
+	/* Внутри render-фазы: кадр открыт (render_depth == 1), manager помечен
+	 * rendering, вложенный forma_window_render не открыл новый кадр. */
+	if (g_reentry_depth != 1) { forma_window_destroy(window); return 67; }
+	if (!g_reentry_manager_rendering) { forma_window_destroy(window); return 68; }
+	if (g_reentry_layout_frame_before != g_reentry_layout_frame_after) { forma_window_destroy(window); return 69; }
+	/* Носитель опубликован ровно один раз, вложенный проход не удвоил
+	 * список и не сломал nk->current. */
+	if (g_reentry_self_count != 1) { forma_window_destroy(window); return 70; }
+	if (!g_reentry_current_is_self) { forma_window_destroy(window); return 71; }
+
+	K1Carriers c;
+	k1_read(window, nk, &c);
+	k1_log("reentry", 1, &c);
+	if (k1_count_named(&c, g_reentry_name) != 1) { forma_window_destroy(window); return 72; }
+	if (c.count != g_reentry_total) { forma_window_destroy(window); return 73; }
+	if (nk->current != NULL) { forma_window_destroy(window); return 74; }
+	if (window->overlays.rendering) { forma_window_destroy(window); return 75; }
+	if (window->render_depth != 0) { forma_window_destroy(window); return 76; }
+	FormaOverlayBounds rb;
+	if (!forma_overlay_get_resolved_bounds(&window->overlays, ov, &rb)) { forma_window_destroy(window); return 77; }
+
+	/* "Два прохода подряд" через публичный API корня невозможны как один
+	 * цикл: каждая forma_window_render(root) открывает новый цикл и новый
+	 * кадр. Пин: состав носителей идентичен, дублей нет. */
+	unsigned frame_before = window->layout_frame;
+	forma_window_render(window);
+	if (window->layout_frame != frame_before + 1) { forma_window_destroy(window); return 78; }
+	k1_read(window, nk, &c);
+	k1_log("reentry", 2, &c);
+	if (g_reentry_calls != 2) { forma_window_destroy(window); return 79; }
+	if (k1_count_named(&c, g_reentry_name) != 1) { forma_window_destroy(window); return 80; }
+
+	if (!forma_overlay_remove(&window->overlays, ov)) { forma_window_destroy(window); return 81; }
+	forma_window_render(window);
+	k1_read(window, nk, &c);
+	k1_log("reentry", 3, &c);
+	if (k1_count_named(&c, g_reentry_name) != 0) { forma_window_destroy(window); return 82; }
+	forma_window_destroy(window);
+	return 0;
+}
+
+static int test_popup_second_pass_pin(void) {
+	return k1_case_overlay_reentry();
+}
+
 int forma_test_entry_test_popup(int argc, char **argv) {
     (void)argc; (void)argv;
 	int code;
@@ -1493,6 +2083,13 @@ int forma_test_entry_test_popup(int argc, char **argv) {
 	printf("OK anchored popup in area: flip above anchor at bottom edge, no flip at top, wide flip+clamp\n");
 	if ((code = test_popup_area_scroll_out())) { fprintf(stderr, "test_popup_area_scroll_out: FAIL %d\n", code); return code; }
 	printf("OK popup placement area scrolled out auto-closes, reopens after scroll back\n");
+	/* K1 (Stage 3) пины: carrier list / ROM / ctx->active — единственный
+	 * авторитет Forma. stderr-[K1PIN] строки — сырые наблюдения кадра; их
+	 * сверка с пре-K1 съёмкой — часть приёмки WP3, а не условие теста. */
+	if ((code = test_popup_carrier_order_pin())) { fprintf(stderr, "test_popup_carrier_order_pin: FAIL %d\n", code); return code; }
+	printf("OK K1 pin: Forma owns carrier order/ROM/active; click raises, hover never reorders\n");
+	if ((code = test_popup_second_pass_pin())) { fprintf(stderr, "test_popup_second_pass_pin: FAIL %d\n", code); return code; }
+	printf("OK K1 pin: overlay render re-entry publishes the carrier exactly once per frame\n");
 
 	printf("test_popup: OK\n");
 	return 0;

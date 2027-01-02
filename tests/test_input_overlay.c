@@ -11,6 +11,7 @@
 #include "core/window/forma_window_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "platform/platform.h"
+#include "forma_test_scope_pin.h"
 
 /*
  * Этап 1 (hardening): Input против overlay-блокировки.
@@ -399,6 +400,224 @@ static int test_input_inside_modal_and_restore(void) {
 	return 0;
 }
 
+/* ---------- 7. K1 (Stage 3): caret/selection через закрытие/повторное
+ *              открытие панели и ROM-взаимодействие ----------
+ *
+ * (б) Состояние caret живёт на overlay-носителе (win->edit, nuklear.h
+ * 23339-23341). Закрытие панели снимает носитель с кадрового обхода,
+ * повторное открытие создаёт его заново - пином фиксируется, что сегодня
+ * caret/selection НЕ переживают close/reopen (в отличие от текста виджета).
+ * (в) ROM-взаимодействие forma_input.c:252-269: открытый popup держит
+ * NK_WINDOW_ROM на главном окне, а Forma временно снимает ROM вокруг
+ * nk_edit_string_keyed_hint, поэтому клавиатура доходит до Input root-дерева.
+ * Строки [K1PIN] - сырое наблюдение для diff после K1.
+ */
+
+/* K1: метка носителя получается из владения записью (имя больше не
+ * идентичность), поэтому сценарий объявляет своё окно один раз. */
+static const FormaWindow *g_k1o_owner;
+
+static const struct nk_window *k1o_carrier(struct nk_context *nk, const char *name) {
+	return forma_test_scope_carrier(g_k1o_owner, nk, name);
+}
+
+static int k1o_overlay_carriers(struct nk_context *nk) {
+	return forma_test_scope_count_overlays(g_k1o_owner, nk);
+}
+
+static void k1o_log(const char *kase, const char *phase, int frame, struct nk_context *nk,
+	const char *carrier_name, const char *text) {
+	const struct nk_window *c = k1o_carrier(nk, carrier_name);
+	const struct nk_window *root = k1o_carrier(nk, "FormaGUI");
+	char first[FORMA_TEST_SCOPE_BUFSIZE];
+	if (c) {
+		fprintf(stderr, "[K1PIN] case=%s phase=%s frame=%d carrier=%s cursor=%d sel=%d..%d active=%d "
+			"goto_end=%d seq=%u flags_rom=%d root_rom=%d order_first=%s text='%s'\n",
+			kase, phase, frame, carrier_name, (int)c->edit.cursor, (int)c->edit.sel_start,
+			(int)c->edit.sel_end, (int)c->edit.active, (int)c->edit.goto_end, c->seq,
+			(c->flags & NK_WINDOW_ROM) ? 1 : 0,
+			(root && (root->flags & NK_WINDOW_ROM)) ? 1 : 0,
+			forma_test_scope_first(first, sizeof(first), g_k1o_owner, nk),
+			text ? text : "");
+	} else {
+		fprintf(stderr, "[K1PIN] case=%s phase=%s frame=%d carrier=%s ABSENT root_rom=%d text='%s'\n",
+			kase, phase, frame, carrier_name,
+			(root && (root->flags & NK_WINDOW_ROM)) ? 1 : 0, text ? text : "");
+	}
+}
+
+/* Input внутри popup + его caret через close/reopen. */
+static int test_popup_input_caret_reopen_pin(void) {
+	FormaWindow *window = forma_test_window("K1 pin popup caret");
+	g_k1o_owner = window;
+	if (!window) return 300;
+	FormaWidget *inputs[3] = {0};
+	if (!forma_test_setup(window, inputs)) { forma_window_destroy(window); return 301; }
+	struct nk_context *nk = forma_platform_nuklear(window->platform);
+	if (!nk) { forma_window_destroy(window); return 302; }
+	forma_window_render(window);
+
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(
+		.close_on_outside_click = forma_bool(false)));
+	if (!popup) { forma_window_destroy(window); return 303; }
+	FormaWidget *host = forma_popup_get_content(popup);
+	FormaWidget *pinput = forma_input_create(window, forma_input_config(
+		.text = forma_string(""), .size.width = forma_size_fixed(200.0f), .size.height = forma_size_fixed(40.0f)
+	));
+	if (!host || !pinput || !forma_widget_add(host, pinput)) { forma_window_destroy(window); return 304; }
+	if (!forma_popup_set_bounds(popup, 100.0f, 100.0f, 400.0f, 300.0f)) { forma_window_destroy(window); return 305; }
+	forma_window_render(window);
+	if (!forma_popup_open(popup)) { forma_window_destroy(window); return 306; }
+	forma_window_render(window);
+
+	char carrier[64];
+	snprintf(carrier, sizeof(carrier), "FormaOverlay:%llu", (unsigned long long)popup->overlay_id);
+	if (!k1o_carrier(nk, carrier)) { forma_window_destroy(window); return 307; }
+
+	/* Клик + ввод: caret живёт на overlay-носителе, а не на корне. */
+	if (!forma_test_click_widget(window, pinput)) { forma_window_destroy(window); return 308; }
+	static const char abc[] = "abc";
+	forma_test_push_text(abc);
+	forma_window_render(window);
+	const struct nk_window *c = k1o_carrier(nk, carrier);
+	if (!forma_test_text_is(pinput, "abc")) { forma_window_destroy(window); return 330; }
+	k1o_log("popupcaret", "type", 1, nk, carrier, "abc");
+	if (!c || !c->edit.active) { forma_window_destroy(window); return 309; }
+	if (c->edit.cursor != 3) { forma_window_destroy(window); return 310; }
+	/* Зеркало selection на оверлей-носителе: клик по пустому полю даёт
+	 * sel 0..0, ввод caret двигает, selection остаётся схлопнутым. */
+	if (c->edit.sel_start != c->edit.sel_end) { forma_window_destroy(window); return 311; }
+	if (c->edit.sel_start != 0) { forma_window_destroy(window); return 340; }
+	/* Ром корня при открытом popup - предусловие снимающего ROM кода
+	 * forma_input.c:252-269. */
+	if (!(k1o_carrier(nk, "FormaGUI")->flags & NK_WINDOW_ROM)) { forma_window_destroy(window); return 341; }
+
+	/* Стрелка: caret 2, selection схлопнут. */
+	forma_test_push_key(SDLK_LEFT, SDL_KMOD_NONE, true);
+	forma_window_render(window);
+	forma_test_push_key(SDLK_LEFT, SDL_KMOD_NONE, false);
+	forma_window_render(window);
+	c = k1o_carrier(nk, carrier);
+	k1o_log("popupcaret", "left", 2, nk, carrier, "abc");
+	if (!c || c->edit.cursor != 2) { forma_window_destroy(window); return 312; }
+
+	/* Закрытие панели: носитель снимается, его edit-состояние уходит вместе
+	 * с ним; текст виджета остаётся. */
+	if (!forma_popup_close(popup)) { forma_window_destroy(window); return 313; }
+	forma_window_render(window);
+	forma_window_render(window);
+	k1o_log("popupcaret", "closed", 3, nk, carrier, "");
+	if (k1o_carrier(nk, carrier) != NULL) { forma_window_destroy(window); return 314; }
+	if (k1o_overlay_carriers(nk) != 0) { forma_window_destroy(window); return 315; }
+	if (!forma_test_text_is(pinput, "abc")) { forma_window_destroy(window); return 316; }
+
+	/* Повторное открытие: носитель создан заново. Клик по центру Input
+	 * активирует редактор; caret НЕ восстанавливается до 2 - пре-K1 он
+	 * сбрасывается в позицию клика (для "abc" это конец буфера). */
+	if (!forma_popup_open(popup)) { forma_window_destroy(window); return 317; }
+	forma_window_render(window);
+	k1o_log("popupcaret", "reopened", 4, nk, carrier, "abc");
+	if (!k1o_carrier(nk, carrier)) { forma_window_destroy(window); return 318; }
+	if (k1o_overlay_carriers(nk) != 1) { forma_window_destroy(window); return 319; }
+	if (!forma_test_click_widget(window, pinput)) { forma_window_destroy(window); return 320; }
+	c = k1o_carrier(nk, carrier);
+	k1o_log("popupcaret", "reclick", 5, nk, carrier, "abc");
+	if (!c || !c->edit.active) { forma_window_destroy(window); return 321; }
+	if (c->edit.cursor != 3) { forma_window_destroy(window); return 322; }
+	if (c->edit.sel_start != c->edit.sel_end) { forma_window_destroy(window); return 323; }
+
+	/* Ввод после reopen идёт в сохранённый буфер ("abc" + "Z"). */
+	static const char z[] = "Z";
+	forma_test_push_text(z);
+	forma_window_render(window);
+	c = k1o_carrier(nk, carrier);
+	k1o_log("popupcaret", "after", 6, nk, carrier, "abcZ");
+	if (!forma_test_text_is(pinput, "abcZ")) { forma_window_destroy(window); return 324; }
+	if (c->edit.cursor != 4) { forma_window_destroy(window); return 325; }
+
+	forma_popup_destroy(popup);
+	forma_window_destroy(window);
+	return 0;
+}
+
+/* Клавиатура доходит до Input root-дерева при открытом popup (ROM). */
+static int test_root_input_keyboard_with_popup_pin(void) {
+	FormaWindow *window = forma_test_window("K1 pin root kb under ROM");
+	g_k1o_owner = window;
+	if (!window) return 340;
+	FormaWidget *inputs[3] = {0};
+	if (!forma_test_setup(window, inputs)) { forma_window_destroy(window); return 341; }
+	struct nk_context *nk = forma_platform_nuklear(window->platform);
+	if (!nk) { forma_window_destroy(window); return 342; }
+	forma_window_render(window);
+
+	if (!forma_test_click_widget(window, inputs[0])) { forma_window_destroy(window); return 343; }
+	static const char a[] = "a";
+	forma_test_push_text(a);
+	forma_window_render(window);
+	if (!forma_test_text_is(inputs[0], "a")) { forma_window_destroy(window); return 344; }
+
+	/* Панель вне input0 (y0..40): закрывает input2 (y100..140). */
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(
+		.close_on_outside_click = forma_bool(false)));
+	if (!popup) { forma_window_destroy(window); return 345; }
+	FormaWidget *item = forma_button_create(window, forma_button_config(
+		.text = forma_string("panel"), .size.width = forma_size_fixed(120.0f), .size.height = forma_size_fixed(40.0f)
+	));
+	if (!item || !forma_widget_add(forma_popup_get_content(popup), item)) { forma_window_destroy(window); return 346; }
+	if (!forma_popup_set_bounds(popup, 100.0f, 100.0f, 300.0f, 200.0f)) { forma_window_destroy(window); return 347; }
+	forma_window_render(window);
+	if (!forma_popup_open(popup)) { forma_window_destroy(window); return 348; }
+	forma_window_render(window);
+
+	char carrier[64];
+	snprintf(carrier, sizeof(carrier), "FormaOverlay:%llu", (unsigned long long)popup->overlay_id);
+	/* Пре-K1: главный держит ROM, пока открыт оверлей (nk_insert_window BACK
+	 * отдаёт ROM при вставке первого носителя в хвост). */
+	const struct nk_window *root = k1o_carrier(nk, "FormaGUI");
+	if (!root) { forma_window_destroy(window); return 349; }
+	k1o_log("rootkb", "open", 1, nk, carrier, "a");
+	if (!(root->flags & NK_WINDOW_ROM)) { forma_window_destroy(window); return 350; }
+	/* ROM не распространяется на саму панель-носититель (последняя панель
+	 * интерактивна). */
+	const struct nk_window *panel = k1o_carrier(nk, carrier);
+	if (!panel) { forma_window_destroy(window); return 351; }
+	if (panel->flags & NK_WINDOW_ROM) { forma_window_destroy(window); return 352; }
+
+	/* Клавиатура: текст дописывается в input0, несмотря на ROM главного
+	 * окна (forma_input_enter снимает ROM вокруг nk_edit_*_keyed). */
+	static const char b[] = "b";
+	forma_test_push_text(b);
+	forma_window_render(window);
+	k1o_log("rootkb", "typed", 2, nk, carrier, "ab");
+	if (!forma_test_text_is(inputs[0], "ab")) { forma_window_destroy(window); return 353; }
+	/* ROM возвращён после вызова редактора. */
+	root = k1o_carrier(nk, "FormaGUI");
+	if (!(root->flags & NK_WINDOW_ROM)) { forma_window_destroy(window); return 354; }
+
+	/* Стрелка тоже доходит: caret 2 -> 1. */
+	forma_test_push_key(SDLK_LEFT, SDL_KMOD_NONE, true);
+	forma_window_render(window);
+	forma_test_push_key(SDLK_LEFT, SDL_KMOD_NONE, false);
+	forma_window_render(window);
+	root = k1o_carrier(nk, "FormaGUI");
+	k1o_log("rootkb", "left", 3, nk, carrier, "ab");
+	if (!root || root->edit.cursor != 1) { forma_window_destroy(window); return 355; }
+
+	/* Ввод под выделением? Нет: проверяем, что caret-состояние input0 живёт
+	 * именно на корне, а не на панели. */
+	if (panel->edit.active) { forma_window_destroy(window); return 356; }
+	static const char c_ins[] = "X";
+	forma_test_push_text(c_ins);
+	forma_window_render(window);
+	k1o_log("rootkb", "insert", 4, nk, carrier, "aXb");
+	if (!forma_test_text_is(inputs[0], "aXb")) { forma_window_destroy(window); return 357; }
+
+	forma_popup_destroy(popup);
+	forma_window_destroy(window);
+	return 0;
+}
+
 int forma_test_entry_test_input_overlay(int argc, char **argv) {
     (void)argc; (void)argv;
 	int rc;
@@ -409,5 +628,9 @@ int forma_test_entry_test_input_overlay(int argc, char **argv) {
 	if ((rc = test_input_behind_modal_no_keyboard()) != 0) { printf("FAIL test_input_behind_modal_no_keyboard rc=%d\n", rc); return 5; }
 	if ((rc = test_input_inside_modal_and_restore()) != 0) { printf("FAIL test_input_inside_modal_and_restore rc=%d\n", rc); return 6; }
 	printf("test_input_overlay: all 6 tests passed\n");
+	/* K1 (Stage 3) пины caret/ROM - см. комментарии [K1PIN] выше. */
+	if ((rc = test_popup_input_caret_reopen_pin()) != 0) { printf("FAIL test_popup_input_caret_reopen_pin rc=%d\n", rc); return 7; }
+	if ((rc = test_root_input_keyboard_with_popup_pin()) != 0) { printf("FAIL test_root_input_keyboard_with_popup_pin rc=%d\n", rc); return 8; }
+	printf("OK K1 pin: popup caret state lives on the overlay carrier; root Input keeps keyboard under ROM\n");
 	return 0;
 }

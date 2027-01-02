@@ -29,6 +29,22 @@ struct test_vertex {
 };
 
 static struct nk_context ctx;
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо nk_begin: тесту
+ * нужны только canvas с включённым клипом и очередь команд (оракул — вершины
+ * после nk_convert), реестр окон по имени в проверке не участвует. Носитель
+ * тестовый: со списка кадра его снимает nk_scope_unlink перед nk_free. */
+static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
+
+static nk_bool frame_begin(struct nk_context *ctx, struct nk_rect bounds, nk_flags flags) {
+	nk_clear(ctx);                     /* новый кадр: ctx->seq++ и освобождение арены */
+	nk_scope_publish(ctx, &carrier);   /* порядок списка = порядок открытий = z-порядок */
+	nk_scope_set_active(ctx, &carrier);/* зеркало ctx->active — решение вызывающей стороны */
+	return nk_scope_open(ctx, &carrier, bounds, flags);
+}
+
+static void frame_end(struct nk_context *ctx) {
+	nk_scope_close(ctx);
+}
 
 static float dummy_font_width(nk_handle handle, float height, const char *text, int len) {
 	(void)handle; (void)text;
@@ -73,14 +89,14 @@ int main(void) {
 	ctx.style.window.fixed_background = nk_style_item_color(nk_rgba(0, 0, 0, 0));
 	ctx.style.window.header.normal = nk_style_item_color(nk_rgba(0, 0, 0, 0));
 
-	if (!nk_begin(&ctx, "a10", nk_rect(0, 0, 400, 300), 0)) return 11;
+	if (!frame_begin(&ctx, nk_rect(0, 0, 400, 300), 0)) return 11;
 	{
-		struct nk_command_buffer *canvas = nk_window_get_canvas(&ctx);
+		struct nk_command_buffer *canvas = &carrier.buffer;
 		if (!canvas) return 12;
 		nk_fill_rect(canvas, nk_rect(0.0f, 0.0f, 10.0f, 4.0f), 8.0f,
 			nk_rgba(255, 255, 255, 255));
 	}
-	nk_end(&ctx);
+	frame_end(&ctx);
 
 	fill_config(&config);
 	nk_buffer_init_default(&cmds);
@@ -131,6 +147,8 @@ int main(void) {
 	nk_buffer_free(&cmds);
 	nk_buffer_free(&verts);
 	nk_buffer_free(&elems);
+	/* K1/WP3: носитель — память теста: со списка кадра снимается самим тестом. */
+	nk_scope_unlink(&ctx, &carrier);
 	nk_free(&ctx);
 	printf("test_nuklear_a10_rect_radius: PASS\n");
 	return 0;

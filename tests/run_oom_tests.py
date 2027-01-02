@@ -66,41 +66,30 @@ def make_workdir():
 def cases():
     """(key, argv, label) triples."""
     out = []
-    # 1) nk_begin/nk_end: window + panel element failures
+    # 1) scope open / close: carrier panel element failures. K1/WP3: the frame
+    #    carrier is caller memory, so a fixed pool no longer spends one element on
+    #    the window record - every capacity below is one element tighter than it was
+    #    on the removed nk_begin path (see the usage block of test_oom_context.c).
     for n in (0, 1, 2):
         out.append(("ctx", ["begin", "sweep", str(n)], "begin/sweep N=%d" % n))
     for cap in (1, 2, 4):
         out.append(("ctx", ["begin", "pool", str(cap)], "begin/pool cap=%d" % cap))
     out.append(("ctx", ["begin", "pool", "3"], "begin/pool cap=3 [x]"))
-    # 2) nk_group_scrolled_offset_begin
+    # 2) nk_group_scrolled_offset_begin (capacity 1 = the nested panel is refused)
     for n in (0, 1):
         out.append(("ctx", ["group", "sweep", str(n)], "group/sweep N=%d" % n))
-    for cap in (2, 4):
+    for cap in (1, 2, 4):
         out.append(("ctx", ["group", "pool", str(cap)], "group/pool cap=%d" % cap))
-    for cap in (1, 3):
-        out.append(("ctx", ["group", "pool", str(cap)], "group/pool cap=%d [x]" % cap))
-    # 3) nk_popup_begin
-    for n in (0, 1):
-        out.append(("ctx", ["popup", "sweep", str(n)], "popup/sweep N=%d" % n))
-    for cap in (1, 3, 4):
-        out.append(("ctx", ["popup", "pool", str(cap)], "popup/pool cap=%d" % cap))
-    out.append(("ctx", ["popup", "pool", "2"], "popup/pool cap=2 [x]"))
-    # 4) nk_nonblock_begin
-    for n in (0, 1):
-        out.append(("ctx", ["nonblock", "sweep", str(n)], "nonblock/sweep N=%d" % n))
-    for cap in (3, 4):
-        out.append(("ctx", ["nonblock", "pool", str(cap)], "nonblock/pool cap=%d" % cap))
-    for cap in (1, 2):
-        out.append(("ctx", ["nonblock", "pool", str(cap)], "nonblock/pool cap=%d [x]" % cap))
-    # 4b) popup-family wrapper widgets and the window lifecycle under OOM
-    for sc in ("combo", "contextual", "tooltip", "menu", "lifecycle"):
-        out.append(("ctx", [sc, "sweep", "1"], "%s/sweep N=1" % sc))
-        for cap in (1, 2, 3, 4):
-            out.append(("ctx", [sc, "pool", str(cap)], "%s/pool cap=%d" % (sc, cap)))
+    out.append(("ctx", ["group", "pool", "3"], "group/pool cap=3 [x]"))
+    # 2b) the popup / nonblock / combo / contextual / tooltip / menu families and
+    #     the window lifecycle were OOM cases of the name-keyed window manager: the
+    #     mechanisms are removed with K1/WP3, so their scenarios are removed with
+    #     them (owner directive Б3/Б4). The surviving ctx cases below are the ones
+    #     whose failure point belongs to a mechanism K1 left in place.
     # 4d) tree widget state tables (D13): a fixed pool that cannot provide the
     #     value-table page must refuse the item instead of writing through NULL
     out.append(("ctx", ["tree", "sweep", "1"], "tree/sweep N=1"))
-    for cap in (2, 3, 4):
+    for cap in (1, 2, 3):
         out.append(("ctx", ["tree", "pool", str(cap)], "tree/pool cap=%d" % cap))
     # 4c) zero column counts / spacing before a layout row (divide by zero)
     for n_ in (0, 1):

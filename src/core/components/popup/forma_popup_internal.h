@@ -15,6 +15,9 @@ typedef struct FormaWidget FormaWidget;
 typedef struct FormaPopup FormaPopup;
 
 struct FormaPopup {
+	/* Р-4: ядерная идентичность панели (forma_types.h: объекты с FormaObject
+	 * в начале). Наружу — forma_popup_get_id/forma_popup_resolve. */
+	FormaObject object;
 	FormaWindow *window;
 	FormaObjectId content_id;  /* Идентичность и живость content: все обращения
 	                            * разрешают виджет по id из дерева — указатель

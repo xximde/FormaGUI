@@ -54,6 +54,23 @@ static char typed(int i) {
 	return (char)('a' + (i % 26));
 }
 
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо nk_begin. Предмет
+ * теста — spill ввода и nk_edit_*_keyed (живые механизмы), состояние редактора
+ * и так снимается кадровым GC в nk_panel_end, а не реестром имён. Носитель
+ * тестовый: со списка кадра его снимает nk_scope_unlink перед nk_free. */
+static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
+
+static nk_bool frame_begin(struct nk_context *ctx, struct nk_rect bounds, nk_flags flags) {
+	nk_clear(ctx);                     /* новый кадр: ctx->seq++ и освобождение арены */
+	nk_scope_publish(ctx, &carrier);   /* порядок списка = порядок открытий = z-порядок */
+	nk_scope_set_active(ctx, &carrier);/* зеркало ctx->active — решение вызывающей стороны */
+	return nk_scope_open(ctx, &carrier, bounds, flags);
+}
+
+static void frame_end(struct nk_context *ctx) {
+	nk_scope_close(ctx);
+}
+
 int main(void) {
 	struct nk_context ctx;
 	struct counting_alloc ca = { 0, 0 };
@@ -78,11 +95,11 @@ int main(void) {
 	nk_input_end(&ctx);
 	memset(buf, 0, sizeof(buf));
 	len = 0;
-	if (!nk_begin(&ctx, "w", nk_rect(0, 0, 300, 200), 0)) return 11;
+	if (!frame_begin(&ctx, nk_rect(0, 0, 300, 200), 0)) return 11;
 	nk_layout_row_dynamic(&ctx, 25.0f, 1);
 	nk_edit_focus_keyed(&ctx, 0, EDIT_KEY);
 	nk_edit_string_keyed(&ctx, NK_EDIT_FIELD, buf, &len, 128, NULL, EDIT_KEY);
-	nk_end(&ctx);
+	frame_end(&ctx);
 
 	if (ctx.input.keyboard.text_len != 0) return 12;
 	if (ctx.input.keyboard.spill_len != 0) return 13;
@@ -99,10 +116,10 @@ int main(void) {
 	nk_input_begin(&ctx);
 	for (i = 0; i < 35; i++) nk_input_char(&ctx, typed(i));
 	nk_input_end(&ctx);
-	if (!nk_begin(&ctx, "w", nk_rect(0, 0, 300, 200), 0)) return 17;
+	if (!frame_begin(&ctx, nk_rect(0, 0, 300, 200), 0)) return 17;
 	nk_layout_row_dynamic(&ctx, 25.0f, 1);
 	nk_label(&ctx, "no editor", NK_TEXT_LEFT); /* никто не вычитывает */
-	nk_end(&ctx);
+	frame_end(&ctx);
 	if (ctx.input.keyboard.text_len != 15) return 18;
 	if (ctx.input.keyboard.spill_len != 20) return 19;
 	nk_clear(&ctx);
@@ -113,11 +130,11 @@ int main(void) {
 	nk_input_end(&ctx);
 	memset(buf, 0, sizeof(buf));
 	len = 0;
-	if (!nk_begin(&ctx, "w", nk_rect(0, 0, 300, 200), 0)) return 20;
+	if (!frame_begin(&ctx, nk_rect(0, 0, 300, 200), 0)) return 20;
 	nk_layout_row_dynamic(&ctx, 25.0f, 1);
 	nk_edit_focus_keyed(&ctx, 0, EDIT_KEY);
 	nk_edit_string_keyed(&ctx, NK_EDIT_FIELD, buf, &len, 128, NULL, EDIT_KEY);
-	nk_end(&ctx);
+	frame_end(&ctx);
 	if (len != 1 || buf[0] != 'z') {
 		printf("a08 frame-separation: FAIL len=%d buf[0]='%c'\n", len, buf[0]);
 		return 21;
@@ -138,11 +155,11 @@ int main(void) {
 
 	memset(buf, 0, sizeof(buf));
 	len = 0;
-	if (!nk_begin(&ctx, "w", nk_rect(0, 0, 300, 200), 0)) return 25;
+	if (!frame_begin(&ctx, nk_rect(0, 0, 300, 200), 0)) return 25;
 	nk_layout_row_dynamic(&ctx, 25.0f, 1);
 	nk_edit_focus_keyed(&ctx, 0, EDIT_KEY);
 	nk_edit_string_keyed(&ctx, NK_EDIT_FIELD, buf, &len, 128, NULL, EDIT_KEY);
-	nk_end(&ctx);
+	frame_end(&ctx);
 	/* 15 text + 64 spill = 79 байт, порядок ввода сохранён */
 	if (len != 79) {
 		printf("a08 spill-loss: FAIL len=%d expected 79\n", len);
@@ -160,6 +177,8 @@ int main(void) {
 	nk_input_begin(&ctx);
 	for (i = 0; i < 35; i++) nk_input_char(&ctx, typed(i));
 	nk_input_end(&ctx);
+	/* K1/WP3: носитель — память теста: со списка кадра снимается самим тестом. */
+	nk_scope_unlink(&ctx, &carrier);
 	nk_free(&ctx);
 
 	if (ca.outstanding != 0) {

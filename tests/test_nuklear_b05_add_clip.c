@@ -240,8 +240,17 @@ static void b05_setup(struct nk_context *ctx, struct nk_convert_config *cfg,
 	nk_buffer_init_default(elements);
 }
 
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо `nk_begin`: под
+ * тестом цепь clip_shape_id, кадру нужны только layout и canvas. Носитель
+ * носитель — память теста (кадрового GC больше нет), поэтому снимается со списка
+ * явно; буфер возвращается в состояние calloc в b05_release — следующий кейс
+ * переинициализирует ctx (nk_setup даёт seq = 1) и обязан увидеть свежий id. */
+static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
+
 static void b05_release(struct nk_context *ctx, struct nk_buffer *cmds,
 	struct nk_buffer *vertices, struct nk_buffer *elements) {
+	nk_scope_unlink(ctx, &carrier);
+	memset(&carrier, 0, sizeof(carrier));
 	nk_clear(ctx);
 	/* nk_clear освобождает draw/rows/aggregate, но не element-pool окон:
 	 * страницы nk_create_window/nk_create_page_element висят на nk_pool
@@ -262,8 +271,10 @@ static int scissor_id_cases(void) {
 
 	b05_setup(&ctx, &cfg, &cmds, &vertices, &elements);
 
-	if (nk_begin(&ctx, "w", nk_rect(0, 0, 200, 200), NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
-		struct nk_command_buffer *b = nk_window_get_canvas(&ctx);
+	nk_scope_publish(&ctx, &carrier);      /* порядок списка = порядок открытий */
+	nk_scope_set_active(&ctx, &carrier);   /* зеркало ctx->active — решение теста */
+	if (nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 200, 200), NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
+		struct nk_command_buffer *b = &carrier.buffer;
 		fails += expect("fresh-buffer-has-no-shape", b->clip_shape_id == 0);
 
 		nk_push_scissor(b, nk_rect(0, 0, 200, 200));
@@ -286,7 +297,7 @@ static int scissor_id_cases(void) {
 		fails += expect("explicit-zero-resets-id", b->clip_shape_id == 0);
 		nk_fill_rect(b, nk_rect(30, 30, 20, 20), 0.0f, nk_rgb(255, 255, 255));
 	}
-	nk_end(&ctx);
+	nk_scope_close(&ctx);
 
 	if (nk_convert(&ctx, &cmds, &vertices, &elements, &cfg) != NK_CONVERT_SUCCESS) {
 		fails += expect("convert-succeeded", 0);
@@ -317,21 +328,23 @@ static int group_id_cases(void) {
 
 	b05_setup(&ctx, &cfg, &cmds, &vertices, &elements);
 
-	if (nk_begin(&ctx, "w", nk_rect(0, 0, 200, 200), NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
-		struct nk_command_buffer *b = nk_window_get_canvas(&ctx);
+	nk_scope_publish(&ctx, &carrier);
+	nk_scope_set_active(&ctx, &carrier);
+	if (nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 200, 200), NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
+		struct nk_command_buffer *b = &carrier.buffer;
 		nk_push_scissor_clipped(b, nk_rect(0, 0, 200, 200), B05_BASE(5));
 		if (nk_group_scrolled_offset_begin(&ctx, &ox, &oy, "g", NK_WINDOW_NO_SCROLLBAR)) {
 			/* фон группы эмитирован внутри nk_panel_begin тем же id, что стоял
 			 * в буфере на входе, то есть с ролью base. */
-			struct nk_command_buffer *gb = nk_window_get_canvas(&ctx);
+			struct nk_command_buffer *gb = &carrier.buffer;
 			nk_push_scissor_clipped(gb, ctx.current->layout->clip, B05_CLIP(5));
 			nk_fill_rect(gb, nk_rect(20, 20, 20, 20), 0.0f, nk_rgb(255, 255, 255));
 			nk_push_scissor_clipped(gb, ctx.current->layout->parent->clip, B05_CLIP(3));
 			nk_group_end(&ctx);
-			nk_fill_rect(nk_window_get_canvas(&ctx), nk_rect(40, 40, 20, 20), 0.0f, nk_rgb(255, 255, 255));
+			nk_fill_rect(&carrier.buffer, nk_rect(40, 40, 20, 20), 0.0f, nk_rgb(255, 255, 255));
 		} else fails += expect("group-opened", 0);
 	}
-	nk_end(&ctx);
+	nk_scope_close(&ctx);
 
 	if (nk_convert(&ctx, &cmds, &vertices, &elements, &cfg) != NK_CONVERT_SUCCESS) {
 		fails += expect("convert-succeeded", 0);

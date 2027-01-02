@@ -33,6 +33,15 @@ struct test_vertex {
 
 static struct nk_context ctx;
 
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо `nk_begin`: под
+ * тестом точная float-геометрия команд, кадру нужны только canvas и очередь
+ * команд. Носитель — память теста (кадрового GC больше нет), поэтому
+ * снимается со списка явно. Каждая секция переинициализирует ctx (nk_setup
+ * даёт ctx->seq = 1), так что перед nk_free носитель возвращается в состояние
+ * calloc — иначе следующее открытие отверглось бы по win->seq == ctx->seq, а
+ * buffer.base указывал бы на освобождённую арену. */
+static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
+
 static float stub_font_width(nk_handle handle, float height, const char *text, int len) {
 	(void)handle; (void)height; (void)text;
 	return (float)len * 8.4f;
@@ -62,10 +71,12 @@ static int stage_command_fields(void) {
 	if (!nk_init_default(&ctx, 0)) return 10;
 	style_transparent(&ctx);
 	nk_style_set_font(&ctx, &stub_font);
-	if (!nk_begin(&ctx, "frac", nk_rect(0, 0, 400, 300),
+	nk_scope_publish(&ctx, &carrier);      /* порядок списка = порядок открытий */
+	nk_scope_set_active(&ctx, &carrier);   /* зеркало ctx->active — решение теста */
+	if (!nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 400, 300),
 		NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) return 11;
 	{
-		struct nk_command_buffer *cb = nk_window_get_canvas(&ctx);
+		struct nk_command_buffer *cb = &carrier.buffer;
 		struct nk_image img;
 		struct nk_color white = nk_rgba(255, 255, 255, 255);
 		if (!cb) return 12;
@@ -92,7 +103,7 @@ static int stage_command_fields(void) {
 		nk_draw_text(cb, nk_rect(10.3f, 20.6f, 100.0f, 14.0f), "AB", 2, &stub_font,
 			nk_rgba(0, 0, 0, 0), nk_rgba(255, 255, 255, 255));
 	}
-	nk_end(&ctx);
+	nk_scope_close(&ctx);
 
 	{
 		const struct nk_command *cmd;
@@ -104,7 +115,7 @@ static int stage_command_fields(void) {
 			switch (cmd->type) {
 			case NK_COMMAND_SCISSOR: {
 				const struct nk_command_scissor *s = (const struct nk_command_scissor*)cmd;
-				/* Первый scissor в потоке — клип панели от nk_begin;
+				/* Первый scissor в потоке — клип панели от скоупа;
 				 * проверяем, что наш pushed-scissor присутствует с точными
 				 * float-значениями, остальные клипы панели игнорируем. */
 				if (s->x == 5.25f && s->y == 7.5f &&
@@ -273,6 +284,8 @@ static int stage_command_fields(void) {
 			return 35;
 		}
 	}
+	nk_scope_unlink(&ctx, &carrier);
+	memset(&carrier, 0, sizeof(carrier));   /* следующий этап — новый ctx */
 	nk_free(&ctx);
 	return 0;
 }
@@ -285,6 +298,8 @@ static void convert_teardown(void) {
 	nk_buffer_free(&cmds);
 	nk_buffer_free(&verts);
 	nk_buffer_free(&elems);
+	nk_scope_unlink(&ctx, &carrier);
+	memset(&carrier, 0, sizeof(carrier));   /* следующий этап — новый ctx */
 	nk_free(&ctx);
 }
 
@@ -316,14 +331,16 @@ static int convert_vertices(void (*fill)(struct nk_command_buffer*),
 
 	if (!nk_init_default(&ctx, &stub_font)) return 40;
 	style_transparent(&ctx);
-	if (!nk_begin(&ctx, "frac", nk_rect(0, 0, 400, 300),
+	nk_scope_publish(&ctx, &carrier);
+	nk_scope_set_active(&ctx, &carrier);
+	if (!nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 400, 300),
 		NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) return 41;
 	{
-		struct nk_command_buffer *cb = nk_window_get_canvas(&ctx);
+		struct nk_command_buffer *cb = &carrier.buffer;
 		if (!cb) return 42;
 		fill(cb);
 	}
-	nk_end(&ctx);
+	nk_scope_close(&ctx);
 
 	nk_buffer_init_default(&cmds);
 	nk_buffer_init_default(&verts);

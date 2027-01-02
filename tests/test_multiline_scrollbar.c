@@ -79,10 +79,11 @@ static bool forma_test_color_eq(struct nk_color a, struct nk_color b) {
 	return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
 }
 
-/* edit state окна переживает nk_end; nk->current после render NULL.
- * Главное окно FormaGUI всегда называется "FormaGUI" (forma_window.c). */
-static float edit_scrollbar_y(struct nk_context *nk) {
-	struct nk_window *win = nk_window_find(nk, "FormaGUI");
+/* K1: состояние редактора переживает кадр, но носитель больше не ищется по
+ * имени - запись корневого скоупа принадлежит FormaWindow (root_scope) и
+ * освобождается вместе с ней. Оракул читает её через владение. */
+static float edit_scrollbar_y(FormaWindow *window) {
+	struct nk_window *win = window->root_scope.carrier;
 	return win ? win->edit.scrollbar.y : 0.0f;
 }
 
@@ -187,11 +188,11 @@ static int test_wheel_scrolls_edit(void) {
 
 	if (!push_widget_center(input)) { forma_window_destroy(window); return 20; }
 	forma_window_render(window);
-	if (edit_scrollbar_y(nk) != 0.0f) { forma_window_destroy(window); return 5; }
+	if (edit_scrollbar_y(window) != 0.0f) { forma_window_destroy(window); return 5; }
 
 	forma_test_push_wheel(0.0f, -1.0f);
 	forma_window_render(window);
-	float down = edit_scrollbar_y(nk);
+	float down = edit_scrollbar_y(window);
 	if (down <= 0.0f) {
 		fprintf(stderr, "scrollbar.y=%.2f after wheel down\n", down);
 		forma_window_destroy(window);
@@ -200,7 +201,7 @@ static int test_wheel_scrolls_edit(void) {
 
 	forma_test_push_wheel(0.0f, 1.0f);
 	forma_window_render(window);
-	float up = edit_scrollbar_y(nk);
+	float up = edit_scrollbar_y(window);
 	if (up >= down) { forma_window_destroy(window); return 7; }
 
 	/* Много тиков вверх: offset клампится в 0. */
@@ -208,7 +209,7 @@ static int test_wheel_scrolls_edit(void) {
 		forma_test_push_wheel(0.0f, 1.0f);
 		forma_window_render(window);
 	}
-	if (edit_scrollbar_y(nk) != 0.0f) { forma_window_destroy(window); return 8; }
+	if (edit_scrollbar_y(window) != 0.0f) { forma_window_destroy(window); return 8; }
 
 	forma_window_destroy(window);
 	return 0;
@@ -255,17 +256,17 @@ static int test_no_double_wheel(void) {
 	/* Wheel над input: текст прокручивается, контейнер - нет. */
 	forma_test_push_wheel(0.0f, -1.0f);
 	forma_window_render(window);
-	if (edit_scrollbar_y(nk) <= 0.0f) { forma_window_destroy(window); return 6; }
+	if (edit_scrollbar_y(window) <= 0.0f) { forma_window_destroy(window); return 6; }
 	if (box->offset.y != 0.0f) { forma_window_destroy(window); return 7; }
 
 	/* Wheel над label ниже input: прокручивается контейнер. */
 	forma_test_push_motion(400, 500);
 	forma_window_render(window);
-	float edit_before = edit_scrollbar_y(nk);
+	float edit_before = edit_scrollbar_y(window);
 	forma_test_push_wheel(0.0f, -1.0f);
 	forma_window_render(window);
 	if (box->offset.y <= 0.0f) { forma_window_destroy(window); return 8; }
-	if (edit_scrollbar_y(nk) != edit_before) { forma_window_destroy(window); return 9; }
+	if (edit_scrollbar_y(window) != edit_before) { forma_window_destroy(window); return 9; }
 
 	forma_window_destroy(window);
 	return 0;
@@ -302,8 +303,8 @@ static int test_hidden_without_overflow(void) {
 	for (int i = 0; i < 5; i++) {
 		forma_test_push_wheel(0.0f, 1.0f);
 		forma_window_render(window);
-		if (edit_scrollbar_y(nk) != 0.0f) {
-			fprintf(stderr, "scrollbar.y=%.2f without overflow\n", edit_scrollbar_y(nk));
+		if (edit_scrollbar_y(window) != 0.0f) {
+			fprintf(stderr, "scrollbar.y=%.2f without overflow\n", edit_scrollbar_y(window));
 			forma_window_destroy(window);
 			return 5;
 		}
@@ -349,8 +350,8 @@ static int test_caret_autoscroll(void) {
 	}
 
 	/* 60 строк в viewport ~5: caret ушёл вниз, offset последовал. */
-	if (edit_scrollbar_y(nk) <= 0.0f) {
-		fprintf(stderr, "scrollbar.y=%.2f after %d lines\n", edit_scrollbar_y(nk), LINES);
+	if (edit_scrollbar_y(window) <= 0.0f) {
+		fprintf(stderr, "scrollbar.y=%.2f after %d lines\n", edit_scrollbar_y(window), LINES);
 		forma_window_destroy(window);
 		return 5;
 	}

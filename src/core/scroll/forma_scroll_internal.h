@@ -268,10 +268,10 @@ void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const For
 
 /*
  * Перехват свежего клика по scrollbar ДО traversal (вызывается
- * forma_window_render сразу после nk_begin): по геометрии полос прошлого
- * кадра (hover scope) решает, принадлежит ли клик полосе, и подавляет
- * виджеты окна на этот кадр (win->widgets_disabled). Возвращает true при
- * перехвате — вызывающая сторона обязана вернуть widgets_disabled после
+ * forma_window_render сразу после открытия корневого скоупа): по геометрии полос
+ * прошлого кадра (hover scope) решает, принадлежит ли клик полосе, и подавляет
+ * виджеты окна на этот кадр (forma_scope_set_input_enabled). Возвращает true при
+ * перехвате — вызывающая сторона обязана снять подавление после
  * apply-фазы. Сам захват выполняется в forma_scroll_route_overlay_apply по
  * полосе текущего кадра (topmost), поэтому z-order корректен даже при сдвиге
  * полос между кадрами.

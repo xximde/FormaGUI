@@ -121,9 +121,11 @@ forma_popup_close
 forma_popup_create
 forma_popup_destroy
 forma_popup_get_content
+forma_popup_get_id
 forma_popup_is_open
 forma_popup_open
 forma_popup_open_at
+forma_popup_resolve
 forma_popup_set_anchor
 forma_popup_set_bounds
 forma_popup_set_close_on_escape
@@ -198,9 +200,9 @@ forma_widget_destroy
 forma_widget_detach
 forma_widget_get_bounds
 forma_widget_get_constraints
+forma_widget_get_dimensions
 forma_widget_get_font
 forma_widget_get_font_size
-forma_widget_get_dimensions
 forma_widget_get_id
 forma_widget_get_name
 forma_widget_get_pivot
@@ -219,11 +221,11 @@ forma_widget_reparent
 forma_widget_resolve
 forma_widget_set_background
 forma_widget_set_constraints
+forma_widget_set_dimensions
 forma_widget_set_draggable
 forma_widget_set_focus
 forma_widget_set_font
 forma_widget_set_font_size
-forma_widget_set_dimensions
 forma_widget_set_name
 forma_widget_set_pivot
 forma_widget_set_position
@@ -237,6 +239,7 @@ forma_window_flash
 forma_window_get_custom_titlebar
 forma_window_get_focused
 forma_window_get_font
+forma_window_get_id
 forma_window_get_root
 forma_window_get_state
 forma_window_get_tooltip_style
@@ -252,6 +255,7 @@ forma_window_post
 forma_window_post_with_dtor
 forma_window_render
 forma_window_request_close
+forma_window_resolve
 forma_window_restore
 forma_window_set_custom_titlebar
 forma_window_set_font

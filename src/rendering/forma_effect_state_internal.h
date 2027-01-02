@@ -43,9 +43,9 @@ static inline FormaEffects forma_effect_state_get(const FormaEffectState *state)
 	};
 }
 
-static inline void forma_effect_state_draw(const FormaEffectState *state, struct nk_context *nk, struct nk_rect bounds, float corner_radius) {
+static inline void forma_effect_state_draw(const FormaEffectState *state, struct nk_context *nk, struct nk_command_buffer *canvas, struct nk_rect bounds, float corner_radius) {
 	if (state->gauss_enabled && bounds.w > 0.0f && bounds.h > 0.0f)
-		(void)forma_effect_marker_gauss(nk, bounds, state->gauss_radius, corner_radius);
+		(void)forma_effect_marker_gauss(nk, canvas, bounds, state->gauss_radius, corner_radius);
 }
 
 #endif

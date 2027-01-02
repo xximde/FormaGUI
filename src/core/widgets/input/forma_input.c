@@ -15,6 +15,7 @@
 #include "core/widgets/forma_measure_cache_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/window/forma_window_internal.h"
+#include "platform/platform.h"
 
 #include "core/forma_internal.h"
 
@@ -173,11 +174,12 @@ static FormaVisitResult forma_input_enter(FormaWidget *widget, void *context) {
 	FormaObjectId self_id = forma_object_id(&widget->object);
 	nk_hash edit_key = (nk_hash)self_id;
 	bool focused = widget->window && forma_focus_is_focused(widget->window, self_id);
-	if (nk->current) {
+	struct nk_edit_state *edit = forma_scope_edit(widget->window);
+	if (edit) {
 		if (focused) {
-			if (!nk->current->edit.active || nk->current->edit.name != edit_key)
+			if (!edit->active || edit->name != edit_key)
 				nk_edit_focus_keyed(nk, 0, edit_key);
-		} else if (nk->current->edit.active && nk->current->edit.name == edit_key) {
+		} else if (edit->active && edit->name == edit_key) {
 			nk_edit_unfocus(nk);
 		}
 	}
@@ -207,22 +209,28 @@ static FormaVisitResult forma_input_enter(FormaWidget *widget, void *context) {
 	 * видимым — деактивация кликом вне Input работает как раньше. */
 	bool editor_mouse_visible = true;
 	{
-		const struct nk_mouse_button *left = &nk->input.mouse.buttons[NK_BUTTON_LEFT];
-		const struct nk_mouse_button *right = &nk->input.mouse.buttons[NK_BUTTON_RIGHT];
-		if (left->clicked) {
-			bool press_in_bounds = NK_INBOX(left->clicked_pos.x, left->clicked_pos.y, bounds.x, bounds.y, bounds.w, bounds.h);
-			FormaObjectId press_target = widget->window->event_core.frame_press_target[FORMA_EVENT_MOUSE_BUTTON_LEFT - 1];
-			if (widget->window->event_core.frame_press_blocked[FORMA_EVENT_MOUSE_BUTTON_LEFT - 1] ||
-				forma_overlay_input_blocked_for(widget->window, self_id, left->clicked_pos.x, left->clicked_pos.y) ||
+		const FormaPlatformWindow *pf = widget->window->platform;
+		const FormaEventCore *core = &widget->window->event_core;
+		float cursor_x = core->mouse_x, cursor_y = core->mouse_y;
+		float left_x, left_y;
+		forma_platform_input_button_edge_point(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT, &left_x, &left_y);
+		bool left_clicked = forma_platform_input_button_clicked(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT);
+		bool left_down = forma_platform_input_button_down(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT);
+		bool right_clicked = forma_platform_input_button_clicked(pf, FORMA_EVENT_MOUSE_BUTTON_RIGHT);
+		if (left_clicked) {
+			bool press_in_bounds = NK_INBOX(left_x, left_y, bounds.x, bounds.y, bounds.w, bounds.h);
+			FormaObjectId press_target = core->frame_press_target[FORMA_EVENT_MOUSE_BUTTON_LEFT - 1];
+			if (core->frame_press_blocked[FORMA_EVENT_MOUSE_BUTTON_LEFT - 1] ||
+				forma_overlay_input_blocked_for(widget->window, self_id, left_x, left_y) ||
 				(press_in_bounds && press_target && press_target != self_id))
 				editor_mouse_visible = false;
-		} else if (left->down) {
-			if (forma_overlay_input_blocked_for(widget->window, self_id, left->clicked_pos.x, left->clicked_pos.y) ||
-				forma_overlay_input_blocked_for(widget->window, self_id, nk->input.mouse.pos.x, nk->input.mouse.pos.y))
+		} else if (left_down) {
+			if (forma_overlay_input_blocked_for(widget->window, self_id, left_x, left_y) ||
+				forma_overlay_input_blocked_for(widget->window, self_id, cursor_x, cursor_y))
 				editor_mouse_visible = false;
 		}
-		if (right->clicked &&
-			forma_overlay_input_blocked_for(widget->window, self_id, nk->input.mouse.pos.x, nk->input.mouse.pos.y))
+		if (right_clicked &&
+			forma_overlay_input_blocked_for(widget->window, self_id, cursor_x, cursor_y))
 			editor_mouse_visible = false;
 	}
 	struct nk_mouse_button left_save = nk->input.mouse.buttons[NK_BUTTON_LEFT];
@@ -233,25 +241,36 @@ static FormaVisitResult forma_input_enter(FormaWidget *widget, void *context) {
 		nk->input.mouse.buttons[NK_BUTTON_RIGHT].clicked = 0;
 		nk->input.mouse.buttons[NK_BUTTON_RIGHT].down = 0;
 	}
-	/* Окно-панель открытого popup в стеке Nuklear держит NK_WINDOW_ROM на
-	 * главном окне (nk_insert_window/nk_begin_titled): форк отдаёт редактору
-	 * in=NULL и молча теряет клавиатурный ввод активного Input за панелью.
-	 * Клавиатурная модель Forma фокусная, а не позиционная (0.9.1 §4): у
-	 * Input под forma_focus панель клавиатуру не глушит — модальный popup
-	 * очищает фокус (Stage II) и попадает сюда уже неактивным. ROM
+	/* K1/WP2: ROM-оверрайд — решение скоупа, а не правка чужих флагов.
+	 * Окно-панель открытого popup держит панель в read-only: форк отдаёт
+	 * редактору in=NULL и молча теряет клавиатурный ввод активного Input за
+	 * панелью. Клавиатурная модель Forma фокусная, а не позиционная (0.9.1 §4):
+	 * у Input под forma_focus панель клавиатуру не глушит — модальный popup
+	 * очищает фокус (Stage II) и попадает сюда уже неактивным. Override
 	 * возвращается после вызова; mouse-путь по-прежнему режется гейтом выше
-	 * и не даёт caret/selection сквозь панель. */
-	bool editor_rom_cleared = false;
-	if (focused && nk->current && (nk->current->layout->flags & NK_WINDOW_ROM)) {
-		nk->current->layout->flags &= ~(nk_flags)NK_WINDOW_ROM;
-		editor_rom_cleared = true;
-	}
+	 * и не даёт caret/selection сквозь панель.
+	 *
+	 * Override следует за решением Forma о *точке*, а не только за фокусом:
+	 * read-only корня — решение кадра (z-порядок), и без этой ветки свежий
+	 * клик по Input вне области открытой панели не активирует edit вообще —
+	 * форк возвращает not-ACTIVE, adoption (ниже по функции) не происходит,
+	 * и фокус появляется только программно. Там, где гейт выше скрыл точку
+	 * (клик под панелью), ROM остаётся: блокировка сквозного клика не
+	 * ослаблена. */
+	forma_scope_set_editor_override(widget->window, focused || editor_mouse_visible);
+	/* K6: резидуум делегированного редактора. Многострочный edit при hover
+	 * сам прокручивает содержимое и обнуляет nk_input.scroll_delta.y
+	 * (nuklear.h:21426-21428). Forma-маршрутизация дельту не читает, поэтому
+	 * факт «ось Y уже потреблена нативным потребителем» фиксируется флагом
+	 * кадра; вместе с nk_edit путь уходит на K3. */
+	float wheel_y_before = nk->input.mouse.scroll_delta.y;
 	nk_flags result = nk_edit_string_keyed_hint(nk, flags, input->text, &input->length,
 		input->max_length ? (int)input->max_length + 1 : (int)input->capacity,
 		forma_input_nuklear_filter(input->filter), edit_key,
 		editor_may_mutate ? -1 : input->rune_count);
-	if (editor_rom_cleared)
-		nk->current->layout->flags |= (nk_flags)NK_WINDOW_ROM;
+	if (wheel_y_before != 0.0f && nk->input.mouse.scroll_delta.y == 0.0f)
+		widget->window->scroll_routing.wheel_eaten_y = true;
+	forma_scope_set_editor_override(widget->window, false);
 	if (!editor_mouse_visible) {
 		nk->input.mouse.buttons[NK_BUTTON_LEFT] = left_save;
 		nk->input.mouse.buttons[NK_BUTTON_RIGHT] = right_save;
@@ -310,7 +329,7 @@ static FormaVisitResult forma_input_enter(FormaWidget *widget, void *context) {
 			: bounds.y + (bounds.h - nk->style.font->height) * 0.5f;
 		float text_width = bounds.w - inset_left - inset_right;
 		struct nk_rect placeholder_bounds = nk_rect(bounds.x + inset_left, text_y, text_width > 0.0f ? text_width : 0.0f, nk->style.font->height);
-		nk_draw_text(nk_window_get_canvas(nk), placeholder_bounds, input->placeholder, (int)strlen(input->placeholder), nk->style.font, nk_rgba(0, 0, 0, 0), placeholder_color);
+		nk_draw_text(forma_scope_canvas(widget->window), placeholder_bounds, input->placeholder, (int)strlen(input->placeholder), nk->style.font, nk_rgba(0, 0, 0, 0), placeholder_color);
 	}
 
 	if (changed && input->on_change) input->on_change(widget, input->on_change_userdata);

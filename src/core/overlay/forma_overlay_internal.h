@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "core/object/forma_object_internal.h"
 #include "core/forma_idmap.h"
+#include "core/scope/forma_scope.h"
 
 typedef struct FormaWindow FormaWindow;
 struct nk_context;
@@ -53,6 +54,9 @@ typedef struct FormaOverlay {
 	struct FormaOverlay *next;
 	struct FormaOverlay *open_next; /* P10: компактный список открытых (в порядке создания) */
 	uint64_t order_seq;             /* P10: порядок создания для z-семантики гейтинга */
+	/* Решения кадра для открытия скоупа панели — словарь FormaScopeFlag
+	 * (K1/WP2): владелец панели формулирует их сам, перевод в контракт форка
+	 * выполняется в forma_scope_open. */
 	unsigned flags;
 	bool anchor_seen;
 	bool area_seen;
@@ -65,6 +69,11 @@ typedef struct FormaOverlay {
 	 * панели помечены epoch и не рисуются повторно, пропущенные/новые
 	 * добираются следующим раундом. */
 	uint64_t render_seq;
+	/* K1 (D4): носитель скоупа панели. Выделяется при первом открытии,
+	 * освобождается forma_scope_dispose когда панель закрыла скоуп (open -> false,
+	 * remove, destroy), а не в конце кадра: запись живёт у оверлея, поэтому её
+	 * адрес и состояние виджетов стабильны между кадрами одного открытия. */
+	FormaScope scope;
 	/* Tooltip-режим (forma_tooltip): панель прозрачна для ввода — подложка
 	 * (id==0 BLOCKED-регион) не добавляется, traversal контента не
 	 * регистрирует hit-регионы. Обычные overlay (popup) не выставляют. */
@@ -151,6 +160,18 @@ bool forma_overlay_set_non_interactive(FormaOverlayManager *manager, FormaOverla
 bool forma_overlay_promote(FormaOverlayManager *manager, FormaOverlayId id);
 bool forma_overlay_get_resolved_bounds(const FormaOverlayManager *manager, FormaOverlayId id, FormaOverlayBounds *bounds);
 bool forma_overlay_pointer_blocked(const FormaWindow *window, float x, float y);
+/*
+ * Верхняя по порядку отрисовки (head->next) интерактивная панель, содержащая
+ * точку, или NULL. Единый авторитет z-порядка для блокировки ввода,
+ * widget-гейта и решения Forma об активации скоупа (K1/WP2d).
+ */
+const FormaOverlay *forma_overlay_topmost_at(const FormaWindow *window, float x, float y);
+/* Есть ли интерактивная панель строго выше данной в списке отрисовки; false ⇒
+ * панель — получатель ввода кадра (K1/WP2d). */
+bool forma_overlay_has_interactive_above(const FormaWindow *window, FormaOverlayId id);
+/* Есть ли в окне хотя бы одна интерактивная панель-кандидат: иначе получатель
+ * ввода кадра — корневой скоуп, и он обязан открыться без ROM (K1/WP2d). */
+bool forma_overlay_has_interactive_input(const FormaWindow *window);
 /* Открыт ли overlay с данным owner_id (content-хост popup). */
 bool forma_overlay_owner_open(const FormaOverlayManager *manager, FormaObjectId owner_id);
 /* Порядок создания открытого overlay (0 — overlay неизвестен или закрыт). */

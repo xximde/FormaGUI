@@ -17,6 +17,7 @@ typedef struct FormaWidget FormaWidget;
 typedef struct FormaWidgetClass FormaWidgetClass;
 typedef struct FormaScrollState FormaScrollState;
 typedef struct FormaTree FormaTree;
+typedef struct FormaPlatformWindow FormaPlatformWindow;
 struct nk_context;
 struct nk_rect;
 
@@ -113,8 +114,10 @@ struct FormaWidgetClass {
  * применяется автоматически). radius — визуальный радиус виджета (кольцо
  * повторяет скругление, клампится в половину меньшей стороны). color —
  * акцентный цвет класса виджета (hover/акцент).
+ *
+
  */
-void forma_widget_draw_focus_ring(struct nk_context *nk, struct nk_rect bounds, float radius, FormaColor color);
+void forma_widget_draw_focus_ring(struct FormaWindow *window, struct nk_rect bounds, float radius, FormaColor color);
 
 /* LAY-42: конечность и вхождение в числовой домен кастов Nuklear для
  * layout slot. Источник истины слота — контейнер: Box/Float/Recycler
@@ -349,7 +352,7 @@ FormaSize forma_widget_resolve_size(FormaSize size);
  * Forma Event Core. Реализация в forma_widget.c; O(1) на виджет.
  *
  * forma_widget_input_allowed - press-сторона: подавление окна (перехват
- * свежего клика scrollbar'ом, win->widgets_disabled), overlay blocking по
+ * свежего клика scrollbar'ом, см. forma_scope_set_input_enabled), overlay blocking по
  * позиции курсора и точке нажатия, disable, и когерентность цели: если в
  * этом кадре был DOWN-edge, активировать built-in может только его цель
  * hit-теста (frame_press_target). Кадр без DOWN-edge ничего не запрещает -
@@ -364,5 +367,15 @@ FormaSize forma_widget_resolve_size(FormaSize size);
  */
 bool forma_widget_input_allowed(FormaWidget *widget, struct nk_context *nk, bool disabled);
 bool forma_widget_input_release_allowed(FormaWidget *widget, struct nk_context *nk, bool disabled);
+
+/*
+ * K6: два представления ввода, доступные слою виджетов. FormaWindow здесь —
+ * неполный тип (граф включений window -> widget), поэтому виджет не читает
+ * window->platform и window->event_core сам. Позиция — Event Core, состояние
+ * кнопок и клавиш прокрутки — платформа (FormaPlatformWindow); nk_input для
+ * решений Forma больше не источник. Реализация в forma_widget.c.
+ */
+const FormaPlatformWindow *forma_widget_platform(const FormaWidget *widget);
+void forma_widget_cursor(const FormaWidget *widget, float *x, float *y);
 
 #endif

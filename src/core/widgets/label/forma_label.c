@@ -259,7 +259,7 @@ static void forma_label_draw_wrapped(FormaLabel *label, struct nk_context *nk, s
 		}
 	}
 
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(label->widget.window);
 	struct nk_color transparent = nk_rgba(0, 0, 0, 0);
 	struct nk_color color = nk->style.text.color;
 
@@ -291,6 +291,7 @@ static FormaVisitResult forma_label_enter(FormaWidget *widget, void *context) {
 	bool has_text_color = forma_color_is_set(label->text_color);
 
 	struct nk_rect bounds = nk_widget_bounds(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(widget->window);
 	/* nk_widget int-truncates bounds, so a sub-1.0 extent still renders glyphs
 	 * outside the zero-area slot unless drawing is skipped and the slot consumed. */
 	if ((int)bounds.w <= 0 || (int)bounds.h <= 0) {
@@ -298,10 +299,9 @@ static FormaVisitResult forma_label_enter(FormaWidget *widget, void *context) {
 		return FORMA_VISIT_CHILDREN;
 	}
 
-	forma_effect_state_draw(&label->effects, nk, bounds, widget->rounding);
+	forma_effect_state_draw(&label->effects, nk, canvas, bounds, widget->rounding);
 
 	if (has_background) {
-		struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
 		nk_fill_rect(canvas, bounds, widget->rounding, forma_nuklear_color(widget->background));
 	}
 
@@ -322,7 +322,6 @@ static FormaVisitResult forma_label_enter(FormaWidget *widget, void *context) {
 	 * выполняются. Эффекты и фон рисуются до проверки: их ореол может
 	 * попадать в clip из-за bounds. */
 	{
-		struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
 		struct nk_rect clip = canvas->clip;
 		if (canvas->use_clipping &&
 			!NK_INTERSECT(bounds.x, bounds.y, bounds.w, bounds.h, clip.x, clip.y, clip.w, clip.h)) {

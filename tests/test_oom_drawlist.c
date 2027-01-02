@@ -194,6 +194,9 @@ scn_convert(int inject)
     nk_flags res;
     char m[192];
     int frame;
+    struct nk_window carrier;   /* K1/WP3: носитель кадра (нули = calloc-эквивалент) */
+
+    memset(&carrier, 0, sizeof(carrier));
 
     oom_font.userdata = nk_handle_ptr(0);
     oom_font.height = 13.0f;
@@ -214,19 +217,23 @@ scn_convert(int inject)
         nk_buffer_clear(&cmds);
         nk_buffer_clear(&vtx);
         nk_buffer_clear(&idx);
-        /* one frame exactly as a backend drives it: begin, widgets, canvas
-         * primitives, end, then convert and only then nk_clear() */
-        nk_begin(&ctx, "CV", nk_rect(10, 10, 220, 220),
-            NK_WINDOW_TITLE | NK_WINDOW_BORDER);
+        /* one frame exactly as a backend drives it: scope open, widgets, canvas
+         * primitives, close, then convert and only then nk_clear() */
+        nk_clear(&ctx);
+        nk_scope_publish(&ctx, &carrier);
+        nk_scope_set_active(&ctx, &carrier);
+        /* K1/WP3: the frame carrier is caller memory, not a registry window; the
+         * call must not be wrapped in NK_ASSERT (it vanishes under NDEBUG). Title
+         * is gone with the registry - the border keeps the panel clip as before. */
+        OOM_CHECK(nk_scope_open(&ctx, &carrier, nk_rect(10, 10, 220, 220),
+            NK_WINDOW_BORDER), "convert: the frame carrier opens");
         nk_layout_row_dynamic(&ctx, 22, 1);
         nk_button_label(&ctx, "press");
-        canvas = nk_window_get_canvas(&ctx);
-        if (canvas) {
-            nk_fill_rect(canvas, nk_rect(5, 5, 60, 30), 4, nk_rgb(20, 200, 90));
-            nk_stroke_line(canvas, 2, 2, 90, 70, 2.0f, nk_rgb(90, 90, 200));
-            nk_fill_circle(canvas, nk_rect(90, 90, 60, 60), nk_rgb(200, 60, 60));
-        }
-        nk_end(&ctx);
+        canvas = &carrier.buffer;
+        nk_fill_rect(canvas, nk_rect(5, 5, 60, 30), 4, nk_rgb(20, 200, 90));
+        nk_stroke_line(canvas, 2, 2, 90, 70, 2.0f, nk_rgb(90, 90, 200));
+        nk_fill_circle(canvas, nk_rect(90, 90, 60, 60), nk_rgb(200, 60, 60));
+        nk_scope_close(&ctx);
         res = nk_convert(&ctx, &cmds, &vtx, &idx, &cfg);
         if (inject) {
             snprintf(m, sizeof(m),
@@ -257,6 +264,8 @@ scn_convert(int inject)
     nk_buffer_free(&cmds);
     nk_buffer_free(&vtx);
     nk_buffer_free(&idx);
+    /* K1/WP3: носитель - память теста: со списка кадра снимается самим тестом. */
+    nk_scope_unlink(&ctx, &carrier);
     nk_free(&ctx);
     snprintf(m, sizeof(m), "convert%s: every context and buffer block is released (live=%ld)",
         inject ? "/injected" : "", oom_live_total());

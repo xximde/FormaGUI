@@ -137,6 +137,7 @@ set(FORMA_LIBRARY_SOURCES
     src/core/window/forma_dialog.c
     src/core/window/forma_tray.c
     src/core/overlay/forma_overlay.c
+    src/core/scope/forma_scope.c
     src/core/screen/forma_screen.c
     src/core/events/forma_event.c
     src/core/focus/forma_focus.c

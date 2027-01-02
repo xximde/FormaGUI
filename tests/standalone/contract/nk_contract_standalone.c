@@ -131,14 +131,33 @@ static int bake_font(struct nk_sdl3_device *dev, struct nk_context *ctx, const c
     return 1;
 }
 
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо nk_begin:
+ * реестр окон по имени уходит, механизм nk_scope_* остаётся (до K4/K5).
+ * Носитель навсегда привязан к арене контекста первого открытия
+ * (nk_scope_open -> nk_command_buffer_init(&win->buffer, &ctx->memory)),
+ * поэтому перед каждым nk_sdl3_shutdown он снимается со списка, а перед
+ * re-init (T6) ещё и обнуляется — контекст будет другой. */
+static struct nk_window carrier;          /* нули статической эпохи — это calloc-эквивалент */
+
+static void frame_begin(struct nk_context *ctx, struct nk_rect bounds, nk_flags flags) {
+    nk_clear(ctx);                        /* новый кадр: ctx->seq++ и освобождение арены */
+    nk_scope_publish(ctx, &carrier);      /* порядок списка = порядок открытий = z-порядок */
+    nk_scope_set_active(ctx, &carrier);   /* зеркало ctx->active — решение вызывающей стороны */
+    nk_bool opened = nk_scope_open(ctx, &carrier, bounds, flags);
+    CK(opened);                           /* вызов обязан выполняться и в NDEBUG: в assert он бы исчез */
+}
+
+static void frame_end(struct nk_context *ctx) {
+    nk_scope_close(ctx);
+}
+
 static void build_frame(struct nk_context *ctx) {
-    if (nk_begin(ctx, "contract", nk_rect(0, 0, 300, 220), 0)) {
-        nk_layout_row_static(ctx, 22, 80, 2);
-        nk_button_label(ctx, "Btn");
-        nk_label(ctx, "contract", NK_TEXT_LEFT);
-        nk_slider_float(ctx, 0.0f, &(float){0.5f}, 1.0f, 0.1f);
-        nk_end(ctx);
-    }
+    frame_begin(ctx, nk_rect(0, 0, 300, 220), 0);
+    nk_layout_row_static(ctx, 22, 80, 2);
+    nk_button_label(ctx, "Btn");
+    nk_label(ctx, "contract", NK_TEXT_LEFT);
+    nk_slider_float(ctx, 0.0f, &(float){0.5f}, 1.0f, 0.1f);
+    frame_end(ctx);
 }
 
 static int count_stream_commands(struct nk_context *ctx) {
@@ -267,6 +286,8 @@ int main(int argc, char **argv) {
     memset(&g_state, 0, sizeof(g_state));
     hooks.userdata = &g_state;
     nk_sdl3_set_hooks(dev, &hooks);
+    nk_scope_unlink(ctx, &carrier);
+    nk_zero(&carrier, sizeof(carrier));
     nk_sdl3_shutdown(dev);
     CK(g_state.destroy_begin_calls == 1);
     CK(g_state.userdata_seen == &g_state);
@@ -287,6 +308,7 @@ int main(int argc, char **argv) {
     CK(g_state.frame_end_calls == 0 && g_state.destroy_begin_calls == 0);
     printf("ok T6 re-init clears hooks\n");
 
+    nk_scope_unlink(ctx, &carrier);
     nk_sdl3_shutdown(dev);
     nk_sdl3_share_group_destroy(group);
     SDL_GL_DestroyContext(gl_ctx);

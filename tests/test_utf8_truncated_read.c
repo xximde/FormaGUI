@@ -1,17 +1,17 @@
 /* HIGH-5: truncated UTF-8 handling in nk_str_append_text_utf8 /
  * nk_str_insert_text_utf8.
  *
- * Both APIs loop with a FIXED decode window:
+ * Both APIs walk the caller buffer with the window they still own:
  *
- *     for (i = 0; i < len; ++i)
- *         byte_len += nk_utf_decode(text+byte_len, &unicode, 4);
+ *     while (offset < len) {
+ *         glyph_len = nk_utf_decode(text + offset, &unicode, len - offset);
+ *         if (glyph_len <= 0) return 0;
+ *     }
  *
- * (nuklear.h:8859 for the append case, nuklear.h:8987 for the insert case).
- * nk_utf_decode() (nuklear.h:8414..8437) consumes bytes while
- * "i < clen and j < len" - with clen hardcoded to 4 it reads up to text[3]
- * relative to the current offset, regardless of how many bytes of input the
- * caller actually owns. The len parameter of the public API is a RUNE count,
- * so a truncated final sequence makes the library read past the caller buffer.
+ * (nuklear.h:6224-6227 for the append case, nuklear.h:6302-6305 for the insert
+ * case). nk_utf_decode() (nuklear.h:5818..5844) consumes bytes only while
+ * "i < clen and j < len", so a truncated tail stops the loop instead of reading
+ * past the caller buffer; the public len is a rune count checked beforehand.
  *
  * Stage 1: contract measurement of nk_utf_decode itself.
  * Stage 2: quantitative proof - a truncated sequence followed by bytes the
@@ -78,8 +78,8 @@ main(void)
         printf("  decode(C3 A9, clen=2)       -> %d bytes, rune U+%04X (complete)\n", n, (unsigned)u);
         n = nk_utf_decode(two, &u, 1);
         printf("  decode(C3 A9, clen=1)       -> %d bytes  (window honoured: only 1 byte read)\n", n);
-        printf("  => nk_utf_decode DOES respect clen; the callers in nk_str_*_text_utf8\n");
-        printf("     hardcode 4 (nuklear.h:8859 and 8987), which is the defect under test.\n");
+        printf("  => nk_utf_decode DOES respect clen, and nk_str_*_text_utf8 pass it\n");
+        printf("     the bytes still owned (nuklear.h:6225, 6303): no over-read window.\n");
     }
 
     printf("\n--- stage 2: quantitative over-read of nk_str_append_text_utf8 ---\n");

@@ -51,7 +51,8 @@
  *
  * Ввод. Полоса не является Nuklear-виджетом. Свежий клик по strip
  * перехватывается до traversal (forma_scroll_route_press_intercept:
- * подавление виджетов окна на кадр через win->widgets_disabled), а захват
+ * подавление виджетов окна на кадр через подавление активного скоупа,
+ * см. forma_scope_set_input_enabled), а захват
  * и drag выполняются в apply-фазе после traversal по полосе текущего
  * кадра — визуально верхняя полоса получает ввод независимо от порядка
  * вызовов. Захват sticky: продолжается при выходе курсора за пределы
@@ -253,14 +254,12 @@ static void forma_scrollbar_draw_cursor(struct nk_command_buffer *out, const str
 	nk_fill_rect(out, cursor, forma_scroll_sanitize(style->rounding_cursor), color);
 }
 
-static void forma_scrollbar_draw(struct nk_context *nk, const FormaScrollState *state) {
-	struct nk_command_buffer *out = nk_window_get_canvas(nk);
+static void forma_scrollbar_draw(struct FormaWindow *window, struct nk_context *nk, const FormaScrollState *state, float px, float py) {
+	struct nk_command_buffer *out = forma_scope_canvas(window);
 	if (!out) return;
 
 	const struct nk_style_scrollbar *vertical = &nk->style.scrollv;
 	const struct nk_style_scrollbar *horizontal = &nk->style.scrollh;
-	float px = nk->input.mouse.pos.x;
-	float py = nk->input.mouse.pos.y;
 	bool dragging_y = state->scrollbar_dragging && state->drag_axis == FORMA_SCROLL_Y;
 	bool dragging_x = state->scrollbar_dragging && state->drag_axis == FORMA_SCROLL_X;
 
@@ -458,8 +457,8 @@ void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const For
 	/* Hover-регистрация: последний в post-order leave, чей видимый track
 	 * содержит курсор, — верхняя полоса кадра. Попутно hit-regions полос,
 	 * чтобы strip перекрывал draggable-области (курсор и drag окна). */
-	float px = nk->input.mouse.pos.x;
-	float py = nk->input.mouse.pos.y;
+	float px = window->event_core.mouse_x;
+	float py = window->event_core.mouse_y;
 	state->scrollbar_hovered = false;
 	if (forma_scrollbar_hit(state, FORMA_SCROLL_Y, px, py) || forma_scrollbar_hit(state, FORMA_SCROLL_X, px, py)) {
 		state->scrollbar_hovered = true;
@@ -493,5 +492,5 @@ void forma_scrollbar_leave(FormaWindow *window, struct nk_context *nk, const For
 		}
 	}
 
-	forma_scrollbar_draw(nk, state);
+	forma_scrollbar_draw(window, nk, state, px, py);
 }

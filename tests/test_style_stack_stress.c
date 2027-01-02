@@ -9,7 +9,7 @@
  *   new - the same pushes are transient: one around group begin, one around
  *         group end, where Nuklear actually reads them (nk_panel_begin,
  *         nk_panel_end, nk_group_scrolled_end, scrollbar drawing inside
- *         nk_end); subtree depth no longer consumes stack slots.
+ *         nk_scope_close); subtree depth no longer consumes stack slots.
  *
  * Run without -DNDEBUG the overflow assert aborts the process, which is the
  * shipped Debug failure mode. With -DNDEBUG the pushes return 0 and the
@@ -33,6 +33,13 @@ static float dummy_font_width(nk_handle handle, float height, const char *text, 
 
 static struct nk_user_font dummy_font;
 static struct nk_context stress_ctx;
+
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо `nk_begin`: под
+ * тестом стек стилей у вложенных групп, корневому кадру нужны только layout и
+ * canvas. Носитель — память теста (кадрового GC больше нет), снимается со
+ * списка явно перед nk_free; таблицы состояния групп живут у носителя так же,
+ * как жили у переиспользуемой записи реестра. */
+static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
 
 static int pattern_old, scrollable;
 static int failures_vec2, failures_item, failures_float;
@@ -127,14 +134,17 @@ int main(int argc, char **argv) {
 		struct nk_rect bounds = nk_rect(0.0f, 0.0f, 4000.0f, 4000.0f);
 		nk_input_begin(&stress_ctx);
 		nk_input_end(&stress_ctx);
-		if (!nk_begin(&stress_ctx, "root", bounds, 0)) { nk_free(&stress_ctx); return 4; }
+		nk_scope_publish(&stress_ctx, &carrier);      /* порядок списка = порядок открытий */
+		nk_scope_set_active(&stress_ctx, &carrier);   /* зеркало ctx->active — решение теста */
+		if (!nk_scope_open(&stress_ctx, &carrier, bounds, 0)) { nk_free(&stress_ctx); return 4; }
 		level(&stress_ctx, 0, total);
-		nk_end(&stress_ctx);
+		nk_scope_close(&stress_ctx);
 		nk_clear(&stress_ctx);
 	}
 
 	printf("mode=%s levels=%d vec2_fail=%d item_fail=%d float_fail=%d begin_fail=%d end_calls=%d\n",
 		argv[1], total, failures_vec2, failures_item, failures_float, begin_failures, end_calls);
+	nk_scope_unlink(&stress_ctx, &carrier);
 	nk_free(&stress_ctx);
 	return (failures_vec2 || failures_item || failures_float || begin_failures) ? 1 : 0;
 }

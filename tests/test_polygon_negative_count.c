@@ -106,6 +106,12 @@ measure_push(struct nk_command_buffer *cb, const char *fn, int count)
         printf("    [ok] declared point_count stays inside the reserved span\n");
 }
 
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо `nk_begin`: под
+ * тестом размер команды polygon, кадру нужны только layout и canvas. Носитель
+ * теста: кадрового GC больше нет, поэтому снятие со списка явное перед
+ * nk_free. */
+static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
+
 int
 main(void)
 {
@@ -169,14 +175,16 @@ main(void)
 
         nk_input_begin(&ctx);
         nk_input_end(&ctx);
-        if (nk_begin(&ctx, "P", nk_rect(0, 0, 300, 300), 0)) {
+        nk_scope_publish(&ctx, &carrier);      /* порядок списка = порядок открытий */
+        nk_scope_set_active(&ctx, &carrier);   /* зеркало ctx->active — решение теста */
+        if (nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 300, 300), 0)) {
             nk_layout_row_dynamic(&ctx, 20, 1);
-            canvas = nk_window_get_canvas(&ctx);
+            canvas = &carrier.buffer;
             for (i = 0; i < 30; ++i)
                 nk_fill_rect(canvas, nk_rect(5, 5, 50, 8), 0, nk_rgba(10,10,10,255));
             nk_stroke_polygon(canvas, pts, -1, 1.0f, nk_rgba(255, 0, 0, 255));
         }
-        nk_end(&ctx);
+        nk_scope_close(&ctx);
 
         for (cmd = nk__begin(&ctx); cmd; cmd = nk__next(&ctx, cmd)) {
             if (cmd->type == NK_COMMAND_POLYGON) {
@@ -218,6 +226,7 @@ main(void)
         nk_buffer_free(&cmds);
         nk_buffer_free(&verts);
         nk_buffer_free(&elems);
+        nk_scope_unlink(&ctx, &carrier);
         nk_free(&ctx);
         nk_font_atlas_clear(&atlas);
     }

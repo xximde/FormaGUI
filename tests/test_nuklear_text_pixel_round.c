@@ -77,20 +77,29 @@ static struct test_vertex verts_copy[12];
 static int convert_frame(float pixel_round, const struct test_vertex **out_verts, int *out_vert_count) {
 	struct nk_buffer cmds, verts, elems;
 	struct nk_convert_config config;
+	struct nk_window carrier;
 	nk_flags res;
 
 	fill_convert_config(&config, pixel_round);
 
 	if (!nk_init_default(&ctx, 0)) return 10;
 	nk_style_set_font(&ctx, &stub_font);
-	if (!nk_begin(&ctx, "a14", nk_rect(0, 0, 400, 300), 0)) return 11;
+	/* K1/WP3: каркас кадра — собственный носитель скоупа вместо nk_begin: контекст
+	 * пересоздаётся на каждый вызов, поэтому носитель живой в рамках одного кадра
+	 * (стек) и обнуляется явно — calloc-эквивалент статического носителя рецепта.
+	 * Носитель — память теста: со списка кадра снимается nk_scope_unlink. */
+	memset(&carrier, 0, sizeof(carrier));
+	nk_clear(&ctx);                      /* новый кадр: ctx->seq++ и освобождение арены */
+	nk_scope_publish(&ctx, &carrier);    /* порядок списка = порядок открытий = z-порядок */
+	nk_scope_set_active(&ctx, &carrier); /* зеркало ctx->active — решение вызывающей стороны */
+	if (!nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 400, 300), 0)) return 11;
 	{
-		struct nk_command_buffer *canvas = nk_window_get_canvas(&ctx);
+		struct nk_command_buffer *canvas = &carrier.buffer;
 		if (!canvas) return 12;
 		nk_draw_text(canvas, nk_rect(10.3f, 20.6f, 100.0f, 14.0f), "AB", 2, &stub_font,
 			nk_rgba(0, 0, 0, 0), nk_rgba(255, 255, 255, 255));
 	}
-	nk_end(&ctx);
+	nk_scope_close(&ctx);
 
 	nk_buffer_init_default(&cmds);
 	nk_buffer_init_default(&verts);
@@ -108,6 +117,8 @@ static int convert_frame(float pixel_round, const struct test_vertex **out_verts
 	nk_buffer_free(&cmds);
 	nk_buffer_free(&verts);
 	nk_buffer_free(&elems);
+	/* Носитель — стек этого кадра: уходит из списка до выхода из функции. */
+	nk_scope_unlink(&ctx, &carrier);
 	nk_free(&ctx);
 	return 0;
 }

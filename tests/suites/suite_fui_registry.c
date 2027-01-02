@@ -6,10 +6,12 @@
 #include "forma_test_runner.h"
 
 extern int forma_test_entry_test_ui(int argc, char **argv);
+extern int forma_test_entry_test_ui_dispatch_ops(int argc, char **argv);
 extern int forma_test_entry_test_ui_meta(int argc, char **argv);
 
 const forma_test_scenario forma_suite_scenarios[] = {
     {"test_ui", forma_test_entry_test_ui, 0, NULL},
+    {"test_ui_dispatch_ops", forma_test_entry_test_ui_dispatch_ops, 0, NULL},
     {"test_ui_meta", forma_test_entry_test_ui_meta, 0, NULL},
 };
 

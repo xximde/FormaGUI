@@ -1,13 +1,13 @@
-/* HIGH-4: leak when nk_font_atlas_clear() is called without nk_font_atlas_end().
+/* HIGH-4: nk_font_atlas_clear() called without nk_font_atlas_end().
  *
  * nk_font_atlas_bake() leaves the baked image in atlas->pixel, allocated from
- * atlas->temporary (nuklear.h:18085). Only nk_font_atlas_end() frees it
- * (nuklear.h:18183). nk_font_atlas_clear() frees config/fonts/glyphs and then
- * does nk_zero_struct(*atlas) - it never frees atlas->pixel, so the pointer is
- * lost and the block stays allocated.
+ * atlas->temporary (nuklear.h:14676, re-allocated there for the RGBA32
+ * conversion at nuklear.h:14691-14696). Both release paths use that same
+ * allocator: nk_font_atlas_end() at nuklear.h:14797-14798 and
+ * nk_font_atlas_clear() at nuklear.h:14843-14845. The leak this card was
+ * written for is closed (stage 2); it now pins the fixed behavior.
  *
- * Expected outcome: a leaked allocation, reported by the block inventory, not a
- * crash.
+ * Expected outcome: no surviving allocation, shown by the block inventory.
  */
 #include "nk_test_common.h"
 

@@ -136,9 +136,9 @@ static struct nk_color forma_switch_background(const FormaSwitch *toggle, bool h
 	return forma_nuklear_disabled(forma_nuklear_color(color), toggle->disabled);
 }
 
-static void forma_switch_draw(const FormaSwitch *toggle, struct nk_context *nk, struct nk_rect bounds, bool hovered, bool active) {
+static void forma_switch_draw(const FormaSwitch *toggle, struct nk_rect bounds, bool hovered, bool active) {
 	if (bounds.w <= 0.0f || bounds.h <= 0.0f) return;
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(toggle->widget.window);
 	/* VQ-01: при h > w ползунок движется по вертикальной оси. Радиус
 	 * клампится к min(w, h); thumb вписан в прямоугольник, отступлённый
 	 * thumb_padding по всем четырём сторонам. */
@@ -174,15 +174,17 @@ static FormaVisitResult forma_switch_enter(FormaWidget *widget, void *context) {
 	struct nk_context *nk = context;
 	struct nk_rect bounds = nk_widget_bounds(nk);
 	nk_spacer(nk);
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(widget->window);
 	bool input_allowed = forma_widget_input_allowed(widget, nk, toggle->disabled);
 	bool release_allowed = forma_widget_input_release_allowed(widget, nk, toggle->disabled);
-	FormaToggleInteractionResult interaction = forma_toggle_interaction_update(&toggle->interaction, &nk->input, bounds, canvas->clip, toggle->disabled, input_allowed, release_allowed);
+	float cursor_x, cursor_y;
+	forma_widget_cursor(widget, &cursor_x, &cursor_y);
+	FormaToggleInteractionResult interaction = forma_toggle_interaction_update(&toggle->interaction, forma_widget_platform(widget), cursor_x, cursor_y, bounds, canvas->clip, toggle->disabled, input_allowed, release_allowed);
 	if (interaction.activated) toggle->checked = !toggle->checked;
 	/* F2: focused switch без hover использует hover-визуал. */
 	bool focused = forma_focus_is_focused(widget->window, forma_object_id(&widget->object));
-	forma_switch_draw(toggle, nk, bounds, interaction.hovered || focused, interaction.active);
-	if (focused) forma_widget_draw_focus_ring(nk, bounds, toggle->widget.rounding, toggle->thumb_color);
+	forma_switch_draw(toggle, bounds, interaction.hovered || focused, interaction.active);
+	if (focused) forma_widget_draw_focus_ring(widget->window, bounds, toggle->widget.rounding, toggle->thumb_color);
 	if (interaction.activated && toggle->on_change) {
 		FormaSwitchChangeFn callback = toggle->on_change;
 		void *userdata = toggle->userdata;

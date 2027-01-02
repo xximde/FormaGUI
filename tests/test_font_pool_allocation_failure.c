@@ -1,17 +1,17 @@
-/* HIGH-6: results of allocations used before the NULL check.
+/* HIGH-6: allocation results that used to be used before the NULL check.
  *
- * Sites under test (all verified statically first):
- *   nuklear.h:17841-17842  cfg = permanent.alloc(...); NK_MEMCPY(cfg, config, ...)
- *                          -> no NULL check at all
- *   nuklear.h:17855-17859  font = permanent.alloc(...); NK_ASSERT(font);
- *                          nk_zero(font, sizeof(*font)); if (!font) return 0;
- *                          -> the check comes AFTER the memset of NULL
- *   nuklear.h:17889-17897  cfg->ttf_blob = permanent.alloc(...); if (!cfg->ttf_blob)
- *                          { atlas->font_num++; return 0; }
- *                          -> returns with an orphan config whose ttf_blob is NULL
- *                             while font_num was incremented
- *   nuklear.h:19819-19824  page = pool.alloc.alloc(...); page->next = pool->pages;
- *                          -> no NULL check in nk_pool_alloc()
+ * Sites under test (re-verified against the current fork):
+ *   nuklear.h:14423-14427  cfg = permanent.alloc(...); if (!cfg) goto failed;
+ *                          only then NK_MEMCPY(cfg, config, sizeof(*cfg))
+ *   nuklear.h:14433-14438  font = permanent.alloc(...); if (!font) goto failed;
+ *                          before nk_zero(font, sizeof(*font))
+ *   nuklear.h:14446-14449  cfg->ttf_blob = permanent.alloc(...); if (!blob)
+ *                          goto failed; atlas->config and font_num are
+ *                          published only after success (nuklear.h:14455)
+ *   nuklear.h:16286-16293  page = pool->alloc.alloc(...); if (!page) return 0;
+ *                          before page->next = pool->pages
+ * Every guard landed in stage 2; the harness fails one allocator on demand
+ * and checks the call returns NULL without writing through it.
  *
  * Usage: test_font_pool_allocation_failure.exe [cfg|font|blob|pool]
  */
@@ -65,6 +65,7 @@ run_pool_case(void)
     struct nk_font *font;
     int w = 0, h = 0;
     nk_size page_size;
+    struct nk_window carrier;
 
     printf("\n--- nk_pool_alloc() with a failing page allocation ---\n");
     page_size = sizeof(struct nk_page) +
@@ -88,14 +89,21 @@ run_pool_case(void)
     a = nktc_allocator(o);
     if (!nk_init(&ctx, &a, &font->handle)) { printf("  [error] nk_init\n"); return 1; }
     nktc_arm_fail_size(o, page_size);
-    printf("  injecting failure for the page allocation, then calling nk_begin() ...\n");
+    /* K1/WP3: каркас кадра - собственный носитель скоупа вместо nk_begin. Точка
+     * отказа та же: nk_scope_open -> nk_create_panel -> nk_pool_alloc (оконная
+     * запись больше элемента пула не стоит). Кадрового GC в nk_clear больше нет. */
+    memset(&carrier, 0, sizeof(carrier));
+    nk_scope_publish(&ctx, &carrier);
+    nk_scope_set_active(&ctx, &carrier);
+    printf("  injecting failure for the page allocation, then calling nk_scope_open() ...\n");
     fflush(stdout);
-    if (nk_begin(&ctx, "W", nk_rect(0, 0, 200, 200), 0)) {
+    if (nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 200, 200), 0)) {
         nk_layout_row_dynamic(&ctx, 20, 1);
-        nk_end(&ctx);
+        nk_scope_close(&ctx);
     }
-    printf("  [none] nk_begin() returned without a guard fault\n");
+    printf("  [none] nk_scope_open() returned without a guard fault\n");
     nktc_arm_fail_size(o, 0);
+    nk_scope_unlink(&ctx, &carrier);
     nk_free(&ctx);
     nk_font_atlas_clear(&atlas);
     return 0;
@@ -134,7 +142,7 @@ main(int argc, char **argv)
             printf("  [EVIDENCE] INCONSISTENT STATE: font_num=%d and the config stays in\n"
                 "             atlas->config although the TTF copy failed and the function\n"
                 "             returned NULL\n", atlas.font_num);
-        printf("  now calling nk_font_atlas_bake() on that state (nuklear.h:17077 passes\n"
+        printf("  now calling nk_font_atlas_bake() on that state (nuklear.h:13589 passes\n"
         "  it->ttf_blob straight into stbtt_InitFont / stbtt_GetFontOffsetForIndex) ...\n");
         fflush(stdout);
         {
@@ -148,8 +156,8 @@ main(int argc, char **argv)
     } else {
         struct nk_font *font;
         if (strcmp(target, "cfg") == 0)
-            printf("  expected: NK_MEMCPY(cfg, config, sizeof(*config)) at nuklear.h:17842\n"
-                "            writes through the NULL result immediately\n");
+            printf("  expected: nuklear.h:14425 catches the NULL cfg before the\n"
+                "            NK_MEMCPY at nuklear.h:14427 can write through it\n");
         else if (strcmp(target, "font") == 0)
             printf("  expected: NK_ASSERT(font) fires in a debug build; with NDEBUG the very\n"
                 "            next line nk_zero(font, sizeof(*font)) writes through NULL\n");

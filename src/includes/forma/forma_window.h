@@ -111,6 +111,27 @@ FORMA_API bool forma_window_is_open(const FormaWindow *window);
 FORMA_API void forma_window_render(FormaWindow *window);
 
 /*
+ * Р-4: возвращает идентификатор окна (FormaObjectId) — ядерную идентичность,
+ * общую для Window/Widget/Popup (см. forma_types.h). Идентичность назначается
+ * при создании, не переиспользуется и не меняется при show/hide и работе UI.
+ * NULL window возвращает 0 — нулевой идентификатор ядро не назначает ни
+ * одному объекту.
+ */
+FORMA_API FormaObjectId forma_window_get_id(const FormaWindow *window);
+
+/*
+ * Р-4: разрешает идентификатор окна в живое окно процесса. Возвращает NULL,
+ * если id равен 0 либо окно с таким идентификатором не живо. После
+ * forma_window_destroy идентификатор уничтоженного окна перестаёт
+ * разрешаться, а новое окно получает собственный идентификатор —
+ * переиспользования нет даже при переиспользовании памяти (адреса).
+ * Реестр охватывает root-окна и спутников FloatingWindow. Возвращаемый
+ * указатель подчиняется обычным правилам времени жизни окна; разрешение
+ * не выделяет память.
+ */
+FORMA_API FormaWindow *forma_window_resolve(FormaObjectId id);
+
+/*
  * P12: помечает форму изменённой: следующий forma_window_wait_event()
  * завершится немедленно и кадр будет отрисован при следующем render.
  *

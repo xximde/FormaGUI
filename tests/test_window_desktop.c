@@ -6,10 +6,16 @@
 #include <SDL3/SDL.h>
 
 #include <forma/forma.h>
+#include "nuklear_config.h"
+#include <nuklear/nuklear.h>
+#include "core/components/popup/forma_popup_internal.h"
+#include "core/object/forma_object_internal.h"
+#include "core/overlay/forma_overlay_internal.h"
 #include "core/window/forma_window_internal.h"
 #include "core/window/forma_tray_internal.h"
 #include "core/window/forma_dialog_internal.h"
 #include "core/diag/forma_diag_internal.h"
+#include "forma_test_scope_pin.h"
 
 /*
  * Window desktop-функции Phase 3: title/progress/icon/flash, hide/show,
@@ -779,6 +785,226 @@ static int test_window_state_callback_safety(void) {
 
 /* ---------- main ---------- */
 
+/* ---------- 24. K1 (Stage 3): скрытое окно с открытой панелью ----------
+ *
+ * Кадр скрытого окна (forma_window.c:1103-1114): pump/dispatch живы,
+ * hit_region_count обнуляется, set_hit_regions(NULL,0), traversal,
+ * forma_overlay_render и forma_platform_frame_end ПРОПУСКАЮТСЯ. layout_frame
+ * при этом инкрементируется до скрытой ветки, layout_frame_done - нет.
+ *
+ * Пинов пре-K1 состояния (carrier list / resolved bounds / состояние popup)
+ * без изменения src/. Строки [K1PIN] - сырое наблюдение до/после K1.
+ */
+
+static int g_k1w_popup_clicks;
+static int g_k1w_main_clicks;
+
+static void k1w_click_cb(FormaWidget *widget, void *userdata) {
+	(void)widget;
+	(*(int *)userdata)++;
+}
+
+static void k1w_push_motion(float x, float y) {
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = SDL_EVENT_MOUSE_MOTION;
+	event.motion.x = x;
+	event.motion.y = y;
+	SDL_PushEvent(&event);
+}
+
+static void k1w_push_button(int button, bool down, float x, float y) {
+	SDL_Event event;
+	SDL_zero(event);
+	event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+	event.button.button = (Uint8)button;
+	event.button.x = x;
+	event.button.y = y;
+	event.button.clicks = 1;
+	event.button.down = down;
+	SDL_PushEvent(&event);
+}
+
+/* Окно с font и корневым деревом: без атласа открытие скоупа не поднимает traversal,
+ * а popup-контенту нужен шрифт для measure. Паттерн создания - как у
+ * popup-тестов (hidden + not-focusable задаётся раннером). */
+static FormaWindow *k1w_window(const char *title) {
+	FormaWindow *window = forma_window_create(forma_window_config(
+		.title = forma_string(title), .width = 800, .height = 600
+	));
+	if (!window) return NULL;
+	FormaFont *font = forma_font_load(window, "fonts/sharetech.otf", 18.0f);
+	if (!font || !forma_window_set_font(window, font)) {
+		forma_window_destroy(window);
+		return NULL;
+	}
+	FormaWidget *root = forma_box_create(window, forma_box_config(
+		.size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.padding = forma_padding(0.0f), .spacing = forma_spacing(0.0f)
+	));
+	if (!root || !forma_window_set_root(window, root)) {
+		forma_window_destroy(window);
+		return NULL;
+	}
+	FormaWidget *button = forma_button_create(window, forma_button_config(
+		.text = forma_string("main"), .size.width = forma_size_fill(), .size.height = forma_size_fixed(60.0f),
+		.on_click = k1w_click_cb, .userdata = &g_k1w_main_clicks
+	));
+	if (!button || !forma_widget_add(root, button)) {
+		forma_window_destroy(window);
+		return NULL;
+	}
+	return window;
+}
+
+/* Список носителей кадрового обхода: метки по владению (K1 — имя больше не
+ * идентификатор) в порядке nk->begin -> next. */
+static int k1w_carriers(const FormaWindow *window, struct nk_context *nk, char *names, size_t cap) {
+	size_t len = 0;
+	int count = 0;
+	char label[FORMA_TEST_SCOPE_BUFSIZE];
+	if (names && cap) names[0] = '\0';
+	for (const struct nk_window *w = nk ? nk->begin : NULL; w; w = w->next) {
+		const char *name = forma_test_scope_label(label, sizeof(label), window, w);
+		if (len && len + 1 < cap) names[len++] = ',';
+		if (len + 1 < cap) {
+			int n = snprintf(names + len, cap - len, "%s", name);
+			if (n > 0) len += (size_t)n;
+		}
+		count++;
+	}
+	if (len >= cap) names[cap - 1] = '\0';
+	return count;
+}
+
+static int k1w_count_prefix(const FormaWindow *window, struct nk_context *nk, const char *prefix) {
+	int n = 0;
+	char label[FORMA_TEST_SCOPE_BUFSIZE];
+	for (const struct nk_window *w = nk ? nk->begin : NULL; w; w = w->next)
+		if (strncmp(forma_test_scope_label(label, sizeof(label), window, w),
+				prefix, strlen(prefix)) == 0) n++;
+	return n;
+}
+
+static void k1w_log(const char *phase, int frame, struct nk_context *nk, const FormaWindow *window) {
+	char names[192];
+	char current[FORMA_TEST_SCOPE_BUFSIZE];
+	int count = k1w_carriers(window, nk, names, sizeof(names));
+	fprintf(stderr, "[K1PIN] case=hiddenwin phase=%s frame=%d carriers=%s count=%d hits=%zu "
+		"layout_frame=%llu layout_done=%llu nkseq=%u hidden=%d current=%s\n",
+		phase, frame, names[0] ? names : "none", count, window->hit_region_count,
+		(unsigned long long)window->layout_frame, (unsigned long long)window->layout_frame_done,
+		nk ? nk->seq : 0, window->hidden ? 1 : 0,
+		forma_test_scope_label(current, sizeof(current), window,
+			nk ? (const struct nk_window *)nk->current : NULL));
+}
+
+static int test_hidden_window_overlay_pin(void) {
+	g_k1w_popup_clicks = 0;
+	g_k1w_main_clicks = 0;
+	FormaWindow *window = k1w_window("K1 hidden overlay");
+	if (!window) return 900;
+	struct nk_context *nk = forma_platform_nuklear(window->platform);
+	if (!nk) { forma_window_destroy(window); return 901; }
+	forma_window_render(window);
+
+	FormaPopup *popup = forma_popup_create(window, forma_popup_config(
+		.close_on_outside_click = forma_bool(false)));
+	if (!popup) { forma_window_destroy(window); return 902; }
+	FormaWidget *host = forma_popup_get_content(popup);
+	FormaWidget *item = forma_button_create(window, forma_button_config(
+		.text = forma_string("item"), .size.width = forma_size_fill(), .size.height = forma_size_fill(),
+		.on_click = k1w_click_cb, .userdata = &g_k1w_popup_clicks
+	));
+	if (!host || !item || !forma_widget_add(host, item)) { forma_window_destroy(window); return 903; }
+	if (!forma_popup_set_bounds(popup, 60.0f, 60.0f, 240.0f, 160.0f)) { forma_window_destroy(window); return 904; }
+	if (!forma_popup_open(popup)) { forma_window_destroy(window); return 905; }
+	forma_window_render(window);
+	k1w_log("visible", 0, nk, window);
+
+	/* Базовый кадр: два носителя (корень + панель), панель интерактивна. */
+	char base[192];
+	k1w_carriers(window, nk, base, sizeof(base));
+	if (k1w_count_prefix(window, nk, "FormaOverlay:") != 1) { forma_window_destroy(window); return 906; }
+	if (window->hit_region_count < 2) { forma_window_destroy(window); return 907; }
+	FormaOverlayBounds rb;
+	if (!forma_overlay_get_resolved_bounds(&window->overlays, popup->overlay_id, &rb)) { forma_window_destroy(window); return 908; }
+	unsigned frame_visible = (unsigned)window->layout_frame;
+	unsigned done_visible = (unsigned)window->layout_frame_done;
+	unsigned seq_visible = nk->seq;
+
+	/* Скрытие: несколько кадров. Обход не публикуется, seq заморожен
+	 * (frame_end/nk_clear не вызываются), состояние панели выживает. */
+	if (!forma_window_is_hidden(window)) forma_window_hide(window);
+	for (int i = 1; i <= 4; i++) {
+		forma_window_render(window);
+		k1w_log("hidden", i, nk, window);
+		if (window->hit_region_count != 0) { forma_window_destroy(window); return 909; }
+		if (nk->seq != seq_visible) { forma_window_destroy(window); return 910; }
+		if (window->layout_frame != frame_visible + (unsigned)i) { forma_window_destroy(window); return 911; }
+		if (window->layout_frame_done != done_visible) { forma_window_destroy(window); return 912; }
+		if (!forma_popup_is_open(popup)) { forma_window_destroy(window); return 913; }
+		/* Новый носитель скрытым кадром не добавляется: количество
+		 * overlay-носителей не растёт от пропускаемых кадров. */
+		if (k1w_count_prefix(window, nk, "FormaOverlay:") != 1) { forma_window_destroy(window); return 914; }
+	}
+	/* Пока окно скрыто, клик по позиции панели не обрабатывается:
+	 * hit-регионов кадра нет, счётчик не двигается. */
+	k1w_push_motion(180.0f, 140.0f);
+	k1w_push_button(1, true, 180.0f, 140.0f);
+	forma_window_render(window);
+	k1w_push_button(1, false, 180.0f, 140.0f);
+	forma_window_render(window);
+	if (g_k1w_popup_clicks != 0) { forma_window_destroy(window); return 915; }
+
+	/* Показ: панель снова публикуется и остаётся ровно одной (без дублей
+	 * после четырёх скрытых кадров), регионы и resolved bounds восстанавливаются. */
+	forma_window_show(window);
+	if (forma_window_is_hidden(window)) { forma_window_destroy(window); return 916; }
+	forma_window_render(window);
+	k1w_log("shown", 1, nk, window);
+	char shown[192];
+	k1w_carriers(window, nk, shown, sizeof(shown));
+	if (strcmp(shown, base) != 0) { forma_window_destroy(window); return 917; }
+	if (k1w_count_prefix(window, nk, "FormaOverlay:") != 1) { forma_window_destroy(window); return 918; }
+	if (window->hit_region_count < 2) { forma_window_destroy(window); return 919; }
+	if (!forma_overlay_get_resolved_bounds(&window->overlays, popup->overlay_id, &rb)) { forma_window_destroy(window); return 920; }
+	/* Геометрия панели восстановилась прежней (не сместилась за скрытые кадры). */
+	if (fabsf(rb.x - 60.0f) > 1.5f || fabsf(rb.y - 60.0f) > 1.5f ||
+		fabsf(rb.width - 240.0f) > 1.5f || fabsf(rb.height - 160.0f) > 1.5f) {
+		fprintf(stderr, "K1 hidden resolved bounds %.1f %.1f %.1f %.1f\n", rb.x, rb.y, rb.width, rb.height);
+		forma_window_destroy(window);
+		return 921;
+	}
+
+	/* Контент панели кликабелен после show - оверлей пережил hide/show. */
+	FormaRect rect;
+	if (!forma_widget_get_bounds(item, &rect)) { forma_window_destroy(window); return 922; }
+	float cx = rect.x + rect.width * 0.5f;
+	float cy = rect.y + rect.height * 0.5f;
+	k1w_push_motion(cx, cy);
+	k1w_push_button(1, true, cx, cy);
+	forma_window_render(window);
+	k1w_push_button(1, false, cx, cy);
+	forma_window_render(window);
+	k1w_log("shown", 2, nk, window);
+	if (g_k1w_popup_clicks != 1 || g_k1w_main_clicks != 0) {
+		fprintf(stderr, "K1 hidden click: popup=%d main=%d\n", g_k1w_popup_clicks, g_k1w_main_clicks);
+		forma_window_destroy(window);
+		return 923;
+	}
+
+	/* Закрытие панели штатно после show. */
+	if (!forma_popup_close(popup)) { forma_window_destroy(window); return 924; }
+	forma_window_render(window);
+	k1w_log("closed", 1, nk, window);
+	if (k1w_count_prefix(window, nk, "FormaOverlay:") != 0) { forma_window_destroy(window); return 925; }
+
+	forma_popup_destroy(popup);
+	forma_window_destroy(window);
+	return 0;
+}
+
 int forma_test_entry_test_window_desktop(int argc, char **argv) {
     (void)argc; (void)argv;
 	int code;
@@ -813,6 +1039,7 @@ int forma_test_entry_test_window_desktop(int argc, char **argv) {
 	if ((code = test_tray_window_cleanup())) { fprintf(stderr, "test_tray_window_cleanup: FAIL %d\n", code); return code; }
 	if ((code = test_dialog_show_oom())) { fprintf(stderr, "test_dialog_show_oom: FAIL %d\n", code); return code; }
 	if ((code = test_dialog_filter_limit())) { fprintf(stderr, "test_dialog_filter_limit: FAIL %d\n", code); return code; }
+	if ((code = test_hidden_window_overlay_pin())) { fprintf(stderr, "test_hidden_window_overlay_pin: FAIL %d\n", code); return code; }
 	printf("test_window_desktop: OK\n");
 	return 0;
 }

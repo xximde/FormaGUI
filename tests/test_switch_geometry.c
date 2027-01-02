@@ -7,10 +7,11 @@
  * (ползунок движется по длинной оси, радиус/inset клампятся к min(w,h));
  * горизонтальный путь (w >= h) сохранён битово.
  *
- * Проверка: enter() switch вызывается напрямую через vtable в headless
- * nk-контексте (nk_init_default + nk_begin, паттерн CPU-проб P1); ползунок —
- * единственная в кадре команда NK_COMMAND_CIRCLE_FILLED. Пропорции по
- * методике VQ-01: 63x56 / 56x63 / 40x40 / default 42x22.
+ * Проверка: enter() switch вызывается напрямую через vtable в headless-кадре на
+ * Forma-скоупе окна (forma_scope_open + nk_layout_space, K1), то есть тем же
+ * механизмом, которым кадр открывается в production; ползунок — единственная в
+ * кадре команда NK_COMMAND_CIRCLE_FILLED. Пропорции по методике VQ-01:
+ * 63x56 / 56x63 / 40x40 / default 42x22.
  *
  * Квадрат 40x40: travel геометрически равен нулю при ползунке полного
  * диаметра (w - h = 0); состояния различимы цветом track — положение
@@ -28,6 +29,7 @@
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
 #include "core/widgets/forma_widget_internal.h"
+#include "core/scope/forma_scope.h"
 #include "core/window/forma_window_internal.h"
 #include "platform/platform.h"
 
@@ -38,35 +40,34 @@ typedef struct {
 	int count;
 } ThumbCircle;
 
-static float probe_font_width(nk_handle handle, float height, const char *text, int len) {
-	(void)handle; (void)height; (void)text;
-	return (float)len * 7.0f;
-}
-
-/* Один headless-кадр: enter() switch в ячейке layout_space размером w x h. */
-static bool draw_frame(struct nk_context *nk, FormaWidget *sw, float w, float h) {
-	static struct nk_user_font font;
-	memset(nk, 0, sizeof(*nk));
-	nk_init_default(nk, 0);
-	font.height = 13.0f;
-	font.width = probe_font_width;
-	nk->style.font = &font;
-	nk->style.window.background = nk_rgba(0, 0, 0, 0);
-	nk->style.window.fixed_background = nk_style_item_color(nk_rgba(0, 0, 0, 0));
+/* Один headless-кадр на Forma-скоупе окна: enter() switch в ячейке
+ * layout_space размером w x h. Скоуп открывает Forma (forma_scope_open), а не
+ * форк по имени, - виджет получает canvas из активного Forma-скоупа ровно там,
+ * где его берёт production-обход дерева. */
+static bool draw_frame(FormaWindow *window, struct nk_context *nk, FormaWidget *sw,
+	float w, float h, FormaScope *scope) {
+	bool padding_pushed, group_pushed;
+	if (!nk) return false;
+	/* Новый кадр: nk_clear поднимает ctx->seq (иначе повторное открытие того же
+	 * носителя отвергается как дубль кадра) и освобождает арену команд. */
+	nk_clear(nk);
 	/* Как в forma_window_render: нулевой window.padding, чтобы
 	 * layout_space-координаты совпадали с экранными. */
-	nk->style.window.padding = nk_vec2(0.0f, 0.0f);
-	nk->style.window.group_padding = nk_vec2(0.0f, 0.0f);
-	if (!nk_begin(nk, "probe", nk_rect(0.0f, 0.0f, w + 20.0f, h + 20.0f),
-		NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
-		nk_free(nk);
+	padding_pushed = nk_style_push_vec2(nk, &nk->style.window.padding, nk_vec2(0.0f, 0.0f));
+	group_pushed = nk_style_push_vec2(nk, &nk->style.window.group_padding, nk_vec2(0.0f, 0.0f));
+	if (!forma_scope_open(window, nk, scope, 0.0f, 0.0f, w + 20.0f, h + 20.0f,
+		FORMA_SCOPE_NO_STRIP)) {
+		if (group_pushed) nk_style_pop_vec2(nk);
+		if (padding_pushed) nk_style_pop_vec2(nk);
 		return false;
 	}
 	nk_layout_space_begin(nk, NK_STATIC, h + 20.0f, 1);
 	nk_layout_space_push(nk, nk_rect(10.0f, 10.0f, w, h));
 	sw->klass->enter(sw, nk);
 	nk_layout_space_end(nk);
-	nk_end(nk);
+	forma_scope_close(window, nk, scope);
+	if (group_pushed) nk_style_pop_vec2(nk);
+	if (padding_pushed) nk_style_pop_vec2(nk);
 	return true;
 }
 
@@ -118,27 +119,30 @@ static int scenario(const char *tag, float w, float h, int expect_horizontal_tra
 		forma_window_destroy(window);
 		return 1;
 	}
-	struct nk_context nk_off, nk_on;
-	if (!draw_frame(&nk_off, sw, w, h)) {
-		printf("switch-geometry: FAIL %s headless begin (unchecked)\n", tag);
+	struct nk_context *nk = forma_platform_nuklear(window->platform);
+	FormaScope scope;
+	memset(&scope, 0, sizeof(scope));
+	if (!draw_frame(window, nk, sw, w, h, &scope)) {
+		printf("switch-geometry: FAIL %s headless scope open (unchecked)\n", tag);
 		forma_window_destroy(window);
 		return 1;
 	}
-	ThumbCircle off = collect_thumb(&nk_off);
-	nk_free(&nk_off);
+	ThumbCircle off = collect_thumb(nk);
 
 	if (!forma_switch_set(sw, forma_switch_config(.checked = forma_bool(true)))) {
 		printf("switch-geometry: FAIL %s set checked\n", tag);
+		(void)forma_scope_dispose(window, nk, &scope);
 		forma_window_destroy(window);
 		return 1;
 	}
-	if (!draw_frame(&nk_on, sw, w, h)) {
-		printf("switch-geometry: FAIL %s headless begin (checked)\n", tag);
+	if (!draw_frame(window, nk, sw, w, h, &scope)) {
+		printf("switch-geometry: FAIL %s headless scope open (checked)\n", tag);
+		(void)forma_scope_dispose(window, nk, &scope);
 		forma_window_destroy(window);
 		return 1;
 	}
-	ThumbCircle on = collect_thumb(&nk_on);
-	nk_free(&nk_on);
+	ThumbCircle on = collect_thumb(nk);
+	(void)forma_scope_dispose(window, nk, &scope);
 
 	forma_window_destroy(window);
 

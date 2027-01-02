@@ -465,7 +465,7 @@ static FormaWidgetSize forma_spinner_measure(FormaWidget *widget, void *context)
 static struct nk_color forma_spinner_nk_color(FormaColor color) { return forma_nuklear_color(color); }
 
 static void forma_spinner_draw_trigger(FormaSpinner *spinner, struct nk_context *nk, struct nk_rect bounds, bool hovered, bool pressed) {
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(spinner->widget.window);
 	if (!canvas || !nk->style.font) return;
 	/* nk_widget int-truncates bounds; the trigger text would still draw at
 	 * full font height outside a sub-1.0 slot. */
@@ -622,7 +622,7 @@ static void forma_spinner_overlay_render(FormaWindow *window, struct nk_context 
 	if (spinner->scroll_to_selected) {
 		spinner->scroll_to_selected = false;
 
-		float content_height = nk_window_get_content_region_size(nk).y;
+		float content_height = forma_scope_content_region(window).height;
 		float stride = spinner->item_height + spinner->item_spacing;
 		size_t visible = 1;
 
@@ -645,13 +645,13 @@ static void forma_spinner_overlay_render(FormaWindow *window, struct nk_context 
 			first = spinner->selected - visible + 1;
 
 		double offset = (double)first * (double)stride;
-		nk_window_set_scroll(nk, 0, offset >= (double)UINT_MAX ? UINT_MAX : (nk_uint)offset);
+		forma_scope_set_scroll(window, 0,
+			offset >= (double)UINT_MAX ? UINT_MAX : (unsigned)offset);
 	}
-	struct nk_panel *panel = nk_window_get_panel(nk);
-	bool scrollable = panel && !(panel->flags & NK_WINDOW_NO_SCROLLBAR);
+	bool scrollable = forma_scope_scrollable(window);
 	float pad_x = (spinner->popup_padding.left + spinner->popup_padding.right) * 0.5f;
 	float pad_y = (spinner->popup_padding.top + spinner->popup_padding.bottom) * 0.5f;
-	float content_width = nk_window_get_content_region_size(nk).x;
+	float content_width = forma_scope_content_region(window).width;
 	float scrollbar_slot = nk->style.window.scrollbar_size.x;
 	float item_width = fmaxf(0.0f, content_width - pad_x - (scrollable ? fmaxf(0.0f, pad_x - scrollbar_slot) : pad_x));
 	float stride = spinner->item_height + spinner->item_spacing;
@@ -661,12 +661,13 @@ static void forma_spinner_overlay_render(FormaWindow *window, struct nk_context 
 	 * недостижимы для ввода (панель обрезает) и вырезаются клипом — полный
 	 * проход O(value_count) делал работу открытого popup растущей с числом
 	 * опций при фиксированной высоте. Клавиатурной навигации у popup нет,
-	 * целей вне видимого интервала не требуется. offset_y панели — указатель
-	 * на win->scrollbar.y, применённый scroll_to_selected виден сразу. */
+	 * целей вне видимого интервала не требуется. Смещение прокрутки
+	 * принадлежит скоупу Forma (K1): панель указывает на ячейку scroll_y,
+	 * применённый scroll_to_selected виден сразу. */
 	size_t first_row = 0, last_row = spinner->value_count;
-	if (scrollable && panel && panel->offset_y && stride > 0.0f) {
-		float viewport = nk_window_get_content_region_size(nk).y;
-		double scroll_y = (double)*panel->offset_y;
+	if (scrollable && stride > 0.0f) {
+		float viewport = forma_scope_content_region(window).height;
+		double scroll_y = (double)forma_scope_scroll_y(window);
 		if (viewport > 0.0f && (double)space_height > (double)viewport) {
 			double row = scroll_y / (double)stride;
 			/* H02: клампы до сужающих конверсий - крошечный stride даёт
@@ -789,8 +790,12 @@ static FormaVisitResult forma_spinner_enter(FormaWidget *widget, void *context) 
 	FormaOverlayManager *manager = &widget->window->overlays;
 	struct nk_rect bounds = nk_widget_bounds(nk);
 	nk_spacer(nk);
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
-	struct nk_vec2 mouse = nk->input.mouse.pos;
+	struct nk_command_buffer *canvas = forma_scope_canvas(widget->window);
+	const FormaPlatformWindow *pf = widget->window->platform;
+	struct nk_vec2 mouse = nk_vec2(widget->window->event_core.mouse_x, widget->window->event_core.mouse_y);
+	bool left_down = forma_platform_input_button_down(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT);
+	float press_x, press_y;
+	forma_platform_input_button_edge_point(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT, &press_x, &press_y);
 	/* Release-гейт (0.9.0-C1/C3): подавление окна (перехват клика
 	 * scrollbar'ом), overlay blocking по позиции курсора и точке нажатия,
 	 * disable, когерентность владельца UP-edge. Trigger клик
@@ -798,9 +803,9 @@ static FormaVisitResult forma_spinner_enter(FormaWidget *widget, void *context) 
 	 * даже если в батче начался чужой пресс. */
 	bool input_allowed = forma_widget_input_release_allowed(widget, nk, spinner->disabled);
 	bool hovered = input_allowed && forma_spinner_point_inside(mouse, bounds) && forma_spinner_point_inside(mouse, canvas->clip);
-	bool pressed = hovered && nk->input.mouse.buttons[NK_BUTTON_LEFT].down;
+	bool pressed = hovered && left_down;
 	bool focused = forma_focus_is_focused(widget->window, forma_object_id(&widget->object));
-	bool clicked = hovered && nk_input_is_mouse_click_in_rect(&nk->input, NK_BUTTON_LEFT, bounds);
+	bool clicked = hovered && !left_down && forma_platform_input_button_clicked(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT) && forma_spinner_point_inside(nk_vec2(press_x, press_y), bounds);
 	bool open = forma_overlay_is_open(manager, spinner->overlay_id);
 	if (open && (spinner->disabled || !spinner->value_count || clicked)) {
 		forma_overlay_set_open(manager, spinner->overlay_id, false);
@@ -819,17 +824,18 @@ static FormaVisitResult forma_spinner_enter(FormaWidget *widget, void *context) 
 			!forma_spinner_popup_bounds(spinner, bounds, viewport_width, height, &popup, &scrollable) ||
 			viewport_width <= 0.0f ||
 			!forma_overlay_set_bounds(manager, spinner->overlay_id, popup) ||
-			!forma_overlay_set_flags(manager, spinner->overlay_id, NK_WINDOW_BORDER | (scrollable ? 0 : NK_WINDOW_NO_SCROLLBAR))) {
+			!forma_overlay_set_flags(manager, spinner->overlay_id,
+				FORMA_SCOPE_BORDER | (scrollable ? 0u : (unsigned)FORMA_SCOPE_NO_STRIP))) {
 			forma_overlay_set_open(manager, spinner->overlay_id, false);
-		} else if (nk_input_is_mouse_pressed(&nk->input, NK_BUTTON_LEFT) && !clicked) {
+		} else if (forma_platform_input_button_pressed(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT) && !clicked) {
 			FormaOverlayBounds resolved;
-			bool in_popup = forma_overlay_get_resolved_bounds(manager, spinner->overlay_id, &resolved) && forma_spinner_point_inside(nk->input.mouse.buttons[NK_BUTTON_LEFT].clicked_pos, nk_rect(resolved.x, resolved.y, resolved.width, resolved.height));
-			if (!in_popup && !forma_spinner_point_inside(nk->input.mouse.buttons[NK_BUTTON_LEFT].clicked_pos, bounds)) forma_overlay_set_open(manager, spinner->overlay_id, false);
+			bool in_popup = forma_overlay_get_resolved_bounds(manager, spinner->overlay_id, &resolved) && forma_spinner_point_inside(nk_vec2(press_x, press_y), nk_rect(resolved.x, resolved.y, resolved.width, resolved.height));
+			if (!in_popup && !forma_spinner_point_inside(nk_vec2(press_x, press_y), bounds)) forma_overlay_set_open(manager, spinner->overlay_id, false);
 		}
 	}
 	/* F2: focused спиннер без hover использует hover-визуал триггера. */
 	forma_spinner_draw_trigger(spinner, nk, bounds, hovered || focused, pressed);
-	if (focused) forma_widget_draw_focus_ring(nk, bounds, spinner->widget.rounding, spinner->indicator_color);
+	if (focused) forma_widget_draw_focus_ring(widget->window, bounds, spinner->widget.rounding, spinner->indicator_color);
 	return FORMA_VISIT_CHILDREN;
 }
 

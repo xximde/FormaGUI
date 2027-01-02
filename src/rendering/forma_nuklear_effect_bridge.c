@@ -126,8 +126,8 @@ static const struct forma_effect_marker *forma_effect_marker_lookup(nk_handle ha
     return NULL;
 }
 
-bool forma_effect_marker_gauss(struct nk_context *nk, struct nk_rect bounds, float blur_radius, float corner_radius) {
-    if (!nk || !(blur_radius > 0.0f) || !(bounds.w > 0.0f) || !(bounds.h > 0.0f)) return false;
+bool forma_effect_marker_gauss(struct nk_context *nk, struct nk_command_buffer *canvas, struct nk_rect bounds, float blur_radius, float corner_radius) {
+    if (!nk || !canvas || !(blur_radius > 0.0f) || !(bounds.w > 0.0f) || !(bounds.h > 0.0f)) return false;
 
     struct forma_effect_marker_chunk *chunk = forma_effect_chunks;
     while (chunk && chunk->used == FORMA_EFFECT_MARKER_CHUNK_ITEMS) chunk = chunk->next;
@@ -165,7 +165,7 @@ bool forma_effect_marker_gauss(struct nk_context *nk, struct nk_rect bounds, flo
     /* Геометрия нужна для ненулевого draw batch; backend пропускает её
      * только при успехе composite (GFX-05) — при отказе этот quad и есть
      * исходная отрисовка (запасная заливка региона). */
-    nk_fill_rect(nk_window_get_canvas(nk), bounds, 0.0f, nk_rgba(255, 255, 255, 255));
+    nk_fill_rect(canvas, bounds, 0.0f, nk_rgba(255, 255, 255, 255));
     nk_set_user_data(nk, previous);
     return true;
 }

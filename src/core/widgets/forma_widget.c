@@ -1587,10 +1587,10 @@ bool forma_pos_resolve_pivot(FormaPos pos, float available, float child_size, fl
  * Nuklear самостоятельно clip'ит drawing при scroll и вложенных groups,
  * поэтому собственный SDL hit-test обязан применять тот же clip.
  */
-static bool forma_widget_clip_hit_bounds(struct nk_context *nk, struct nk_rect *bounds, float quantum) {
-	if (!nk || !bounds) return false;
+static bool forma_widget_clip_hit_bounds(struct FormaWindow *window, struct nk_rect *bounds, float quantum) {
+	if (!window || !bounds) return false;
 
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(window);
 	if (!canvas) return false;
 
 	struct nk_rect clip = canvas->clip;
@@ -1665,7 +1665,7 @@ static void forma_widget_capture_overlay_anchor(FormaWidget *widget, struct nk_c
 	struct nk_rect visible = bounds;
 
 	bool is_visible = bounds.w > 0.0f && bounds.h > 0.0f &&
-		forma_widget_clip_hit_bounds(nk, &visible, forma_widget_hit_quantum(widget->window));
+		forma_widget_clip_hit_bounds(widget->window, &visible, forma_widget_hit_quantum(widget->window));
 
 	forma_overlay_capture_anchor(&widget->window->overlays, forma_object_id(&widget->object),
 		(FormaOverlayBounds){bounds.x, bounds.y, bounds.w, bounds.h}, is_visible);
@@ -1700,7 +1700,7 @@ static void forma_widget_register_hit_region(FormaWidget *widget, struct nk_cont
 	 * (any non-100% DPI), leaving painted pixels unclickable. */
 	float quantum = forma_object_id(&widget->object) == widget->window->root_id
 		? 0.0f : forma_widget_hit_quantum(widget->window);
-	if (!forma_widget_clip_hit_bounds(nk, &bounds, quantum)) return;
+	if (!forma_widget_clip_hit_bounds(widget->window, &bounds, quantum)) return;
 
 	bool draggable = widget == widget->window->custom_titlebar || widget->draggable;
 	(void)forma_window_add_hit_region(widget->window, bounds.x, bounds.y, bounds.w, bounds.h, draggable, forma_object_id(&widget->object));
@@ -1718,7 +1718,7 @@ static void forma_widget_register_hit_region(FormaWidget *widget, struct nk_cont
  * сохраняется: forma_widget_get_bounds вернёт false, а не сомнительные значения.
  */
 static void forma_widget_capture_bounds(FormaWidget *widget, struct nk_context *nk) {
-	if (!widget || !widget->window || !nk || !nk->current) return;
+	if (!widget || !widget->window || !nk || !forma_scope_is_open(widget->window)) return;
 
 	struct nk_rect bounds = nk_widget_bounds(nk);
 	if (!forma_widget_nuklear_bounds_safe(bounds)) return;
@@ -1766,7 +1766,7 @@ static void forma_widget_visit_before_child(FormaWidget *parent, FormaWidget *ch
 	 * санитизируют выталкиваемый rect и синхронизируют учёт (курсор/extent);
 	 * для их слотов эта общая проверка не срабатывает (слот уже safe) и
 	 * остаётся источником истины только для движковых слотов без пуша. */
-	if (nk && nk->current && nk->current->layout &&
+	if (nk && forma_scope_layout(parent->window) &&
 		!forma_widget_nuklear_bounds_safe(nk_widget_bounds(nk))) {
 		/* Consume this child as an empty slot so traversal remains balanced. */
 		nk_layout_space_push(nk, nk_rect(0.0f, 0.0f, 0.0f, 0.0f));
@@ -1805,15 +1805,20 @@ void forma_widget_visit_subtree(FormaTree *tree, FormaWidget *widget, void *cont
  */
 static bool forma_widget_input_environment_allowed(FormaWidget *widget, struct nk_context *nk, bool disabled) {
 	if (!widget || !widget->window || !nk || disabled) return false;
-	if (nk->current && nk->current->widgets_disabled) return false;
+	if (forma_scope_widgets_disabled(widget->window)) return false;
 	/* Контент собственной панели popup не блокируется ею (панели основного
 	 * дерева блокируют как раньше); панель сверяется по поддереву owner. */
 	FormaObjectId self = forma_object_id(&widget->object);
-	if (forma_overlay_input_blocked_for(widget->window, self, nk->input.mouse.pos.x, nk->input.mouse.pos.y)) return false;
-	const struct nk_mouse_button *left = &nk->input.mouse.buttons[NK_BUTTON_LEFT];
-	/* clicked > 0 только в кадре edge'а: точка нажатия осмысленна тогда же,
-	 * stale-позиция прошлого жеста визуал и hover не блокирует. */
-	if (left->clicked && forma_overlay_input_blocked_for(widget->window, self, left->clicked_pos.x, left->clicked_pos.y)) return false;
+	const FormaEventCore *core = &widget->window->event_core;
+	FormaPlatformWindow *pf = widget->window->platform;
+	if (forma_overlay_input_blocked_for(widget->window, self, core->mouse_x, core->mouse_y)) return false;
+	/* Переход этого кадра: точка нажатия осмысленна тогда же, stale-позиция
+	 * прошлого жеста визуал и hover не блокирует. */
+	if (forma_platform_input_button_clicked(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT)) {
+		float ex, ey;
+		forma_platform_input_button_edge_point(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT, &ex, &ey);
+		if (forma_overlay_input_blocked_for(widget->window, self, ex, ey)) return false;
+	}
 	return true;
 }
 
@@ -1840,6 +1845,21 @@ bool forma_widget_input_allowed(FormaWidget *widget, struct nk_context *nk, bool
 	if (widget->window->event_core.frame_press_blocked[FORMA_EVENT_MOUSE_BUTTON_LEFT - 1]) return false;
 	FormaObjectId press_target = widget->window->event_core.frame_press_target[FORMA_EVENT_MOUSE_BUTTON_LEFT - 1];
 	return !press_target || press_target == forma_object_id(&widget->object);
+}
+
+const FormaPlatformWindow *forma_widget_platform(const FormaWidget *widget) {
+	if (!widget || !widget->window) return NULL;
+	return widget->window->platform;
+}
+
+void forma_widget_cursor(const FormaWidget *widget, float *x, float *y) {
+	if (!widget || !widget->window) {
+		if (x) *x = 0.0f;
+		if (y) *y = 0.0f;
+		return;
+	}
+	if (x) *x = widget->window->event_core.mouse_x;
+	if (y) *y = widget->window->event_core.mouse_y;
 }
 
 /*
@@ -1904,9 +1924,9 @@ FORMA_API bool forma_widget_is_focused(const FormaWidget *widget) {
 	return forma_focus_is_focused(widget->window, forma_object_id(&widget->object));
 }
 
-void forma_widget_draw_focus_ring(struct nk_context *nk, struct nk_rect bounds, float radius, FormaColor color) {
-	if (!nk) return;
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+void forma_widget_draw_focus_ring(struct FormaWindow *window, struct nk_rect bounds, float radius, FormaColor color) {
+	if (!window) return;
+	struct nk_command_buffer *canvas = forma_scope_canvas(window);
 	if (!canvas) return;
 	/* LAY-15 (owner Q1): ручного +0.5f смещения нет — оно появилось до
 	 * снапа рёбер в draw list (4786863) и после него только удваивало

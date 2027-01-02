@@ -430,6 +430,29 @@ FormaKeyClass forma_platform_key_class(uint32_t keycode);
 bool forma_platform_key_mod_shift(uint32_t mods);
 
 /*
+ * K6: состояние нормализованного логического ввода окна (FormaPlatformInput в
+ * platform_types.h) - единственный источник правды Forma для удержания кнопок
+ * мыши, кадровых переходов кнопок и клавиш прокрутки. Собственная семантика,
+ * без NK-типов и NK-констант; позиция указателя для решений Forma остаётся в
+ * Event Core (mouse_x/mouse_y/mouse_seen).
+ *
+ * button - код кнопки SDL3 (1 = левая). Вне трёх кнопок, наблюдаемых слоем
+ * виджетов, возвращается «ничего не было»: down=false, переходов нет, точка
+ * (0, 0). key принимает классы FORMA_KEY_CLASS_SCROLL_*; прочий клавиатурный
+ * ввод Forma получает подписочными событиями, а не состоянием.
+ *
+ * pressed - latch DOWN-перехода кадра (активен и после отпускания в том же
+ * кадре); released - последний переход кадра был UP; clicked - любой переход
+ * кадра; edge_point - позиция последнего перехода.
+ */
+bool forma_platform_input_button_down(const FormaPlatformWindow *window, int button);
+bool forma_platform_input_button_pressed(const FormaPlatformWindow *window, int button);
+bool forma_platform_input_button_released(const FormaPlatformWindow *window, int button);
+bool forma_platform_input_button_clicked(const FormaPlatformWindow *window, int button);
+void forma_platform_input_button_edge_point(const FormaPlatformWindow *window, int button, float *x, float *y);
+bool forma_platform_input_scroll_key_pressed(const FormaPlatformWindow *window, FormaKeyClass key);
+
+/*
  * Test seam: подмена аллокатора роста raw-буфера для OOM-инъекции в тестах.
  * NULL означает обычный realloc; вне тестов не устанавливается.
  */

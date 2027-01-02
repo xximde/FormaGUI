@@ -5,8 +5,8 @@
  * Исправление: stroke-rect инсеттируется на border_width*0.5 по каждой
  * стороне (радиус клампится к высоте инсеттированного прямоугольника).
  *
- * Проверка: headless-кадр через vtable enter() (паттерн
- * test_switch_geometry); контур опознаётся как NK_COMMAND_RECT с
+ * Проверка: headless-кадр через vtable enter() на Forma-скоупе окна
+ * (паттерн test_switch_geometry); контур опознаётся как NK_COMMAND_RECT с
  * line_thickness == border_width. Короткие int16-поля команд держат
  * x/y только целыми, поэтому различие до/после — в w/h:
  * до инсетта (100,24), после — (99,23) при border_width 1.
@@ -22,6 +22,7 @@
 #include "nuklear_config.h"
 #include <nuklear/nuklear.h>
 #include "core/widgets/forma_widget_internal.h"
+#include "core/scope/forma_scope.h"
 #include "core/window/forma_window_internal.h"
 #include "platform/platform.h"
 
@@ -31,32 +32,28 @@ typedef struct {
 	int count;
 } BorderRect;
 
-static float probe_font_width(nk_handle handle, float height, const char *text, int len) {
-	(void)handle; (void)height; (void)text;
-	return (float)len * 7.0f;
-}
-
-static bool draw_frame(struct nk_context *nk, FormaWidget *spinner, float w, float h) {
-	static struct nk_user_font font;
-	memset(nk, 0, sizeof(*nk));
-	nk_init_default(nk, 0);
-	font.height = 13.0f;
-	font.width = probe_font_width;
-	nk->style.font = &font;
-	nk->style.window.background = nk_rgba(0, 0, 0, 0);
-	nk->style.window.fixed_background = nk_style_item_color(nk_rgba(0, 0, 0, 0));
-	nk->style.window.padding = nk_vec2(0.0f, 0.0f);
-	nk->style.window.group_padding = nk_vec2(0.0f, 0.0f);
-	if (!nk_begin(nk, "probe", nk_rect(0.0f, 0.0f, w + 30.0f, h + 30.0f),
-		NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
-		nk_free(nk);
+/* Headless-кадр на Forma-скоупе окна (K1): носитель открывает forma_scope_open,
+ * а не nk_begin по имени, - enter() получает canvas активного Forma-скоупа. */
+static bool draw_frame(FormaWindow *window, struct nk_context *nk, FormaWidget *spinner,
+	float w, float h, FormaScope *scope) {
+	bool padding_pushed, group_pushed;
+	if (!nk) return false;
+	nk_clear(nk);
+	padding_pushed = nk_style_push_vec2(nk, &nk->style.window.padding, nk_vec2(0.0f, 0.0f));
+	group_pushed = nk_style_push_vec2(nk, &nk->style.window.group_padding, nk_vec2(0.0f, 0.0f));
+	if (!forma_scope_open(window, nk, scope, 0.0f, 0.0f, w + 30.0f, h + 30.0f,
+		FORMA_SCOPE_NO_STRIP)) {
+		if (group_pushed) nk_style_pop_vec2(nk);
+		if (padding_pushed) nk_style_pop_vec2(nk);
 		return false;
 	}
 	nk_layout_space_begin(nk, NK_STATIC, h + 30.0f, 1);
 	nk_layout_space_push(nk, nk_rect(10.0f, 10.0f, w, h));
 	spinner->klass->enter(spinner, nk);
 	nk_layout_space_end(nk);
-	nk_end(nk);
+	forma_scope_close(window, nk, scope);
+	if (group_pushed) nk_style_pop_vec2(nk);
+	if (padding_pushed) nk_style_pop_vec2(nk);
 	return true;
 }
 
@@ -108,14 +105,16 @@ static int scenario(const char *tag, float w, float h, float border_width,
 		forma_window_destroy(window);
 		return 1;
 	}
-	struct nk_context nk;
-	if (!draw_frame(&nk, spinner, w, h)) {
-		printf("spinner-border: FAIL %s headless begin\n", tag);
+	struct nk_context *nk = forma_platform_nuklear(window->platform);
+	FormaScope scope;
+	memset(&scope, 0, sizeof(scope));
+	if (!draw_frame(window, nk, spinner, w, h, &scope)) {
+		printf("spinner-border: FAIL %s headless scope open\n", tag);
 		forma_window_destroy(window);
 		return 1;
 	}
-	BorderRect t = collect_border(&nk, border_width);
-	nk_free(&nk);
+	BorderRect t = collect_border(nk, border_width);
+	(void)forma_scope_dispose(window, nk, &scope);
 	forma_window_destroy(window);
 
 	int fails = 0;

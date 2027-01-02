@@ -10,6 +10,7 @@
  * инициализации (полный rollback, восстановление работы). */
 #include <SDL3/SDL.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "nuklear/nuklear.h"
 #include "platform/platform.h"
@@ -18,19 +19,30 @@
 
 static const uint32_t LATIN[] = {0x20, 0x7E, 0};
 
-static int render_frame(FormaPlatformWindow *window, const char *label) {
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо nk_begin. Носитель
+ * живёт на стеке этого вызова, поэтому снимается со списка контекста после
+ * рендера: запись лежит в стеке этого вызова и nk_clear её не освобождает, а nk_build
+ * следующего кадра прошёлся бы по умершему стеку. Рендер обязан застать
+ * носитель опубликованным — иначе поверхность рисуется пустой. */
+static int render_frame(FormaPlatformWindow *window) {
 	struct nk_context *ctx = forma_platform_frame_begin(window);
 	if (!ctx) return -1;
-	if (nk_begin(ctx, label, nk_rect(0, 0, 150, 110), 0)) {
+	struct nk_window carrier;
+	memset(&carrier, 0, sizeof(carrier));
+	nk_scope_publish(ctx, &carrier);
+	nk_scope_set_active(ctx, &carrier);
+	if (nk_scope_open(ctx, &carrier, nk_rect(0, 0, 150, 110), 0)) {
 		nk_layout_row_static(ctx, 20, 60, 2);
 		nk_button_label(ctx, "btn");
 		nk_label(ctx, "s", NK_TEXT_LEFT);
-		nk_end(ctx);
+		nk_scope_close(ctx);
 	}
 	int commands = 0;
 	const struct nk_command *cmd = NULL;
 	nk_foreach(cmd, ctx) commands++;
 	forma_platform_frame_end(window);
+	nk_scope_set_active(ctx, NULL);
+	nk_scope_unlink(ctx, &carrier);
 	CHECK(forma_platform_gl_error_check(window));
 	return commands;
 }
@@ -88,9 +100,9 @@ int forma_test_entry_test_platform_floatwin(int argc, char **argv) {
 
 	/* --- 3: независимый рендер всех поверхностей --------------------------- */
 	for (int f = 0; f < 3; f++) {
-		CHECK(render_frame(root, "root") > 0);
+		CHECK(render_frame(root) > 0);
 		for (int i = 0; i < SATS; i++)
-			CHECK(render_frame(sats[i], "sat") > 0);
+			CHECK(render_frame(sats[i]) > 0);
 	}
 
 	/* --- 4: общий atlas: rebuild root, adopt спутниками, font_set --------- */
@@ -135,27 +147,35 @@ int forma_test_entry_test_platform_floatwin(int argc, char **argv) {
 		CHECK(forma_platform_image_adopt(sats[1], img));
 		struct nk_context *ctx = forma_platform_frame_begin(sats[0]);
 		CHECK(ctx != NULL);
-		if (nk_begin(ctx, "img", nk_rect(0, 0, 150, 110), 0)) {
+		/* Тот же каркас, что в render_frame: носитель на стеке, снимается после
+		 * рендера — изображение обязано быть заэмитировано этим кадром. */
+		struct nk_window carrier;
+		memset(&carrier, 0, sizeof(carrier));
+		nk_scope_publish(ctx, &carrier);
+		nk_scope_set_active(ctx, &carrier);
+		if (nk_scope_open(ctx, &carrier, nk_rect(0, 0, 150, 110), 0)) {
 			nk_layout_row_static(ctx, 32, 32, 1);
 			nk_image(ctx, *forma_platform_image_nuklear(img));
-			nk_end(ctx);
+			nk_scope_close(ctx);
 		}
 		forma_platform_frame_end(sats[0]);
+		nk_scope_set_active(ctx, NULL);
+		nk_scope_unlink(ctx, &carrier);
 		forma_platform_image_destroy(root, img);
-		CHECK(render_frame(sats[0], "sat") > 0);
-		CHECK(render_frame(sats[1], "sat") > 0);
+		CHECK(render_frame(sats[0]) > 0);
+		CHECK(render_frame(sats[1]) > 0);
 	}
 
 	/* --- 7: публикации атласа при «скрытом» потребителе --------------------- */
 	{
-		CHECK(render_frame(sats[2], "sat") > 0);   /* потребитель активен */
+		CHECK(render_frame(sats[2]) > 0);   /* потребитель активен */
 		for (int i = 0; i < 3; i++)
 			CHECK(forma_platform_fonts_rebuild(root, &cfg, fonts, 1));
 		int rw = 0, rh = 0, sw = 0, sh = 0;
 		CHECK(forma_platform_font_atlas_size(root, &rw, &rh));
 		CHECK(forma_platform_font_atlas_size(sats[2], &sw, &sh));
 		CHECK(sw == rw && sh == rh);               /* re-adopt без рендера */
-		CHECK(render_frame(sats[2], "sat") > 0);   /* восстановление */
+		CHECK(render_frame(sats[2]) > 0);   /* восстановление */
 	}
 
 	/* --- 8: новый потребитель после нескольких публикаций ------------------ */
@@ -168,7 +188,7 @@ int forma_test_entry_test_platform_floatwin(int argc, char **argv) {
 		CHECK(forma_platform_font_atlas_size(root, &rw, &rh));
 		CHECK(lw == rw && lh == rh);               /* adopt при создании */
 		CHECK(forma_platform_font_set(late, fonts[0]));
-		CHECK(render_frame(late, "sat") > 0);
+		CHECK(render_frame(late) > 0);
 		forma_platform_window_destroy(late);
 	}
 
@@ -176,12 +196,12 @@ int forma_test_entry_test_platform_floatwin(int argc, char **argv) {
 	{
 		forma_platform_window_destroy(sats[5]);
 		sats[5] = NULL;                            /* reverse loop skips it */
-		CHECK(render_frame(root, "root") > 0);
-		CHECK(render_frame(sats[6], "sat") > 0);
+		CHECK(render_frame(root) > 0);
+		CHECK(render_frame(sats[6]) > 0);
 		/* обратный порядок, root последним */
 		for (int i = SATS - 1; i >= 0; i--)
 			if (sats[i]) forma_platform_window_destroy(sats[i]);
-		CHECK(render_frame(root, "root") > 0);
+		CHECK(render_frame(root) > 0);
 		forma_platform_window_destroy(root);
 	}
 
@@ -194,10 +214,10 @@ int forma_test_entry_test_platform_floatwin(int argc, char **argv) {
 			forma_window_config(.width = 160, .height = 120, .title = forma_string("fw-ra")), true);
 		CHECK(a != NULL);
 		CHECK(forma_platform_same_share_group(r, a));
-		CHECK(render_frame(r, "root") > 0);
-		CHECK(render_frame(a, "sat") > 0);
+		CHECK(render_frame(r) > 0);
+		CHECK(render_frame(a) > 0);
 		forma_platform_window_destroy(a);
-		CHECK(render_frame(r, "root") > 0);
+		CHECK(render_frame(r) > 0);
 		forma_platform_window_destroy(r);
 	}
 
@@ -210,12 +230,12 @@ int forma_test_entry_test_platform_floatwin(int argc, char **argv) {
 		CHECK(forma_platform_window_create_satellite(r,
 			forma_window_config(.width = 160, .height = 120, .title = forma_string("fw-fx")), true) == NULL);
 		forma_platform_satellite_init_fail_hook = NULL;
-		CHECK(render_frame(r, "root") > 0);
+		CHECK(render_frame(r) > 0);
 		FormaPlatformWindow *a = forma_platform_window_create_satellite(r,
 			forma_window_config(.width = 160, .height = 120, .title = forma_string("fw-fy")), true);
 		CHECK(a != NULL);
-		CHECK(render_frame(r, "root") > 0);
-		CHECK(render_frame(a, "sat") > 0);
+		CHECK(render_frame(r) > 0);
+		CHECK(render_frame(a) > 0);
 		forma_platform_window_destroy(a);
 		forma_platform_window_destroy(r);
 	}

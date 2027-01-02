@@ -138,6 +138,29 @@ FORMA_API bool forma_popup_set_close_on_escape(FormaPopup *popup, bool value);
  */
 FORMA_API bool forma_popup_destroy(FormaPopup *popup);
 
+/*
+ * Р-4: возвращает идентификатор панели (FormaObjectId) — ядерную
+ * идентичность, общую для Window/Widget/Popup (см. forma_types.h).
+ * Идентичность назначается при создании, не переиспользуется; открытие,
+ * закрытие и перемещение панели её не меняют. NULL popup возвращает 0 —
+ * нулевой идентификатор ядро не назначает ни одному объекту.
+ */
+FORMA_API FormaObjectId forma_popup_get_id(const FormaPopup *popup);
+
+/*
+ * Р-4: разрешает идентификатор панели в живую панель этого Window. Возвращает
+ * NULL, если id равен 0, window равен NULL либо панель с таким
+ * идентификатором не жива в этом окне: после forma_popup_destroy
+ * идентификатор перестаёт разрешаться, а новая панель (даже по тому же
+ * адресу памяти) получает собственный идентификатор. Панель из другого
+ * окна не разрешается: реестр панелей per-window, как forma_widget_resolve.
+ * Открытость проверяемой частью контракта не является: закрытая панель
+ * разрешается, пока жива (проверка — forma_popup_is_open). Возвращаемый
+ * указатель подчиняется обычным правилам времени жизни панели; разрешение
+ * не выделяет память.
+ */
+FORMA_API FormaPopup *forma_popup_resolve(FormaWindow *window, FormaObjectId id);
+
 FORMA_EXTERN_C_END
 
 #endif

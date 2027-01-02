@@ -200,6 +200,10 @@ struct FormaPlatformWindow {
 	size_t raw_event_count;
 	size_t raw_event_capacity;
 	bool raw_event_oom;
+	/* K6: логическое состояние ввода (удержание кнопок, переходы кадра,
+	 * клавиши прокрутки). Ведётся на тех же событиях и в том же порядке, что
+	 * фид Nuklear, - см. FormaPlatformInput. */
+	FormaPlatformInput input;
 	/* Предыдущее SDL-событие потока было motion: коалесценция допустима
 	 * только для смежных в SDL-потоке motion; любое другое событие
 	 * (записываемое или нет) разрывает серию. */
@@ -2620,6 +2624,89 @@ static bool forma_platform_raw_event_capture(FormaPlatformWindow *window, const 
 }
 
 /*
+ * K6: собственное состояние ввода Forma. Ведётся на тех же SDL-событиях и в
+ * том же порядке, что кормит фид Nuklear, поэтому покадрово совпадает с ним
+ * без отдельной синхронизации.
+ *
+ * Переход = смена удержания: повторный DOWN при уже нажатой кнопке перехода
+ * не создаёт (press_edge/release_edge несут фактические переходы кадра, а не
+ * события). press_edge живёт до конца кадра и переживает отпускание - это
+ * latch «в этом кадре было нажатие», как fork-овский pressed; release_edge
+ * описывает последний переход кадра. Точка перехода = позиция последнего
+ * перехода, как clicked_pos фида.
+ *
+ * Синтетические снятия удержания (потеря фокуса, EVT-13 WINDOW_HIT_TEST)
+ * исполняются тем же моментом pump, что и nk_sdl3_release_input; latch
+ * нажатия не сбрасывается, потому что фид его тоже не сбрасывает. Точка при
+ * этом остаётся последней реальной: событие снятия позиции не несёт, а второе
+ * представление курсора в Forma не вводится.
+ */
+static void forma_platform_input_release_all(FormaPlatformWindow *window) {
+	for (size_t i = 0; i < FORMA_PLATFORM_INPUT_BUTTON_COUNT; i++) {
+		FormaInputButtonState *btn = &window->input.button[i];
+		if (!btn->down) continue;
+		btn->down = false;
+		btn->release_edge = true;
+	}
+}
+
+static void forma_platform_input_track(FormaPlatformWindow *window, const SDL_Event *event) {
+	switch (event->type) {
+		case SDL_EVENT_MOUSE_BUTTON_DOWN:
+		case SDL_EVENT_MOUSE_BUTTON_UP: {
+			int slot = (int)event->button.button - FORMA_PLATFORM_INPUT_BUTTON_FIRST;
+			if (slot < 0 || slot >= FORMA_PLATFORM_INPUT_BUTTON_COUNT) return;
+			bool down = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+			FormaInputButtonState *btn = &window->input.button[slot];
+			if (btn->down == down) return;
+			float scale = window->ui_scale;
+			if (!isfinite(scale) || scale <= 0.0f) scale = 1.0f;
+			btn->down = down;
+			if (down) {
+				btn->press_edge = true;
+				btn->release_edge = false;
+			} else {
+				btn->release_edge = true;
+			}
+			btn->edge_x = event->button.x / scale;
+			btn->edge_y = event->button.y / scale;
+			return;
+		}
+		case SDL_EVENT_KEY_DOWN:
+		case SDL_EVENT_KEY_UP: {
+			FormaKeyClass key = forma_platform_key_class(event->key.key);
+			if (key < FORMA_KEY_CLASS_SCROLL_START || key > FORMA_KEY_CLASS_SCROLL_DOWN) return;
+			unsigned char bit = (unsigned char)(1u << (key - FORMA_KEY_CLASS_SCROLL_START));
+			if (event->key.down) {
+				/* Нажатие ставится по KEY_DOWN-событию, а не по переходу:
+				 * автоповтор удержания - отдельное событие, и прокрутка
+				 * повторяется на каждый повтор (то же наблюдает слой виджетов
+				 * через фид). Без событий удержание прокрутку не повторяет.
+				 * KEY_UP состояния не трогает: pressed живёт до конца кадра,
+				 * а удержания клавиш как отдельного авторитета здесь нет. */
+				window->input.scroll_key_pressed |= bit;
+			}
+			return;
+		}
+		case SDL_EVENT_WINDOW_FOCUS_LOST:
+			forma_platform_input_release_all(window);
+			return;
+		case SDL_EVENT_WINDOW_HIT_TEST: {
+			/* EVT-13: WM перехватил ввод при удерживаемой кнопке - то же
+			 * условие, что у фида (любая из трёх кнопок). */
+			for (size_t i = 0; i < FORMA_PLATFORM_INPUT_BUTTON_COUNT; i++) {
+				if (!window->input.button[i].down) continue;
+				forma_platform_input_release_all(window);
+				return;
+			}
+			return;
+		}
+		default:
+			return;
+	}
+}
+
+/*
  * windowID события FormaGUI (этап E3): mouse/keyboard/text и все
  * SDL_EVENT_WINDOW_* (focus, resize, close, DPI) адресуют окно явно.
  * События без windowID (SDL_EVENT_QUIT и прочие глобальные, а также
@@ -2876,6 +2963,7 @@ static void forma_platform_frame_process_event(FormaPlatformWindow *window, SDL_
 	bool stream_motion = event->type == SDL_EVENT_MOUSE_MOTION;
 	bool captured = forma_platform_raw_event_capture(window, event);
 	forma_platform_input_text_stage(window, event, captured);
+	forma_platform_input_track(window, event);
 	nk_sdl3_handle_event(window->nksdl, event);
 	window->raw_event_stream_last_move = stream_motion;
 }
@@ -2908,6 +2996,13 @@ struct nk_context *forma_platform_frame_begin(FormaPlatformWindow *window) {
 	window->staged_text_count = 0;
 	window->staged_text_overflow = 0;
 	window->text_truncated_bytes = 0;
+	/* K6: граница кадра кадровых переходов (удержание и точка перехода живут
+	 * между кадрами - то же, что down/clicked_pos у фида). */
+	for (size_t i = 0; i < FORMA_PLATFORM_INPUT_BUTTON_COUNT; i++) {
+		window->input.button[i].press_edge = false;
+		window->input.button[i].release_edge = false;
+	}
+	window->input.scroll_key_pressed = 0;
 	/* Drop-строки прошлого кадра освобождаются: raw-снапшот с указателями
 	 * на них валиден ровно до frame_begin (контракт снапшота). */
 	for (size_t i = 0; i < window->drop_count; i++) free(window->drop_items[i]);
@@ -3238,6 +3333,47 @@ FormaKeyClass forma_platform_key_class(uint32_t keycode) {
 
 bool forma_platform_key_mod_shift(uint32_t mods) {
 	return (mods & SDL_KMOD_SHIFT) != 0;
+}
+
+/* K6: чтение состояния ввода (FormaPlatformInput) - см. контракт в platform.h. */
+static const FormaInputButtonState *forma_platform_input_button_slot(const FormaPlatformWindow *window, int button) {
+	if (!window) return NULL;
+	int slot = button - FORMA_PLATFORM_INPUT_BUTTON_FIRST;
+	if (slot < 0 || slot >= FORMA_PLATFORM_INPUT_BUTTON_COUNT) return NULL;
+	return &window->input.button[slot];
+}
+
+bool forma_platform_input_button_down(const FormaPlatformWindow *window, int button) {
+	const FormaInputButtonState *btn = forma_platform_input_button_slot(window, button);
+	return btn && btn->down;
+}
+
+bool forma_platform_input_button_pressed(const FormaPlatformWindow *window, int button) {
+	const FormaInputButtonState *btn = forma_platform_input_button_slot(window, button);
+	return btn && btn->press_edge;
+}
+
+bool forma_platform_input_button_released(const FormaPlatformWindow *window, int button) {
+	const FormaInputButtonState *btn = forma_platform_input_button_slot(window, button);
+	return btn && btn->release_edge;
+}
+
+bool forma_platform_input_button_clicked(const FormaPlatformWindow *window, int button) {
+	const FormaInputButtonState *btn = forma_platform_input_button_slot(window, button);
+	return btn && (btn->press_edge || btn->release_edge);
+}
+
+void forma_platform_input_button_edge_point(const FormaPlatformWindow *window, int button, float *x, float *y) {
+	const FormaInputButtonState *btn = forma_platform_input_button_slot(window, button);
+	if (x) *x = btn ? btn->edge_x : 0.0f;
+	if (y) *y = btn ? btn->edge_y : 0.0f;
+}
+
+bool forma_platform_input_scroll_key_pressed(const FormaPlatformWindow *window, FormaKeyClass key) {
+	if (!window) return false;
+	if (key < FORMA_KEY_CLASS_SCROLL_START || key > FORMA_KEY_CLASS_SCROLL_START + FORMA_PLATFORM_INPUT_SCROLL_KEY_COUNT - 1)
+		return false;
+	return (window->input.scroll_key_pressed & (unsigned char)(1u << (key - FORMA_KEY_CLASS_SCROLL_START))) != 0;
 }
 
 bool forma_platform_window_should_close(const FormaPlatformWindow *window) { return window && window->close_requested; }

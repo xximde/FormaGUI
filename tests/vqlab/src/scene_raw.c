@@ -20,6 +20,11 @@ typedef struct {
     struct nk_sdl3_device *nksdl;
     struct nk_sdl3_share_group *group;
     struct nk_context *ctx;
+    /* K1/WP3: каркас кадра — собственный носитель скоупа вместо nk_begin.
+     * Сцена рисует примитивы в canvas носителя; реестр окон по имени здесь
+     * не предмет, а only-каркас. Носитель — память сцены: снятие nk_scope_unlink
+     * перед уничтожением контекста. */
+    struct nk_window carrier;
     struct nk_font *font;
     const char *out;
     const char *font_dir;
@@ -71,7 +76,7 @@ static bool raw_setup(RawEnv *env, SDL_Window *window, const VqlabArgs *args,
             if (s > 0.0f && s < 64.0f) nk_sdl3_set_ui_scale(env->nksdl, s);
         }
     }
-    /* nk_begin asserts a style font even for pure primitive scenes; bake
+    /* The scope open asserts a style font even for pure primitive scenes; bake
      * 1:1 into physical pixels, matching the FormaGUI default. */
     if (!env->font_dir) {
         fprintf(stderr, "raw mode requires --font-dir\n");
@@ -124,7 +129,11 @@ static void raw_frame_begin(RawEnv *env, float bg_r, float bg_g, float bg_b) {
         fprintf(stderr, "frame target begin failed\n");
         exit(2);
     }
-    if (nk_begin(ctx, "raw", nk_rect(0, 0, (float)env->width, (float)env->height), 0)) {
+    /* Открытие скоупа проверяется вне assert: с NDEBUG аргумент assert не
+     * вычисляется, и весь вызов исчез бы вместе с кадром. */
+    nk_scope_publish(ctx, &env->carrier);
+    nk_scope_set_active(ctx, &env->carrier);
+    if (nk_scope_open(ctx, &env->carrier, nk_rect(0, 0, (float)env->width, (float)env->height), 0)) {
         glClearColor(raw_srgb_decode(bg_r / 255.0f), raw_srgb_decode(bg_g / 255.0f),
                      raw_srgb_decode(bg_b / 255.0f), 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -132,7 +141,7 @@ static void raw_frame_begin(RawEnv *env, float bg_r, float bg_g, float bg_b) {
 }
 
 static void raw_frame_end(RawEnv *env) {
-    nk_end(env->ctx);
+    nk_scope_close(env->ctx);
     /* GFX-13: бэкенд возвращает статус эмитирования — отказ фатален для
      * замера (golden был бы снят с неполного кадра). */
     if (!nk_sdl3_render(env->nksdl, NK_ANTI_ALIASING_ON)) {
@@ -162,7 +171,7 @@ static void raw_settle(RawEnv *env, int frames, float bg_r, float bg_g, float bg
 /* ---------------- scenes ---------------- */
 
 static void scene_rects(RawEnv *env) {
-    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    struct nk_command_buffer *cb = &env->carrier.buffer;
     /* Fills: integer, half-pixel, odd/even sizes. */
     nk_fill_rect(cb, nk_rect(20, 20, 100, 50), 0, nk_rgb(200, 60, 60));
     nk_fill_rect(cb, nk_rect(140.5f, 20.5f, 100, 50), 0, nk_rgb(200, 60, 60));
@@ -190,7 +199,7 @@ static void scene_rects(RawEnv *env) {
 }
 
 static void scene_rounded(RawEnv *env) {
-    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    struct nk_command_buffer *cb = &env->carrier.buffer;
     const float radii[] = {1, 2, 4, 8, 16, 32, 64, 128};
     for (int i = 0; i < 8; i++) {
         float r = radii[i];
@@ -214,7 +223,7 @@ static void scene_rounded(RawEnv *env) {
 }
 
 static void scene_circles(RawEnv *env) {
-    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    struct nk_command_buffer *cb = &env->carrier.buffer;
     const float radii[] = {1, 2, 4, 8, 16, 32, 64, 128};
     for (int i = 0; i < 8; i++) {
         float r = radii[i];
@@ -235,7 +244,7 @@ static void scene_circles(RawEnv *env) {
 }
 
 static void scene_curves(RawEnv *env) {
-    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    struct nk_command_buffer *cb = &env->carrier.buffer;
     /* Cubic bezier fixed 32 segments. */
     nk_stroke_curve(cb, 30, 300, 200, 100, 400, 500, 600, 250, 2.0f,
                     nk_rgb(240, 140, 60));
@@ -260,7 +269,7 @@ static void scene_curves(RawEnv *env) {
 }
 
 static void scene_text_raw(RawEnv *env) {
-    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    struct nk_command_buffer *cb = &env->carrier.buffer;
     struct nk_user_font *font = &env->font->handle;
     if (!font) return;
     /* Same string at fractional x offsets: A14 snap response. */
@@ -281,7 +290,7 @@ static void scene_text_raw(RawEnv *env) {
  * x.25/x.5/x.75 so a pre-2.0.0 short-truncated pipeline leaves either a
  * background-colored gap or a doubled column along the seams. */
 static void scene_fractional_grid(RawEnv *env) {
-    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    struct nk_command_buffer *cb = &env->carrier.buffer;
     /* Column strip: widths 33.25/33.5/33.25 → boundaries at 30.25, 63.5, 97,
      * 130.25 ... all fractional. Same hue family so ±1px seams are visible. */
     float x = 30.25f;
@@ -321,7 +330,7 @@ static void scene_fractional_grid(RawEnv *env) {
 /* §7: thin-stroke matrix — 1 / 1.5 / 2 / 3 logical px at integer and
  * half-pixel positions, horizontal, vertical and shallow-diagonal. */
 static void scene_thin_lines(RawEnv *env) {
-    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    struct nk_command_buffer *cb = &env->carrier.buffer;
     const float th[] = {1.0f, 1.5f, 2.0f, 3.0f};
     for (int i = 0; i < 4; i++) {
         float y0 = 40.0f + (float)i * 44.0f;
@@ -360,7 +369,7 @@ static void scene_thin_lines(RawEnv *env) {
 /* §7: nested scissor clipping at fractional coordinates. The fork has no
  * pop_scissor: narrower clips are restored by re-pushing the wider rect. */
 static void scene_nested_clip(RawEnv *env) {
-    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    struct nk_command_buffer *cb = &env->carrier.buffer;
     struct nk_rect full = nk_rect(0.0f, 0.0f, (float)env->width, (float)env->height);
     /* Level 1: outer fractional panel. */
     struct nk_rect outer = nk_rect(60.25f, 40.5f, 300.75f, 220.25f);
@@ -459,7 +468,7 @@ static void scene_metrics_dump(RawEnv *env, const char *out) {
  * дробная геометрия со скруглением, тонкие кольца (0.5/1/2), малые
  * радиусы, дробные круги. */
 static void scene_coverage(RawEnv *env) {
-    struct nk_command_buffer *cb = nk_window_get_canvas(env->ctx);
+    struct nk_command_buffer *cb = &env->carrier.buffer;
     /* Дробные fill-боксы: радиусы 0.5/2/10/32 на .25/.5-смещениях. */
     const float fradii[] = {0.5f, 2.0f, 10.0f, 32.0f};
     for (int i = 0; i < 4; i++) {
@@ -518,7 +527,7 @@ bool vqlab_scene_raw(const char *scene, void *sdl_window, const VqlabArgs *args,
     else if (strcmp(scene, "raw_metrics") == 0) scene_metrics_dump(&env, args->out);
     else {
         fprintf(stderr, "unknown raw scene: %s\n", scene);
-        nk_end(env.ctx);
+        nk_scope_close(env.ctx);
         return false;
     }
     raw_frame_end(&env);
@@ -530,6 +539,7 @@ bool vqlab_scene_raw(const char *scene, void *sdl_window, const VqlabArgs *args,
         ok = vqlab_capture_gl_backbuffer(args->out, env.cap_w, env.cap_h);
         SDL_GL_SwapWindow(sdl_window);
     }
+    nk_scope_unlink(env.ctx, &env.carrier);
     nk_sdl3_shutdown(env.nksdl);
     nk_sdl3_share_group_destroy(env.group);
     return ok;

@@ -142,4 +142,44 @@ typedef struct {
 	float ui_scale;
 } FormaRawEventBatch;
 
+/*
+ * K6: нормализованное логическое состояние ввода окна - единственный
+ * авторитет Forma для удержания кнопок мыши и кадровых переходов ввода. Не
+ * знает типов, перечислений и констант Nuklear: коды кнопок - собственные
+ * FORMA_EVENT_MOUSE_BUTTON_* (нумерация SDL3), классы клавиш - FormaKeyClass.
+ *
+ * Обновляется в pump на тех же SDL-событиях и в том же порядке, что кормит
+ * фид Nuklear (переход состояния кнопки - только смена down; повторный DOWN
+ * при уже нажатой кнопке перехода не создаёт), поэтому покадрово совпадает с
+ * ним без отдельной синхронизации. Сюда же входят синтетические снятия
+ * удержания: потеря фокуса окна и EVT-13 (WINDOW_HIT_TEST при нажатой кнопке),
+ * где фид вызывает release_input, а штатный UP либо приходит в смещённых
+ * координатах, либо не приходит вовсе.
+ *
+ * Кадровые флаги (press_edge/release_edge/scroll_key_pressed) сбрасываются на
+ * границе кадра вместе со сбросом накоплений фида; down и позиция перехода
+ * живут между кадрами.
+ */
+#define FORMA_PLATFORM_INPUT_BUTTON_FIRST 1 /* FORMA_EVENT_MOUSE_BUTTON_LEFT */
+#define FORMA_PLATFORM_INPUT_BUTTON_COUNT 3 /* LEFT, MIDDLE, RIGHT */
+#define FORMA_PLATFORM_INPUT_SCROLL_KEY_COUNT 4 /* SCROLL_START..SCROLL_DOWN */
+
+typedef struct {
+	bool down; /* удержание между кадрами */
+	bool press_edge; /* DOWN-переход этого кадра */
+	bool release_edge; /* последний переход кадра - UP */
+	float edge_x, edge_y; /* позиция последнего перехода, logical space */
+} FormaInputButtonState;
+
+typedef struct {
+	/* Индекс = код кнопки - FORMA_PLATFORM_INPUT_BUTTON_FIRST. */
+	FormaInputButtonState button[FORMA_PLATFORM_INPUT_BUTTON_COUNT];
+	/* Бит = класс - FORMA_KEY_CLASS_SCROLL_START, ставится на каждом
+	 * KEY_DOWN-событии класса и сбрасывается на границе кадра: удержание без
+	 * новых событий прокрутку не повторяет, автоповтор - повторяет. Собственного
+	 * удержания клавиши здесь нет: оно наблюдаемо только через кадровое событие,
+	 * а решение Forma читает именно факт нажатия этого кадра. */
+	unsigned char scroll_key_pressed;
+} FormaPlatformInput;
+
 #endif

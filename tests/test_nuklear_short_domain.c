@@ -34,6 +34,22 @@ struct test_vertex {
 };
 
 static struct nk_context ctx;
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо nk_begin. Предмет
+ * теста — домен команд и статусы nk_convert; реестр окон по имени нужен только
+ * как способ наполнить arena командами. Запись — память теста, и кадрового GC
+ * в nk_clear больше нет: со списка она уходит сама, перед nk_free. */
+static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
+
+static nk_bool frame_begin(struct nk_context *ctx, struct nk_rect bounds, nk_flags flags) {
+	nk_clear(ctx);                     /* новый кадр: ctx->seq++ и освобождение арены */
+	nk_scope_publish(ctx, &carrier);   /* порядок списка = порядок открытий = z-порядок */
+	nk_scope_set_active(ctx, &carrier);/* зеркало ctx->active — решение вызывающей стороны */
+	return nk_scope_open(ctx, &carrier, bounds, flags);
+}
+
+static void frame_end(struct nk_context *ctx) {
+	nk_scope_close(ctx);
+}
 
 static float dummy_font_width(nk_handle handle, float height, const char *text, int len) {
 	(void)handle; (void)text;
@@ -43,9 +59,9 @@ static float dummy_font_width(nk_handle handle, float height, const char *text, 
 static struct nk_user_font dummy_font;
 
 static int test_rounding_domain(void) {
-	if (!nk_begin(&ctx, "rounding", nk_rect(0, 0, 400, 300), 0)) return 10;
+	if (!frame_begin(&ctx, nk_rect(0, 0, 400, 300), 0)) return 10;
 
-	struct nk_command_buffer *canvas = nk_window_get_canvas(&ctx);
+	struct nk_command_buffer *canvas = &carrier.buffer;
 	if (!canvas) return 11;
 	struct nk_color white = nk_rgba(255, 255, 255, 255);
 	nk_fill_rect(canvas, nk_rect(10, 10, 100, 50), 1.0e9f, white);
@@ -79,7 +95,7 @@ static int test_rounding_domain(void) {
 			sizeof(expected) / sizeof(expected[0]));
 		return 14;
 	}
-	nk_end(&ctx);
+	frame_end(&ctx);
 	return 0;
 }
 
@@ -151,13 +167,13 @@ static int convert_and_measure(size_t *out_vertices, size_t *out_elements) {
 
 static int build_rect_frame(int rects) {
 	nk_clear(&ctx);
-	if (!nk_begin(&ctx, "index-domain", nk_rect(0, 0, 400, 300), 0)) return 20;
-	struct nk_command_buffer *canvas = nk_window_get_canvas(&ctx);
+	if (!frame_begin(&ctx, nk_rect(0, 0, 400, 300), 0)) return 20;
+	struct nk_command_buffer *canvas = &carrier.buffer;
 	if (!canvas) return 21;
 	struct nk_color white = nk_rgba(255, 255, 255, 255);
 	for (int i = 0; i < rects; i++)
 		nk_fill_rect(canvas, nk_rect((float)(i % 360), (float)(i % 260), 40.0f, 30.0f), 2.0f, white);
-	nk_end(&ctx);
+	frame_end(&ctx);
 	return 0;
 }
 
@@ -329,6 +345,8 @@ int main(void) {
 	status = test_exhaustion_surfaced();
 	if (status) return status;
 
+	/* K1/WP3: носитель — память теста: со списка кадра снимается самим тестом. */
+	nk_scope_unlink(&ctx, &carrier);
 	nk_free(&ctx);
 	printf("nuklear short domain: OK\n");
 	return 0;

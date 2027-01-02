@@ -364,7 +364,7 @@ static bool forma_image_nuklear_subimage(FormaImage *source, const struct nk_ima
 	return true;
 }
 
-static void forma_image_draw(const FormaImageWidget *image_widget, struct nk_context *nk, struct nk_rect bounds) {
+static void forma_image_draw(const FormaImageWidget *image_widget, struct nk_rect bounds) {
 	if (!image_widget->source || !image_widget->source->platform || bounds.w <= 0.0f || bounds.h <= 0.0f) return;
 
 	/* Этап 2: draw в окне, отличном от окна-владельца shared image, требует
@@ -394,7 +394,7 @@ static void forma_image_draw(const FormaImageWidget *image_widget, struct nk_con
 	struct nk_image subimage;
 	if (!forma_image_nuklear_subimage(image_widget->source, image, source, &subimage)) return;
 
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(image_widget->widget.window);
 	nk_draw_image(canvas, nk_rect(destination.x, destination.y, destination.width, destination.height), &subimage, forma_nuklear_color(image_widget->tint));
 }
 
@@ -405,11 +405,11 @@ static FormaVisitResult forma_image_enter(FormaWidget *widget, void *context) {
 	nk_spacer(nk);
 
 	if (forma_color_is_set(widget->background)) {
-		struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+		struct nk_command_buffer *canvas = forma_scope_canvas(widget->window);
 		nk_fill_rect(canvas, bounds, widget->rounding, forma_nuklear_color(widget->background));
 	}
 
-	forma_image_draw(image_widget, nk, bounds);
+	forma_image_draw(image_widget, bounds);
 	return FORMA_VISIT_CHILDREN;
 }
 

@@ -10,6 +10,7 @@
 #include <nuklear/nuklear.h>
 
 #include "core/widgets/forma_widget_internal.h"
+#include "core/scope/forma_scope.h"
 #include "rendering/forma_nuklear_clip_bridge_internal.h"
 
 /*
@@ -147,7 +148,7 @@ bool forma_nuklear_clip_reserve(const FormaClipFunnelView *view, unsigned int *o
  * сторона обязана вернуть FORMA_SKIP_CHILDREN, чтобы traversal не вызвал
  * leave — баланс begin/end сохраняется.
  */
-static inline bool forma_nuklear_group_begin(struct nk_context *nk, const char *name,
+static inline bool forma_nuklear_group_begin(FormaWindow *window, struct nk_context *nk, const char *name,
 	nk_uint *native_offset_x, nk_uint *native_offset_y,
 	FormaColor background, float radius, float padding_x, float padding_y,
 	const FormaClipFunnelView *clip_view, bool clip, unsigned int *restore_id) {
@@ -158,15 +159,17 @@ static inline bool forma_nuklear_group_begin(struct nk_context *nk, const char *
 	floats += nk_style_push_float(nk, &nk->style.window.rounding, radius);
 	items += nk_style_push_style_item(nk, &nk->style.window.fixed_background, forma_nuklear_background(background));
 
-	bool chain = clip && clip_view && restore_id && radius > 0.0f && nk && nk->current;
+	/* K1: буфер активного скоупа спрашивается у окна, а не у ctx->current;
+	 * группа меняет панель носителя, но не его адрес (nk_group_scrolled_*). */
+	struct nk_command_buffer *buffer = nk ? forma_scope_canvas(window) : NULL;
+	bool chain = clip && clip_view && restore_id && radius > 0.0f && buffer;
 	unsigned int slot = 0;
 	unsigned int parent_id = 0;
 	if (chain) {
-		parent_id = nk->current->buffer.clip_shape_id;
+		parent_id = buffer->clip_shape_id;
 		chain = forma_nuklear_clip_reserve(clip_view, &slot);
 	}
 	if (chain) {
-		struct nk_command_buffer *buffer = &nk->current->buffer;
 		nk_push_scissor_clipped(buffer, buffer->clip, forma_clip_encode(slot, FORMA_CLIP_ROLE_BASE));
 	}
 
@@ -180,13 +183,11 @@ static inline bool forma_nuklear_group_begin(struct nk_context *nk, const char *
 		/* Culled: слот остаётся мёртвым (walk читает dead первым), буфер
 		 * восстанавливается в родительский id прямо здесь. */
 		(*clip_view->records)[slot].dead = 1;
-		struct nk_command_buffer *buffer = &nk->current->buffer;
 		nk_push_scissor_clipped(buffer, buffer->clip, parent_id);
 		return false;
 	}
 	if (chain && opened) {
-		struct nk_command_buffer *buffer = &nk->current->buffer;
-		struct nk_panel *panel = nk_window_get_panel(nk);
+		struct nk_panel *panel = forma_scope_layout(window);
 		unsigned int clip_id = forma_clip_encode(slot, FORMA_CLIP_ROLE_CLIP);
 
 		/* Запись = рект закрашенного фона. Тело фона группы Nuklear рисует
@@ -227,7 +228,7 @@ static inline bool forma_nuklear_group_begin(struct nk_context *nk, const char *
  * (nk_panel_is_sub не чистит цепь), а скроллбары рисуются внутри
  * group_end с этим id - под маской собственного контейнера.
  */
-static inline void forma_nuklear_group_end(struct nk_context *nk, float padding_x, float padding_y, bool *layout_space_open,
+static inline void forma_nuklear_group_end(FormaWindow *window, struct nk_context *nk, float padding_x, float padding_y, bool *layout_space_open,
 	const FormaClipFunnelView *clip_view, unsigned int restore_id) {
 	if (*layout_space_open) {
 		nk_layout_space_end(nk);
@@ -240,8 +241,8 @@ static inline void forma_nuklear_group_end(struct nk_context *nk, float padding_
 
 	if (padding_pushed) nk_style_pop_vec2(nk);
 
-	if (restore_id != FORMA_NUKLEAR_GROUP_CLIP_OFF && nk && nk->current) {
-		struct nk_command_buffer *buffer = &nk->current->buffer;
+	struct nk_command_buffer *buffer = nk ? forma_scope_canvas(window) : NULL;
+	if (restore_id != FORMA_NUKLEAR_GROUP_CLIP_OFF && buffer) {
 		nk_push_scissor_clipped(buffer, buffer->clip, restore_id);
 		if (clip_view) {
 			*clip_view->current_id = restore_id;

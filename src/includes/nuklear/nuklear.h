@@ -247,34 +247,34 @@ NK_VSNPRINTF| If you define `NK_INCLUDE_STANDARD_VARARGS` as well as `NK_INCLUDE
 enum {EASY, HARD};
 static int op = EASY;
 static float value = 0.6f;
-static int i =  20;
 struct nk_context ctx;
+struct nk_window *win;
 
-nk_init_fixed(&ctx, calloc(1, MAX_MEMORY), MAX_MEMORY, &font);
-if (nk_begin(&ctx, "Show", nk_rect(50, 50, 220, 220),
+nk_init_default(&ctx, &font);
+// K1: the scope record is owned by the caller - no window registry, no name lookup.
+win = (struct nk_window *)calloc(1, sizeof(*win));
+if (win && nk_scope_open(&ctx, win, nk_rect(50, 50, 220, 220),
 	NK_WINDOW_BORDER|NK_WINDOW_MOVABLE|NK_WINDOW_CLOSABLE)) {
 	// fixed widget pixel width
 	nk_layout_row_static(&ctx, 30, 80, 1);
 	if (nk_button_label(&ctx, "button")) {
 		// event handling
 	}
-
 	// fixed widget window ratio width
 	nk_layout_row_dynamic(&ctx, 30, 2);
-	if (nk_option_label(&ctx, "easy", op == EASY)) op = EASY;
-	if (nk_option_label(&ctx, "hard", op == HARD)) op = HARD;
-
+	if (nk_button_label(&ctx, "easy")) op = EASY;
+	if (nk_button_label(&ctx, "hard")) op = HARD;
 	// custom widget pixel width
-	nk_layout_row_begin(&ctx, NK_STATIC, 30, 2);
+	nk_layout_space_begin(&ctx, NK_STATIC, 30, 2);
 	{
-		nk_layout_row_push(&ctx, 50);
+		nk_layout_space_push(&ctx, nk_rect(0, 0, 50, 30));
 		nk_label(&ctx, "Volume:", NK_TEXT_LEFT);
-		nk_layout_row_push(&ctx, 110);
+		nk_layout_space_push(&ctx, nk_rect(50, 0, 110, 30));
 		nk_slider_float(&ctx, 0, &value, 1.0f, 0.1f);
 	}
-	nk_layout_row_end(&ctx);
+	nk_layout_space_end(&ctx);
 }
-nk_end(&ctx);
+nk_scope_close(&ctx); nk_scope_unlink(&ctx, win);
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ![](https://cloud.githubusercontent.com/assets/8057201/10187981/584ecd68-675c-11e5-897c-822ef534a876.png)
@@ -646,10 +646,10 @@ enum nk_symbol_type {
  *
  * # Usage
  * To use a context it first has to be initialized which can be achieved by calling
- * one of either `nk_init_default`, `nk_init_fixed`, `nk_init`, `nk_init_custom`.
+ * one of either `nk_init_default`, `nk_init`, `nk_init_custom`.
  * Each takes in a font handle and a specific way of handling memory. Memory control
- * hereby ranges from standard library to just specifying a fixed sized block of memory
- * which nuklear has to manage itself from.
+ * hereby ranges from the standard library allocator to passing in allocator
+ * callbacks or the two buffers nuklear has to manage itself from.
  *
  * ```c
  * struct nk_context ctx;
@@ -665,7 +665,7 @@ enum nk_symbol_type {
  * Function            | Description
  * --------------------|-------------------------------------------------------
  * \ref nk_init_default | Initializes context with standard library memory allocation (malloc,free)
- * \ref nk_init_fixed   | Initializes context from single fixed size memory block
+ * (nk_init_fixed)   | Not available in this fork: the fixed-block initializer was removed as dead code
  * \ref nk_init         | Initializes context with memory allocator callbacks for alloc and free
  * \ref nk_init_custom  | Initializes context from two buffers. One for draw commands the other for window/panel/table allocations
  * \ref nk_clear        | Called at the end of the frame to reset and prepare the context for the next frame
@@ -750,7 +750,7 @@ NK_API nk_bool nk_init_custom(struct nk_context*, struct nk_buffer *cmds, struct
 NK_API void nk_clear(struct nk_context*);
 
 /**
- * \brief Frees all memory allocated by nuklear; Not needed if context was initialized with `nk_init_fixed`.
+ * \brief Frees all memory allocated by nuklear; buffers handed to `nk_init_custom` stay owned by the caller.
  *
  * \details
  * ```c
@@ -1149,8 +1149,8 @@ NK_API void nk_input_end(struct nk_context*);
  * allocate a memory buffer that will store each unique drawing output.
  * After each frame you compare the draw command memory inside the library
  * with your allocated buffer by memcmp. If memcmp detects differences
- * you have to copy the command buffer into the allocated buffer
- * and then draw like usual (this example uses fixed memory but you could
+ * and then draw like usual (the example keeps its own copy of the command
+ * memory in a plain calloc'ed block of the same size).
  * use dynamically allocated memory).
  *
  * ```c
@@ -1162,7 +1162,7 @@ NK_API void nk_input_end(struct nk_context*);
  * struct nk_context ctx;
  * void *last = calloc(1,64*1024);
  * void *buf = calloc(1,64*1024);
- * nk_init_fixed(&ctx, buf, 64*1024);
+ * nk_init_default(&ctx, &font);
  * //
  * // loop
  * while (1) {
@@ -1249,9 +1249,9 @@ NK_API void nk_input_end(struct nk_context*);
  * \ref nk__next        | Increments the draw command iterator to the next command inside the context draw command list
  * \ref nk_foreach      | Iterates over each draw command inside the context draw command list
  * \ref nk_convert      | Converts from the abstract draw commands list into a hardware accessible vertex format
- * \ref nk_draw_begin   | Returns the first vertex command in the context vertex draw list to be executed
+ * \ref nk__draw_begin  | Returns the first vertex command in the context vertex draw list to be executed
  * \ref nk__draw_next   | Increments the vertex command iterator to the next command inside the context vertex command list
- * \ref nk__draw_end    | Returns the end of the vertex draw list
+ * \ref nk__draw_end    | Not available in this fork; \ref nk_draw_foreach stops when the iterator returns NULL
  * \ref nk_draw_foreach | Iterates over each vertex draw command inside the vertex draw list
  */
 
@@ -1343,7 +1343,7 @@ NK_API const struct nk_command* nk__next(struct nk_context*, const struct nk_com
  * \param[out] cmds     Must point to a previously initialized buffer to hold converted vertex draw commands
  * \param[out] vertices Must point to a previously initialized buffer to hold all produced vertices
  * \param[out] elements Must point to a previously initialized buffer to hold all produced vertex indices
- * \param[in] config   Must point to a filled out `nk_config` struct to configure the conversion process
+ * \param[in] config   Must point to a filled out `nk_convert_config` struct to configure the conversion process
  *
  * \returns one of enum nk_convert_result error codes
  *
@@ -1371,7 +1371,6 @@ NK_API nk_flags nk_convert(struct nk_context*, struct nk_buffer *cmds, struct nk
  * \returns vertex draw command pointer pointing to the first command inside the vertex draw command buffer
  */
 NK_API const struct nk_draw_command* nk__draw_begin(const struct nk_context*, const struct nk_buffer*);
-
 
 /**
  * # # nk__draw_next
@@ -1417,10 +1416,10 @@ NK_API const struct nk_draw_command* nk__draw_next(const struct nk_draw_command*
  * =============================================================================*/
 /**
  * \page Window
- * Windows are the main persistent state used inside nuklear and are life time
- * controlled by simply "retouching" (i.e.\ calling) each window each frame.
- * All widgets inside nuklear can only be added inside the function pair `nk_begin_xxx`
- * and `nk_end`. Calling any widgets outside these two functions will result in an
+ * In this fork a window record is a scope carrier owned by the calling side
+ * (FormaGUI K1): it is allocated, published and freed outside Nuklear, it has no
+ * name and no registry. Widgets can only be added inside `nk_scope_open` and
+ * `nk_scope_close`. Calling any widgets outside these two functions results in an
  * assert in debug or no state change in release mode.<br /><br />
  *
  * Each window holds frame persistent state like position, size, flags, state tables,
@@ -1428,27 +1427,27 @@ NK_API const struct nk_draw_command* nk__draw_next(const struct nk_draw_command*
  * is linked into a window stack list which determines the drawing and overlapping
  * order. The topmost window thereby is the currently active window.<br /><br />
  *
- * To change window position inside the stack occurs either automatically by
- * user input by being clicked on or programmatically by calling `nk_window_set_focus`.
- * Windows by default are visible unless explicitly being defined with flag
- * `NK_WINDOW_HIDDEN`, the user clicked the close button on windows with flag
- * `NK_WINDOW_CLOSABLE` or if a window was explicitly hidden by calling
- * `nk_window_show`. To explicitly close and destroy a window call `nk_window_close`.<br /><br />
+ * To change the position of a record inside the stack occurs only by the owner
+ * republishing it: `nk_scope_publish` moves it to the end of the frame list, and
+ * the fork keeps no focus and no stacking policy of its own. Windows by default
+ * are visible unless explicitly being defined with flag `NK_WINDOW_HIDDEN` or
+ * while the owner does not publish the record for the frame. Hiding, closing and
+ * destroying a record are decisions of the owner, not of the frame.<br /><br />
  *
  * # Usage
- * To create and keep a window you have to call one of the two `nk_begin_xxx`
- * functions to start window declarations and `nk_end` at the end. Furthermore it
- * is recommended to check the return value of `nk_begin_xxx` and only process
+ * To show a scope you have to call `nk_scope_open` with a record that you own
+ * to start the declarations and `nk_scope_close` at the end. Furthermore it
+ * is recommended to check the return value of `nk_scope_open` and only process
  * widgets inside the window if the value is not 0. Either way you have to call
- * `nk_end` at the end of window declarations. Furthermore, do not attempt to
- * nest `nk_begin_xxx` calls which will hopefully result in an assert or if not
+ * `nk_scope_close` at the end of window declarations. Furthermore, do not attempt to
+ * nest `nk_scope_open` calls which will hopefully result in an assert or if not
  * in a segmentation fault.
  *
  * ```c
- * if (nk_begin_xxx(...) {
+ * if (nk_scope_open(&ctx, win, bounds, flags)) {
  *     // [... widgets ...]
  * }
- * nk_end(ctx);
+ * nk_scope_close(&ctx);
  * ```
  *
  * In the grand concept window and widget declarations need to occur after input
@@ -1460,7 +1459,7 @@ NK_API const struct nk_draw_command* nk__draw_next(const struct nk_draw_command*
  *
  * ```c
  * struct nk_context ctx;
- * nk_init_xxx(&ctx, ...);
+ * nk_init_default(&ctx, &font);
  * while (1) {
  *     Event evt;
  *     nk_input_begin(&ctx);
@@ -1473,10 +1472,10 @@ NK_API const struct nk_draw_command* nk__draw_next(const struct nk_draw_command*
  *     }
  *     nk_input_end(&ctx);
  *
- *     if (nk_begin_xxx(...) {
- *         //[...]
- *     }
- *     nk_end(ctx);
+ *     nk_scope_publish(&ctx, win); nk_scope_set_active(&ctx, win);
+ *     if (nk_scope_open(&ctx, win, bounds, flags)) { //[...] }
+ *     nk_scope_close(&ctx);
+ *     // the owner unlinks and frees the record when it stops showing it
  *
  *     const struct nk_command *cmd = 0;
  *     nk_foreach(cmd, &ctx) {
@@ -1497,49 +1496,47 @@ NK_API const struct nk_draw_command* nk__draw_next(const struct nk_draw_command*
  * # Reference
  * Function                                 | Description
  * -----------------------------------------|----------------------------------------
- * \ref nk_begin                            | Starts a new window; needs to be called every frame for every window (unless hidden) or otherwise the window gets removed
- * \ref nk_begin_titled                     | Extended window start with separated title and identifier to allow multiple windows with same name but not title
- * \ref nk_end                              | Needs to be called at the end of the window building process to process scaling, scrollbars and general cleanup
+ * \ref nk_scope_open                       | Opens a scope on a caller-owned record; needs to be called every frame for every scope that should be visible
+ * \ref nk_scope_close                      | Needs to be called at the end of the scope building process to process scaling, scrollbars and general cleanup
+ * \ref nk_scope_publish                    | Moves the record to the end of the frame list, which is the drawing order
  *
  * Function                                 | Description
  * -----------------------------------------|----------------------------------------
- * \ref nk_window_find                      | Finds and returns the window with give name
- * \ref nk_window_get_bounds                | Returns a rectangle with screen position and size of the currently processed window.
- * \ref nk_window_get_position              | Returns the position of the currently processed window
- * \ref nk_window_get_size                  | Returns the size with width and height of the currently processed window
- * \ref nk_window_get_width                 | Returns the width of the currently processed window
- * \ref nk_window_get_height                | Returns the height of the currently processed window
- * \ref nk_window_get_panel                 | Returns the underlying panel which contains all processing state of the current window
- * \ref nk_window_get_content_region        | Returns the position and size of the currently visible and non-clipped space inside the currently processed window
- * \ref nk_window_get_content_region_min    | Returns the upper rectangle position of the currently visible and non-clipped space inside the currently processed window
- * \ref nk_window_get_content_region_max    | Returns the upper rectangle position of the currently visible and non-clipped space inside the currently processed window
- * \ref nk_window_get_content_region_size   | Returns the size of the currently visible and non-clipped space inside the currently processed window
- * \ref nk_window_get_canvas                | Returns the draw command buffer. Can be used to draw custom widgets
- * \ref nk_window_get_scroll                | Gets the scroll offset of the current window
- * \ref nk_window_has_focus                 | Returns if the currently processed window is currently active
- * \ref nk_window_is_collapsed              | Returns if the window with given name is currently minimized/collapsed
- * \ref nk_window_is_closed                 | Returns if the currently processed window was closed
- * \ref nk_window_is_hidden                 | Returns if the currently processed window was hidden
- * \ref nk_window_is_active                 | Same as nk_window_has_focus for some reason
- * \ref nk_window_is_hovered                | Returns if the currently processed window is currently being hovered by mouse
- * \ref nk_window_is_any_hovered            | Return if any window currently hovered
- * \ref nk_item_is_any_active               | Returns if any window or widgets is currently hovered or active
+ * \ref nk_scope_unlink                     | Takes the record out of the frame list and clears the active mirror if it pointed to it
+ * \ref nk_scope_set_active                 | Writes the caller's decision about which record is the active one
+ * \ref nk_scope_set_read_only              | Writes the caller's input read-only decision into the record
  *
- * Function                                 | Description
- * -----------------------------------------|----------------------------------------
- * \ref nk_window_set_bounds                | Updates position and size of the currently processed window
- * \ref nk_window_set_position              | Updates position of the currently process window
- * \ref nk_window_set_size                  | Updates the size of the currently processed window
- * \ref nk_window_set_focus                 | Set the currently processed window as active window
- * \ref nk_window_set_scroll                | Sets the scroll offset of the current window
+ * The registry-bound family of upstream Nuklear is absent in this fork:
+ * `nk_begin`, `nk_begin_titled`, `nk_end`, `nk_window_find`,
+ * `nk_window_get_bounds`, `nk_window_get_position`, `nk_window_get_size`,
+ * `nk_window_get_width`, `nk_window_get_height`, `nk_window_get_content_region`,
+ * `nk_window_get_content_region_min`, `nk_window_get_content_region_max`,
+ * `nk_window_get_content_region_size`, `nk_window_get_canvas`,
+ * `nk_window_get_scroll`, `nk_window_has_focus`, `nk_window_is_collapsed`,
+ * `nk_window_is_closed`, `nk_window_is_hidden`, `nk_window_is_active`,
+ * `nk_window_is_hovered`, `nk_window_is_any_hovered`, `nk_item_is_any_active`,
+ * `nk_window_set_bounds`, `nk_window_set_position`, `nk_window_set_size`,
+ * `nk_window_set_focus`, `nk_window_close`, `nk_window_collapse`,
+ * `nk_window_collapse_if`, `nk_window_show`, `nk_window_show_if`.
+ * Every one of them resolved the window by its name inside the per-context
+ * registry, so removing that registry (K1) removed the whole family. The
+ * corresponding state now lives on the caller side: Forma owns the records
+ * and their geometry, visibility, focus, scroll offsets and z-order, and
+ * reads the panel of its own carrier (`forma_scope_canvas`,
+ * `forma_scope_content_region`, `forma_scope_scroll_y`, `forma_scope_set_scroll`).
  *
- * Function                                 | Description
- * -----------------------------------------|----------------------------------------
- * \ref nk_window_close                     | Closes the window with given window name which deletes the window at the end of the frame
- * \ref nk_window_collapse                  | Collapses the window with given window name
- * \ref nk_window_collapse_if               | Collapses the window with given window name if the given condition was met
- * \ref nk_window_show                      | Hides a visible or reshows a hidden window
- * \ref nk_window_show_if                   | Hides/shows a window depending on condition
+ * ```c
+ * struct nk_window *carrier = calloc(1, sizeof(*carrier));   // owner memory
+ * nk_scope_publish(&ctx, carrier);
+ * nk_scope_set_read_only(carrier, 0);
+ * nk_scope_set_active(&ctx, carrier);
+ * if (nk_scope_open(&ctx, carrier, bounds, flags)) {
+ *     // [... widgets ...]
+ *     nk_scope_close(&ctx);
+ * }
+ * // keep the carrier for the next frame, or:
+ * nk_scope_unlink(&ctx, carrier); free(carrier);
+ * ```
 
  * # nk_panel_flags
  * Flag                        | Description
@@ -1577,280 +1574,57 @@ enum nk_panel_flags {
 	NK_WINDOW_NO_INPUT          = NK_FLAG(10)
 };
 
+/* Предварительное объявление для блока ниже: nk_window определён позже в этом
+ * же заголовке, а без него параметр объявлялся бы внутри прототипа. */
+struct nk_window;
+/* ===============================================================
+ * FormaGUI fork (K1): скоуп с владельцем вне Nuklear
+ *
+ * Запись скоупа (переходный носитель struct nk_window) выделяет, хранит и
+ * освобождает вызывающая сторона; имя перестаёт быть идентификатором, поэтому
+ * реестр (nk_begin/nk_find_window/nk_create_window) в этом пути не участвует и
+ * удалён вместе с его кадровым сборщиком (WP3). Запись состоит в ctx->begin,
+ * пока владелец не снимет её сам через nk_scope_unlink; пережившая кадр
+ * связь безвредна — nk_build/nk__begin/nk__next отсеивают её по iter->seq.
+ * Решения о z-порядке, публикации, input-режиме и ROM принимает вызывающая
+ * сторона: форк их не выводит и не меняет неявно.
+ *
+ * Носитель остаётся nk_window до K5: виджетные хелперы конструктивно
+ * читают ctx->current и win->layout, поэтому K1 меняет владельца, а не форму
+ * записи. Все шесть функций — временный контракт форка; снимаются вместе
+ * с носителем (обязательный реестр снятия — REMOVAL-REGISTRY.md).
+ * ===============================================================*/
 /**
- * # # nk_begin
- * Starts a new window; needs to be called every frame for every
- * window (unless hidden) or otherwise the window gets removed
- *
- * ```c
- * nk_bool nk_begin(struct nk_context *ctx, const char *title, struct nk_rect bounds, nk_flags flags);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] title   | Window title and identifier. Needs to be persistent over frames to identify the window
- * \param[in] bounds  | Initial position and window size. However if you do not define `NK_WINDOW_SCALABLE` or `NK_WINDOW_MOVABLE` you can set window position and size every frame
- * \param[in] flags   | Window flags defined in the nk_panel_flags section with a number of different window behaviors
- *
- * \returns `true(1)` if the window can be filled up with widgets from this point
- * until `nk_end` or `false(0)` otherwise for example if minimized
-
+ * # # nk_scope_open
+ * Открывает скоуп на предоставленной вызывающей стороной записи. Первый вызов
+ * инициализирует командный буфер записи; повторный вызов в том же кадре
+ * отвергается. Возвращает 0, если скоуп скрыт (ctx->current при этом занят,
+ * освобождает его nk_scope_close) или если не удалось выделить панель.
  */
-NK_API nk_bool nk_begin(struct nk_context *ctx, const char *title, struct nk_rect bounds, nk_flags flags);
-
+NK_API nk_bool nk_scope_open(struct nk_context *ctx, struct nk_window *win, struct nk_rect bounds, nk_flags flags);
 /**
- * # # nk_begin_titled
- * Extended window start with separated title and identifier to allow multiple
- * windows with same title but not name
- *
- * ```c
- * nk_bool nk_begin_titled(struct nk_context *ctx, const char *name, const char *title, struct nk_rect bounds, nk_flags flags);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Window identifier. Needs to be persistent over frames to identify the window
- * \param[in] title   | Window title displayed inside header if flag `NK_WINDOW_TITLE` or either `NK_WINDOW_CLOSABLE` or `NK_WINDOW_MINIMIZED` was set
- * \param[in] bounds  | Initial position and window size. However if you do not define `NK_WINDOW_SCALABLE` or `NK_WINDOW_MOVABLE` you can set window position and size every frame
- * \param[in] flags   | Window flags defined in the nk_panel_flags section with a number of different window behaviors
- *
- * \returns `true(1)` if the window can be filled up with widgets from this point
- * until `nk_end` or `false(0)` otherwise for example if minimized
-
+ * # # nk_scope_close
+ * Парный к nk_scope_open: завершает панель текущего скоупа, освобождает панель
+ * и снимает ctx->current. Безопасен после неудачного открытия.
  */
-NK_API nk_bool nk_begin_titled(struct nk_context *ctx, const char *name, const char *title, struct nk_rect bounds, nk_flags flags);
-
+NK_API void nk_scope_close(struct nk_context *ctx);
 /**
- * # # nk_end
- * Needs to be called at the end of the window building process to process scaling, scrollbars and general cleanup.
- * All widget calls after this functions will result in asserts or no state changes
- *
- * ```c
- * void nk_end(struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
-
+ * # # nk_scope_publish
+ * Переставляет запись в конец списка кадра (порядок обхода = порядок
+ * отрисовки). Побочных решений нет: ROM и ctx->active не меняются — их пишет
+ * вызывающая сторона (nk_scope_set_read_only / nk_scope_set_active).
+ * Повторная публикация живёт в списке один раз; unlink снимает запись.
  */
-NK_API void nk_end(struct nk_context *ctx);
-
+NK_API void nk_scope_publish(struct nk_context *ctx, struct nk_window *win);
+NK_API void nk_scope_unlink(struct nk_context *ctx, struct nk_window *win);
 /**
- * # # nk_window_find
- * Finds and returns a window from passed name
- *
- * ```c
- * struct nk_window *nk_window_find(struct nk_context *ctx, const char *name);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Window identifier
- *
- * \returns a `nk_window` struct pointing to the identified window or NULL if
- * no window with the given name was found
+ * # # nk_scope_set_read_only / nk_scope_set_active
+ * Механическая запись готового решения вызывающей стороны: ROM-бит носителя и
+ * зеркало «активной» записи. Собственных предикатов (геометрия, порядок,
+ * ввод) эти функции не содержат.
  */
-NK_API struct nk_window *nk_window_find(const struct nk_context *ctx, const char *name);
-
-
-
-
-
-
-/**
- * # # nk_window_get_panel
- * \returns the underlying panel which contains all processing state of the current window.
- *
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`
- *
- * \warning Do not keep the returned panel pointer around, it is only valid until `nk_end`.
- *
- * ```c
- * struct nk_panel* nk_window_get_panel(struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns a pointer to window internal `nk_panel` state.
-
- */
-NK_API struct nk_panel* nk_window_get_panel(const struct nk_context* ctx);
-
-/**
- * # # nk_window_get_content_region
- * \returns the position and size of the currently visible and non-clipped space
- * inside the currently processed window.
- *
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`
- *
- * ```c
- * struct nk_rect nk_window_get_content_region(struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns `nk_rect` struct with screen position and size (no scrollbar offset)
- * of the visible space inside the current window
-
- */
-NK_API struct nk_rect nk_window_get_content_region(const struct nk_context* ctx);
-
-/**
- * # # nk_window_get_content_region_min
- * \returns the upper left position of the currently visible and non-clipped
- * space inside the currently processed window.
- *
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`
- *
- * ```c
- * struct nk_vec2 nk_window_get_content_region_min(struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * returns `nk_vec2` struct with  upper left screen position (no scrollbar offset)
- * of the visible space inside the current window
-
- */
-NK_API struct nk_vec2 nk_window_get_content_region_min(const struct nk_context *ctx);
-
-/**
- * # # nk_window_get_content_region_max
- * \returns the lower right screen position of the currently visible and
- * non-clipped space inside the currently processed window.
- *
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`
- *
- * ```c
- * struct nk_vec2 nk_window_get_content_region_max(struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns `nk_vec2` struct with lower right screen position (no scrollbar offset)
- * of the visible space inside the current window
-
- */
-NK_API struct nk_vec2 nk_window_get_content_region_max(const struct nk_context *ctx);
-
-/**
- * # # nk_window_get_content_region_size
- * \returns the size of the currently visible and non-clipped space inside the
- * currently processed window
- *
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`
- *
- * ```c
- * struct nk_vec2 nk_window_get_content_region_size(struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns `nk_vec2` struct with size the visible space inside the current window
-
- */
-NK_API struct nk_vec2 nk_window_get_content_region_size(const struct nk_context *ctx);
-
-/**
- * # # nk_window_get_canvas
- * \returns the draw command buffer. Can be used to draw custom widgets
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`
- * \warning Do not keep the returned command buffer pointer around it is only valid until `nk_end`
- *
- * ```c
- * struct nk_command_buffer* nk_window_get_canvas(struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns a pointer to window internal `nk_command_buffer` struct used as
- * drawing canvas. Can be used to do custom drawing.
- */
-NK_API struct nk_command_buffer* nk_window_get_canvas(const struct nk_context* ctx);
-
-
-
-/**
- * # # nk_window_is_hovered
- * Return if the current window is being hovered
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`.
- *
- * ```c
- * nk_bool nk_window_is_hovered(struct nk_context *ctx);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- *
- * \returns `true(1)` if current window is hovered or `false(0)` otherwise
-
- */
-NK_API nk_bool nk_window_is_hovered(const struct nk_context *ctx);
-
-
-
-
-
-
-
-
-
-
-
-/**
- * # # nk_window_set_scroll
- * Sets the scroll offset for the current window
- * \warning Only call this function between calls `nk_begin_xxx` and `nk_end`
- *
- * ```c
- * void nk_window_set_scroll(struct nk_context *ctx, nk_uint offset_x, nk_uint offset_y);
- * ```
- *
- * Parameter    | Description
- * -------------|-----------------------------------------------------------
- * \param[in] ctx      | Must point to an previously initialized `nk_context` struct
- * \param[in] offset_x | The x offset to scroll to
- * \param[in] offset_y | The y offset to scroll to
-
- */
-NK_API void nk_window_set_scroll(struct nk_context *ctx, nk_uint offset_x, nk_uint offset_y);
-
-/**
- * # # nk_window_close
- * Closes a window and marks it for being freed at the end of the frame
- * ```c
- * void nk_window_close(struct nk_context *ctx, const char *name);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] name    | Identifier of the window to close
-
- */
-NK_API void nk_window_close(struct nk_context *ctx, const char *name);
-
-
-
-
-
+NK_API void nk_scope_set_read_only(struct nk_window *win, nk_bool read_only);
+NK_API void nk_scope_set_active(struct nk_context *ctx, struct nk_window *win);
 
 /* =============================================================================
  *
@@ -1912,7 +1686,7 @@ NK_API void nk_window_close(struct nk_context *ctx, const char *name);
  *    defined.
  *
  *    ```c
- *    if (nk_begin_xxx(...) {
+ *    if (nk_scope_open(&ctx, win, bounds, flags)) {
  *        // first row with height: 30 composed of two widgets
  *        nk_layout_row_dynamic(&ctx, 30, 2);
  *        nk_widget(...);
@@ -1927,7 +1701,7 @@ NK_API void nk_window_close(struct nk_context *ctx, const char *name);
  *        nk_widget(...);
  *        nk_widget(...);
  *    }
- *    nk_end(...);
+ *    nk_scope_close(&ctx);
  *    ```
  *
  * 2. __nk_layout_row_static__<br /><br />
@@ -1936,7 +1710,7 @@ NK_API void nk_window_close(struct nk_context *ctx, const char *name);
  *    if the owning window scales smaller or bigger.
  *
  *    ```c
- *    if (nk_begin_xxx(...) {
+ *    if (nk_scope_open(&ctx, win, bounds, flags)) {
  *        // first row with height: 30 composed of two widgets with width: 80
  *        nk_layout_row_static(&ctx, 30, 80, 2);
  *        nk_widget(...);
@@ -1951,175 +1725,175 @@ NK_API void nk_window_close(struct nk_context *ctx, const char *name);
  *        nk_widget(...);
  *        nk_widget(...);
  *    }
- *    nk_end(...);
+ *    nk_scope_close(&ctx);
  *    ```
  *
- * 3. __nk_layout_row_xxx__<br /><br />
- *    A little bit more advanced layouting API are functions `nk_layout_row_begin`,
- *    `nk_layout_row_push` and `nk_layout_row_end`. They allow to directly
- *    specify each column pixel or window ratio in a row. It supports either
- *    directly setting per column pixel width or widget window ratio but not
- *    both. Furthermore it is a immediate mode API so each value is directly
- *    pushed before calling a widget. Therefore the layout is not automatically
- *    repeating like the last two layouting functions.
+ * 3. __nk_layout_row_xxx (removed family)__<br /><br />
+ *    The functions nk_layout_row_begin, nk_layout_row_push and
+ *    nk_layout_row_end were removed as unreachable fork code together
+ *    with the array and template row APIs below: no Forma widget builds
+ *    a row column by column. The shape they produced - one row whose
+ *    columns have different widths - stays reachable through the space
+ *    layout of item 6, which places every widget by an explicit rectangle.
  *
  *    ```c
- *    if (nk_begin_xxx(...) {
- *        // first row with height: 25 composed of two widgets with width 60 and 40
- *        nk_layout_row_begin(ctx, NK_STATIC, 25, 2);
- *        nk_layout_row_push(ctx, 60);
- *        nk_widget(...);
- *        nk_layout_row_push(ctx, 40);
- *        nk_widget(...);
- *        nk_layout_row_end(ctx);
- *        //
- *        // second row with height: 25 composed of two widgets with window ratio 0.25 and 0.75
- *        nk_layout_row_begin(ctx, NK_DYNAMIC, 25, 2);
- *        nk_layout_row_push(ctx, 0.25f);
- *        nk_widget(...);
- *        nk_layout_row_push(ctx, 0.75f);
- *        nk_widget(...);
- *        nk_layout_row_end(ctx);
- *        //
- *        // third row with auto generated height: composed of two widgets with window ratio 0.25 and 0.75
- *        nk_layout_row_begin(ctx, NK_DYNAMIC, 0, 2);
- *        nk_layout_row_push(ctx, 0.25f);
- *        nk_widget(...);
- *        nk_layout_row_push(ctx, 0.75f);
- *        nk_widget(...);
- *        nk_layout_row_end(ctx);
+ *    // the removed sequence was:
+ *    //   nk_layout_row_begin(ctx, NK_STATIC, 25, 2);
+ *    //   nk_layout_row_push(ctx, 60);  nk_widget(&space, &ctx);
+ *    //   nk_layout_row_push(ctx, 40);  nk_widget(&space, &ctx);
+ *    //   nk_layout_row_end(ctx);
+ *    if (nk_scope_open(&ctx, win, bounds, flags)) {
+ *        nk_layout_space_begin(&ctx, NK_STATIC, 25, 2);
+ *        nk_layout_space_push(&ctx, nk_rect(0, 0, 60, 25));
+ *        nk_widget(&space, &ctx);
+ *        nk_layout_space_push(&ctx, nk_rect(60, 0, 40, 25));
+ *        nk_widget(&space, &ctx);
+ *        nk_layout_space_end(&ctx);
  *    }
- *    nk_end(...);
+ *    nk_scope_close(&ctx);
  *    ```
  *
- * 4. __nk_layout_row__<br /><br />
- *    The array counterpart to API nk_layout_row_xxx is the single nk_layout_row
- *    functions. Instead of pushing either pixel or window ratio for every widget
- *    it allows to define it by array. The trade of for less control is that
- *    `nk_layout_row` is automatically repeating. Otherwise the behavior is the
- *    same.
+ *    Calling a removed function is a compile error, not a silent no-op:
+ *    the names are gone from the declaration section as well as from the
+ *    implementation, so stale code cannot survive a rebuild.
+ *
+ * 4. __nk_layout_row (removed)__<br /><br />
+ *    The array counterpart nk_layout_row took the per-column sizes in one
+ *    C array instead of pushing them one by one, and repeated the row
+ *    automatically. It was removed with item 3 for the same reason: its
+ *    only consumers were examples, while Forma widgets use
+ *    nk_layout_row_dynamic, nk_layout_row_static or the space layout.
  *
  *    ```c
- *    if (nk_begin_xxx(...) {
- *        // two rows with height: 30 composed of two widgets with width 60 and 40
- *        const float ratio[] = {60,40};
- *        nk_layout_row(ctx, NK_STATIC, 30, 2, ratio);
- *        nk_widget(...);
- *        nk_widget(...);
- *        nk_widget(...);
- *        nk_widget(...);
- *        //
- *        // two rows with height: 30 composed of two widgets with window ratio 0.25 and 0.75
- *        const float ratio[] = {0.25, 0.75};
- *        nk_layout_row(ctx, NK_DYNAMIC, 30, 2, ratio);
- *        nk_widget(...);
- *        nk_widget(...);
- *        nk_widget(...);
- *        nk_widget(...);
- *        //
- *        // two rows with auto generated height composed of two widgets with window ratio 0.25 and 0.75
- *        const float ratio[] = {0.25, 0.75};
- *        nk_layout_row(ctx, NK_DYNAMIC, 30, 2, ratio);
- *        nk_widget(...);
- *        nk_widget(...);
- *        nk_widget(...);
- *        nk_widget(...);
+ *    // the removed call was:
+ *    //   const float ratio[] = {60, 40};
+ *    //   nk_layout_row(ctx, NK_STATIC, 30, 2, ratio);
+ *    if (nk_scope_open(&ctx, win, bounds, flags)) {
+ *        // equal columns stay a one-liner:
+ *        nk_layout_row_static(&ctx, 30, 60, 2);
+ *        nk_widget(&space, &ctx);
+ *        nk_widget(&space, &ctx);
  *    }
- *    nk_end(...);
+ *    nk_scope_close(&ctx);
  *    ```
  *
- * 5. __nk_layout_row_template_xxx__<br /><br />
- *    The most complex and second most flexible API is a simplified flexbox version without
- *    line wrapping and weights for dynamic widgets. It is an immediate mode API but
- *    unlike `nk_layout_row_xxx` it has auto repeat behavior and needs to be called
- *    before calling the templated widgets.
- *    The row template layout has three different per widget size specifier. The first
- *    one is the `nk_layout_row_template_push_static`  with fixed widget pixel width.
- *    They do not grow if the row grows and will always stay the same.
- *    The second size specifier is `nk_layout_row_template_push_variable`
- *    which defines a minimum widget size but it also can grow if more space is available
- *    not taken by other widgets.
- *    Finally there are dynamic widgets with `nk_layout_row_template_push_dynamic`
- *    which are completely flexible and unlike variable widgets can even shrink
- *    to zero if not enough space is provided.
+ *    Columns of unequal width are not expressible with the surviving row
+ *    calls - that is exactly the case the space layout of item 6 covers.
+ *
+ * 5. __nk_layout_row_template_xxx (removed family)__<br /><br />
+ *    The flexbox-like template family (nk_layout_row_template_begin,
+ *    nk_layout_row_template_push_dynamic,
+ *    nk_layout_row_template_push_variable,
+ *    nk_layout_row_template_push_static, nk_layout_row_template_end)
+ *    mixed fixed, minimum-growing and freely shrinking columns inside one
+ *    repeating row. It was removed as unreachable fork code; the shapes
+ *    Forma actually needs are equal columns (nk_layout_row_dynamic or
+ *    nk_layout_row_static) or explicit rectangles (space layout).
  *
  *    ```c
- *    if (nk_begin_xxx(...) {
- *        // two rows with height: 30 composed of three widgets
- *        nk_layout_row_template_begin(ctx, 30);
- *        nk_layout_row_template_push_dynamic(ctx);
- *        nk_layout_row_template_push_variable(ctx, 80);
- *        nk_layout_row_template_push_static(ctx, 80);
- *        nk_layout_row_template_end(ctx);
- *        //
- *        // first row
- *        nk_widget(...); // dynamic widget can go to zero if not enough space
- *        nk_widget(...); // variable widget with min 80 pixel but can grow bigger if enough space
- *        nk_widget(...); // static widget with fixed 80 pixel width
- *        //
- *        // second row same layout
- *        nk_widget(...);
- *        nk_widget(...);
- *        nk_widget(...);
+ *    // the removed sequence was:
+ *    //   nk_layout_row_template_begin(ctx, 30);
+ *    //   nk_layout_row_template_push_dynamic(ctx);
+ *    //   nk_layout_row_template_push_variable(ctx, 80);
+ *    //   nk_layout_row_template_push_static(ctx, 80);
+ *    //   nk_layout_row_template_end(ctx);
+ *    if (nk_scope_open(&ctx, win, bounds, flags)) {
+ *        nk_layout_space_begin(&ctx, NK_STATIC, 30, 3);
+ *        nk_layout_space_push(&ctx, nk_rect(0, 0, 120, 30));
+ *        nk_widget(&space, &ctx);
+ *        nk_layout_space_push(&ctx, nk_rect(120, 0, 80, 30));
+ *        nk_widget(&space, &ctx);
+ *        nk_layout_space_push(&ctx, nk_rect(200, 0, 80, 30));
+ *        nk_widget(&space, &ctx);
+ *        nk_layout_space_end(&ctx);
  *    }
- *    nk_end(...);
+ *    nk_scope_close(&ctx);
  *    ```
+ *
+ *    Space layout is absolute, so the widths have to be computed by the
+ *    caller from the scope geometry: there is no automatic grow or shrink
+ *    step left that would reproduce a variable or dynamic column.
  *
  * 6. __nk_layout_space_xxx__<br /><br />
- *    Finally the most flexible API directly allows you to place widgets inside the
- *    window. The space layout API is an immediate mode API which does not support
- *    row auto repeat and directly sets position and size of a widget. Position
- *    and size hereby can be either specified as ratio of allocated space or
- *    allocated space local position and pixel size. Since this API is quite
- *    powerful there are a number of utility functions to get the available space
- *    and convert between local allocated space and screen space.
+ *    The surviving free-placement API. nk_layout_space_begin reserves a
+ *    row of the given height with widget_count slots, nk_layout_space_push
+ *    sets the rectangle of the next widget and nk_layout_space_end closes
+ *    the space. The format decides the coordinate system of the pushed
+ *    rectangle: NK_STATIC selects NK_LAYOUT_STATIC_FREE and takes pixel
+ *    offsets inside the allocated space, NK_DYNAMIC selects
+ *    NK_LAYOUT_DYNAMIC_FREE and takes ratios of it. Unlike the row APIs
+ *    this is immediate mode only: every widget needs its own push and
+ *    nothing repeats automatically.
  *
  *    ```c
- *    if (nk_begin_xxx(...) {
- *        // static row with height: 500 (you can set column count to INT_MAX if you don't want to be bothered)
- *        nk_layout_space_begin(ctx, NK_STATIC, 500, INT_MAX);
- *        nk_layout_space_push(ctx, nk_rect(0,0,150,200));
- *        nk_widget(...);
- *        nk_layout_space_push(ctx, nk_rect(200,200,100,200));
- *        nk_widget(...);
- *        nk_layout_space_end(ctx);
+ *    if (nk_scope_open(&ctx, win, bounds, flags)) {
+ *        // static space: pixel offsets inside the allocated row
+ *        nk_layout_space_begin(&ctx, NK_STATIC, 500, INT_MAX);
+ *        nk_layout_space_push(&ctx, nk_rect(0, 0, 150, 200));
+ *        nk_widget(&space, &ctx);
+ *        nk_layout_space_push(&ctx, nk_rect(200, 200, 100, 200));
+ *        nk_widget(&space, &ctx);
+ *        nk_layout_space_end(&ctx);
  *        //
- *        // dynamic row with height: 500 (you can set column count to INT_MAX if you don't want to be bothered)
- *        nk_layout_space_begin(ctx, NK_DYNAMIC, 500, INT_MAX);
- *        nk_layout_space_push(ctx, nk_rect(0.5,0.5,0.1,0.1));
- *        nk_widget(...);
- *        nk_layout_space_push(ctx, nk_rect(0.7,0.6,0.1,0.1));
- *        nk_widget(...);
+ *        // dynamic space: ratios of the allocated row
+ *        nk_layout_space_begin(&ctx, NK_DYNAMIC, 500, INT_MAX);
+ *        nk_layout_space_push(&ctx, nk_rect(0.5f, 0.5f, 0.1f, 0.1f));
+ *        nk_widget(&space, &ctx);
+ *        nk_layout_space_push(&ctx, nk_rect(0.7f, 0.6f, 0.1f, 0.1f));
+ *        nk_widget(&space, &ctx);
+ *        nk_layout_space_end(&ctx);
  *    }
- *    nk_end(...);
+ *    nk_scope_close(&ctx);
  *    ```
+ *
+ *    The helpers that converted a space rectangle into screen coordinates
+ *    (nk_layout_space_bounds, nk_layout_space_to_screen,
+ *    nk_layout_space_to_local, nk_layout_space_rect_to_screen,
+ *    nk_layout_space_rect_to_local) are absent here as well: the Forma
+ *    backend reads the resulting draw commands instead of mapping
+ *    coordinates itself, and a widget position for hit-testing comes from
+ *    the slot the layouting call returns.
+ *
+ *    Both the slot and its clip rectangle are quantized to the same edges
+ *    as the rasterization (nk_draw_list_snap_rect_edges, the same
+ *    config.pixel_round), so a widget placed here cannot land half a
+ *    pixel away from what is drawn.
+ *
+ *    What the layouting layer keeps in this fork, in full:
+ *    nk_layout_row_dynamic, nk_layout_row_static, nk_layout_space_begin,
+ *    nk_layout_space_push, nk_layout_space_end,
+ *    nk_layout_set_min_row_height, nk_layout_reset_min_row_height,
+ *    nk_widget, nk_widget_fitting, nk_widget_bounds,
+ *    nk_widget_disable_begin, nk_widget_disable_end and nk_spacer.
+ *    Any other name in the upstream layouting documentation describes a
+ *    family that no longer exists here and cannot be called.
  *
  * # Reference
  * Function                                     | Description
  * ---------------------------------------------|------------------------------------
  * \ref nk_layout_set_min_row_height            | Set the currently used minimum row height to a specified value
  * \ref nk_layout_reset_min_row_height          | Resets the currently used minimum row height to font height
- * \ref nk_layout_widget_bounds                 | Calculates current width a static layout row can fit inside a window
- * \ref nk_layout_ratio_from_pixel              | Utility functions to calculate window ratio from pixel size
  * \ref nk_layout_row_dynamic                   | Current layout is divided into n same sized growing columns
  * \ref nk_layout_row_static                    | Current layout is divided into n same fixed sized columns
- * \ref nk_layout_row_begin                     | Starts a new row with given height and number of columns
- * \ref nk_layout_row_push                      | Pushes another column with given size or window ratio
- * \ref nk_layout_row_end                       | Finished previously started row
- * \ref nk_layout_row                           | Specifies row columns in array as either window ratio or size
- * \ref nk_layout_row_template_begin            | Begins the row template declaration
- * \ref nk_layout_row_template_push_dynamic     | Adds a dynamic column that dynamically grows and can go to zero if not enough space
- * \ref nk_layout_row_template_push_variable    | Adds a variable column that dynamically grows but does not shrink below specified pixel width
- * \ref nk_layout_row_template_push_static      | Adds a static column that does not grow and will always have the same size
- * \ref nk_layout_row_template_end              | Marks the end of the row template
  * \ref nk_layout_space_begin                   | Begins a new layouting space that allows to specify each widgets position and size
  * \ref nk_layout_space_push                    | Pushes position and size of the next widget in own coordinate space either as pixel or ratio
  * \ref nk_layout_space_end                     | Marks the end of the layouting space
- * \ref nk_layout_space_bounds                  | Callable after nk_layout_space_begin and returns total space allocated
- * \ref nk_layout_space_to_screen               | Converts vector from nk_layout_space coordinate space into screen space
- * \ref nk_layout_space_to_local                | Converts vector from screen space into nk_layout_space coordinates
- * \ref nk_layout_space_rect_to_screen          | Converts rectangle from nk_layout_space coordinate space into screen space
- * \ref nk_layout_space_rect_to_local           | Converts rectangle from screen space into nk_layout_space coordinates
+ * \ref nk_widget_fitting                       | Reserves a slot of the requested size for the next widget and returns its layout state
+ * \ref nk_widget_bounds                        | Rectangle of the slot the current layout row reserved for the widget
+ * \ref nk_widget_disable_begin                 | Stops the following widget from taking input inside the active scope
+ * \ref nk_widget_disable_end                   | Ends the disabled section started by nk_widget_disable_begin
+ * \ref nk_spacer                               | Consumes one widget slot without drawing anything
+ * (nk_layout_row_begin)                         | Removed with the per-column row families: see item 3 above
+ * (nk_layout_row_push)                          | Removed with the per-column row families: see item 3 above
+ * (nk_layout_row_end)                           | Removed with the per-column row families: see item 3 above
+ * (nk_layout_row)                               | Removed array counterpart: see item 4 above
+ * (nk_layout_row_template_begin)                | Removed row template family: see item 5 above
+ * (nk_layout_row_template_push_dynamic)         | Removed row template family: see item 5 above
+ * (nk_layout_row_template_push_variable)        | Removed row template family: see item 5 above
+ * (nk_layout_row_template_push_static)          | Removed row template family: see item 5 above
+ * (nk_layout_row_template_end)                  | Removed row template family: see item 5 above
+ * (nk_layout_widget_bounds)                     | Removed with the array row API: nk_widget_bounds is the live slot query
+ * (nk_layout_ratio_from_pixel)                  | Removed helper: the active scope width is known to the caller, see item 6
  */
 
 enum nk_widget_align {
@@ -2160,8 +1934,6 @@ NK_API void nk_layout_set_min_row_height(struct nk_context*, float height);
  */
 NK_API void nk_layout_reset_min_row_height(struct nk_context*);
 
-
-
 /**
  * \brief Sets current row layout to share horizontal space
  * between @cols number of widgets evenly. Once called all subsequent widget
@@ -2194,15 +1966,6 @@ NK_API void nk_layout_row_dynamic(struct nk_context *ctx, float height, int cols
  * \param[in] columns | Number of widget inside row
  */
 NK_API void nk_layout_row_static(struct nk_context *ctx, float height, int item_width, int cols);
-
-
-
-
-
-
-
-
-
 
 /**
  * # # nk_layout_space_begin
@@ -2247,11 +2010,6 @@ NK_API void nk_layout_space_push(struct nk_context*, struct nk_rect bounds);
  */
 NK_API void nk_layout_space_end(struct nk_context*);
 
-
-
-
-
-
 /**
  * # # nk_spacer
  * Spacer is a dummy widget that consumes space as usual but doesn't draw anything
@@ -2281,27 +2039,27 @@ NK_API void nk_spacer(struct nk_context *ctx);
  * versions are provided to directly manage the scrollbar.
  *
  * # Usage
- * To create a group you have to call one of the three `nk_group_begin_xxx`
- * functions to start group declarations and `nk_group_end` at the end. Furthermore it
- * is required to check the return value of `nk_group_begin_xxx` and only process
+ * To create a group you have to call one of the two surviving entry points,
+ * `nk_group_begin_titled` or `nk_group_scrolled_offset_begin`, and
+ * `nk_group_end` at the end. Furthermore it is required to check the return
  * widgets inside the window if the value is not 0.
  * Nesting groups is possible and even encouraged since many layouting schemes
  * can only be achieved by nesting. Groups, unlike windows, need `nk_group_end`
- * to be only called if the corresponding `nk_group_begin_xxx` call does not return 0:
+ * to be only called if the corresponding group-begin call did not return 0:
  *
  * ```c
- * if (nk_group_begin_xxx(ctx, ...) {
+ * if (nk_group_begin_titled(ctx, id, title, flags)) {
  *     // [... widgets ...]
  *     nk_group_end(ctx);
  * }
  * ```
  *
- * In the grand concept groups can be called after starting a window
- * with `nk_begin_xxx` and before calling `nk_end`:
+ * In the grand concept a group lives inside a scope, i.e. it is started after
+ * `nk_scope_open` returned non-zero and ended before `nk_scope_close`:
  *
  * ```c
  * struct nk_context ctx;
- * nk_init_xxx(&ctx, ...);
+ * nk_init_default(&ctx, &font);
  * while (1) {
  *     // Input
  *     Event evt;
@@ -2316,15 +2074,15 @@ NK_API void nk_spacer(struct nk_context *ctx);
  *     nk_input_end(&ctx);
  *     //
  *     // Window
- *     if (nk_begin_xxx(...) {
+ *     if (nk_scope_open(&ctx, win, bounds, flags)) {
  *         // [...widgets...]
  *         nk_layout_row_dynamic(...);
- *         if (nk_group_begin_xxx(ctx, ...) {
+ *         if (nk_group_begin_titled(ctx, id, title, flags)) {
  *             //[... widgets ...]
  *             nk_group_end(ctx);
  *         }
  *     }
- *     nk_end(ctx);
+ *     nk_scope_close(&ctx);
  *     //
  *     // Draw
  *     const struct nk_command *cmd = 0;
@@ -2346,16 +2104,15 @@ NK_API void nk_spacer(struct nk_context *ctx);
  * # Reference
  * Function                        | Description
  * --------------------------------|-------------------------------------------
- * \ref nk_group_begin                  | Start a new group with internal scrollbar handling
- * \ref nk_group_begin_titled           | Start a new group with separated name and title and internal scrollbar handling
- * \ref nk_group_end                    | Ends a group. Should only be called if nk_group_begin returned non-zero
+ * \ref nk_group_begin_titled           | Start a new group with separated id and title and internal scrollbar handling
+ * \ref nk_group_end                    | Ends a group. Should only be called if the group-begin call returned non-zero
  * \ref nk_group_scrolled_offset_begin  | Start a new group with manual separated handling of scrollbar x- and y-offset
- * \ref nk_group_scrolled_begin         | Start a new group with manual scrollbar handling
- * \ref nk_group_scrolled_end           | Ends a group with manual scrollbar handling. Should only be called if nk_group_begin returned non-zero
- * \ref nk_group_get_scroll             | Gets the scroll offset for the given group
- * \ref nk_group_set_scroll             | Sets the scroll offset for the given group
+ * \ref nk_group_scrolled_end           | Ends a group started by nk_group_scrolled_offset_begin
+ * (nk_group_begin)                     | Removed with the window registry (K1): the group id is passed explicitly now
+ * (nk_group_scrolled_begin)            | Removed: the caller supplies the offsets through nk_group_scrolled_offset_begin
+ * (nk_group_get_scroll)                | Removed: Forma reads the offset of its own carrier (forma_scope_scroll_y)
+ * (nk_group_set_scroll)                | Removed: Forma writes it (forma_scope_set_scroll), see the Windows page
  */
-
 
 /**
  * \brief Starts a new widget group. Requires a previous layouting function to specify a pos/size.
@@ -2405,7 +2162,6 @@ NK_API void nk_group_end(struct nk_context*);
  */
 NK_API nk_bool nk_group_scrolled_offset_begin(struct nk_context*, nk_uint *x_offset, nk_uint *y_offset, const char *title, nk_flags flags);
 
-
 /**
  * # # nk_group_scrolled_end
  * Ends a widget group after calling nk_group_scrolled_offset_begin or nk_group_scrolled_begin.
@@ -2418,8 +2174,6 @@ NK_API nk_bool nk_group_scrolled_offset_begin(struct nk_context*, nk_uint *x_off
  * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
  */
 NK_API void nk_group_scrolled_end(struct nk_context*);
-
-
 
 /* =============================================================================
  *
@@ -2435,9 +2189,9 @@ NK_API void nk_group_scrolled_end(struct nk_context*);
  *
  * Trees thereby can be nested for tree representations and multiple nested
  * collapsible UI sections. All trees are started by calling of the
- * `nk_tree_xxx_push_tree` functions and ended by calling one of the
- * `nk_tree_xxx_pop_xxx()` functions. Each starting functions takes a title label
- * and optionally an image to be displayed and the initial collapse state from
+ * `nk_tree_push` or `nk_tree_element_push` functions and ended by calling
+ * `nk_tree_pop` or `nk_tree_element_pop`. Each starting function takes a
+ * title label and the initial collapse state taken from
  * the nk_collapse_states section.<br /><br />
  *
  * The runtime state of the tree is either stored outside the library by the caller
@@ -2448,8 +2202,8 @@ NK_API void nk_group_scrolled_end(struct nk_context*);
  * function `nk_tree_push_hashed`.
  *
  * # Usage
- * To create a tree you have to call one of the seven `nk_tree_xxx_push_xxx`
- * functions to start a collapsible UI section and `nk_tree_xxx_pop` to mark the
+ * To create a tree you have to call one of the `nk_tree_push` or
+ * `nk_tree_element_push` functions and end it with the matching pop call.
  * end.
  * Each starting function will either return `false(0)` if the tree is collapsed
  * or hidden and therefore does not need to be filled with content or `true(1)`
@@ -2476,13 +2230,13 @@ NK_API void nk_group_scrolled_end(struct nk_context*);
  * nk_tree_push                | Start a collapsible UI section with internal state management
  * nk_tree_push_id             | Start a collapsible UI section with internal state management callable in a look
  * nk_tree_push_hashed         | Start a collapsible UI section with internal state management with full control over internal unique ID use to store state
- * nk_tree_image_push          | Start a collapsible UI section with image and label header
- * nk_tree_image_push_id       | Start a collapsible UI section with image and label header and internal state management callable in a look
- * nk_tree_image_push_hashed   | Start a collapsible UI section with image and label header and internal state management with full control over internal unique ID use to store state
- * nk_tree_pop                 | Ends a collapsible UI section
- * nk_tree_state_push          | Start a collapsible UI section with external state management
- * nk_tree_state_image_push    | Start a collapsible UI section with image and label header and external state management
- * nk_tree_state_pop           | Ends a collapsabale UI section
+ * nk_tree_element_push          | Start a collapsible section with an externally held selection flag
+ * nk_tree_element_push_id       | Start a collapsible section with selection, callable in a loop with a caller id
+ * nk_tree_element_push_hashed   | Start a collapsible section with selection and full control over internal unique ID use to store state
+ * nk_tree_pop                 | Ends a collapsible UI section started by nk_tree_push_xxx
+ * nk_tree_element_pop         | Ends a collapsible UI section started with a selection flag
+ * nk_tree_state_pop           | Ends a section whose collapse state is held by the caller
+ * (nk_tree_state_push / nk_tree_state_image_push) | Removed (stage 2): tree state lives on the Forma side
  *
  * # nk_tree_type
  * Flag            | Description
@@ -2555,49 +2309,48 @@ NK_API void nk_group_scrolled_end(struct nk_context*);
  */
 NK_API nk_bool nk_tree_push_hashed(struct nk_context*, enum nk_tree_type, const char *title, enum nk_collapse_states initial_state, const char *hash, int len,int seed);
 
-/**
- * # # nk_tree_image_push
- * Start a collapsible UI section with image and label header
- * \warning To keep track of the runtime tree collapsible state this function uses
- *     defines `__FILE__` and `__LINE__` to generate a unique ID. If you want
- *     to call this function in a loop please use `nk_tree_image_push_id` or
- *     `nk_tree_image_push_hashed` instead.
- *
- * ```c
- * #define nk_tree_image_push(ctx, type, img, title, state)
- * ```
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
- * \param[in] img     | Image to display inside the header on the left of the label
- * \param[in] title   | Label printed in the tree header
- * \param[in] state   | Initial tree state value out of nk_collapse_states
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
+ /**
+  * # # nk_tree_element_push
+  * Start a collapsible UI section whose selection is held by the caller
+  * \warning To keep track of the runtime tree collapsible state this macro uses
+  *     defines `__FILE__` and `__LINE__` to generate a unique ID. If you want
+  *     to call it in a loop please use `nk_tree_element_push_id` or
+  *     `nk_tree_element_push_hashed` instead.
+  *
+  * ```c
+  * #define nk_tree_element_push(ctx, type, title, state, sel)
+  * ```
+  * Parameter   | Description
+  * ------------|-----------------------------------------------------------
+  * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
+  * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
+  * \param[in] title   | Label printed in the tree header
+  * \param[in] state   | Initial tree state value out of nk_collapse_states
+  * \param[in] sel     | Externally held selection flag of this element
+  *
+  * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
+  */
 
-/**
- * # # nk_tree_image_push_id
- * Start a collapsible UI section with image and label header and internal state
- * management callable in a look
- *
- * ```c
- * #define nk_tree_image_push_id(ctx, type, img, title, state, id)
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
- * \param[in] img     | Image to display inside the header on the left of the label
- * \param[in] title   | Label printed in the tree header
- * \param[in] state   | Initial tree state value out of nk_collapse_states
- * \param[in] id      | Loop counter index if this function is called in a loop
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
-
+ /**
+  * # # nk_tree_element_push_id
+  * Start a collapsible UI section with selection, callable in a loop: the id
+  * separates the state of one iteration from the state of the next one.
+  *
+  * ```c
+  * #define nk_tree_element_push_id(ctx, type, title, state, sel, id)
+  * ```
+  *
+  * Parameter   | Description
+  * ------------|-----------------------------------------------------------
+  * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
+  * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
+  * \param[in] title   | Label printed in the tree header
+  * \param[in] state   | Initial tree state value out of nk_collapse_states
+  * \param[in] sel     | Externally held selection flag of this element
+  * \param[in] id      | Loop counter index if this function is called in a loop
+  *
+  * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
+  */
 
 /**
  * # # nk_tree_pop
@@ -2611,8 +2364,6 @@ NK_API nk_bool nk_tree_push_hashed(struct nk_context*, enum nk_tree_type, const 
  * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after calling `nk_tree_xxx_push_xxx`
  */
 NK_API void nk_tree_pop(struct nk_context*);
-
-
 
 /**
  * # # nk_tree_state_pop
@@ -2712,7 +2463,6 @@ NK_API nk_bool nk_check_text(struct nk_context*, const char*, int, nk_bool activ
 NK_API nk_bool nk_checkbox_label(struct nk_context*, const char*, nk_bool *active);
 NK_API nk_bool nk_checkbox_text(struct nk_context*, const char*, int, nk_bool *active);
 
-
 /* =============================================================================
  *
  *                                  SLIDER
@@ -2720,24 +2470,12 @@ NK_API nk_bool nk_checkbox_text(struct nk_context*, const char*, int, nk_bool *a
  * ============================================================================= */
 NK_API nk_bool nk_slider_float(struct nk_context*, float min, float *val, float max, float step);
 
-
 /* =============================================================================
  *
  *                                  PROGRESSBAR
  *
  * ============================================================================= */
 NK_API nk_bool nk_progress(struct nk_context*, nk_size *cur, nk_size max, nk_bool modifyable);
-
-/* =============================================================================
- *
- *                                  PROPERTIES
- *
- * =============================================================================*/
-
-
-
-
-
 
 /* =============================================================================
  *
@@ -2802,49 +2540,7 @@ NK_API void nk_edit_focus_keyed(struct nk_context*, nk_flags flags, nk_hash key)
  * ============================================================================= */
 NK_API nk_flags nk_chart_push_slot(struct nk_context*, float, int);
 NK_API void nk_chart_end(struct nk_context*);
-/* =============================================================================
- *
- *                                  POPUP
- *
- * ============================================================================= */
-NK_API nk_bool nk_popup_begin(struct nk_context*, enum nk_popup_type, const char*, nk_flags, struct nk_rect bounds);
-NK_API void nk_popup_close(struct nk_context*);
-NK_API void nk_popup_end(struct nk_context*);
-/* =============================================================================
- *
- *                                  COMBOBOX
- *
- * ============================================================================= */
-NK_API int nk_combo(struct nk_context*, const char *const *items, int count, int selected, int item_height, struct nk_vec2 size);
-NK_API int nk_combo_callback(struct nk_context*, void(*item_getter)(void*, int, const char**), void *userdata, int selected, int count, int item_height, struct nk_vec2 size);
-/* =============================================================================
- *
- *                                  ABSTRACT COMBOBOX
- *
- * ============================================================================= */
-NK_API nk_bool nk_combo_begin_text(struct nk_context*, const char *selected, int, struct nk_vec2 size);
-NK_API nk_bool nk_combo_begin_label(struct nk_context*, const char *selected, struct nk_vec2 size);
-NK_API nk_bool nk_combo_item_label(struct nk_context*, const char*, nk_flags alignment);
-NK_API void nk_combo_end(struct nk_context*);
-/* =============================================================================
- *
- *                                  CONTEXTUAL
- *
- * ============================================================================= */
-NK_API nk_bool nk_contextual_begin(struct nk_context*, nk_flags, struct nk_vec2, struct nk_rect trigger_bounds);
-NK_API nk_bool nk_contextual_item_text(struct nk_context*, const char*, int,nk_flags align);
-NK_API nk_bool nk_contextual_item_label(struct nk_context*, const char*, nk_flags align);
-NK_API void nk_contextual_close(struct nk_context*);
-NK_API void nk_contextual_end(struct nk_context*);
-#ifdef NK_INCLUDE_STANDARD_VARARGS
-#endif
-NK_API nk_bool nk_tooltip_begin(struct nk_context*, float width);
-NK_API nk_bool nk_tooltip_begin_offset(struct nk_context*, float, enum nk_tooltip_pos, struct nk_vec2);
-NK_API void nk_tooltip_end(struct nk_context*);
-NK_API nk_bool nk_menu_begin_text(struct nk_context*, const char* title, int title_len, nk_flags align, struct nk_vec2 size);
-NK_API nk_bool nk_menu_begin_label(struct nk_context*, const char*, nk_flags align, struct nk_vec2 size);
-NK_API nk_bool nk_menu_item_label(struct nk_context*, const char*, nk_flags alignment);
-NK_API void nk_menu_close(struct nk_context*);
+
 /* =============================================================================
  *
  *                                  STYLE
@@ -2925,15 +2621,11 @@ NK_API struct nk_color nk_rgb_factor(struct nk_color col, float factor);
 NK_API struct nk_color nk_rgba(int r, int g, int b, int a);
 NK_API struct nk_color nk_rgba_f(float r, float g, float b, float a);
 
-
-
-
 /* color (conversion nuklear --> user) */
 NK_API void nk_color_f(float *r, float *g, float *b, float *a, struct nk_color);
 NK_API void nk_color_fv(float *rgba_out, struct nk_color);
 
 NK_API void nk_color_hex_rgb(char *output, struct nk_color);
-
 
 /* =============================================================================
  *
@@ -3122,7 +2814,7 @@ NK_API int nk_utf_len(const char*, int byte_len);
  * ```c
  *     struct nk_font_config cfg = nk_font_config(font_pixel_height);
  *     cfg.merge_mode = nk_false or nk_true;
- *     cfg.range = nk_font_korean_glyph_ranges();
+ *     cfg.range = nk_font_default_glyph_ranges();
  *     cfg.coord_type = NK_COORD_PIXEL;
  *     nk_font *font = nk_font_atlas_add_from_file(&atlas, "Path/To/Your/TTF_Font.ttf", 13, &cfg);
  * ```
@@ -3525,16 +3217,16 @@ NK_API void nk_textedit_redo(struct nk_text_edit*);
  * drawing API and the optional vertex buffer API only takes this format and
  * converts it into a hardware accessible format.
  *
- * To use the command queue to draw your own widgets you can access the
- * command buffer of each window by calling `nk_window_get_canvas` after
- * previously having called `nk_begin`:
+ * To use the command queue to draw your own widgets you need the command
+ * buffer of the scope that is currently being built. Forma keeps that panel
+ * on its own window and hands it out through forma_scope_canvas:
  *
  * ```c
- *     void draw_red_rectangle_widget(struct nk_context *ctx)
+ *     void draw_red_rectangle_widget(struct nk_context *ctx, const struct FormaWindow *win)
  *     {
  *         struct nk_command_buffer *canvas;
  *         struct nk_input *input = &ctx->input;
- *         canvas = nk_window_get_canvas(ctx);
+ *         canvas = forma_scope_canvas(win);
  *
  *         struct nk_rect space;
  *         enum nk_widget_layout_states state;
@@ -3546,11 +3238,11 @@ NK_API void nk_textedit_redo(struct nk_text_edit*);
  *         nk_fill_rect(canvas, space, 0, nk_rgb(255,0,0));
  *     }
  *
- *     if (nk_begin(...)) {
+ *     if (nk_scope_open(&ctx, carrier, bounds, flags)) {
  *         nk_layout_row_dynamic(ctx, 25, 1);
- *         draw_red_rectangle_widget(ctx);
+ *         draw_red_rectangle_widget(ctx, win);
  *     }
- *     nk_end(..)
+ *     nk_scope_close(&ctx);
  *
  * ```
  * Important to know if you want to create your own widgets is the `nk_widget`
@@ -4670,7 +4362,19 @@ enum nk_window_flags {
 	NK_WINDOW_HIDDEN        = NK_FLAG(13),                        /**< Hides window and stops any window interaction and drawing */
 	NK_WINDOW_CLOSED        = NK_FLAG(14),                        /**< Directly closes and frees the window at the end of the frame */
 	NK_WINDOW_MINIMIZED     = NK_FLAG(15),                        /**< marks the window as minimized */
-	NK_WINDOW_REMOVE_ROM    = NK_FLAG(16)                         /**< Removes read only mode at the end of the window */
+	NK_WINDOW_REMOVE_ROM    = NK_FLAG(16),                        /**< Removes read only mode at the end of the window */
+	/* FormaGUI fork (K1/WP3): NK_WINDOW_FOREIGN (= NK_FLAG(17)) снят вместе с
+	 * кадровым сборщиком оконного реестра в nk_clear. Бит существовал только
+	 * как разрешение GC не трогать носители, выделенные вызывающей стороной;
+	 * после удаления реестра читать его было некому. Значение NK_FLAG(17)
+	 * больше не используется, чтобы не сдвигать остальные биты флага. */
+	/* FormaGUI fork (K1/WP2): подложку панели рисует вызывающая сторона, а не
+	 * nk_panel_begin по style.window.fixed_background. Нужен Forma-скоупам,
+	 * которые считают свой content-region сами (контракт zero-inset) и не
+	 * хотят проносить собственный цвет через мутацию стиля окна. Бит
+	 * >= NK_WINDOW_PRIVATE переживает покадровую маску флагов, поэтому его
+	 * снимает кадр, который подложку не забирает (см. forma_scope_open). */
+	NK_WINDOW_NO_BACKGROUND = NK_FLAG(18)                         /**< caller draws the panel background itself */
 };
 
 struct nk_popup_state {
@@ -4776,7 +4480,7 @@ struct nk_window {
  *     nk_style_push_style_item(ctx, &ctx->style.button.active, nk_style_item_color(nk_rgb(255,0,0)));
  *     nk_style_push_vec2(ctx, &cx->style.button.padding, nk_vec2(2,2));
  *
- *     nk_button(...);
+ *     nk_button_label(ctx, "button");
  *
  *     nk_style_pop_style_item(ctx);
  *     nk_style_pop_style_item(ctx);
@@ -5185,8 +4889,6 @@ NK_LIB void nk_draw_symbol(struct nk_command_buffer *out, enum nk_symbol_type ty
 /* buffering */
 NK_LIB void nk_start_buffer(struct nk_context *ctx, struct nk_command_buffer *b);
 NK_LIB void nk_start(struct nk_context *ctx, struct nk_window *win);
-NK_LIB void nk_start_popup(struct nk_context *ctx, struct nk_window *win);
-NK_LIB void nk_finish_popup(struct nk_context *ctx, struct nk_window*);
 NK_LIB void nk_finish_buffer(struct nk_context *ctx, struct nk_command_buffer *b);
 NK_LIB void nk_finish(struct nk_context *ctx, struct nk_window *w);
 NK_LIB void nk_build(struct nk_context *ctx);
@@ -5198,16 +4900,6 @@ NK_LIB void nk_textedit_drag(struct nk_text_edit *state, float x, float y, const
 NK_LIB void nk_textedit_key(struct nk_text_edit *state, enum nk_keys key, int shift_mod, const struct nk_user_font *font, float row_height);
 
 /* window */
-enum nk_window_insert_location {
-	NK_INSERT_BACK, /* inserts window into the back of list (front of screen) */
-	NK_INSERT_FRONT /* inserts window into the front of list (back of screen) */
-};
-
-NK_LIB void *nk_create_window(struct nk_context *ctx);
-NK_LIB void nk_remove_window(struct nk_context*, struct nk_window*);
-NK_LIB void nk_free_window(struct nk_context *ctx, struct nk_window *win);
-NK_LIB struct nk_window *nk_find_window(const struct nk_context *ctx, nk_hash hash, const char *name);
-NK_LIB void nk_insert_window(struct nk_context *ctx, struct nk_window *win, enum nk_window_insert_location loc);
 
 /* pool */
 NK_LIB void nk_pool_init(struct nk_pool *pool, const struct nk_allocator *alloc, unsigned int capacity);
@@ -5222,8 +4914,6 @@ NK_LIB void nk_free_page_element(struct nk_context *ctx, struct nk_page_element 
 
 /* table */
 NK_LIB struct nk_table* nk_create_table(struct nk_context *ctx);
-NK_LIB void nk_remove_table(struct nk_window *win, struct nk_table *tbl);
-NK_LIB void nk_free_table(struct nk_context *ctx, struct nk_table *tbl);
 NK_LIB void nk_push_table(struct nk_window *win, struct nk_table *tbl);
 NK_LIB nk_uint *nk_add_value(struct nk_context *ctx, struct nk_window *win, nk_hash name, nk_uint value);
 NK_LIB nk_uint *nk_find_value(const struct nk_window *win, nk_hash name);
@@ -5250,7 +4940,6 @@ NK_LIB void nk_panel_alloc_space(struct nk_rect *bounds, const struct nk_context
 NK_LIB void nk_layout_peek(struct nk_rect *bounds, const struct nk_context *ctx);
 
 /* popup */
-NK_LIB nk_bool nk_nonblock_begin(struct nk_context *ctx, nk_flags flags, struct nk_rect body, struct nk_rect header, enum nk_panel_type panel_type);
 
 /* text */
 struct nk_text {
@@ -5314,7 +5003,6 @@ NK_LIB nk_bool nk_do_selectable_image(nk_flags *state, struct nk_command_buffer 
 NK_LIB void nk_edit_draw_text(struct nk_command_buffer *out, const struct nk_style_edit *style, float pos_x, float pos_y, float x_offset, const char *text, int byte_len, float row_height, const struct nk_user_font *font, struct nk_color background, struct nk_color foreground, nk_bool is_selected);
 NK_LIB nk_flags nk_do_edit(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, nk_flags flags, nk_plugin_filter filter, struct nk_text_edit *edit, const struct nk_style_edit *style, struct nk_input *in, const struct nk_user_font *font);
 
-
 /* property */
 enum nk_property_status {
 	NK_PROPERTY_DEFAULT,
@@ -5342,8 +5030,6 @@ struct nk_property_variant {
 	union nk_property max_value;
 	union nk_property step;
 };
-
-
 
 #ifdef NK_INCLUDE_FONT_BAKING
 
@@ -5496,7 +5182,6 @@ NK_LIB float nk_roundf(float x)
 	return (x >= 0.0f) ? (float)nk_ifloorf(x + 0.5f) : (float)nk_iceilf(x - 0.5f);
 }
 
-
 NK_API struct nk_rect nk_rect(float x, float y, float w, float h)
 {
 	struct nk_rect r;
@@ -5504,12 +5189,6 @@ NK_API struct nk_rect nk_rect(float x, float y, float w, float h)
 	r.w = w; r.h = h;
 	return r;
 }
-
-
-
-
-
-
 
 NK_LIB struct nk_rect nk_shrink_rect(struct nk_rect r, float amount)
 {
@@ -5539,9 +5218,6 @@ NK_API struct nk_vec2 nk_vec2(float x, float y)
 	ret.x = x; ret.y = y;
 	return ret;
 }
-
-
-
 
 NK_LIB void nk_unify(struct nk_rect *clip, const struct nk_rect *a, float x0, float y0, float x1, float y1)
 {
@@ -5590,7 +5266,6 @@ NK_API void nk_triangle_from_direction(struct nk_vec2 *result, struct nk_rect r,
 	}
 }
 
-
 #ifdef NK_MEMCPY_NEEDED
 #include <string.h>
 NK_LIB void* nk_memcopy(void *dst0, const void *src0, nk_size length)
@@ -5622,8 +5297,6 @@ NK_API int nk_strlen(const char *str)
 	return siz;
 }
 
-
-
 NK_API int nk_stricmpn(const char *s1, const char *s2, int n)
 {
 	int c1,c2,d;
@@ -5648,13 +5321,6 @@ NK_API int nk_stricmpn(const char *s1, const char *s2, int n)
 	} while (c1);
 	return 0;
 }
-
-
-
-
-
-
-
 
 #ifdef NK_INCLUDE_STANDARD_VARARGS
 #ifndef NK_INCLUDE_STANDARD_IO
@@ -5955,7 +5621,6 @@ NK_LIB struct nk_vec2 nk_text_calculate_text_bounds(const struct nk_user_font *f
 	return text_size;
 }
 
-
 /* Q2: точный кусочный sRGB-перенос (IEC 61966-2-1, RD-06). Двойная точность
  * внутри — bit-в-бит совпадает с forma_color_decode/forma_color_encode_u8
  * (forma_color.c), поэтому цвета, вошедшие через u8-конструкторы форка и
@@ -6013,9 +5678,6 @@ NK_API struct nk_color nk_rgba(int r, int g, int b, int a)
 	return ret;
 }
 
-
-
-
 NK_API void nk_color_hex_rgb(char *output, struct nk_color col)
 {
 	#define NK_TO_HEX(i) ((i) <= 9 ? '0' + (i): 'A' - 10 + (i))
@@ -6034,8 +5696,6 @@ NK_API void nk_color_hex_rgb(char *output, struct nk_color col)
 	#undef NK_TO_HEX
 }
 
-
-
 NK_API struct nk_color nk_rgb(int r, int g, int b)
 {
 	struct nk_color ret;
@@ -6045,9 +5705,6 @@ NK_API struct nk_color nk_rgb(int r, int g, int b)
 	ret.a = 1.0f;
 	return ret;
 }
-
-
-
 
 NK_API struct nk_color nk_rgba_f(float r, float g, float b, float a)
 {
@@ -6101,8 +5758,6 @@ NK_API struct nk_color nk_rgba_f(float r, float g, float b, float a)
 	return ret;
 }
 
-
-
 NK_API struct nk_color nk_rgb_f(float r, float g, float b)
 {
 	struct nk_color ret;
@@ -6112,21 +5767,6 @@ NK_API struct nk_color nk_rgb_f(float r, float g, float b)
 	ret.a = 1.0f;
 	return ret;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 NK_API void nk_color_f(float *r, float *g, float *b, float *a, struct nk_color in)
 {
@@ -6142,23 +5782,6 @@ NK_API void nk_color_fv(float *c, struct nk_color in)
 {
 	nk_color_f(&c[0], &c[1], &c[2], &c[3], in);
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /* ===============================================================
  *
@@ -6262,7 +5885,6 @@ NK_API int nk_utf_len(const char *str, int len)
 	}
 	return glyphs;
 }
-
 
 /* ==============================================================
  *
@@ -6481,7 +6103,6 @@ NK_LIB void nk_buffer_shrink_last(struct nk_buffer *b, nk_size bytes)
 	b->needed -= bytes;
 }
 
-
 NK_API void nk_buffer_mark(struct nk_buffer *buffer, enum nk_buffer_allocation_type type)
 {
 	NK_ASSERT(buffer);
@@ -6532,7 +6153,6 @@ NK_API void nk_buffer_free(struct nk_buffer *b)
 	NK_ASSERT(b->pool.free);
 	b->pool.free(b->pool.userdata, b->memory.ptr);
 }
-
 
 NK_API void* nk_buffer_memory(struct nk_buffer *buffer)
 {
@@ -6611,9 +6231,6 @@ NK_API int nk_str_append_text_utf8(struct nk_str *str, const char *text, int len
 	return nk_utf_len(text, len);
 }
 
-
-
-
 NK_API int nk_str_insert_at_char(struct nk_str *s, int pos, const char *str, int len)
 {
 	int i;
@@ -6673,7 +6290,6 @@ NK_API int nk_str_insert_text_char(struct nk_str *str, int pos, const char *text
 	return nk_str_insert_text_utf8(str, pos, text, len);
 }
 
-
 NK_API int nk_str_insert_text_utf8(struct nk_str *str, int pos, const char *text, int len)
 {
 	int offset = 0;
@@ -6694,7 +6310,6 @@ NK_API int nk_str_insert_text_utf8(struct nk_str *str, int pos, const char *text
 	return rune_count;
 }
 
-
 NK_API int nk_str_insert_text_runes(struct nk_str *str, int pos, const nk_rune *runes, int len)
 {
 	int i = 0;
@@ -6711,7 +6326,6 @@ NK_API int nk_str_insert_text_runes(struct nk_str *str, int pos, const nk_rune *
 	return len;
 }
 
-
 NK_API void nk_str_remove_chars(struct nk_str *s, int len)
 {
 	NK_ASSERT(s);
@@ -6721,7 +6335,6 @@ NK_API void nk_str_remove_chars(struct nk_str *s, int len)
 	s->buffer.allocated -= (nk_size)len;
 	s->len = nk_utf_len((char *)s->buffer.memory.ptr, (int)s->buffer.allocated);
 }
-
 
 NK_API void nk_str_delete_chars(struct nk_str *s, int pos, int len)
 {
@@ -6764,7 +6377,6 @@ NK_API void nk_str_delete_runes(struct nk_str *s, int pos, int len)
 	nk_str_delete_chars(s, (int)(begin - temp), (int)(end - begin));
 }
 
-
 NK_API char* nk_str_at_rune(struct nk_str *str, int pos, nk_rune *unicode, int *len)
 {
 	int i = 0;
@@ -6800,7 +6412,6 @@ NK_API char* nk_str_at_rune(struct nk_str *str, int pos, nk_rune *unicode, int *
 	if (i != pos) return 0;
 	return text + src_len;
 }
-
 
 NK_API const char* nk_str_at_const(const struct nk_str *str, int pos, nk_rune *unicode, int *len)
 {
@@ -6857,7 +6468,6 @@ NK_API nk_rune nk_str_rune_at(const struct nk_str *str, int pos)
 	return unicode;
 }
 
-
 NK_API const char* nk_str_get_const(const struct nk_str *s)
 {
 	NK_ASSERT(s);
@@ -6878,7 +6488,6 @@ NK_API int nk_str_len_char(const struct nk_str *s)
 	if (!s || !s->len || !s->buffer.allocated) return 0;
 	return (int)s->buffer.allocated;
 }
-
 
 NK_API void nk_str_free(struct nk_str *str)
 {
@@ -7134,7 +6743,6 @@ NK_API void nk_fill_circle(struct nk_command_buffer *b, struct nk_rect r, struct
 	cmd->color = c;
 }
 
-
 NK_API void nk_fill_arc(struct nk_command_buffer *b, float cx, float cy, float radius, float a_min, float a_max, struct nk_color c)
 {
 	struct nk_command_arc_filled *cmd;
@@ -7369,7 +6977,6 @@ NK_API void nk_draw_nine_slice(struct nk_command_buffer *b, struct nk_rect r, co
 
 #undef IMG_RGN
 }
-
 
 /* B02: внутренний вариант nk_draw_text с уже известной шириной строки.
  * text_width < 0 означает "не измерена" - измеряется внутри. Известная
@@ -8378,7 +7985,6 @@ NK_API void nk_draw_list_path_line_to(struct nk_draw_list *list, struct nk_vec2 
 	points[0] = pos;
 }
 
-
 NK_API void nk_draw_list_path_arc_to(struct nk_draw_list *list, struct nk_vec2 center, float radius, float a_min, float a_max, unsigned int segments)
 {
 	unsigned int i = 0;
@@ -9147,7 +8753,6 @@ NK_API const struct nk_draw_command* nk__draw_begin(const struct nk_context *ctx
 	return nk__draw_list_begin(&ctx->draw_list, buffer);
 }
 
-
 NK_API const struct nk_draw_command* nk__draw_next(const struct nk_draw_command *cmd, const struct nk_buffer *buffer, const struct nk_context *ctx)
 {
 	return nk__draw_list_next(cmd, buffer, &ctx->draw_list);
@@ -9376,7 +8981,6 @@ enum
 {
 	STBRP__INIT_skyline = 1
 };
-
 
 STBRP_DEF void stbrp_setup_allow_out_of_mem(stbrp_context *context, int allow_out_of_mem)
 {
@@ -10494,7 +10098,6 @@ STBTT_DEF void stbtt_GetFontVMetrics(const stbtt_fontinfo *info, int *ascent, in
 /*  table (specific to MS/Windows TTF files). */
 /*  */
 
-
 /*  leftSideBearing is the offset from the current horizontal position to the left edge of the character */
 /*  advanceWidth is the offset from the current horizontal position to the next horizontal position */
 /*    these are expressed in unscaled coordinates */
@@ -10544,7 +10147,6 @@ typedef struct
 } stbtt_vertex;
 #endif
 
-
 STBTT_DEF int stbtt_GetGlyphShape(const stbtt_fontinfo *info, int glyph_index, stbtt_vertex **vertices);
 /*  returns # of vertices and fills *vertices with the pointer to them */
 /*    these are expressed in "unscaled" coordinates */
@@ -10555,7 +10157,6 @@ STBTT_DEF int stbtt_GetGlyphShape(const stbtt_fontinfo *info, int glyph_index, s
 /*  draws a line from previous endpoint to its x,y; a curveto */
 /*  draws a quadratic bezier from previous endpoint to */
 
-
 /*  fills svg with the character's SVG data. */
 /*  returns data size or 0 if SVG not found. */
 
@@ -10563,7 +10164,6 @@ STBTT_DEF int stbtt_GetGlyphShape(const stbtt_fontinfo *info, int glyph_index, s
 /*  */
 /*  BITMAP RENDERING */
 /*  */
-
 
 /*  allocates a large-enough single-channel 8bpp bitmap and renders the */
 /*  specified character/glyph at the specified scale into it, with */
@@ -10609,7 +10209,6 @@ STBTT_DEF void stbtt_Rasterize(stbtt__bitmap *result,  /*  1-channel bitmap to d
 
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
-
 
 /*  These functions compute a discretized SDF field for a single character, suitable for storing */
 /*  in a single-channel texture, sampling with bilinear filtering, and testing against */
@@ -10991,7 +10590,6 @@ static int stbtt_GetFontOffsetForIndex_internal(unsigned char *font_collection, 
 	return -1;
 }
 
-
 static stbtt__buf stbtt__get_subrs(stbtt__buf cff, stbtt__buf fontdict)
 {
 	stbtt_uint32 subrsoff = 0, private_loc[2] = { 0, 0 };
@@ -11004,7 +10602,6 @@ static stbtt__buf stbtt__get_subrs(stbtt__buf cff, stbtt__buf fontdict)
 	stbtt__buf_seek(&cff, private_loc[1]+subrsoff);
 	return stbtt__cff_get_index(&cff);
 }
-
 
 static int stbtt_InitFont_internal(stbtt_fontinfo *info, unsigned char *data, int fontstart)
 {
@@ -11218,7 +10815,6 @@ STBTT_DEF int stbtt_FindGlyphIndex(const stbtt_fontinfo *info, int unicode_codep
 	return 0;
 }
 
-
 static void stbtt_setvertex(stbtt_vertex *v, stbtt_uint8 type, stbtt_int32 x, stbtt_int32 y, stbtt_int32 cx, stbtt_int32 cy)
 {
 	v->type = type;
@@ -11265,8 +10861,6 @@ STBTT_DEF int stbtt_GetGlyphBox(const stbtt_fontinfo *info, int glyph_index, int
 	}
 	return 1;
 }
-
-
 
 static int stbtt__close_shape(stbtt_vertex *vertices, int num_vertices, int was_off, int start_off, stbtt_int32 sx, stbtt_int32 sy, stbtt_int32 scx, stbtt_int32 scy, stbtt_int32 cx, stbtt_int32 cy)
 {
@@ -11924,8 +11518,6 @@ STBTT_DEF void stbtt_GetGlyphHMetrics(const stbtt_fontinfo *info, int glyph_inde
 	}
 }
 
-
-
 static int stbtt__GetGlyphKernInfoAdvance(const stbtt_fontinfo *info, int glyph1, int glyph2)
 {
 	stbtt_uint8 *data = info->data + info->kern;
@@ -12256,15 +11848,12 @@ STBTT_DEF int  stbtt_GetCodepointKernAdvance(const stbtt_fontinfo *info, int ch1
 	return stbtt_GetGlyphKernAdvance(info, stbtt_FindGlyphIndex(info,ch1), stbtt_FindGlyphIndex(info,ch2));
 }
 
-
 STBTT_DEF void stbtt_GetFontVMetrics(const stbtt_fontinfo *info, int *ascent, int *descent, int *lineGap)
 {
 	if (ascent ) *ascent  = ttSHORT(info->data+info->hhea + 4);
 	if (descent) *descent = ttSHORT(info->data+info->hhea + 6);
 	if (lineGap) *lineGap = ttSHORT(info->data+info->hhea + 8);
 }
-
-
 
 STBTT_DEF float stbtt_ScaleForPixelHeight(const stbtt_fontinfo *info, float height)
 {
@@ -12277,10 +11866,6 @@ STBTT_DEF float stbtt_ScaleForMappingEmToPixels(const stbtt_fontinfo *info, floa
 	int unitsPerEm = ttUSHORT(info->data + info->head + 18);
 	return pixels / unitsPerEm;
 }
-
-
-
-
 
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
@@ -12309,8 +11894,6 @@ STBTT_DEF void stbtt_GetGlyphBitmapBox(const stbtt_fontinfo *font, int glyph, fl
 {
 	stbtt_GetGlyphBitmapBoxSubpixel(font, glyph, scale_x, scale_y,0.0f,0.0f, ix0, iy0, ix1, iy1);
 }
-
-
 
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
@@ -13269,9 +12852,6 @@ STBTT_DEF void stbtt_Rasterize(stbtt__bitmap *result, float flatness_in_pixels, 
 	}
 }
 
-
-
-
 STBTT_DEF void stbtt_MakeGlyphBitmapSubpixel(const stbtt_fontinfo *info, unsigned char *output, int out_w, int out_h, int out_stride, float scale_x, float scale_y, float shift_x, float shift_y, int glyph)
 {
 	int ix0,iy0;
@@ -13291,18 +12871,10 @@ STBTT_DEF void stbtt_MakeGlyphBitmapSubpixel(const stbtt_fontinfo *info, unsigne
 	STBTT_free(vertices, info->userdata);
 }
 
-
-
-
-
-
-
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
 /*  bitmap baking */
 /*  */
-
-
 
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
@@ -13428,7 +13000,6 @@ STBTT_DEF void stbtt_PackSetOversampling(stbtt_pack_context *spc, unsigned int h
 	if (v_oversample <= STBTT_MAX_OVERSAMPLE)
 		spc->v_oversample = v_oversample;
 }
-
 
 #define STBTT__OVER_MASK  (STBTT_MAX_OVERSAMPLE-1)
 
@@ -13604,7 +13175,6 @@ STBTT_DEF int stbtt_PackFontRangesGatherRects(stbtt_pack_context *spc, const stb
 	return k;
 }
 
-
 /*  rects array must be big enough to accommodate all characters in the given ranges */
 STBTT_DEF int stbtt_PackFontRangesRenderIntoRects(stbtt_pack_context *spc, const stbtt_fontinfo *info, stbtt_pack_range *ranges, int num_ranges, stbrp_rect *rects)
 {
@@ -13695,10 +13265,6 @@ STBTT_DEF int stbtt_PackFontRangesRenderIntoRects(stbtt_pack_context *spc, const
 	return return_value;
 }
 
-
-
-
-
 STBTT_DEF void stbtt_GetPackedQuad(const stbtt_packedchar *chardata, int pw, int ph, int char_index, float *xpos, float *ypos, stbtt_aligned_quad *q, int align_to_integer)
 {
 	float ipw = 1.0f / pw, iph = 1.0f / ph;
@@ -13734,44 +13300,27 @@ STBTT_DEF void stbtt_GetPackedQuad(const stbtt_packedchar *chardata, int pw, int
 #define STBTT_min(a,b)  ((a) < (b) ? (a) : (b))
 #define STBTT_max(a,b)  ((a) < (b) ? (b) : (a))
 
-
-
-
-
-
-
-
-
 /* //////////////////////////////////////////////////////////////////////////// */
 /*  */
 /*  font name matching -- recommended not to use this */
 /*  */
 
-
-
 /*  returns results in whatever encoding you request... but note that 2-byte encodings */
-
-
-
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wcast-qual"
 #endif
 
-
 STBTT_DEF int stbtt_GetFontOffsetForIndex(const unsigned char *data, int index)
 {
 	return stbtt_GetFontOffsetForIndex_internal((unsigned char *) data, index);
 }
 
-
 STBTT_DEF int stbtt_InitFont(stbtt_fontinfo *info, const unsigned char *data, int offset)
 {
 	return stbtt_InitFont_internal(info, (unsigned char *) data, offset);
 }
-
-
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
@@ -13956,9 +13505,6 @@ NK_API const nk_rune* nk_font_default_glyph_ranges(void)
 	NK_STORAGE const nk_rune ranges[] = {0x0020, 0x00FF, 0};
 	return ranges;
 }
-
-
-
 
 NK_INTERN void nk_font_baker_memory(nk_size *temp, int *glyph_count, struct nk_font_config *config_list, int count)
 {
@@ -15526,7 +15072,6 @@ NK_API void nk_input_unicode(struct nk_context *ctx, nk_rune unicode)
 	nk_input_glyph(ctx, rune);
 }
 
-
 NK_API nk_bool nk_input_has_mouse_click_in_rect(const struct nk_input *i, enum nk_buttons id, struct nk_rect b)
 {
 	const struct nk_mouse_button *btn;
@@ -15568,8 +15113,6 @@ NK_API nk_bool nk_input_is_mouse_click_in_rect(const struct nk_input *i, enum nk
 	return (nk_input_has_mouse_click_down_in_rect(i, id, b, nk_false) &&
 			btn->clicked) ? nk_true : nk_false;
 }
-
-
 
 NK_API nk_bool nk_input_is_mouse_hovering_rect(const struct nk_input *i, struct nk_rect rect)
 {
@@ -15629,8 +15172,6 @@ NK_API nk_bool nk_input_is_key_pressed(const struct nk_input *i, enum nk_keys ke
 	return nk_false;
 }
 
-
-
 /* ===============================================================
  *
  *                              STYLE
@@ -15683,7 +15224,6 @@ NK_GLOBAL const char *nk_color_names[NK_COLOR_COUNT] = {
 #undef NK_COLOR
 };
 
-
 NK_API struct nk_style_item nk_style_item_color(struct nk_color col)
 {
 	struct nk_style_item i;
@@ -15691,8 +15231,6 @@ NK_API struct nk_style_item nk_style_item_color(struct nk_color col)
 	i.data.color = col;
 	return i;
 }
-
-
 
 NK_API struct nk_style_item nk_style_item_hide(void)
 {
@@ -16369,7 +15907,6 @@ NK_API void nk_style_set_font(struct nk_context *ctx, const struct nk_user_font 
 		nk_layout_reset_min_row_height(ctx);
 }
 
-
 #define NK_STYLE_PUSH_IMPLEMENATION(prefix, type, stack) \
 nk_style_push_##type(struct nk_context *ctx, prefix##_##type *address, prefix##_##type value)\
 {\
@@ -16414,11 +15951,6 @@ NK_API nk_bool NK_STYLE_POP_IMPLEMENATION(float,floats)
 NK_API nk_bool NK_STYLE_POP_IMPLEMENATION(vec2, vectors)
 NK_API nk_bool NK_STYLE_POP_IMPLEMENATION(flags,flags)
 NK_API nk_bool NK_STYLE_POP_IMPLEMENATION(color,colors)
-
-
-
-
-
 
 /* ==============================================================
  *
@@ -16519,8 +16051,6 @@ NK_API void nk_free(struct nk_context *ctx)
 
 NK_API void nk_clear(struct nk_context *ctx)
 {
-	struct nk_window *iter;
-	struct nk_window *next;
 	NK_ASSERT(ctx);
 
 	if (!ctx) return;
@@ -16534,52 +16064,15 @@ NK_API void nk_clear(struct nk_context *ctx)
 	ctx->style.cursor_active = ctx->style.cursors[NK_CURSOR_ARROW];
 	NK_MEMSET(&ctx->overlay, 0, sizeof(ctx->overlay));
 
-	/* garbage collector */
-	iter = ctx->begin;
-	while (iter) {
-		/* make sure valid minimized windows do not get removed */
-		if ((iter->flags & NK_WINDOW_MINIMIZED) &&
-			!(iter->flags & NK_WINDOW_CLOSED) &&
-			iter->seq == ctx->seq) {
-			iter = iter->next;
-			continue;
-		}
-		/* remove hotness from hidden or closed windows*/
-		if (((iter->flags & NK_WINDOW_HIDDEN) ||
-			(iter->flags & NK_WINDOW_CLOSED)) &&
-			iter == ctx->active) {
-			ctx->active = iter->prev;
-			ctx->end = iter->prev;
-			if (!ctx->end)
-				ctx->begin = 0;
-			if (ctx->active)
-				ctx->active->flags &= ~(unsigned)NK_WINDOW_ROM;
-		}
-		/* free unused popup windows */
-		if (iter->popup.win && iter->popup.win->seq != ctx->seq) {
-			nk_free_window(ctx, iter->popup.win);
-			iter->popup.win = 0;
-		}
-		/* remove unused window state tables */
-		{struct nk_table *n, *it = iter->tables;
-		while (it) {
-			n = it->next;
-			if (it->seq != ctx->seq) {
-				nk_remove_table(iter, it);
-				nk_zero(it, sizeof(union nk_page_data));
-				nk_free_table(ctx, it);
-				if (it == iter->tables)
-					iter->tables = n;
-			} it = n;
-		}}
-		/* window itself is not used anymore so free */
-		if (iter->seq != ctx->seq || iter->flags & NK_WINDOW_CLOSED) {
-			next = iter->next;
-			nk_remove_window(ctx, iter);
-			nk_free_window(ctx, iter);
-			iter = next;
-		} else iter = iter->next;
-	}
+	/* FormaGUI fork (K1/WP3): кадровый сборщик оконного реестра удалён вместе с
+	 * самим реестром (nk_begin/nk_create_window/nk_remove_window). Освобождать
+	 * в списке больше нечего: каждая запись ctx->begin — носитель скоупа,
+	 * выделенный вызывающей стороной, и старый сборщик пропускал такие записи
+	 * первым же условием (NK_WINDOW_FOREIGN), то есть поведение вне реестра не
+	 * менялось. Снятие записи со списка — обязанность владельца (nk_scope_unlink);
+	 * пережившая кадр связь безвредна: nk_build/nk__begin/nk__next отсеивают её
+	 * по iter->seq. Счётчик кадров остаётся: по нему nk_scope_open отвергает
+	 * повторное открытие того же скоупа в одном кадре. */
 	ctx->seq++;
 }
 
@@ -16599,34 +16092,6 @@ NK_LIB void nk_start(struct nk_context *ctx, struct nk_window *win)
 	NK_ASSERT(ctx);
 	NK_ASSERT(win);
 	nk_start_buffer(ctx, &win->buffer);
-}
-
-NK_LIB void nk_start_popup(struct nk_context *ctx, struct nk_window *win)
-{
-	struct nk_popup_buffer *buf;
-	NK_ASSERT(ctx);
-	NK_ASSERT(win);
-	if (!ctx || !win) return;
-
-	/* save buffer fill state for popup */
-	buf = &win->popup.buf;
-	buf->begin = win->buffer.end;
-	buf->end = win->buffer.end;
-	buf->parent = win->buffer.last;
-	buf->last = buf->begin;
-	buf->active = nk_true;
-}
-
-NK_LIB void nk_finish_popup(struct nk_context *ctx, struct nk_window *win)
-{
-	struct nk_popup_buffer *buf;
-	NK_ASSERT(ctx);
-	NK_ASSERT(win);
-	if (!ctx || !win) return;
-
-	buf = &win->popup.buf;
-	buf->last = win->buffer.last;
-	buf->end = win->buffer.end;
 }
 
 NK_LIB void nk_finish_buffer(struct nk_context *ctx, struct nk_command_buffer *buffer)
@@ -16901,12 +16366,6 @@ NK_LIB struct nk_table* nk_create_table(struct nk_context *ctx)
 	return &elem->data.tbl;
 }
 
-NK_LIB void nk_free_table(struct nk_context *ctx, struct nk_table *tbl)
-{
-	union nk_page_data *pd = NK_CONTAINER_OF(tbl, union nk_page_data, tbl);
-	struct nk_page_element *pe = NK_CONTAINER_OF(pd, struct nk_page_element, data);
-	nk_free_page_element(ctx, pe);
-}
 
 NK_LIB void nk_push_table(struct nk_window *win, struct nk_table *tbl)
 {
@@ -16926,17 +16385,6 @@ NK_LIB void nk_push_table(struct nk_window *win, struct nk_table *tbl)
 	win->table_count++;
 }
 
-NK_LIB void nk_remove_table(struct nk_window *win, struct nk_table *tbl)
-{
-	if (win->tables == tbl)
-		win->tables = tbl->next;
-	if (tbl->next)
-		tbl->next->prev = tbl->prev;
-	if (tbl->prev)
-		tbl->prev->next = tbl->next;
-	tbl->next = 0;
-	tbl->prev = 0;
-}
 
 NK_LIB nk_uint* nk_add_value(struct nk_context *ctx, struct nk_window *win, nk_hash name, nk_uint value)
 {
@@ -17266,7 +16714,12 @@ NK_LIB nk_bool nk_panel_begin(struct nk_context *ctx, const char *title, enum nk
 	}
 
 	/* draw window background */
-	if (!(layout->flags & NK_WINDOW_MINIMIZED) && !(layout->flags & NK_WINDOW_DYNAMIC)) {
+	/* FormaGUI fork (K1/WP2): NO_BACKGROUND передаёт подложку вызывающей
+	 * стороне. Ветка обязана остаться бинарно эквивалентной прежней для всех,
+	 * кто флаг не ставит: решение только по флагу, без изменений порядка
+	 * emit-ов и клипа. */
+	if (!(layout->flags & NK_WINDOW_NO_BACKGROUND) &&
+		!(layout->flags & NK_WINDOW_MINIMIZED) && !(layout->flags & NK_WINDOW_DYNAMIC)) {
 		struct nk_rect body;
 		body.x = win->bounds.x;
 		body.w = win->bounds.w;
@@ -17458,15 +16911,11 @@ NK_LIB void nk_panel_end(struct nk_context *ctx)
 		}
 	}
 
-	/* hide scroll if no user input */
-	if (window->flags & NK_WINDOW_SCROLL_AUTO_HIDE) {
-		int has_input = nk_input_is_mouse_moved(&ctx->input) || ctx->input.mouse.scroll_delta.y != 0;
-		int is_window_hovered = nk_window_is_hovered(ctx);
-		int any_item_active = (ctx->last_widget_state & NK_WIDGET_STATE_MODIFIED);
-		if ((!has_input && is_window_hovered) || (!is_window_hovered && !any_item_active))
-			window->scrollbar_hiding_timer += ctx->delta_time_seconds;
-		else window->scrollbar_hiding_timer = 0;
-	} else window->scrollbar_hiding_timer = 0;
+	/* FormaGUI fork (K1/WP3): ветка NK_WINDOW_SCROLL_AUTO_HIDE удалена вместе с
+	 * nk_window_is_hovered. Флаг — часть оконного менеджера реестра: ни
+	 * production, ни тесты Forma его не устанавливают, так что раньше
+	 * безусловно выполнялась именно эта строка. */
+	window->scrollbar_hiding_timer = 0;
 
 	/* window border */
 	if (layout->flags & NK_WINDOW_BORDER)
@@ -17612,309 +17061,58 @@ NK_LIB void nk_panel_end(struct nk_context *ctx)
 
 /* ===============================================================
  *
- *                              WINDOW
+ *                          SCOPE (FormaGUI K1)
  *
  * ===============================================================*/
-NK_LIB void* nk_create_window(struct nk_context *ctx)
+NK_API nk_bool nk_scope_open(struct nk_context *ctx, struct nk_window *win, struct nk_rect bounds, nk_flags flags)
 {
-	struct nk_page_element *elem;
-	elem = nk_create_page_element(ctx);
-	if (!elem) return 0;
-	elem->data.win.seq = ctx->seq;
-	return &elem->data.win;
-}
-
-NK_LIB void nk_free_window(struct nk_context *ctx, struct nk_window *win)
-{
-	/* unlink windows from list */
-	struct nk_table *it = win->tables;
-	if (win->popup.win) {
-		nk_free_window(ctx, win->popup.win);
-		win->popup.win = 0;
-	}
-	win->next = 0;
-	win->prev = 0;
-
-	while (it) {
-		/*free window state tables */
-		struct nk_table *n = it->next;
-		nk_remove_table(win, it);
-		nk_free_table(ctx, it);
-		if (it == win->tables)
-			win->tables = n;
-		it = n;
-	}
-
-	/* link windows into freelist */
-	{union nk_page_data *pd = NK_CONTAINER_OF(win, union nk_page_data, win);
-	struct nk_page_element *pe = NK_CONTAINER_OF(pd, struct nk_page_element, data);
-	nk_free_page_element(ctx, pe);}
-}
-
-NK_LIB struct nk_window* nk_find_window(const struct nk_context *ctx, nk_hash hash, const char *name)
-{
-	struct nk_window *iter;
-	iter = ctx->begin;
-	while (iter) {
-		NK_ASSERT(iter != iter->next);
-		if (iter->name == hash) {
-			int max_len = nk_strlen(iter->name_string);
-			if (!nk_stricmpn(iter->name_string, name, max_len))
-				return iter;
-		}
-		iter = iter->next;
-	}
-	return 0;
-}
-
-NK_LIB void nk_insert_window(struct nk_context *ctx, struct nk_window *win, enum nk_window_insert_location loc)
-{
-	const struct nk_window *iter;
+	nk_bool ret;
 	NK_ASSERT(ctx);
 	NK_ASSERT(win);
-	if (!win || !ctx) return;
-
-	iter = ctx->begin;
-	while (iter) {
-		NK_ASSERT(iter != iter->next);
-		NK_ASSERT(iter != win);
-		if (iter == win) return;
-		iter = iter->next;
-	}
-
-	if (!ctx->begin) {
-		win->next = 0;
-		win->prev = 0;
-		ctx->begin = win;
-		ctx->end = win;
-		ctx->count = 1;
-		return;
-	}
-	if (loc == NK_INSERT_BACK) {
-		struct nk_window *end;
-		end = ctx->end;
-		end->flags |= NK_WINDOW_ROM;
-		end->next = win;
-		win->prev = ctx->end;
-		win->next = 0;
-		ctx->end = win;
-		ctx->active = ctx->end;
-		ctx->end->flags &= ~(nk_flags)NK_WINDOW_ROM;
-	} else {
-		/*ctx->end->flags |= NK_WINDOW_ROM;*/
-		ctx->begin->prev = win;
-		win->next = ctx->begin;
-		win->prev = 0;
-		ctx->begin = win;
-		ctx->begin->flags &= ~(nk_flags)NK_WINDOW_ROM;
-	}
-	ctx->count++;
-}
-
-NK_LIB void nk_remove_window(struct nk_context *ctx, struct nk_window *win)
-{
-	if (win == ctx->begin || win == ctx->end) {
-		if (win == ctx->begin) {
-			ctx->begin = win->next;
-			if (win->next)
-				win->next->prev = 0;
-		}
-		if (win == ctx->end) {
-			ctx->end = win->prev;
-			if (win->prev)
-				win->prev->next = 0;
-		}
-	} else {
-		if (win->next)
-			win->next->prev = win->prev;
-		if (win->prev)
-			win->prev->next = win->next;
-	}
-	if (win == ctx->active || !ctx->active) {
-		ctx->active = ctx->end;
-		if (ctx->end)
-			ctx->end->flags &= ~(nk_flags)NK_WINDOW_ROM;
-	}
-	win->next = 0;
-	win->prev = 0;
-	ctx->count--;
-}
-
-NK_API nk_bool nk_begin(struct nk_context *ctx, const char *title, struct nk_rect bounds, nk_flags flags)
-{
-	return nk_begin_titled(ctx, title, title, bounds, flags);
-}
-
-NK_API nk_bool nk_begin_titled(struct nk_context *ctx, const char *name, const char *title, struct nk_rect bounds, nk_flags flags)
-{
-	struct nk_window *win;
-	struct nk_style *style;
-	nk_hash name_hash;
-	int name_len;
-	int ret = 0;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(name);
-	NK_ASSERT(title);
 	NK_ASSERT(ctx->style.font && ctx->style.font->width && "if this triggers you forgot to add a font");
-	NK_ASSERT(!ctx->current && "if this triggers you missed a `nk_end` call");
-	if (!ctx || ctx->current || !title || !name)
+	NK_ASSERT(!ctx->current && "if this triggers you missed a scope close");
+	if (!ctx || !win || ctx->current)
 		return 0;
 
-	/* find or create window */
-	style = &ctx->style;
-	name_len = (int)nk_strlen(name);
-	name_hash = nk_murmur_hash(name, (int)name_len, NK_WINDOW_TITLE);
-	win = nk_find_window(ctx, name_hash, name);
-	if (!win) {
-		/* create new window */
-		nk_size name_length = (nk_size)name_len;
-		win = (struct nk_window*)nk_create_window(ctx);
-		if (!win) return 0;
-
-		if (flags & NK_WINDOW_BACKGROUND)
-			nk_insert_window(ctx, win, NK_INSERT_FRONT);
-		else nk_insert_window(ctx, win, NK_INSERT_BACK);
+	if (!win->buffer.base) {
+		/* первое открытие: запись выделена и обнулена владельцем */
 		nk_command_buffer_init(&win->buffer, &ctx->memory, NK_CLIPPING_ON);
-
-		win->flags = flags;
-		win->bounds = bounds;
-		win->name = name_hash;
-		name_length = NK_MIN(name_length, NK_WINDOW_MAX_NAME-1);
-		NK_MEMCPY(win->name_string, name, name_length);
-		win->name_string[name_length] = 0;
 		win->popup.win = 0;
 		win->widgets_disabled = nk_false;
-		if (!ctx->active)
-			ctx->active = win;
-	} else {
-		/* update window */
-		win->flags &= ~(nk_flags)(NK_WINDOW_PRIVATE-1);
-		win->flags |= flags;
-		if (!(win->flags & (NK_WINDOW_MOVABLE | NK_WINDOW_SCALABLE)))
-			win->bounds = bounds;
-		/* If this assert triggers you either:
-		 *
-		 * I.) Have more than one window with the same name or
-		 * II.) You forgot to actually draw the window.
-		 *      More specific you did not call `nk_clear` (nk_clear will be
-		 *      automatically called for you if you are using one of the
-		 *      provided demo backends). */
-		NK_ASSERT(win->seq != ctx->seq);
-		win->seq = ctx->seq;
-		if (!ctx->active && !(win->flags & NK_WINDOW_HIDDEN)) {
-			ctx->active = win;
-			ctx->end = win;
-		}
+	} else if (win->seq == ctx->seq) {
+		return 0;   /* повторное открытие того же скоупа в одном кадре */
 	}
+	/* Приватные биты (>= NK_WINDOW_PRIVATE), в том числе ROM, переживают кадр:
+	 * их снимает решение, принятое при открытии (Forma записывает ROM до
+	 * открытия через nk_scope_set_read_only, либо NK_WINDOW_REMOVE_ROM в конце
+	 * панели). */
+	win->flags &= ~(nk_flags)(NK_WINDOW_PRIVATE - 1);
+	win->flags |= flags;
+	win->bounds = bounds;
+	win->seq = ctx->seq;
+
 	if (win->flags & NK_WINDOW_HIDDEN) {
 		ctx->current = win;
 		win->layout = 0;
 		return 0;
-	} else nk_start(ctx, win);
-
-	/* window overlapping */
-	if (!(win->flags & NK_WINDOW_HIDDEN) && !(win->flags & NK_WINDOW_NO_INPUT))
-	{
-		int inpanel, ishovered;
-		struct nk_window *iter = win;
-		float h = ctx->style.font->height + 2.0f * style->window.header.padding.y +
-			(2.0f * style->window.header.label_padding.y);
-		struct nk_rect win_bounds = (!(win->flags & NK_WINDOW_MINIMIZED))?
-			win->bounds: nk_rect(win->bounds.x, win->bounds.y, win->bounds.w, h);
-
-		/* activate window if hovered and no other window is overlapping this window */
-		inpanel = nk_input_has_mouse_click_down_in_rect(&ctx->input, NK_BUTTON_LEFT, win_bounds, nk_true);
-		inpanel = inpanel && ctx->input.mouse.buttons[NK_BUTTON_LEFT].clicked;
-		ishovered = nk_input_is_mouse_hovering_rect(&ctx->input, win_bounds);
-		if ((win != ctx->active) && ishovered && !ctx->input.mouse.buttons[NK_BUTTON_LEFT].down) {
-			iter = win->next;
-			while (iter) {
-				struct nk_rect iter_bounds = (!(iter->flags & NK_WINDOW_MINIMIZED))?
-					iter->bounds: nk_rect(iter->bounds.x, iter->bounds.y, iter->bounds.w, h);
-				/* FormaGUI fork (EVT-31): окна NK_WINDOW_NO_INPUT прозрачны для
-				 * ввода - не считаются перекрывающими: иначе неинтерактивная
-				 * панель (tooltip) переводит нижнее окно в NK_WINDOW_ROM и
-				 * молча гасит клики виджетов под собой. */
-				if (NK_INTERSECT(win_bounds.x, win_bounds.y, win_bounds.w, win_bounds.h,
-					iter_bounds.x, iter_bounds.y, iter_bounds.w, iter_bounds.h) &&
-					(!(iter->flags & NK_WINDOW_HIDDEN)) &&
-					(!(iter->flags & NK_WINDOW_NO_INPUT)))
-					break;
-
-				if (iter->popup.win && iter->popup.active && !(iter->flags & NK_WINDOW_HIDDEN) &&
-					NK_INTERSECT(win->bounds.x, win_bounds.y, win_bounds.w, win_bounds.h,
-					iter->popup.win->bounds.x, iter->popup.win->bounds.y,
-					iter->popup.win->bounds.w, iter->popup.win->bounds.h))
-					break;
-				iter = iter->next;
-			}
-		}
-
-		/* activate window if clicked */
-		if (iter && inpanel && (win != ctx->end)) {
-			iter = win->next;
-			while (iter) {
-				/* try to find a panel with higher priority in the same position */
-				struct nk_rect iter_bounds = (!(iter->flags & NK_WINDOW_MINIMIZED))?
-				iter->bounds: nk_rect(iter->bounds.x, iter->bounds.y, iter->bounds.w, h);
-				/* FormaGUI fork (EVT-31): см. первый скан - NO_INPUT окно не
-				 * может стать причиной activation/ROM для нижнего окна. */
-				if (NK_INBOX(ctx->input.mouse.pos.x, ctx->input.mouse.pos.y,
-					iter_bounds.x, iter_bounds.y, iter_bounds.w, iter_bounds.h) &&
-					!(iter->flags & NK_WINDOW_HIDDEN) &&
-					!(iter->flags & NK_WINDOW_NO_INPUT))
-					break;
-				if (iter->popup.win && iter->popup.active && !(iter->flags & NK_WINDOW_HIDDEN) &&
-					NK_INTERSECT(win_bounds.x, win_bounds.y, win_bounds.w, win_bounds.h,
-					iter->popup.win->bounds.x, iter->popup.win->bounds.y,
-					iter->popup.win->bounds.w, iter->popup.win->bounds.h))
-					break;
-				iter = iter->next;
-			}
-		}
-		if (iter && !(win->flags & NK_WINDOW_ROM) && (win->flags & NK_WINDOW_BACKGROUND)) {
-			win->flags |= (nk_flags)NK_WINDOW_ROM;
-			iter->flags &= ~(nk_flags)NK_WINDOW_ROM;
-			ctx->active = iter;
-			if (!(iter->flags & NK_WINDOW_BACKGROUND)) {
-				/* current window is active in that position so transfer to top
-				 * at the highest priority in stack */
-				nk_remove_window(ctx, iter);
-				nk_insert_window(ctx, iter, NK_INSERT_BACK);
-			}
-		} else {
-			if (!iter && ctx->end != win) {
-				if (!(win->flags & NK_WINDOW_BACKGROUND)) {
-					/* current window is active in that position so transfer to top
-					 * at the highest priority in stack */
-					nk_remove_window(ctx, win);
-					nk_insert_window(ctx, win, NK_INSERT_BACK);
-				}
-				win->flags &= ~(nk_flags)NK_WINDOW_ROM;
-				ctx->active = win;
-			}
-			if (ctx->end != win && !(win->flags & NK_WINDOW_BACKGROUND))
-				win->flags |= NK_WINDOW_ROM;
-		}
 	}
+	nk_start(ctx, win);
 	win->layout = (struct nk_panel*)nk_create_panel(ctx);
 	ctx->current = win;
 	if (!win->layout)
 		return 0;
-
-	ret = nk_panel_begin(ctx, title, NK_PANEL_WINDOW);
+	ret = nk_panel_begin(ctx, 0, NK_PANEL_WINDOW);
 	win->layout->offset_x = &win->scrollbar.x;
 	win->layout->offset_y = &win->scrollbar.y;
 	return ret;
 }
 
-NK_API void nk_end(struct nk_context *ctx)
+NK_API void nk_scope_close(struct nk_context *ctx)
 {
 	struct nk_panel *layout;
 	NK_ASSERT(ctx);
-	/* A failed nk_begin() leaves ctx->current unset while the documented
-	 * `if (nk_begin(...)) {...} nk_end(...);` idiom still calls nk_end(). */
+	/* Открытие могло отвернуться (скрытый скоуп или отказ панели); носитель при
+	 * этом занят, поэтому освобождается здесь в обоих случаях. */
 	if (!ctx || !ctx->current)
 		return;
 
@@ -17928,607 +17126,70 @@ NK_API void nk_end(struct nk_context *ctx)
 	ctx->current = 0;
 }
 
-
-
-
-
-
-NK_API struct nk_rect nk_window_get_content_region(const struct nk_context *ctx)
+NK_API void nk_scope_publish(struct nk_context *ctx, struct nk_window *win)
 {
 	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current || !ctx->current->layout) return nk_rect(0,0,0,0);
-	return ctx->current->layout->clip;
-}
-
-NK_API struct nk_vec2 nk_window_get_content_region_min(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current || !ctx->current->layout) return nk_vec2(0,0);
-	return nk_vec2(ctx->current->layout->clip.x, ctx->current->layout->clip.y);
-}
-
-NK_API struct nk_vec2 nk_window_get_content_region_max(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current || !ctx->current->layout) return nk_vec2(0,0);
-	return nk_vec2(ctx->current->layout->clip.x + ctx->current->layout->clip.w,
-		ctx->current->layout->clip.y + ctx->current->layout->clip.h);
-}
-
-NK_API struct nk_vec2 nk_window_get_content_region_size(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current || !ctx->current->layout) return nk_vec2(0,0);
-	return nk_vec2(ctx->current->layout->clip.w, ctx->current->layout->clip.h);
-}
-
-NK_API struct nk_command_buffer* nk_window_get_canvas(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current) return 0;
-	return &ctx->current->buffer;
-}
-
-NK_API struct nk_panel* nk_window_get_panel(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current) return 0;
-	return ctx->current->layout;
-}
-
-
-
-NK_API nk_bool nk_window_is_hovered(const struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current || (ctx->current->flags & NK_WINDOW_HIDDEN))
-		return 0;
-	else {
-		struct nk_rect actual_bounds = ctx->current->bounds;
-		if ((ctx->current->flags & NK_WINDOW_MINIMIZED) && ctx->current->layout) {
-			actual_bounds.h = ctx->current->layout->header_height;
-		}
-		return nk_input_is_mouse_hovering_rect(&ctx->input, actual_bounds);
+	NK_ASSERT(win);
+	if (!ctx || !win) return;
+	if (win == ctx->end) return;
+	/* Идемпотентность по состоянию списка: связанная запись либо голова, либо
+	 * хвост, либо имеет prev. Отдельного флага «в списке» не требуется. */
+	if (win == ctx->begin || win->prev) {
+		if (win->prev) win->prev->next = win->next;
+		else ctx->begin = win->next;
+		if (win->next) win->next->prev = win->prev;
+		ctx->count--;
 	}
+	win->prev = ctx->end;
+	win->next = 0;
+	if (ctx->end) ctx->end->next = win;
+	else ctx->begin = win;
+	ctx->end = win;
+	ctx->count++;
 }
 
-
-
-
-
-
-
-NK_API struct nk_window* nk_window_find(const struct nk_context *ctx, const char *name)
+/* Механическая запись готового решения вызывающей стороны (K1/WP2d). ROM —
+ * приватный бит, поэтому маска nk_scope_open его не снимает и не ставит:
+ * установка и снятие обязаны быть явными и до открытия, потому что
+ * nk_panel_begin копирует флаги носителя в панель, а дальше по ним
+ * выбирается подача ввода виджетам. */
+NK_API void nk_scope_set_read_only(struct nk_window *win, nk_bool read_only)
 {
-	int title_len;
-	nk_hash title_hash;
-	title_len = (int)nk_strlen(name);
-	title_hash = nk_murmur_hash(name, (int)title_len, NK_WINDOW_TITLE);
-	return nk_find_window(ctx, title_hash, name);
-}
-
-NK_API void nk_window_close(struct nk_context *ctx, const char *name)
-{
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	if (!ctx) return;
-	win = nk_window_find(ctx, name);
 	if (!win) return;
-	NK_ASSERT(ctx->current != win && "You cannot close a currently active window");
-	if (ctx->current == win) return;
-	win->flags |= NK_WINDOW_HIDDEN;
-	win->flags |= NK_WINDOW_CLOSED;
+	if (read_only) win->flags |= (nk_flags)NK_WINDOW_ROM;
+	else win->flags &= ~(nk_flags)NK_WINDOW_ROM;
 }
 
-
-
-
-NK_API void nk_window_set_scroll(struct nk_context *ctx, nk_uint offset_x, nk_uint offset_y)
+/* Механическая запись носителя, которому кадр отдаёт «активный» вид: форк
+ * читает ctx->active для шапки (style active/hover) и нативных полос. Это
+ * зеркало решения вызывающей стороны, а не решение форка: указатель обязан
+ * быть опубликованной записью. NULL снимает зеркало. */
+NK_API void nk_scope_set_active(struct nk_context *ctx, struct nk_window *win)
 {
-	struct nk_window *win;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current)
-		return;
-	win = ctx->current;
-	win->scrollbar.x = offset_x;
-	win->scrollbar.y = offset_y;
+	if (!ctx) return;
+	ctx->active = win;
 }
 
-
-
-
-
-
-
-/* ===============================================================
- *
- *                              POPUP
- *
- * ===============================================================*/
-NK_API nk_bool nk_popup_begin(struct nk_context *ctx, enum nk_popup_type type, const char *title, nk_flags flags, struct nk_rect rect)
-{
-	struct nk_window *popup;
-	struct nk_window *win;
-	struct nk_panel *panel;
-
-	int title_len;
-	nk_hash title_hash;
-	nk_size allocated;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(title);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	panel = win->layout;
-	NK_ASSERT(!((int)panel->type & (int)NK_PANEL_SET_POPUP) && "popups are not allowed to have popups");
-	(void)panel;
-	title_len = (int)nk_strlen(title);
-	title_hash = nk_murmur_hash(title, (int)title_len, NK_PANEL_POPUP);
-
-	popup = win->popup.win;
-	if (!popup) {
-		popup = (struct nk_window*)nk_create_window(ctx);
-		if (!popup)
-			return 0;
-		popup->parent = win;
-		win->popup.win = popup;
-		win->popup.active = 0;
-		win->popup.type = NK_PANEL_POPUP;
-	}
-
-	/* make sure we have correct popup */
-	if (win->popup.name != title_hash) {
-		if (!win->popup.active) {
-			nk_zero(popup, sizeof(*popup));
-			win->popup.name = title_hash;
-			win->popup.active = 1;
-			win->popup.type = NK_PANEL_POPUP;
-		} else return 0;
-	}
-
-	/* popup position is local to window */
-	ctx->current = popup;
-	rect.x += win->layout->clip.x;
-	rect.y += win->layout->clip.y;
-
-	/* setup popup data */
-	popup->parent = win;
-	popup->bounds = rect;
-	popup->seq = ctx->seq;
-	popup->layout = (struct nk_panel*)nk_create_panel(ctx);
-	if (!popup->layout) {
-		/* no panel means no popup frame: restore the parent as current panel
-		 * owner and leave the unused popup window to the garbage collector */
-		win->popup.active = 0;
-		ctx->current = win;
-		return 0;
-	}
-	popup->flags = flags;
-	popup->flags |= NK_WINDOW_BORDER;
-	if (type == NK_POPUP_DYNAMIC)
-		popup->flags |= NK_WINDOW_DYNAMIC;
-
-	popup->buffer = win->buffer;
-	nk_start_popup(ctx, win);
-	allocated = ctx->memory.allocated;
-	nk_push_scissor_clipped(&popup->buffer, nk_null_rect, 0);
-
-	if (nk_panel_begin(ctx, title, NK_PANEL_POPUP)) {
-		/* popup is running therefore invalidate parent panels */
-		struct nk_panel *root;
-		root = win->layout;
-		while (root) {
-			root->flags |= NK_WINDOW_ROM;
-			root->flags &= ~(nk_flags)NK_WINDOW_REMOVE_ROM;
-			root = root->parent;
-		}
-		win->popup.active = 1;
-		popup->layout->offset_x = &popup->scrollbar.x;
-		popup->layout->offset_y = &popup->scrollbar.y;
-		popup->layout->parent = win->layout;
-		return 1;
-	} else {
-		/* popup was closed/is invalid so cleanup */
-		struct nk_panel *root;
-		root = win->layout;
-		while (root) {
-			root->flags |= NK_WINDOW_REMOVE_ROM;
-			root = root->parent;
-		}
-		win->popup.buf.active = 0;
-		win->popup.active = 0;
-		ctx->memory.allocated = allocated;
-		ctx->current = win;
-		nk_free_panel(ctx, popup->layout);
-		popup->layout = 0;
-		return 0;
-	}
-}
-
-NK_LIB nk_bool nk_nonblock_begin(struct nk_context *ctx, nk_flags flags, struct nk_rect body, struct nk_rect header, enum nk_panel_type panel_type)
-{
-	struct nk_window *popup;
-	struct nk_window *win;
-	struct nk_panel *panel;
-	int is_active = nk_true;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	/* popups cannot have popups */
-	win = ctx->current;
-	panel = win->layout;
-	NK_ASSERT(!((int)panel->type & (int)NK_PANEL_SET_POPUP));
-	(void)panel;
-	popup = win->popup.win;
-	if (!popup) {
-		/* create window for nonblocking popup */
-		popup = (struct nk_window*)nk_create_window(ctx);
-		if (!popup)
-			return 0;
-		popup->parent = win;
-		win->popup.win = popup;
-		win->popup.type = panel_type;
-		nk_command_buffer_init(&popup->buffer, &ctx->memory, NK_CLIPPING_ON);
-	} else {
-		/* close the popup if user pressed outside or in the header */
-		int pressed, in_body, in_header;
-#ifdef NK_BUTTON_TRIGGER_ON_RELEASE
-		pressed = nk_input_is_mouse_released(&ctx->input, NK_BUTTON_LEFT);
-#else
-		pressed = nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT);
-#endif
-		in_body = nk_input_is_mouse_hovering_rect(&ctx->input, body);
-		in_header = nk_input_is_mouse_hovering_rect(&ctx->input, header);
-		if (pressed && (!in_body || in_header))
-			is_active = nk_false;
-	}
-	win->popup.header = header;
-
-	if (!is_active) {
-		/* remove read only mode from all parent panels */
-		struct nk_panel *root = win->layout;
-		while (root) {
-			root->flags |= NK_WINDOW_REMOVE_ROM;
-			root = root->parent;
-		}
-		return is_active;
-	}
-	popup->bounds = body;
-	popup->parent = win;
-	popup->layout = (struct nk_panel*)nk_create_panel(ctx);
-	if (!popup->layout) {
-		/* without a panel the popup cannot run: the parent stays current and
-		 * the unused popup window is released by the garbage collector */
-		win->popup.active = 0;
-		return 0;
-	}
-	popup->flags = flags;
-	popup->flags |= NK_WINDOW_BORDER;
-	popup->flags |= NK_WINDOW_DYNAMIC;
-	popup->seq = ctx->seq;
-	win->popup.active = 1;
-
-	nk_start_popup(ctx, win);
-	popup->buffer = win->buffer;
-	nk_push_scissor_clipped(&popup->buffer, nk_null_rect, 0);
-	ctx->current = popup;
-
-	nk_panel_begin(ctx, 0, panel_type);
-	win->buffer = popup->buffer;
-	popup->layout->parent = win->layout;
-	popup->layout->offset_x = &popup->scrollbar.x;
-	popup->layout->offset_y = &popup->scrollbar.y;
-
-	/* set read only mode to all parent panels */
-	{struct nk_panel *root;
-	root = win->layout;
-	while (root) {
-		root->flags |= NK_WINDOW_ROM;
-		root = root->parent;
-	}}
-	return is_active;
-}
-
-NK_API void nk_popup_close(struct nk_context *ctx)
-{
-	struct nk_window *popup;
-	NK_ASSERT(ctx);
-	if (!ctx || !ctx->current) return;
-
-	popup = ctx->current;
-	NK_ASSERT(popup->parent);
-	NK_ASSERT(popup->layout && ((int)popup->layout->type & (int)NK_PANEL_SET_POPUP));
-	if (!popup->layout) return;
-	popup->flags |= NK_WINDOW_HIDDEN;
-}
-
-NK_API void nk_popup_end(struct nk_context *ctx)
-{
-	struct nk_window *win;
-	struct nk_window *popup;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	popup = ctx->current;
-	if (!popup->parent) return;
-	win = popup->parent;
-	if (popup->flags & NK_WINDOW_HIDDEN) {
-		struct nk_panel *root;
-		root = win->layout;
-		while (root) {
-			root->flags |= NK_WINDOW_REMOVE_ROM;
-			root = root->parent;
-		}
-		win->popup.active = 0;
-	}
-	nk_push_scissor_clipped(&popup->buffer, nk_null_rect, 0);
-	nk_end(ctx);
-
-	win->buffer = popup->buffer;
-	nk_finish_popup(ctx, win);
-	ctx->current = win;
-	nk_push_scissor(&win->buffer, win->layout->clip);
-}
-
-
-
-/* ==============================================================
- *
- *                          CONTEXTUAL
- *
- * ===============================================================*/
-NK_API nk_bool nk_contextual_begin(struct nk_context *ctx, nk_flags flags, struct nk_vec2 size, struct nk_rect trigger_bounds)
-{
-	struct nk_window *win;
-	struct nk_window *popup;
-	struct nk_rect body;
-	struct nk_input* in;
-
-	NK_STORAGE const struct nk_rect null_rect = {-1,-1,0,0};
-	int is_clicked = 0;
-	int is_open = 0;
-	int ret = 0;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	++win->popup.con_count;
-	if (ctx->current != ctx->active)
-		return 0;
-
-	/* check if currently active contextual is active */
-	popup = win->popup.win;
-	is_open = (popup && win->popup.type == NK_PANEL_CONTEXTUAL);
-	in = win->widgets_disabled ? 0 : &ctx->input;
-	if (in) {
-		is_clicked = nk_input_mouse_clicked(in, NK_BUTTON_RIGHT, trigger_bounds);
-		if (win->popup.active_con && win->popup.con_count != win->popup.active_con)
-			return 0;
-		if (!is_open && win->popup.active_con)
-			win->popup.active_con = 0;
-		if ((!is_open && !is_clicked))
-			return 0;
-
-		/* calculate contextual position on click */
-		win->popup.active_con = win->popup.con_count;
-		if (is_clicked) {
-			body.x = in->mouse.pos.x;
-			body.y = in->mouse.pos.y;
-		} else {
-			body.x = popup->bounds.x;
-			body.y = popup->bounds.y;
-		}
-
-		body.w = size.x;
-		body.h = size.y;
-
-		/* start nonblocking contextual popup */
-		ret = nk_nonblock_begin(ctx, flags | NK_WINDOW_NO_SCROLLBAR, body,
-			null_rect, NK_PANEL_CONTEXTUAL);
-		if (ret) win->popup.type = NK_PANEL_CONTEXTUAL;
-		else {
-			win->popup.active_con = 0;
-			win->popup.type = NK_PANEL_NONE;
-			if (win->popup.win)
-				win->popup.win->flags = 0;
-		}
-	}
-	return ret;
-}
-
-NK_API nk_bool nk_contextual_item_text(struct nk_context *ctx, const char *text, int len, nk_flags alignment)
-{
-	struct nk_window *win;
-	const struct nk_input *in;
-	const struct nk_style *style;
-
-	struct nk_rect bounds;
-	enum nk_widget_layout_states state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	style = &ctx->style;
-	state = nk_widget_fitting(&bounds, ctx, style->contextual_button.padding);
-	if (!state) return nk_false;
-
-	in = (state == NK_WIDGET_ROM || win->layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	if (nk_do_button_text(&ctx->last_widget_state, &win->buffer, bounds,
-		text, len, alignment, NK_BUTTON_DEFAULT, &style->contextual_button, in, style->font)) {
-		nk_contextual_close(ctx);
-		return nk_true;
-	}
-	return nk_false;
-}
-
-NK_API nk_bool nk_contextual_item_label(struct nk_context *ctx, const char *label, nk_flags align)
-{
-	return nk_contextual_item_text(ctx, label, nk_strlen(label), align);
-}
-
-
-
-
-
-NK_API void nk_contextual_close(struct nk_context *ctx)
+NK_API void nk_scope_unlink(struct nk_context *ctx, struct nk_window *win)
 {
 	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout) return;
-	nk_popup_close(ctx);
+	NK_ASSERT(win);
+	if (!ctx || !win) return;
+	if (win != ctx->begin && win != ctx->end && !win->prev) return;
+
+	if (win->prev) win->prev->next = win->next;
+	else ctx->begin = win->next;
+	if (win->next) win->next->prev = win->prev;
+	else ctx->end = win->prev;
+	/* Инвариант списка, а не решение: активная запись уходит из списка, и
+	 * указатель не имеет права остаться висячим. Новое зеркало назначает
+	 * вызывающая сторона при следующем открытии (nk_scope_set_active);
+	 * перекладывать ROM здесь форк не вправе — он принадлежит решению Forma. */
+	if (ctx->active == win) ctx->active = 0;
+	win->prev = 0;
+	win->next = 0;
+	ctx->count--;
 }
-
-NK_API void nk_contextual_end(struct nk_context *ctx)
-{
-	struct nk_window *popup;
-	struct nk_panel *panel;
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current) return;
-
-	popup = ctx->current;
-	panel = popup->layout;
-	NK_ASSERT(popup->parent);
-	NK_ASSERT((int)panel->type & (int)NK_PANEL_SET_POPUP);
-	if (panel->flags & NK_WINDOW_DYNAMIC) {
-		/* Close behavior
-		This is a bit of a hack solution since we do not know before we end our popup
-		how big it will be. We therefore do not directly know when a
-		click outside the non-blocking popup must close it at that direct frame.
-		Instead it will be closed in the next frame.*/
-		struct nk_rect body = {0,0,0,0};
-		if (panel->at_y < (panel->bounds.y + panel->bounds.h)) {
-			struct nk_vec2 padding = nk_panel_get_padding(&ctx->style, panel->type);
-			body = panel->bounds;
-			body.y = (panel->at_y + panel->footer_height + panel->border + padding.y + panel->row.height);
-			body.h = (panel->bounds.y + panel->bounds.h) - body.y;
-		}
-		{int pressed = nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT);
-		int in_body = nk_input_is_mouse_hovering_rect(&ctx->input, body);
-		if (pressed && in_body)
-			popup->flags |= NK_WINDOW_HIDDEN;
-		}
-	}
-	if (popup->flags & NK_WINDOW_HIDDEN)
-		popup->seq = 0;
-	nk_popup_end(ctx);
-	return;
-}
-
-
-
-NK_INTERN int nk_menu_begin(struct nk_context *ctx, struct nk_window *win, const char *id, int is_clicked, struct nk_rect header, struct nk_vec2 size)
-{
-	int is_open = 0;
-	int is_active = 0;
-	struct nk_rect body;
-	struct nk_window *popup;
-	nk_hash hash = nk_murmur_hash(id, (int)nk_strlen(id), NK_PANEL_MENU);
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	body.x = header.x;
-	body.w = size.x;
-	body.y = header.y + header.h;
-	body.h = size.y;
-
-	popup = win->popup.win;
-	is_open = popup ? nk_true : nk_false;
-	is_active = (popup && (win->popup.name == hash) && win->popup.type == NK_PANEL_MENU);
-	if ((is_clicked && is_open && !is_active) || (is_open && !is_active) ||
-		(!is_open && !is_active && !is_clicked)) return 0;
-	if (!nk_nonblock_begin(ctx, NK_WINDOW_NO_SCROLLBAR, body, header, NK_PANEL_MENU))
-		return 0;
-
-	win->popup.type = NK_PANEL_MENU;
-	win->popup.name = hash;
-	return 1;
-}
-
-NK_API nk_bool nk_menu_begin_text(struct nk_context *ctx, const char *title, int len, nk_flags align, struct nk_vec2 size)
-{
-	struct nk_window *win;
-	const struct nk_input *in;
-	struct nk_rect header;
-	int is_clicked = nk_false;
-	nk_flags state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	win = ctx->current;
-	state = nk_widget(&header, ctx);
-	if (!state) return 0;
-	in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || win->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-	if (nk_do_button_text(&ctx->last_widget_state, &win->buffer, header,
-		title, len, align, NK_BUTTON_DEFAULT, &ctx->style.menu_button, in, ctx->style.font))
-		is_clicked = nk_true;
-	return nk_menu_begin(ctx, win, title, is_clicked, header, size);
-}
-
-NK_API nk_bool nk_menu_begin_label(struct nk_context *ctx, const char *text, nk_flags align, struct nk_vec2 size)
-{
-	return nk_menu_begin_text(ctx, text, nk_strlen(text), align, size);
-}
-
-
-
-
-
-
-
-
-NK_API nk_bool nk_menu_item_label(struct nk_context *ctx, const char *label, nk_flags align)
-{
-	return nk_contextual_item_label(ctx, label, align);
-}
-
-
-
-
-
-NK_API void nk_menu_close(struct nk_context *ctx)
-{
-	nk_contextual_close(ctx);
-}
-
 
 /* ===============================================================
  *
@@ -18611,8 +17272,8 @@ NK_LIB void nk_panel_layout(const struct nk_context *ctx, struct nk_window *win,
 	/*  if one of these triggers you forgot to add an `if` condition around either
 		a window, group, popup, combobox or contextual menu `begin` and `end` block.
 		Example:
-			if (nk_begin(...) {...} nk_end(...); or
-			if (nk_group_begin(...) { nk_group_end(...);} */
+			if (nk_scope_open(...) {...} nk_scope_close(&ctx); or
+			if (nk_group_begin_titled(...) { nk_group_end(...);} */
 	NK_ASSERT(!(layout->flags & NK_WINDOW_MINIMIZED));
 	NK_ASSERT(!(layout->flags & NK_WINDOW_HIDDEN));
 	NK_ASSERT(!(layout->flags & NK_WINDOW_CLOSED));
@@ -18659,7 +17320,6 @@ NK_LIB void nk_row_layout(struct nk_context *ctx, enum nk_layout_format fmt, flo
 	win->layout->row.item_width = (float)width;
 }
 
-
 NK_API void nk_layout_row_dynamic(struct nk_context *ctx, float height, int cols)
 {
 	nk_row_layout(ctx, NK_DYNAMIC, height, cols, 0);
@@ -18669,15 +17329,6 @@ NK_API void nk_layout_row_static(struct nk_context *ctx, float height, int item_
 {
 	nk_row_layout(ctx, NK_STATIC, height, cols, item_width);
 }
-
-
-
-
-
-
-
-
-
 
 NK_API void nk_layout_space_begin(struct nk_context *ctx, enum nk_layout_format fmt, float height, int widget_count)
 {
@@ -18737,12 +17388,6 @@ NK_API void nk_layout_space_push(struct nk_context *ctx, struct nk_rect rect)
 	layout = win->layout;
 	layout->row.item = rect;
 }
-
-
-
-
-
-
 
 NK_LIB void nk_panel_alloc_row(const struct nk_context *ctx, struct nk_window *win)
 {
@@ -19086,8 +17731,6 @@ NK_INTERN int nk_tree_base(struct nk_context *ctx, enum nk_tree_type type, struc
 	return nk_tree_state_base(ctx, type, img, title, (enum nk_collapse_states*)state);
 }
 
-
-
 NK_API void nk_tree_state_pop(struct nk_context *ctx)
 {
 	struct nk_window *win = 0;
@@ -19111,7 +17754,6 @@ NK_API nk_bool nk_tree_push_hashed(struct nk_context *ctx, enum nk_tree_type typ
 {
 	return nk_tree_base(ctx, type, 0, title, initial_state, hash, len, line);
 }
-
 
 NK_API void nk_tree_pop(struct nk_context *ctx)
 {
@@ -19260,7 +17902,6 @@ NK_API nk_bool nk_tree_element_push_hashed(struct nk_context *ctx, enum nk_tree_
 	return nk_tree_element_base(ctx, type, 0, title, initial_state, selected, hash, len, seed);
 }
 
-
 NK_API void nk_tree_element_pop(struct nk_context *ctx)
 {
 	nk_tree_state_pop(ctx);
@@ -19374,7 +18015,7 @@ NK_API void nk_group_scrolled_end(struct nk_context *ctx)
 	nk_unify(&clip, &parent->clip, pan.bounds.x, pan.bounds.y,
 		pan.bounds.x + pan.bounds.w, pan.bounds.y + pan.bounds.h + panel_padding.x);
 	nk_push_scissor(&pan.buffer, clip);
-	nk_end(ctx);
+	nk_scope_close(ctx); /* K1/WP3: nk_end удалён; тело идентично */
 
 	win->buffer = pan.buffer;
 	nk_push_scissor(&win->buffer, parent->clip);
@@ -19383,7 +18024,6 @@ NK_API void nk_group_scrolled_end(struct nk_context *ctx)
 	g->bounds = pan.bounds;
 	return;
 }
-
 
 NK_API nk_bool nk_group_begin_titled(struct nk_context *ctx, const char *id, const char *title, nk_flags flags)
 {
@@ -19423,15 +18063,10 @@ NK_API nk_bool nk_group_begin_titled(struct nk_context *ctx, const char *id, con
 	return nk_group_scrolled_offset_begin(ctx, x_offset, y_offset, title, flags);
 }
 
-
 NK_API void nk_group_end(struct nk_context *ctx)
 {
 	nk_group_scrolled_end(ctx);
 }
-
-
-
-
 
 /* ===============================================================
  *
@@ -19448,10 +18083,6 @@ NK_API struct nk_rect nk_widget_bounds(const struct nk_context *ctx)
 	nk_layout_peek(&bounds, ctx);
 	return bounds;
 }
-
-
-
-
 
 /* FormaGUI fork (LAY-15, owner Q1 2026-12-04): единое квантование общих
  * границ прямоугольников для hit-гейтинга движка. Зеркалит
@@ -19479,9 +18110,6 @@ NK_INTERN struct nk_rect nk_widget_gate_clip_snap(const struct nk_context *ctx, 
 	return nk_rect(x0, y0, x1 - x0, y1 - y0);
 }
 
-
-
-
 NK_API enum nk_widget_layout_states nk_widget(struct nk_rect *bounds, const struct nk_context *ctx)
 {
 	struct nk_rect c, v;
@@ -19505,8 +18133,8 @@ NK_API enum nk_widget_layout_states nk_widget(struct nk_rect *bounds, const stru
 	/*  if one of these triggers you forgot to add an `if` condition around either
 		a window, group, popup, combobox or contextual menu `begin` and `end` block.
 		Example:
-			if (nk_begin(...) {...} nk_end(...); or
-			if (nk_group_begin(...) { nk_group_end(...);} */
+			if (nk_scope_open(...) {...} nk_scope_close(&ctx); or
+			if (nk_group_begin_titled(...) { nk_group_end(...);} */
 	NK_ASSERT(!(layout->flags & NK_WINDOW_MINIMIZED));
 	NK_ASSERT(!(layout->flags & NK_WINDOW_HIDDEN));
 	NK_ASSERT(!(layout->flags & NK_WINDOW_CLOSED));
@@ -19766,7 +18394,6 @@ NK_LIB void nk_widget_text(struct nk_command_buffer *o, struct nk_rect b, const 
 	nk_draw_text_inner(o, label, (const char*)string, len, f, t->background, t->text, text_width);
 }
 
-
 NK_API void nk_text_colored(struct nk_context *ctx, const char *str, int len, nk_flags alignment, struct nk_color color)
 {
 	struct nk_window *win;
@@ -19795,19 +18422,6 @@ NK_API void nk_text_colored(struct nk_context *ctx, const char *str, int len, nk
 
 #ifdef NK_INCLUDE_STANDARD_VARARGS
 
-
-
-
-
-
-
-
-
-
-
-
-
-
 #endif
 NK_API void nk_text(struct nk_context *ctx, const char *str, int len, nk_flags alignment)
 {
@@ -19816,14 +18430,10 @@ NK_API void nk_text(struct nk_context *ctx, const char *str, int len, nk_flags a
 	nk_text_colored(ctx, str, len, alignment, ctx->style.text.color);
 }
 
-
 NK_API void nk_label(struct nk_context *ctx, const char *str, nk_flags alignment)
 {
 	nk_text(ctx, str, nk_strlen(str), alignment);
 }
-
-
-
 
 /* ===============================================================
  *
@@ -19845,7 +18455,6 @@ NK_API nk_handle nk_handle_id(int id)
 	return handle;
 }
 
-
 NK_API struct nk_image nk_subimage_id(int id, nk_ushort w, nk_ushort h, struct nk_rect r)
 {
 	struct nk_image s;
@@ -19858,9 +18467,6 @@ NK_API struct nk_image nk_subimage_id(int id, nk_ushort w, nk_ushort h, struct n
 	s.region[3] = (nk_ushort)r.h;
 	return s;
 }
-
-
-
 
 NK_API struct nk_image nk_image_id(int id)
 {
@@ -19895,14 +18501,6 @@ NK_API void nk_image(struct nk_context *ctx, struct nk_image img)
 	if (!nk_widget(&bounds, ctx)) return;
 	nk_draw_image(&win->buffer, bounds, &img, nk_white);
 }
-
-
-
-
-
-
-
-
 
 /* ==============================================================
  *
@@ -20128,15 +18726,6 @@ NK_LIB nk_bool nk_do_button_symbol(nk_flags *state, struct nk_command_buffer *ou
 	return ret;
 }
 
-
-
-
-
-
-
-
-
-
 NK_API nk_bool nk_button_text_styled(struct nk_context *ctx, const struct nk_style_button *style, const char *title, int len)
 {
 	struct nk_window *win;
@@ -20170,24 +18759,10 @@ NK_API nk_bool nk_button_text(struct nk_context *ctx, const char *title, int len
 	return nk_button_text_styled(ctx, &ctx->style.button, title, len);
 }
 
-
 NK_API nk_bool nk_button_label(struct nk_context *ctx, const char *title)
 {
 	return nk_button_text(ctx, title, nk_strlen(title));
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /* ===============================================================
  *
@@ -20399,8 +18974,6 @@ NK_API nk_bool nk_check_text(struct nk_context *ctx, const char *text, int len, 
 	return active;
 }
 
-
-
 NK_API nk_bool nk_checkbox_text(struct nk_context *ctx, const char *text, int len, nk_bool *active)
 {
 	int old_val;
@@ -20413,23 +18986,10 @@ NK_API nk_bool nk_checkbox_text(struct nk_context *ctx, const char *text, int le
 	return old_val != *active;
 }
 
-
-
-
-
 NK_API nk_bool nk_checkbox_label(struct nk_context *ctx, const char *label, nk_bool *active)
 {
 	return nk_checkbox_text(ctx, label, nk_strlen(label), active);
 }
-
-
-
-
-
-
-
-
-
 
 /* ===============================================================
  *
@@ -20567,19 +19127,6 @@ NK_LIB nk_bool nk_do_selectable_image(nk_flags *state, struct nk_command_buffer 
 	if (style->draw_end) style->draw_end(out, style->userdata);
 	return old_value != *value;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /* ===============================================================
  *
@@ -20803,15 +19350,6 @@ NK_API nk_bool nk_slider_float(struct nk_context *ctx, float min_value, float *v
 	return (old_value > *value || old_value < *value);
 }
 
-
-
-
-
-
-
-
-
-
 /* ===============================================================
  *
  *                          PROGRESS
@@ -20953,7 +19491,6 @@ NK_API nk_bool nk_progress(struct nk_context *ctx, nk_size *cur, nk_size max, nk
 			*cur, max, is_modifyable, &style->progress, in);
 	return (*cur != old_value);
 }
-
 
 /* ===============================================================
  *
@@ -22382,8 +20919,6 @@ NK_API nk_bool nk_filter_hex(const struct nk_text_edit *box, nk_rune unicode)
 	else return nk_true;
 }
 
-
-
 /* ===============================================================
  *
  *                          EDIT
@@ -23063,7 +21598,6 @@ NK_LIB nk_flags nk_do_edit(nk_flags *state, struct nk_command_buffer *out, struc
 	return ret;
 }
 
-
 NK_API void nk_edit_unfocus(struct nk_context *ctx)
 {
 	struct nk_window *win;
@@ -23353,26 +21887,6 @@ NK_API nk_flags nk_edit_buffer_keyed(struct nk_context *ctx, nk_flags flags, str
 	} return ret_flags;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 NK_INTERN nk_flags nk_chart_push_line(struct nk_context *ctx, struct nk_window *win, struct nk_chart *g, float value, int slot)
 {
 	struct nk_panel *layout = win->layout;
@@ -23517,7 +22031,6 @@ NK_API nk_flags nk_chart_push_slot(struct nk_context *ctx, float value, int slot
 	return flags;
 }
 
-
 NK_API void nk_chart_end(struct nk_context *ctx)
 {
 	struct nk_window *win;
@@ -23534,367 +22047,13 @@ NK_API void nk_chart_end(struct nk_context *ctx)
 	return;
 }
 
-
-
-
-
-
-
-
-/* ==============================================================
- *
- *                          COMBO
- *
- * ===============================================================*/
-NK_INTERN nk_bool nk_combo_begin(struct nk_context *ctx, struct nk_window *win, struct nk_vec2 size, nk_bool is_clicked, struct nk_rect header)
-{
-	struct nk_window *popup;
-	int is_open = 0;
-	int is_active = 0;
-	struct nk_rect body;
-	nk_hash hash;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	popup = win->popup.win;
-	body.x = header.x;
-	body.w = size.x;
-	body.y = header.y + header.h-ctx->style.window.combo_border;
-	body.h = size.y;
-
-	hash = win->popup.combo_count++;
-	is_open = (popup) ? nk_true:nk_false;
-	is_active = (popup && (win->popup.name == hash) && win->popup.type == NK_PANEL_COMBO);
-	if ((is_clicked && is_open && !is_active) || (is_open && !is_active) ||
-		(!is_open && !is_active && !is_clicked)) return 0;
-	if (!nk_nonblock_begin(ctx, 0, body,
-		(is_clicked && is_open)?nk_rect(0,0,0,0):header, NK_PANEL_COMBO)) return 0;
-
-	win->popup.type = NK_PANEL_COMBO;
-	win->popup.name = hash;
-	return 1;
-}
-
-NK_API nk_bool nk_combo_begin_text(struct nk_context *ctx, const char *selected, int len, struct nk_vec2 size)
-{
-	const struct nk_input *in;
-	struct nk_window *win;
-	struct nk_style *style;
-
-	enum nk_widget_layout_states s;
-	int is_clicked = nk_false;
-	struct nk_rect header;
-	const struct nk_style_item *background;
-	struct nk_text text;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(selected);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || !selected)
-		return 0;
-
-	win = ctx->current;
-	style = &ctx->style;
-	s = nk_widget(&header, ctx);
-	if (s == NK_WIDGET_INVALID)
-		return 0;
-
-	in = (win->layout->flags & NK_WINDOW_ROM || s == NK_WIDGET_DISABLED || s == NK_WIDGET_ROM)? 0: &ctx->input;
-	if (nk_button_behavior(&ctx->last_widget_state, header, in, NK_BUTTON_DEFAULT))
-		is_clicked = nk_true;
-
-	/* draw combo box header background and border */
-	if (ctx->last_widget_state & NK_WIDGET_STATE_ACTIVED) {
-		background = &style->combo.active;
-		text.text = style->combo.label_active;
-	} else if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER) {
-		background = &style->combo.hover;
-		text.text = style->combo.label_hover;
-	} else {
-		background = &style->combo.normal;
-		text.text = style->combo.label_normal;
-	}
-
-	text.text = nk_rgb_factor(text.text, style->combo.color_factor);
-
-	switch(background->type) {
-		case NK_STYLE_ITEM_IMAGE:
-			text.background = nk_rgba(0, 0, 0, 0);
-			nk_draw_image(&win->buffer, header, &background->data.image, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_NINE_SLICE:
-			text.background = nk_rgba(0, 0, 0, 0);
-			nk_draw_nine_slice(&win->buffer, header, &background->data.slice, nk_rgb_factor(nk_white, style->combo.color_factor));
-			break;
-		case NK_STYLE_ITEM_COLOR:
-			text.background = background->data.color;
-			nk_fill_rect(&win->buffer, header, style->combo.rounding, nk_rgb_factor(background->data.color, style->combo.color_factor));
-			nk_stroke_rect(&win->buffer, header, style->combo.rounding, style->combo.border, nk_rgb_factor(style->combo.border_color, style->combo.color_factor));
-			break;
-	}
-	{
-		/* print currently selected text item */
-		struct nk_rect label;
-		struct nk_rect button;
-		struct nk_rect content;
-		int draw_button_symbol;
-
-		enum nk_symbol_type sym;
-		if (ctx->last_widget_state & NK_WIDGET_STATE_HOVER)
-			sym = style->combo.sym_hover;
-		else if (is_clicked)
-			sym = style->combo.sym_active;
-		else
-			sym = style->combo.sym_normal;
-
-		/* represents whether or not the combo's button symbol should be drawn */
-		draw_button_symbol = sym != NK_SYMBOL_NONE;
-
-		/* calculate button */
-		button.w = header.h - 2 * style->combo.button_padding.y;
-		button.x = (header.x + header.w - header.h) - style->combo.button_padding.x;
-		button.y = header.y + style->combo.button_padding.y;
-		button.h = button.w;
-
-		content.x = button.x + style->combo.button.padding.x;
-		content.y = button.y + style->combo.button.padding.y;
-		content.w = button.w - 2 * style->combo.button.padding.x;
-		content.h = button.h - 2 * style->combo.button.padding.y;
-
-		/* draw selected label */
-		text.padding = nk_vec2(0,0);
-		label.x = header.x + style->combo.content_padding.x;
-		label.y = header.y + style->combo.content_padding.y;
-		label.h = header.h - 2 * style->combo.content_padding.y;
-		if (draw_button_symbol)
-			label.w = button.x - (style->combo.content_padding.x + style->combo.spacing.x) - label.x;
-		else
-			label.w = header.w - 2 * style->combo.content_padding.x;
-		nk_widget_text(&win->buffer, label, selected, len, &text,
-			NK_TEXT_LEFT, ctx->style.font);
-
-		/* draw open/close button */
-		if (draw_button_symbol)
-			nk_draw_button_symbol(&win->buffer, &button, &content, ctx->last_widget_state,
-				&ctx->style.combo.button, sym, style->font);
-	}
-	return nk_combo_begin(ctx, win, size, is_clicked, header);
-}
-
-NK_API nk_bool nk_combo_begin_label(struct nk_context *ctx, const char *selected, struct nk_vec2 size)
-{
-	return nk_combo_begin_text(ctx, selected, nk_strlen(selected), size);
-}
-
-
-
-
-
-
-
-
-
-NK_API nk_bool nk_combo_item_label(struct nk_context *ctx, const char *label, nk_flags align)
-{
-	return nk_contextual_item_label(ctx, label, align);
-}
-
-
-
-
-
-NK_API void nk_combo_end(struct nk_context *ctx)
-{
-	nk_contextual_end(ctx);
-}
-
-
-NK_API int nk_combo(struct nk_context *ctx, const char *const *items, int count, int selected, int item_height, struct nk_vec2 size)
-{
-	int i = 0;
-	float max_height;
-	struct nk_vec2 item_spacing;
-	struct nk_vec2 window_padding;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(items);
-	if (!ctx || !items || !ctx->current || !ctx->current->layout)
-		return selected;
-	if (count <= 0 || selected < 0 || selected >= count || item_height <= 0)
-		return selected;
-
-	item_spacing = ctx->style.window.spacing;
-	window_padding = nk_panel_get_padding(&ctx->style, ctx->current->layout->type);
-	max_height = (float)count * (float)item_height +
-		(float)count * item_spacing.y;
-	max_height += item_spacing.y * 2.0f + window_padding.y * 2.0f;
-	size.y = NK_MIN(size.y, max_height);
-
-	if (nk_combo_begin_label(ctx, items[selected], size)) {
-		nk_layout_row_dynamic(ctx, (float)item_height, 1);
-		for (i = 0; i < count; ++i) {
-			if (nk_combo_item_label(ctx, items[i], NK_TEXT_LEFT))
-				selected = i;
-		}
-		nk_combo_end(ctx);
-	}
-	return selected;
-}
-
-
-
-NK_API int nk_combo_callback(struct nk_context *ctx, void(*item_getter)(void*, int, const char**), void *userdata, int selected, int count, int item_height, struct nk_vec2 size)
-{
-	int i;
-	float max_height;
-	struct nk_vec2 item_spacing;
-	struct nk_vec2 window_padding;
-	const char *item = 0;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(item_getter);
-	if (!ctx || !item_getter || !ctx->current || !ctx->current->layout)
-		return selected;
-	if (count <= 0 || selected < 0 || selected >= count || item_height <= 0)
-		return selected;
-
-	item_spacing = ctx->style.window.spacing;
-	window_padding = nk_panel_get_padding(&ctx->style, ctx->current->layout->type);
-	max_height = (float)count * (float)item_height +
-		(float)count * item_spacing.y;
-	max_height += item_spacing.y * 2.0f + window_padding.y * 2.0f;
-	size.y = NK_MIN(size.y, max_height);
-
-	item_getter(userdata, selected, &item);
-	if (!item)
-		return selected;
-
-	if (nk_combo_begin_label(ctx, item, size)) {
-		nk_layout_row_dynamic(ctx, (float)item_height, 1);
-		for (i = 0; i < count; ++i) {
-			item = 0;
-			item_getter(userdata, i, &item);
-			if (item && nk_combo_item_label(ctx, item, NK_TEXT_LEFT))
-				selected = i;
-		}
-		nk_combo_end(ctx);
-	}
-	return selected;
-}
-
-
-
-
-
 /* ===============================================================
  *
  *                              TOOLTIP
  *
  * ===============================================================*/
-NK_API nk_bool nk_tooltip_begin(struct nk_context *ctx, float width)
-{
-	NK_ASSERT(ctx);
-	return nk_tooltip_begin_offset(ctx, width, ctx->style.window.tooltip_origin, ctx->style.window.tooltip_offset);
-}
-
-NK_API nk_bool nk_tooltip_begin_offset(struct nk_context *ctx, float width, enum nk_tooltip_pos position, struct nk_vec2 offset)
-{
-	int x,y,w,h;
-	struct nk_window *win;
-	const struct nk_input *in;
-	struct nk_rect bounds;
-	int ret;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	/* make sure that no nonblocking popup is currently active */
-	win = ctx->current;
-	in = &ctx->input;
-	if (win->popup.win && ((int)win->popup.type & (int)NK_PANEL_SET_NONBLOCK))
-		return 0;
-
-	w = nk_iceilf(width);
-	h = (int)NK_MAX(win->layout->row.min_height, ctx->style.font->height+2*ctx->style.window.padding.y);
-
-	/* Default origin is top left, plus user offset */
-	x = nk_ifloorf(in->mouse.pos.x + 1) - (int)win->layout->clip.x + (int)offset.x;
-	y = nk_ifloorf(in->mouse.pos.y + 1) - (int)win->layout->clip.y + (int)offset.y;
-
-	/* Adjust origin based on enum */
-	switch (position) {
-	case NK_TOP_LEFT:
-		/* no change */
-		break;
-	case NK_TOP_CENTER:
-		x -= w/2;
-		break;
-	case NK_TOP_RIGHT:
-		x -= w;
-		break;
-
-	case NK_MIDDLE_LEFT:
-		y -= h/2;
-		break;
-	case NK_MIDDLE_CENTER:
-		x -= w/2;
-		y -= h/2;
-		break;
-	case NK_MIDDLE_RIGHT:
-		x -= w;
-		y -= h/2;
-		break;
-
-	case NK_BOTTOM_LEFT:
-		y -= h;
-		break;
-	case NK_BOTTOM_CENTER:
-		x -= w/2;
-		y -= h;
-		break;
-	case NK_BOTTOM_RIGHT:
-		x -= w;
-		y -= h;
-		break;
-	default:
-		NK_ASSERT(0 && "Invalid tooltip position");
-	}
-
-	bounds.x = (float)x;
-	bounds.y = (float)y;
-	bounds.w = (float)w;
-	bounds.h = (float)nk_iceilf(nk_null_rect.h);
-
-	ret = nk_popup_begin(ctx, NK_POPUP_DYNAMIC,
-		"__##Tooltip##__", NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_BORDER, bounds);
-	if (ret) win->layout->flags &= ~(nk_flags)NK_WINDOW_ROM;
-	win->popup.type = NK_PANEL_TOOLTIP;
-	ctx->current->layout->type = NK_PANEL_TOOLTIP;
-	return ret;
-}
-
-NK_API void nk_tooltip_end(struct nk_context *ctx)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	if (!ctx || !ctx->current) return;
-	ctx->current->seq--;
-	nk_popup_close(ctx);
-	nk_popup_end(ctx);
-}
-
 
 #ifdef NK_INCLUDE_STANDARD_VARARGS
-
-
 
 #endif
 

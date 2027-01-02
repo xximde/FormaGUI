@@ -124,7 +124,7 @@ static FormaVisitResult forma_separator_enter(FormaWidget *widget, void *context
 	float thickness = separator->thickness;
 	if (thickness > cross_size) thickness = cross_size;
 
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(widget->window);
 	struct nk_color color = forma_nuklear_color(separator->color);
 
 	switch (separator->style) {

@@ -149,8 +149,8 @@ static FormaWidgetSize forma_progress_measure(FormaWidget *widget, void *context
 	return (FormaWidgetSize){.width = progress->track_height, .height = progress->track_height};
 }
 
-static void forma_progress_draw(const FormaProgress *progress, struct nk_context *nk, struct nk_rect bounds) {
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+static void forma_progress_draw(const FormaProgress *progress, struct nk_rect bounds) {
+	struct nk_command_buffer *canvas = forma_scope_canvas(progress->widget.window);
 	FormaTrackGeometry geometry = forma_track_geometry(bounds.x, bounds.w, bounds.y, bounds.h, progress->track_height, progress->widget.rounding, forma_progress_ratio(progress));
 	FormaColor background = progress->widget.background;
 	FormaColor fill = progress->fill_color;
@@ -162,7 +162,7 @@ static FormaVisitResult forma_progress_enter(FormaWidget *widget, void *context)
 	struct nk_context *nk = context;
 	struct nk_rect bounds = nk_widget_bounds(nk);
 	nk_spacer(nk);
-	forma_progress_draw(progress, nk, bounds);
+	forma_progress_draw(progress, bounds);
 	return FORMA_VISIT_CHILDREN;
 }
 

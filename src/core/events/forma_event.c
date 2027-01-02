@@ -785,6 +785,11 @@ static void forma_event_handle_button(FormaWindow *window, const FormaRawEvent *
 		 * предыдущего (last-wins) - факт считается в журнал кадра. */
 		if (core->press_edge_count[button - 1]) core->edges_superseded++;
 		if (core->press_edge_count[button - 1] < 255) core->press_edge_count[button - 1]++;
+		/* K1/WP2d: точка того события, ребром которого является DOWN (см.
+		 * FormaEventCore::press_x) — из неё Forma решает, какую панель
+		 * поднять. Пишется до доставки: колбэк может уничтожить виджет. */
+		core->press_x[button - 1] = x;
+		core->press_y[button - 1] = y;
 	}
 
 	FormaEvent down_event = forma_event_send_button(window, FORMA_EVENT_MOUSE_DOWN, kind, target, hit.enabled, button, x, y, clicks);

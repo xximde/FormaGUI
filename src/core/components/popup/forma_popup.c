@@ -170,7 +170,8 @@ static bool forma_popup_ensure_overlay(FormaPopup *popup) {
 		forma_popup_render, popup);
 	if (!id) return false;
 	popup->overlay_id = id;
-	(void)forma_overlay_set_flags(&popup->window->overlays, id, NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR);
+	(void)forma_overlay_set_flags(&popup->window->overlays, id,
+		FORMA_SCOPE_BORDER | FORMA_SCOPE_NO_STRIP | FORMA_SCOPE_CHROME_SELF);
 	(void)forma_overlay_set_style_callbacks(&popup->window->overlays, id,
 		forma_popup_style_before_begin, forma_popup_style_after_end);
 	return true;
@@ -182,6 +183,11 @@ FormaPopup *forma_popup_create(FormaWindow *window, const FormaPopupConfig *conf
 
 	FormaPopup *popup = calloc(1, sizeof(*popup));
 	if (!popup) return NULL;
+	/* Р-4: идентичность панели; насыщение счётчика id отклоняет создание. */
+	if (!forma_object_init(&popup->object)) {
+		free(popup);
+		return NULL;
+	}
 	popup->window = window;
 	/* Реестр линкуется до всего, что может вызвать destroy на failure-пути:
 	 * unlink идемпотентен. */
@@ -234,6 +240,36 @@ FormaWidget *forma_popup_get_content(const FormaPopup *popup) {
 	if (!popup || !popup->window) return NULL;
 	FormaNodeIndex node = forma_tree_find(&popup->window->tree, popup->content_id);
 	return node == FORMA_NODE_INVALID ? NULL : forma_tree_widget(&popup->window->tree, node);
+}
+
+/*
+ * Р-4: Identity API панели. Идентичность живёт в ядре (FormaObject.id),
+ * назначается при создании, не переиспользуется; открытие/закрытие панели её
+ * не меняет. NULL popup возвращает 0.
+ */
+FORMA_API FormaObjectId forma_popup_get_id(const FormaPopup *popup) {
+	FORMA_THREAD_REJECT(0);
+	if (!popup) return 0;
+	return forma_object_id(&popup->object);
+}
+
+/*
+ * Р-4: разрешает идентификатор панели в живую панель этого Window. Реестр
+ * панелей — per-window (popups_head): дескриптор панели имеет смысл в
+ * области окна, как forma_widget_resolve для виджетов. Возвращает NULL,
+ * если id равен 0, window равен NULL либо панель с таким идентификатором
+ * не жива в этом окне (уничтожена или создана в другом окне). После
+ * forma_popup_destroy идентификатор перестаёт разрешаться; новая панель
+ * получает собственный идентификатор. Возвращаемый указатель подчиняется
+ * обычным правилам времени жизни панели.
+ */
+FORMA_API FormaPopup *forma_popup_resolve(FormaWindow *window, FormaObjectId id) {
+	FORMA_THREAD_REJECT(NULL);
+	if (!window || !id) return NULL;
+	for (FormaPopup *popup = window->popups_head; popup; popup = popup->next_popup) {
+		if (forma_object_id(&popup->object) == id) return popup;
+	}
+	return NULL;
 }
 
 bool forma_popup_set_bounds(FormaPopup *popup, float x, float y, float width, float height) {
@@ -523,8 +559,8 @@ bool forma_popup_destroy(FormaPopup *popup) {
 		 * недопустимо), либо не создан (failure-путь create чистит сам). */
 		if (popup->overlay_id && window->overlays.rendering) {
 			/* Destroy из колбэка ребёнка во время render-фазы: после текущего
-			 * render ещё выполняются nk_end/after_end с popup как userdata
-			 * (forma_overlay.c:295 не проверяет pending_remove). Финализация
+			 * render ещё выполняются forma_scope_close/after_end с popup как userdata
+			 * (forma_overlay_render зовёт after_end без проверки pending_remove). Финализация
 			 * откладывается до конца forma_overlay_render. */
 			forma_overlay_defer_free(&window->overlays, popup, free);
 			return true;

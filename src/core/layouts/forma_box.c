@@ -545,14 +545,14 @@ FormaVisitResult forma_box_enter(FormaWidget *widget, void *context) {
 	forma_scroll_sync_native(&box->scroll);
 
 	/* Guarded so a plain box never pays for nk_widget_bounds(). */
-	if (box->effects.gauss_enabled) forma_effect_state_draw(&box->effects, nk, nk_widget_bounds(nk), widget->rounding);
+	if (box->effects.gauss_enabled) forma_effect_state_draw(&box->effects, nk, forma_scope_canvas(widget->window), nk_widget_bounds(nk), widget->rounding);
 
 	/* Nuklear group_padding симметричен по X и запекается в bounds/clip:
 	 * min(left, right), асимметрия компенсируется в children_begin/
 	 * before_child. Vertical padding становится origin'ом layout space
 	 * (фиксирован при прокрутке); bottom учитывается вручную. */
 	float pad_nk_x = fminf(box->padding.left, box->padding.right);
-	if (!forma_nuklear_group_begin(nk, box->name,
+	if (!forma_nuklear_group_begin(widget->window, nk, box->name,
 			&box->scroll.native_offset_x, &box->scroll.native_offset_y,
 			widget->background, widget->rounding, pad_nk_x, box->padding.top,
 			&FORMA_CLIP_FUNNEL_VIEW(widget->window), box->clip, &box->clip_restore_id))
@@ -564,7 +564,7 @@ FormaVisitResult forma_box_enter(FormaWidget *widget, void *context) {
 		forma_window_patch_hit_region_clip(widget->window, forma_object_id(&widget->object),
 			widget->window->clip_current_id);
 
-	struct nk_panel *panel = nk_window_get_panel(nk);
+	struct nk_panel *panel = forma_scope_layout(widget->window);
 	box->scroll.group_bounds = panel->bounds;
 	box->scroll.visible_rect = panel->clip;
 
@@ -613,7 +613,7 @@ bool forma_box_children_prepare(FormaWidget *widget, void *context) {
 	FormaNodeIndex node = forma_box_node(box);
 	if (node == FORMA_NODE_INVALID) return false;
 
-	struct nk_panel *panel = nk_window_get_panel(nk);
+	struct nk_panel *panel = forma_scope_layout(widget->window);
 	if (!panel) return false;
 
 	float pad_nk_x = fminf(box->padding.left, box->padding.right);
@@ -649,7 +649,7 @@ void forma_box_children_solve(FormaWidget *widget, void *context) {
 	FormaNodeIndex node = forma_box_node(box);
 	if (node == FORMA_NODE_INVALID) return;
 	/* Подготовка гарантирует валидный panel; повторное чтение без guard. */
-	struct nk_panel *panel = nk_window_get_panel(nk);
+	struct nk_panel *panel = forma_scope_layout(widget->window);
 
 	FormaTree *tree = &widget->window->tree;
 	FormaWidgetAxis main_axis = forma_box_main_axis(box);
@@ -828,7 +828,7 @@ void forma_box_leave(FormaWidget *widget, void *context) {
 	}
 
 	float pad_nk_x = fminf(box->padding.left, box->padding.right);
-	forma_nuklear_group_end(nk, pad_nk_x, box->padding.top, &box->layout_space_open,
+	forma_nuklear_group_end(widget->window, nk, pad_nk_x, box->padding.top, &box->layout_space_open,
 		&FORMA_CLIP_FUNNEL_VIEW(widget->window), box->clip_restore_id);
 }
 

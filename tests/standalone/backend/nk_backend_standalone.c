@@ -72,21 +72,40 @@ static void bake_font(struct nk_sdl3_device *dev, struct nk_context *ctx, const 
     nk_style_set_font(ctx, &font->handle);
 }
 
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо nk_begin:
+ * реестр окон по имени уходит, механизм nk_scope_* остаётся (до K4/K5).
+ * Носитель навсегда привязан к арене контекста первого открытия
+ * (nk_scope_open -> nk_command_buffer_init(&win->buffer, &ctx->memory)),
+ * поэтому на teardown lifecycle он снимается со списка и обнуляется —
+ * второй nk_sdl3_init даёт другой контекст. */
+static struct nk_window carrier;          /* нули статической эпохи — это calloc-эквивалент */
+
+static void frame_begin(struct nk_context *ctx, struct nk_rect bounds, nk_flags flags) {
+    nk_clear(ctx);                        /* новый кадр: ctx->seq++ и освобождение арены */
+    nk_scope_publish(ctx, &carrier);      /* порядок списка = порядок открытий = z-порядок */
+    nk_scope_set_active(ctx, &carrier);   /* зеркало ctx->active — решение вызывающей стороны */
+    nk_bool opened = nk_scope_open(ctx, &carrier, bounds, flags);
+    CK(opened);                           /* вызов обязан выполняться и в NDEBUG: в assert он бы исчез */
+}
+
+static void frame_end(struct nk_context *ctx) {
+    nk_scope_close(ctx);
+}
+
 static void render_widgets(struct nk_sdl3_device *dev, struct nk_context *ctx, SDL_Window *win,
                            int with_image, GLuint image_tex) {
-    if (nk_begin(ctx, "standalone", nk_rect(0, 0, 300, 220), 0)) {
-        nk_layout_row_static(ctx, 22, 80, 2);
-        if (nk_button_label(ctx, "Btn")) {}
-        nk_label(ctx, "Backend standalone", NK_TEXT_LEFT);
-        nk_checkbox_label(ctx, "check", &(nk_bool){0});
-        nk_slider_float(ctx, 0.0f, &(float){0.5f}, 1.0f, 0.1f);
-        if (with_image) {
-            struct nk_image img = nk_image_id((int)image_tex);
-            nk_layout_row_static(ctx, 32, 32, 4);
-            nk_image(ctx, img);
-        }
-        nk_end(ctx);
+    frame_begin(ctx, nk_rect(0, 0, 300, 220), 0);
+    nk_layout_row_static(ctx, 22, 80, 2);
+    if (nk_button_label(ctx, "Btn")) {}
+    nk_label(ctx, "Backend standalone", NK_TEXT_LEFT);
+    nk_checkbox_label(ctx, "check", &(nk_bool){0});
+    nk_slider_float(ctx, 0.0f, &(float){0.5f}, 1.0f, 0.1f);
+    if (with_image) {
+        struct nk_image img = nk_image_id((int)image_tex);
+        nk_layout_row_static(ctx, 32, 32, 4);
+        nk_image(ctx, img);
     }
+    frame_end(ctx);
     CK(nk_sdl3_render(dev, NK_ANTI_ALIASING_ON));
     SDL_GL_SwapWindow(win);
 }
@@ -178,6 +197,8 @@ static void test_lifecycle(const char *font_path, int round) {
        viewport_resized[2] == viewport_before[2] &&
        viewport_resized[3] == viewport_before[3]);
 
+    nk_scope_unlink(ctx, &carrier);
+    nk_zero(&carrier, sizeof(carrier));
     nk_sdl3_shutdown(dev);
     nk_sdl3_share_group_destroy(group);
     SDL_GL_DestroyContext(gl_ctx);

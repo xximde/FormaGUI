@@ -11,6 +11,7 @@
 #include "core/widgets/image/forma_image_internal.h"
 #include "core/components/recycler/forma_recycler_internal.h"
 #include "core/components/tooltip/forma_tooltip_internal.h"
+#include "core/components/popup/forma_popup_internal.h"
 #include "core/diag/forma_diag_internal.h"
 #include "core/forma_internal.h"
 #include "core/scroll/forma_scroll_internal.h"
@@ -245,15 +246,41 @@ static void forma_window_floatwins_cascade(FormaWindow *window) {
 	while (sat) {
 		FormaWindow *next = sat->floatwin_next;
 		sat->floatwin_next = NULL;
-		sat->floatwin_owner = NULL;
+		/* floatwin_owner НЕ снимается: forma_window_cleanup различает
+		 * спутника по is_floatwin (owner != NULL), и сброс до cleanup
+		 * уводил teardown спутника в root-путь - forma_runtime_stop
+		 * обнулял владельца при живом root, и следующий же
+		 * FORMA_THREAD_REJECT (forma_popup_destroy в цикле cleanup)
+		 * переставал убирать панель из popups_head, зацикливая teardown.
+		 * Unlink спутника в cleanup безопасен: список владельца уже
+		 * пуст (head/tail сняты выше). */
 		forma_window_cleanup(sat);
 		sat = next;
 	}
 }
 
+/* Р-4: процессный реестр живых окон (root и спутники) для forma_window_resolve.
+ * Однопоточный UI-путь: регистрация в конце успешного создания, снятие первым
+ * действием forma_window_cleanup (путь каскада спутников и fail-путь создания
+ * проходят через тот же cleanup; снятие незарегистрированного окна — no-op). */
+static FormaWindow *forma_windows_registry_head = NULL;
+
+static void forma_windows_registry_push(FormaWindow *window) {
+	window->next_window = forma_windows_registry_head;
+	forma_windows_registry_head = window;
+}
+
+static void forma_windows_registry_remove(FormaWindow *window) {
+	FormaWindow **link = &forma_windows_registry_head;
+	while (*link && *link != window) link = &(*link)->next_window;
+	if (*link) *link = window->next_window;
+	window->next_window = NULL;
+}
+
 static void forma_window_cleanup(FormaWindow *window) {
 	if (!window) return;
 	bool satellite = forma_window_is_floatwin(window);
+	forma_windows_registry_remove(window);
 	/* Порядок: сначала destroyed-метки диалогов (SDL callback перестаёт
 	 * постить), затем drop очереди - поставленная доставка снимается, а
 	 * pending-ref'ы уже отпущены forma_dialog_window_cleanup. */
@@ -313,6 +340,10 @@ static void forma_window_cleanup(FormaWindow *window) {
 	if (!satellite) {
 		forma_widget_measure_cache_reset();
 	}
+	/* K1: носитель корневого скоупа освобождается до уничтожения контекста —
+	 * список кадрового обхода ещё жив, и запись обязана быть из него снята. */
+	forma_scope_dispose(window, window->platform ? forma_platform_nuklear(window->platform) : NULL,
+		&window->root_scope);
 	if (window->platform) forma_platform_window_destroy(window->platform);
 	if (!satellite) forma_runtime_stop();
 	free(window);
@@ -358,6 +389,12 @@ static FormaWindow *forma_window_create_impl(const FormaWindowConfig *config) {
 			FORMA_DIAG_REASON_WINDOW_ALLOC_FAILED, 0, 0);
 		return NULL;
 	}
+	/* Р-4: идентичность до первого отказа-пути — насыщение счётчика id
+	 * отклоняет создание целиком. */
+	if (!forma_object_init(&window->object)) {
+		free(window);
+		return NULL;
+	}
 	/* BEGIN пишется, когда журнал способен принять запись: на первом
 	 * запуске кольцо поднимается внутри forma_runtime_start, поэтому до
 	 * него BEGIN отклоняется (остаются курсоры ошибки); на ALREADY_ACTIVE
@@ -401,6 +438,7 @@ static FormaWindow *forma_window_create_impl(const FormaWindowConfig *config) {
 	forma_window_transparency_diag(window, config);
 	forma_window_rounding_diag(window, config);
 	window->open = true;
+	forma_windows_registry_push(window);
 	return window;
 fail:
 	/* SECONDARY до forma_window_cleanup: cleanup останавливает runtime и
@@ -450,6 +488,10 @@ FormaWindow *forma_floatwin_create(FormaWindow *owner, const FormaFloatWinConfig
 
 	FormaWindow *window = calloc(1, sizeof(*window));
 	if (!window) return NULL;
+	if (!forma_object_init(&window->object)) {
+		free(window);
+		return NULL;
+	}
 	window->frame_cycle = UINT64_MAX;
 	window->floatwin_owner = owner;
 	window->task_lock = forma_platform_lock_create();
@@ -486,6 +528,7 @@ FormaWindow *forma_floatwin_create(FormaWindow *owner, const FormaFloatWinConfig
 	else owner->floatwins_head = window;
 	owner->floatwins_tail = window;
 	window->open = true;
+	forma_windows_registry_push(window);
 	return window;
 fail:
 	forma_window_cleanup(window);
@@ -701,6 +744,36 @@ void forma_window_destroy(FormaWindow *window) {
 bool forma_window_is_open(const FormaWindow *window) { FORMA_THREAD_REJECT(false); return window && window->open; }
 bool forma_window_is_rendering(const FormaWindow *window) { return window && window->render_depth != 0; }
 
+/*
+ * Р-4: Identity API окна. Идентичность живёт в ядре (FormaObject.id) и
+ * выдаётся значением, а не ссылкой: идентификатор назначается при создании,
+ * не переиспользуется и не меняется при show/hide, смене владельца
+ * (у спутника владельца нет) и перестройке UI. NULL window возвращает 0.
+ */
+FORMA_API FormaObjectId forma_window_get_id(const FormaWindow *window) {
+	FORMA_THREAD_REJECT(0);
+	if (!window) return 0;
+	return forma_object_id(&window->object);
+}
+
+/*
+ * Р-4: разрешает идентификатор окна в живое окно процесса. Возвращает NULL,
+ * если id равен 0 либо окно с таким идентификатором не живо: после
+ * forma_window_destroy идентификатор перестаёт разрешаться, а новое окно
+ * (даже по тому же адресу памяти) получает собственный идентификатор.
+ * Реестр — только живые окна: root и спутники. Разрешение не выделяет
+ * память; возвращаемый указатель подчиняется обычным правилам времени
+ * жизни окна.
+ */
+FORMA_API FormaWindow *forma_window_resolve(FormaObjectId id) {
+	FORMA_THREAD_REJECT(NULL);
+	if (!id) return NULL;
+	for (FormaWindow *window = forma_windows_registry_head; window; window = window->next_window) {
+		if (forma_object_id(&window->object) == id) return window;
+	}
+	return NULL;
+}
+
 void forma_window_fonts_metrics_changed(FormaWindow *window) {
 	if (!window) return;
 	window->fonts_metrics_dirty = true;
@@ -881,6 +954,31 @@ static void forma_window_frame(FormaWindow *window);
 static uint64_t forma_window_render_cycle = 0;
 
 /*
+ * K1/WP2d: z-порядок панелей окна меняет только ребро DOWN левой кнопки в
+ * точке, принадлежащей интерактивной панели, которая ещё не вершина. Источник
+ * координат и рёбер — Event Core этого окна (FormaEventCore::press_x /
+ * press_edge_count), а не nk->input и не платформа: решение обязано брать
+ * точку именно того события, ребром которого оно является. Наведение порядок
+ * НЕ меняет — явное решение владельца (А8), а не следствие механики.
+ * Пресс, отданный нативному оконному менеджеру (титлбар/resize) или
+ * подавленный подписчиком (default_prevented), и панель вне модального
+ * скоупа подъём не получают: модалка, захват и ограничения
+ * неинтерактивных слоёв сохраняются (А7).
+ */
+static void forma_window_raise_overlay_on_press(FormaWindow *window) {
+	FormaEventCore *core = &window->event_core;
+	int slot = FORMA_EVENT_MOUSE_BUTTON_LEFT - 1;
+	const FormaOverlay *target;
+	if (slot < 0 || slot >= FORMA_EVENT_MOUSE_BUTTON_COUNT) return;
+	if (!core->press_edge_count[slot] || core->prevent_press[slot]) return;
+	target = forma_overlay_topmost_at(window, core->press_x[slot], core->press_y[slot]);
+	if (!target) return;
+	if (!forma_overlay_has_interactive_above(window, target->id)) return;
+	if (!forma_popup_focus_scope_allows(window, target->owner_id)) return;
+	(void)forma_overlay_promote(&window->overlays, target->id);
+}
+
+/*
  * Этап 3 (FloatWin): единая точка входа рендера группы.
  * - forma_window_render(root): открывает новый цикл, выполняет кадр root и
  *   каскадно кадры всех спутников - каждый с sync эффективной видимости
@@ -1042,6 +1140,10 @@ static void forma_window_frame(FormaWindow *window) {
 		if (forma_platform_window_should_close(window->platform)) window->open = false;
 		goto finish;
 	}
+	/* K1/WP2d: решение о z-порядке до tooltip-тика — подъём по клику не должен
+	 * оставить панель поверх подсказки: tooltip, переживший кадр, переставит
+	 * себя сам (forma_tooltip_present → promote). */
+	forma_window_raise_overlay_on_press(window);
 	/* Кадровый tick tooltip: после dispatch (hover/observers свежи), до
 	 * traversal и forma_overlay_render — панель показывается в этом же
 	 * кадре. */
@@ -1050,22 +1152,33 @@ static void forma_window_frame(FormaWindow *window) {
 	bool background_pushed = nk_style_push_style_item(nk, &nk->style.window.fixed_background, root_background);
 	bool padding_pushed = nk_style_push_vec2(nk, &nk->style.window.padding, nk_vec2(0.0f, 0.0f));
 	bool scrollbar_press = false;
-	if (nk_begin(nk, "FormaGUI", nk_rect(0.0f, 0.0f, width, height), NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
+	/* K1: корневой скоуп окна открывается Forma и живёт в window->root_scope,
+	 * а не в реестре Nuklear по имени "FormaGUI". ROM корня — решение кадра,
+	 * принятое до его первой команды: панель выше по порядку отрисовки
+	 * забирает ввод, и корень под ней обязан открыться читаемым с нулевым
+	 * вводом (иначе виджеты под закрытой сверху панелью примут hover/press). */
+	if (forma_scope_open(window, nk, &window->root_scope, 0.0f, 0.0f, width, height,
+			FORMA_SCOPE_UNDERLAY | FORMA_SCOPE_NO_STRIP | FORMA_SCOPE_CHROME_SELF |
+			(forma_overlay_has_interactive_input(window) ? (unsigned)FORMA_SCOPE_READ_ONLY : 0u))) {
+		/* K1/WP2: подложку корня emit-ит Forma (см. FORMA_SCOPE_CHROME_SELF),
+		 * а не nk_panel_begin; место в потоке — до первой виджетной
+		 * команды, как было при панельном пути. */
+		forma_scope_draw_background(window, nk);
 		/* Свежий клик по scrollbar полосе перехватывается до traversal:
 		 * виджеты окна подавляются на этот кадр (win->widgets_disabled),
 		 * потому что Nuklear-виджеты под полосой реагируют на персистентный
 		 * clicked_pos и не могут быть отписаны задним числом. Захват
 		 * выполняется в forma_scroll_route_apply по полосе текущего кадра. */
 		scrollbar_press = forma_scroll_route_press_intercept(window, nk);
-		if (scrollbar_press && nk->current) nk->current->widgets_disabled = nk_true;
+		if (scrollbar_press) forma_scope_set_input_enabled(window, false);
 		FormaWidget *root = forma_window_get_root(window);
 		if (root && !window->destroy_pending) {
 			FormaTree *tree = &window->tree;
 			FormaNodeIndex node = forma_tree_find(tree, forma_object_id(&root->object));
 			if (node != FORMA_NODE_INVALID && forma_tree_is_visible(tree, node)) {
-				struct nk_rect region = nk_window_get_content_region(nk);
-				nk_layout_space_begin(nk, NK_STATIC, region.h, 1);
-				nk_layout_space_push(nk, nk_rect(0.0f, 0.0f, region.w, region.h));
+				FormaRect region = forma_scope_content_region(window);
+				nk_layout_space_begin(nk, NK_STATIC, region.height, 1);
+				nk_layout_space_push(nk, nk_rect(0.0f, 0.0f, region.width, region.height));
 				forma_widget_visit_subtree(tree, root, nk);
 				window->layout_frame_done = window->layout_frame;
 				nk_layout_space_end(nk);
@@ -1078,8 +1191,8 @@ static void forma_window_frame(FormaWindow *window) {
 			}
 		}
 	}
-	if (scrollbar_press && nk->current) nk->current->widgets_disabled = nk_false;
-	nk_end(nk);
+	if (scrollbar_press) forma_scope_set_input_enabled(window, true);
+	forma_scope_close(window, nk, &window->root_scope);
 	if (padding_pushed) nk_style_pop_vec2(nk);
 	if (background_pushed) nk_style_pop_style_item(nk);
 	if (!window->destroy_pending) forma_overlay_render(window, nk);

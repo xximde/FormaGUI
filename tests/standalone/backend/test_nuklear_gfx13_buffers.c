@@ -1,5 +1,5 @@
 /* GFX-13: потолок роста буферов вывода, отказ с сигналом, восстановление.
- * Аргумент: путь к шрифту (nk_begin требует ctx->style.font; геометрия сцен —
+ * Аргумент: путь к шрифту (nk_scope_open требует ctx->style.font; геометрия сцен —
  * только прямоугольники, глифы не рисуются).
  * Standalone-TU по конвенции nk_backend_standalone: без FormaGUI-источников,
  * GL объявлен mini_gl.h, бэкенд-форк компилируется здесь же.
@@ -91,30 +91,64 @@ static void bake_font(struct nk_sdl3_device *dev, struct nk_context *ctx,
     nk_style_set_font(ctx, &font->handle);
 }
 
+/* K1/WP3: каркас кадра — собственные носители скоупа вместо nk_begin. Сценам
+ * нужно МНОГО окон в одном кадре (каждая — свой командный буфер со своим
+ * клипом), поэтому носители живут в куче массивом и переживают reinit_dev:
+ * nk_sdl3_shutdown освобождает контекст вместе со списком, а сами записи —
+ * память массива теста (кадрового GC больше нет), так что после перевыпуска
+ * просто обнуляется — следующее открытие видит «первое» (buffer.base == 0) и
+ * иницилирует командный буфер уже от новой арены. nk_clear здесь не нужен:
+ * его делает nk_sdl3_render в конце кадра (как и в прежнем потоке). */
+static struct nk_window *g_carriers;
+static int g_carrier_count;
+
+static struct nk_window *
+carriers(int n)
+{
+    if (g_carrier_count < n) {
+        struct nk_window *c = calloc((size_t)n, sizeof(*c));
+        CK(c != NULL);
+        free(g_carriers);
+        g_carriers = c;
+        g_carrier_count = n;
+    }
+    return g_carriers;
+}
+
+static void free_carriers(void)
+{
+    free(g_carriers);
+    g_carriers = NULL;
+    g_carrier_count = 0;
+}
+
 static void draw_rects(struct nk_context *ctx, int count) {
-    char name[32];
-    snprintf(name, sizeof(name), "gfx13_%d", count);
-    if (nk_begin(ctx, name, nk_rect(2, 2, 200, 200), NK_WINDOW_NO_SCROLLBAR)) {
-        struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+    struct nk_window *carrier = &carriers(1)[0];
+    nk_scope_publish(ctx, carrier);
+    nk_scope_set_active(ctx, carrier);
+    if (nk_scope_open(ctx, carrier, nk_rect(2, 2, 200, 200), NK_WINDOW_NO_SCROLLBAR)) {
+        struct nk_command_buffer *cv = &carrier->buffer;
         for (int i = 0; i < count; i++) {
             struct nk_color c = nk_rgb((char)(i & 0xff), (char)((i >> 3) & 0xff),
                                        (char)((i >> 6) & 0xff));
             nk_fill_rect(cv, nk_rect(4.0f + (float)(i % 100), 4.0f + (float)(i % 50),
                                      8.0f, 8.0f), 0.0f, c);
         }
+        nk_scope_close(ctx);
     }
-    nk_end(ctx);
 }
 
 static void draw_windows(struct nk_context *ctx, int count) {
-    char name[32];
+    struct nk_window *carrier = carriers(count);
+    nk_scope_set_active(ctx, &carrier[0]);
     for (int i = 0; i < count; i++) {
-        snprintf(name, sizeof(name), "gfx13_w%d", i);
-        if (nk_begin(ctx, name, nk_rect(2, 2, 200, 200), NK_WINDOW_NO_SCROLLBAR)) {
-            struct nk_command_buffer *cv = nk_window_get_canvas(ctx);
+        nk_scope_publish(ctx, &carrier[i]);
+        if (nk_scope_open(ctx, &carrier[i], nk_rect(2, 2, 200, 200),
+                          NK_WINDOW_NO_SCROLLBAR)) {
+            struct nk_command_buffer *cv = &carrier[i].buffer;
             nk_fill_rect(cv, nk_rect(4.0f, 4.0f, 8.0f, 8.0f), 0.0f, nk_rgb(1, 2, 3));
+            nk_scope_close(ctx);
         }
-        nk_end(ctx);
     }
 }
 
@@ -135,6 +169,11 @@ static void reinit_dev(void) {
     CK(g_dev != NULL);
     reset_dev(g_dev);
     bake_font(g_dev, nk_sdl3_context(g_dev), g_font_path);
+    /* Новый контекст — другая арена: носители возвращаются в состояние
+     * «ещё не открывался», иначе командный буфер указывает в освобождённую
+     * память прежнего ctx->memory. */
+    if (g_carriers)
+        memset(g_carriers, 0, sizeof(*g_carriers) * (size_t)g_carrier_count);
 }
 
 /* 1..3: рост, пределы с точной атрибуцией, clamp. */
@@ -319,6 +358,7 @@ int main(int argc, char **argv) {
 done:
     reset_dev(g_dev);
     nk_sdl3_shutdown(g_dev);
+    free_carriers();
     nk_sdl3_share_group_destroy(g_group);
     SDL_GL_DestroyContext(g_gl_ctx);
     SDL_DestroyWindow(g_win);

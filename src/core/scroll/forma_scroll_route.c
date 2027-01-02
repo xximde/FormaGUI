@@ -8,6 +8,7 @@
 #include "core/tree/forma_tree_internal.h"
 #include "core/widgets/forma_widget_internal.h"
 #include "core/window/forma_window_internal.h"
+#include "platform/platform.h"
 
 /*
  * Маршрутизация прокрутки FormaGUI (этап 2, цель кадра с 0.9.0-D3).
@@ -67,7 +68,8 @@
  * Scrollbar (этап 3). Свежий клик по strip перехватывается до traversal
  * (forma_scroll_route_press_intercept: по геометрии полос прошлого кадра —
  * hover scope — клик считается принадлежащим полосе, и виджеты окна
- * подавляются на кадр через win->widgets_disabled; это единственный
+ * подавляются на кадр через подавление активного скоупа
+ * (forma_scope_set_input_enabled); это единственный
  * надёжный механизм, так как Nuklear-виджеты под перекрывающим контентом
  * живут на персистентном clicked_pos и не читают флаг clicked). Захват
  * thumb, drag и fresh-press (в точке clicked_pos) обрабатываются в
@@ -100,12 +102,12 @@ static void forma_scroll_route_axis(FormaTree *tree, FormaNodeIndex node, FormaS
 bool forma_scroll_route_press_intercept(FormaWindow *window, struct nk_context *nk) {
 	if (!window || !nk) return false;
 
-	struct nk_mouse_button *left = &nk->input.mouse.buttons[NK_BUTTON_LEFT];
-	/* Только свежее нажатие: форковый latch pressed активен ровно кадр
-	 * нажатия - включая same-batch DOWN+UP физического клика (down к началу
-	 * кадра уже 0). Удержание и отпускание прошлых кадров не
-	 * перехватываются. */
-	if (!left->pressed) return false;
+	float left_x, left_y;
+	forma_platform_input_button_edge_point(window->platform, FORMA_EVENT_MOUSE_BUTTON_LEFT, &left_x, &left_y);
+	/* Только свежее нажатие: press-edge активен ровно кадр нажатия - включая
+	 * same-batch DOWN+UP физического клика (down к концу кадра уже 0). Удержание
+	 * и отпускание прошлых кадров не перехватываются. */
+	if (!forma_platform_input_button_pressed(window->platform, FORMA_EVENT_MOUSE_BUTTON_LEFT)) return false;
 	/* Активный захват sticky — повторное решение не требуется. */
 	if (window->scrollbar_drag_scope) return false;
 	/* default_prevented MOUSE_DOWN отменяет и scrollbar press-intercept
@@ -115,10 +117,10 @@ bool forma_scroll_route_press_intercept(FormaWindow *window, struct nk_context *
 	/* R01: полоса popup-контента рисуется НА своей панели и клику не
 	 * препятствует (hover_overlay + курсор в панели владельца); чужая
 	 * панель поверх полосы клик блокирует. */
-	if (forma_overlay_pointer_blocked(window, left->clicked_pos.x, left->clicked_pos.y) &&
+	if (forma_overlay_pointer_blocked(window, left_x, left_y) &&
 		!(window->scrollbar_hover_overlay &&
 		  !forma_overlay_input_blocked_for(window, window->scrollbar_hover_scope,
-			left->clicked_pos.x, left->clicked_pos.y))) return false;
+			left_x, left_y))) return false;
 
 	/* Геометрия прошлого кадра: hover scope валидируется поиском по дереву,
 	 * поэтому удаление контейнера между кадрами не оставляет dangling. */
@@ -137,9 +139,9 @@ bool forma_scroll_route_press_intercept(FormaWindow *window, struct nk_context *
 	 * перехвате принимается до traversal, поэтому гейт по ёмкости здесь. */
 	float max_y = state->scroll_max.y, max_x = state->scroll_max.x;
 	bool claim_y = state->bar_v && max_y > FORMA_SCROLL_ROUTE_EPSILON &&
-		forma_scrollbar_hit(state, FORMA_SCROLL_Y, left->clicked_pos.x, left->clicked_pos.y);
+		forma_scrollbar_hit(state, FORMA_SCROLL_Y, left_x, left_y);
 	bool claim_x = state->bar_h && max_x > FORMA_SCROLL_ROUTE_EPSILON &&
-		forma_scrollbar_hit(state, FORMA_SCROLL_X, left->clicked_pos.x, left->clicked_pos.y);
+		forma_scrollbar_hit(state, FORMA_SCROLL_X, left_x, left_y);
 	if (!claim_y && !claim_x) return false;
 
 	/* LAY-35: снимок заявки (track last-presented кадра). Overlay-фаза
@@ -174,11 +176,12 @@ bool forma_scroll_route_press_intercept(FormaWindow *window, struct nk_context *
  */
 static void forma_scroll_route_overlay_scrollbar(FormaWindow *window, struct nk_context *nk) {
 	FormaWindowScrollRouting *routing = &window->scroll_routing;
-	struct nk_input *in = &nk->input;
-	struct nk_mouse_button *left = &in->mouse.buttons[NK_BUTTON_LEFT];
+	const FormaPlatformWindow *pf = window->platform;
 	FormaTree *tree = &window->tree;
-	float px = in->mouse.pos.x;
-	float py = in->mouse.pos.y;
+	float px = window->event_core.mouse_x;
+	float py = window->event_core.mouse_y;
+	bool left_down = forma_platform_input_button_down(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT);
+	bool left_pressed = forma_platform_input_button_pressed(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT);
 
 	if (window->scrollbar_drag_scope) {
 		FormaNodeIndex node = forma_tree_find(tree, window->scrollbar_drag_scope);
@@ -195,16 +198,16 @@ static void forma_scroll_route_overlay_scrollbar(FormaWindow *window, struct nk_
 		bool overlay_covers = forma_overlay_pointer_blocked(window, px, py) &&
 			!(window->scrollbar_drag_overlay &&
 			  !forma_overlay_input_blocked_for(window, window->scrollbar_drag_scope, px, py));
-		if (!state || !visible || !state->scrollbar_dragging || !left->down || overlay_covers) {
+		if (!state || !visible || !state->scrollbar_dragging || !left_down || overlay_covers) {
 			if (state) state->scrollbar_dragging = false;
 			window->scrollbar_drag_scope = 0;
 			window->scrollbar_drag_overlay = false;
 		} else {
 			forma_scrollbar_drag(state, nk, px, py);
 		}
-	} else if (left->pressed &&
+	} else if (left_pressed &&
 		!window->event_core.prevent_press[FORMA_EVENT_MOUSE_BUTTON_LEFT - 1]) {
-		/* Свежий клик обрабатывается в точке нажатия (clicked_pos), а не
+		/* Свежий клик обрабатывается в точке нажатия (edge_point), а не
 		 * текущей позиции курсора: MOVE внутри батча после DOWN не уводит
 		 * клик с полосы. R02: default_prevented MOUSE_DOWN гасит и свежий
 		 * scrollbar-press здесь — тот же предикат, что в press_intercept.
@@ -220,8 +223,8 @@ static void forma_scroll_route_overlay_scrollbar(FormaWindow *window, struct nk_
 		 * press_intercept принял решение. Каждый кандидат несёт свою
 		 * overlay-метку и проходит owner-aware блокировку в точке нажатия;
 		 * первая полоса, содержащая точку нажатия, потребляет клик. */
-		float cx = left->clicked_pos.x;
-		float cy = left->clicked_pos.y;
+		float cx, cy;
+		forma_platform_input_button_edge_point(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT, &cx, &cy);
 		bool fresh_consumed = false;
 		const struct {
 			FormaObjectId scope;
@@ -292,14 +295,14 @@ static void forma_scroll_route_overlay_scrollbar(FormaWindow *window, struct nk_
 
 /* Применение scroll-клавиш к конкретному контейнеру (общая часть
  * focus-scoped и mouse-target путей). */
-static void forma_scroll_route_apply_keys(FormaTree *tree, FormaNodeIndex target_node, FormaScrollState *target_state, struct nk_context *nk) {
-	if (nk_input_is_key_pressed(&nk->input, NK_KEY_SCROLL_START)) {
+static void forma_scroll_route_apply_keys(FormaTree *tree, FormaNodeIndex target_node, FormaScrollState *target_state, const FormaPlatformWindow *pf) {
+	if (forma_platform_input_scroll_key_pressed(pf, FORMA_KEY_CLASS_SCROLL_START)) {
 		forma_scroll_set_offset(target_state, FORMA_SCROLL_Y, 0.0f);
-	} else if (nk_input_is_key_pressed(&nk->input, NK_KEY_SCROLL_END)) {
+	} else if (forma_platform_input_scroll_key_pressed(pf, FORMA_KEY_CLASS_SCROLL_END)) {
 		forma_scroll_set_offset(target_state, FORMA_SCROLL_Y, target_state->scroll_max.y);
-	} else if (nk_input_is_key_pressed(&nk->input, NK_KEY_SCROLL_UP)) {
+	} else if (forma_platform_input_scroll_key_pressed(pf, FORMA_KEY_CLASS_SCROLL_UP)) {
 		forma_scroll_route_axis(tree, target_node, FORMA_SCROLL_Y, -target_state->viewport.y);
-	} else if (nk_input_is_key_pressed(&nk->input, NK_KEY_SCROLL_DOWN)) {
+	} else if (forma_platform_input_scroll_key_pressed(pf, FORMA_KEY_CLASS_SCROLL_DOWN)) {
 		forma_scroll_route_axis(tree, target_node, FORMA_SCROLL_Y, target_state->viewport.y);
 	}
 }
@@ -327,13 +330,30 @@ static bool forma_scroll_route_resolve(FormaWindow *window, FormaTree *tree,
 	return false;
 }
 
+/* Признак «Forma применит колесо этого кадра»: неповиновённый вклад есть хотя
+ * бы по одной оси, и ось Y не потреблена нативным редактором (K6: решение по
+ * собственному стаджу, а не по nk_input.mouse.scroll_delta). */
+static bool forma_scroll_route_wheel_pending(const FormaWindow *window, bool *out_x, bool *out_y) {
+	const FormaEventCore *core = &window->event_core;
+	bool has_x = false, has_y = false;
+	for (size_t i = 0; i < core->wheel_stage_count; i++) {
+		if (core->wheel_stage[i].dx != 0.0f) has_x = true;
+		if (core->wheel_stage[i].dy != 0.0f) has_y = true;
+	}
+	if (has_y && window->scroll_routing.wheel_eaten_y) has_y = false;
+	if (out_x) *out_x = has_x;
+	if (out_y) *out_y = has_y;
+	return has_x || has_y;
+}
+
 /* Разрешает и применяет wheel/keyboard. Общая часть main- и overlay-проходов;
- * вызывается не более одного раза за кадр для каждого источника - потреблённые
- * дельты обнуляются, стаджинг колеса очищается. */
+ * вызывается не более одного раза за кадр для каждого источника - потреблённый
+ * стаджинг колеса очищается. */
 static void forma_scroll_route_dispatch(FormaWindow *window, struct nk_context *nk, bool wheel, bool keys) {
-	struct nk_vec2 delta = nk->input.mouse.scroll_delta;
 	FormaTree *tree = &window->tree;
 	FormaEventCore *core = &window->event_core;
+	bool has_x = false, has_y = false;
+	(void)forma_scroll_route_wheel_pending(window, &has_x, &has_y);
 
 	/* F2: клавиатурная прокрутка фокус-скоуплена - цель это первый
 	 * прокручиваемый контейнер по ancestor chain focused виджета, а не
@@ -349,7 +369,7 @@ static void forma_scroll_route_dispatch(FormaWindow *window, struct nk_context *
 				FormaScrollState *state = widget && widget->klass->scroll_state
 					? widget->klass->scroll_state(widget) : NULL;
 				if (state) {
-					forma_scroll_route_apply_keys(tree, node, state, nk);
+					forma_scroll_route_apply_keys(tree, node, state, window->platform);
 					return;
 				}
 			}
@@ -357,46 +377,34 @@ static void forma_scroll_route_dispatch(FormaWindow *window, struct nk_context *
 		}
 	}
 
-	/* Wheel (EVT-04): пофайловое применение стаджа dispatch'а. Ось с нулевым
-	 * остатком пропускается целиком (нативное потребление на traversal либо
-	 * полное предотвращение). Запись без позиции резолвится по курсору
-	 * момента применения. Стадж пуст при ненулевом остатке - вклад внесён не
-	 * dispatch'ом (whitebox-тесты), legacy frame-sum по курсору. */
+	/* Wheel (EVT-04): пофайловое применение стаджа dispatch'а. Ось без
+	 * неповиновённого вклада пропускается целиком (нативное потребление на
+	 * traversal либо полное предотвращение). Запись без позиции резолвится по
+	 * курсору момента применения. */
 	if (wheel) {
-		if (core->wheel_stage_count) {
-			for (size_t i = 0; i < core->wheel_stage_count; i++) {
-				const FormaWheelStage *s = &core->wheel_stage[i];
-				float ax = delta.x != 0.0f ? s->dx : 0.0f;
-				float ay = delta.y != 0.0f ? s->dy : 0.0f;
-				if (ax == 0.0f && ay == 0.0f) continue;
-				float px = s->has_position ? s->x : nk->input.mouse.pos.x;
-				float py = s->has_position ? s->y : nk->input.mouse.pos.y;
-				FormaNodeIndex node;
-				FormaScrollState *state;
-				if (!forma_scroll_route_resolve(window, tree, px, py, &node, &state)) continue;
-				if (ax != 0.0f)
-					forma_scroll_route_axis(tree, node, FORMA_SCROLL_X, state->step.x * -ax);
-				if (ay != 0.0f)
-					forma_scroll_route_axis(tree, node, FORMA_SCROLL_Y, state->step.y * -ay);
-			}
-			core->wheel_stage_count = 0;
-			nk->input.mouse.scroll_delta.x = 0.0f;
-			nk->input.mouse.scroll_delta.y = 0.0f;
-		} else {
+		for (size_t i = 0; i < core->wheel_stage_count; i++) {
+			const FormaWheelStage *s = &core->wheel_stage[i];
+			float ax = has_x ? s->dx : 0.0f;
+			float ay = has_y ? s->dy : 0.0f;
+			if (ax == 0.0f && ay == 0.0f) continue;
+			float px = s->has_position ? s->x : core->mouse_x;
+			float py = s->has_position ? s->y : core->mouse_y;
 			FormaNodeIndex node;
 			FormaScrollState *state;
-			if (forma_scroll_route_resolve(window, tree,
-				nk->input.mouse.pos.x, nk->input.mouse.pos.y, &node, &state)) {
-				if (delta.x != 0.0f) {
-					forma_scroll_route_axis(tree, node, FORMA_SCROLL_X, state->step.x * -delta.x);
-					nk->input.mouse.scroll_delta.x = 0.0f;
-				}
-				if (delta.y != 0.0f) {
-					forma_scroll_route_axis(tree, node, FORMA_SCROLL_Y, state->step.y * -delta.y);
-					nk->input.mouse.scroll_delta.y = 0.0f;
-				}
-			}
+			if (!forma_scroll_route_resolve(window, tree, px, py, &node, &state)) continue;
+			if (ax != 0.0f)
+				forma_scroll_route_axis(tree, node, FORMA_SCROLL_X, state->step.x * -ax);
+			if (ay != 0.0f)
+				forma_scroll_route_axis(tree, node, FORMA_SCROLL_Y, state->step.y * -ay);
 		}
+		core->wheel_stage_count = 0;
+		/* Feed-контур до K3: обнуление нужно не Forma (она берёт вклад из
+		 * стаджа), а нативным потребителям колеса внутри Nuklear -
+		 * popup-панелям со скроллингом и nk_do_edit, которые читают
+		 * scroll_delta в overlay-проходе после того, как Forma применила
+		 * свой вклад. */
+		nk->input.mouse.scroll_delta.x = 0.0f;
+		nk->input.mouse.scroll_delta.y = 0.0f;
 	}
 
 	/* Клавиатурная ветка применяется только когда предикат keys истинен
@@ -407,35 +415,35 @@ static void forma_scroll_route_dispatch(FormaWindow *window, struct nk_context *
 	FormaNodeIndex key_node;
 	FormaScrollState *key_state;
 	if (!forma_scroll_route_resolve(window, tree,
-		nk->input.mouse.pos.x, nk->input.mouse.pos.y, &key_node, &key_state)) return;
-	forma_scroll_route_apply_keys(tree, key_node, key_state, nk);
+		core->mouse_x, core->mouse_y, &key_node, &key_state)) return;
+	forma_scroll_route_apply_keys(tree, key_node, key_state, window->platform);
 }
 
-static bool forma_scroll_route_keys(const FormaWindow *window, const struct nk_context *nk) {
+static bool forma_scroll_route_keys(const FormaWindow *window) {
 	const FormaWindowScrollRouting *routing = &window->scroll_routing;
+	const FormaPlatformWindow *pf = window->platform;
 	/* default_prevented KEY_DOWN scroll-клавиши отменяют клавиатурную
 	 * прокрутку этого кадра (0.9.1 §3); wheel предотвращается вычитанием
-	 * вклада из scroll_delta на dispatch. */
+	 * вклада из стаджа неповиновённых событий. */
 	return !routing->text_edit_active && !window->event_core.prevent_keyboard_scroll &&
-		(nk_input_is_key_pressed(&nk->input, NK_KEY_SCROLL_START) ||
-		 nk_input_is_key_pressed(&nk->input, NK_KEY_SCROLL_END) ||
-		 nk_input_is_key_pressed(&nk->input, NK_KEY_SCROLL_UP) ||
-		 nk_input_is_key_pressed(&nk->input, NK_KEY_SCROLL_DOWN));
+		(forma_platform_input_scroll_key_pressed(pf, FORMA_KEY_CLASS_SCROLL_START) ||
+		 forma_platform_input_scroll_key_pressed(pf, FORMA_KEY_CLASS_SCROLL_END) ||
+		 forma_platform_input_scroll_key_pressed(pf, FORMA_KEY_CLASS_SCROLL_UP) ||
+		 forma_platform_input_scroll_key_pressed(pf, FORMA_KEY_CLASS_SCROLL_DOWN));
 }
 
 void forma_scroll_route_apply(FormaWindow *window, struct nk_context *nk) {
 	if (!window || !nk) return;
 
-	struct nk_vec2 delta = nk->input.mouse.scroll_delta;
-	bool wheel = delta.x != 0.0f || delta.y != 0.0f;
-	bool keys = forma_scroll_route_keys(window, nk);
+	bool wheel = forma_scroll_route_wheel_pending(window, NULL, NULL);
+	bool keys = forma_scroll_route_keys(window);
 	if (!wheel && !keys) return;
 
 	/* Main-проход: цель разрешается после traversal - регионы кадра уже
 	 * собраны, а overlay-регионы ещё не добавлены, поэтому блокировка
 	 * overlay проверяется отдельно до разрешения цели. Курсор над overlay -
 	 * событие остаётся необработанным для overlay-прохода. */
-	if (forma_overlay_pointer_blocked(window, nk->input.mouse.pos.x, nk->input.mouse.pos.y)) return;
+	if (forma_overlay_pointer_blocked(window, window->event_core.mouse_x, window->event_core.mouse_y)) return;
 	forma_scroll_route_dispatch(window, nk, wheel, keys);
 }
 
@@ -453,10 +461,9 @@ void forma_scroll_route_overlay_apply(FormaWindow *window, struct nk_context *nk
 	window->scrollbar_hover_scope = window->scroll_routing.scrollbar_scope;
 	window->scrollbar_hover_overlay = window->scroll_routing.scrollbar_scope_overlay;
 
-	struct nk_vec2 delta = nk->input.mouse.scroll_delta;
-	bool wheel = delta.x != 0.0f || delta.y != 0.0f;
-	bool keys = forma_scroll_route_keys(window, nk);
+	bool wheel = forma_scroll_route_wheel_pending(window, NULL, NULL);
+	bool keys = forma_scroll_route_keys(window);
 	if (!wheel && !keys) return;
-	if (!forma_overlay_pointer_blocked(window, nk->input.mouse.pos.x, nk->input.mouse.pos.y)) return;
+	if (!forma_overlay_pointer_blocked(window, window->event_core.mouse_x, window->event_core.mouse_y)) return;
 	forma_scroll_route_dispatch(window, nk, wheel, keys);
 }

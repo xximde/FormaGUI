@@ -1,21 +1,31 @@
-/* OOM-hardening test: window / panel / popup / nonblock creation failures.
+/* OOM-hardening test: scope / panel / group / state-table creation failures.
  *
  * Library sources are read-only here; this file only drives the public API.
  *
+ * K1/WP3: the frame carrier is a test-owned scope carrier (nk_scope_publish /
+ * nk_scope_open / nk_scope_close / nk_scope_unlink) instead of nk_begin, because
+ * the name-keyed window registry is removed. The record itself now lives in this
+ * translation unit, so a fixed pool no longer spends one page element on the
+ * window record: every capacity number below is one element tighter than it was
+ * on the registry path, and the carrier's window state tables are released by
+ * this file, because nk_clear() has no window registry left to recycle at all.
+ *
  * usage: test_oom_context <scenario> <sweep|pool> <arg>
- *   scenario: begin | group | popup | nonblock | initfail | grow
+ *   scenario: begin | group | initfail | grow | layout | tree
  *   sweep - the context uses the normal dynamic pool; the arg-th *fresh*
  *           allocation made after arming (i.e. after nk_init() completed) is
  *           forced to NULL. arg=1 therefore is the first pool page allocation,
  *           arg=2 the second one, and so on.
  *   pool  - no allocator injection: the page pool gets an exact capacity (arg),
- *           so nk_pool_alloc() returns 0 for one page element. Same observable
- *           symptom as an OOM page allocation, and it decides whether the
- *           *window* element or the *panel* element cannot be served:
- *             capacity 1 -> nk_begin() panel fails
- *             capacity 2 -> nk_group_scrolled_offset_begin() panel fails
- *             capacity 3 -> popup/nonblock window ok, its panel fails
- *             capacity 4 -> popup/nonblock fully working
+ *           so nk_pool_alloc() returns 0 for one page element. One element
+ *           serves one panel (nk_create_panel) or one window state table, and
+ *           it decides which of them cannot be served:
+ *             capacity 1 -> the carrier panel is served, a nested panel
+ *                           (group) or the value table is refused
+ *             capacity 2 -> carrier panel plus one nested panel / value table
+ *           A capacity can no longer refuse the *carrier* panel (the record is
+ *           not pool memory anymore), so those cases prove the opposite: the
+ *           panel element returns to the context and the next frame opens again.
  * A follow-up frame without injection proves recovery (sweep mode only).
  */
 #include "nk_oom_common.h"
@@ -45,6 +55,18 @@ static struct nk_user_font oom_font;
 /* ------------------------------------------------------------------ */
 static struct oom_owner *OWN_CTX;
 static struct nk_page_element pool_storage[24];
+/* K1/WP3: the frame carrier is a test-owned record, not a registry window. It is
+ * static (zero-initialised = the calloc the old nk_begin path did), and after
+ * WP3 nk_clear() frees no window records at all: the panel goes back through the
+ * paired nk_scope_close(), the record off the frame list through carrier_release(). */
+static struct nk_window carrier;
+/* initfail builds its own context, so it gets its own carrier record. */
+static struct nk_window fail_carrier;
+static int fixed_capacity = 0;
+/* Pool-mode evidence for the carrier path: with no allocator injection the only
+ * thing a fixed capacity can prove is that the panel element comes back, because
+ * a refused open would need the element to stay taken. */
+static int begin_pool_frames = 0, begin_pool_opened = 0, begin_pool_refused = 0;
 /* D13 evidence counters: the scenario driver runs the same function for three
  * frames, so they record that a fixed pool really both refused and accepted. */
 static int tree_pool_seen = 0, tree_opened = 0, tree_refused = 0;
@@ -74,6 +96,49 @@ make_context(struct nk_context *ctx, int capacity)
 }
 
 /* ------------------------------------------------------------------ */
+/* frame carrier                                                        */
+/* ------------------------------------------------------------------ */
+/* Publish puts the record at the tail of the frame list (walk order = draw
+ * order), set_active mirrors the caller's decision about input ownership, and
+ * open creates the panel. A refused open still leaves ctx->current at the
+ * record, so the paired close is unconditional. */
+static nk_bool
+carrier_open(struct nk_context *ctx, struct nk_window *rec, struct nk_rect bounds, nk_flags flags)
+{
+    nk_scope_publish(ctx, rec);
+    nk_scope_set_active(ctx, rec);
+    return nk_scope_open(ctx, rec, bounds, flags);
+}
+static void
+carrier_close(struct nk_context *ctx)
+{
+    nk_scope_close(ctx);
+}
+/* K1/WP3: the record's state tables belong to its owner, and the registry GC
+ * branch that used to recycle them is gone with the registry (nk_remove_table /
+ * nk_free_table had no production caller left after that, so they were removed
+ * instead of sitting unused-static in the one NK_IMPLEMENTATION TU of the
+ * library). The release is done here with the primitives that are still live:
+ * unlink from the table list, zero the page, hand the element back to the pool. */
+static void
+carrier_release(struct nk_context *ctx, struct nk_window *rec)
+{
+    struct nk_table *it = rec->tables;
+    while (it) {
+        struct nk_table *n = it->next;
+        union nk_page_data *pd = NK_CONTAINER_OF(it, union nk_page_data, tbl);
+        struct nk_page_element *pe = NK_CONTAINER_OF(pd, struct nk_page_element, data);
+        if (rec->tables == it) rec->tables = n;
+        if (n) n->prev = it->prev;
+        if (it->prev) it->prev->next = n;
+        nk_zero(pd, sizeof(*pd));
+        nk_free_page_element(ctx, pe);
+        it = n;
+    }
+    nk_scope_unlink(ctx, rec);
+}
+
+/* ------------------------------------------------------------------ */
 /* invariants                                                           */
 /* ------------------------------------------------------------------ */
 static int
@@ -92,9 +157,10 @@ stale_windows(struct nk_context *ctx)   /* live windows without a panel */
         if (w->seq == ctx->seq && !w->layout) bad++;
     return bad;
 }
-/* nk_begin() keeps a window whose *panel* allocation failed alive for the frame
- * (window identity, state tables and scrollbars survive an out-of-memory frame),
- * and the paired nk_end() is specified to handle the panel-less window. What the
+/* A refused scope open keeps the carrier in ctx->current for the frame (the
+ * record, its state tables and its scrollbars belong to the caller and survive an
+ * out-of-memory frame), and the paired nk_scope_close() is specified to handle
+ * the panel-less record. What the
  * renderer must never see is such a window with draw commands: nuklear feeds the
  * draw list only through window command buffers, and nk_build()/nk__begin() skip
  * windows whose buffer is empty. So the checked invariant is "a panel-less window
@@ -124,7 +190,7 @@ static void
 check_after_frame(struct nk_context *ctx, const char *where)
 {
     char m[192];
-    snprintf(m, sizeof(m), "%s: ctx->current == 0 after nk_end/nk_clear", where);
+    snprintf(m, sizeof(m), "%s: ctx->current == 0 after nk_scope_close/nk_clear", where);
     OOM_CHECK(ctx->current == 0, m);
     snprintf(m, sizeof(m), "%s: window list walkable and equal to ctx->count (%u)", where,
         (unsigned)ctx->count);
@@ -136,74 +202,60 @@ check_after_frame(struct nk_context *ctx, const char *where)
 /* ------------------------------------------------------------------ */
 /* scenarios                                                            */
 /* ------------------------------------------------------------------ */
-/* Contract of a failed begin: nk_begin()/nk_end() are a pair and the documented
- * call shape is `if (nk_begin(...)) { ... } nk_end(...);`, so nk_end() has to be
- * callable unconditionally. Two states are therefore legal after a failed begin:
- *   a) ctx->current == 0            - the window itself could not be created
- *   b) ctx->current && !current->layout - the window exists, its panel does not
- * State b) is the one nk_end() resets to current == 0, so requiring current == 0
- * right after the failed begin would contradict the pairing contract. What has to
- * hold instead: the current window owns no panel and no commands, and every public
- * query that already tolerates a missing ctx->current must tolerate a missing
- * panel as well instead of dereferencing it. */
+/* Contract of a refused open: nk_scope_open()/nk_scope_close() are a pair and the
+ * documented call shape is `if (nk_scope_open(...)) { ... } nk_scope_close(...);`,
+ * so the close has to be callable unconditionally. The carrier record belongs to
+ * the caller, so a refused open has exactly one shape: ctx->current is the carrier
+ * and it has no panel (both the hidden branch and a failed nk_create_panel() end
+ * up there). Requiring ctx->current == 0 right after the refused open would
+ * contradict the pairing contract; what has to hold instead is that the record
+ * owns no panel and no commands, and every surviving public query that takes
+ * ctx->current tolerates the missing panel instead of dereferencing it. */
 static void
 check_panelless_current(struct nk_context *ctx, const char *where)
 {
     char m[192];
-    struct nk_rect cr;
-    struct nk_vec2 v;
 
-    snprintf(m, sizeof(m), "%s: failed nk_begin() leaves ctx->current unset or panel-less (current=%p)",
+    snprintf(m, sizeof(m), "%s: a refused scope open leaves ctx->current at the carrier without a panel (current=%p)",
         where, (void*)ctx->current);
-    OOM_CHECK(!ctx->current || !ctx->current->layout, m);
-    if (!ctx->current) return;
+    OOM_CHECK(ctx->current == &carrier && !carrier.layout, m);
+    if (ctx->current != &carrier) return;
 
-    snprintf(m, sizeof(m), "%s: the panel-less current window owns no draw commands", where);
-    OOM_CHECK(ctx->current->buffer.begin == ctx->current->buffer.end &&
-              ctx->current->buffer.begin == ctx->current->buffer.last, m);
+    snprintf(m, sizeof(m), "%s: the panel-less carrier owns no draw commands", where);
+    OOM_CHECK(carrier.buffer.begin == carrier.buffer.end &&
+              carrier.buffer.begin == carrier.buffer.last, m);
 
-    cr = nk_window_get_content_region(ctx);
-    snprintf(m, sizeof(m), "%s: nk_window_get_content_region() reports an empty region", where);
-    OOM_CHECK(cr.x == 0.0f && cr.y == 0.0f && cr.w == 0.0f && cr.h == 0.0f, m);
+    snprintf(m, sizeof(m), "%s: the panel-less carrier exposes no content region", where);
+    OOM_CHECK(!carrier.layout, m);
 
-    v = nk_window_get_content_region_min(ctx);
-    snprintf(m, sizeof(m), "%s: nk_window_get_content_region_min() reports (0,0)", where);
-    OOM_CHECK(v.x == 0.0f && v.y == 0.0f, m);
-
-    v = nk_window_get_content_region_max(ctx);
-    snprintf(m, sizeof(m), "%s: nk_window_get_content_region_max() reports (0,0)", where);
-    OOM_CHECK(v.x == 0.0f && v.y == 0.0f, m);
-
-    v = nk_window_get_content_region_size(ctx);
-    snprintf(m, sizeof(m), "%s: nk_window_get_content_region_size() reports (0,0)", where);
-    OOM_CHECK(v.x == 0.0f && v.y == 0.0f, m);
-
-    snprintf(m, sizeof(m), "%s: nk_window_is_hovered() reports no hover for a panel-less window", where);
-    OOM_CHECK(nk_window_is_hovered(ctx) == nk_false, m);
-
-    snprintf(m, sizeof(m), "%s: nk_chart_push_slot() is rejected for a panel-less window", where);
+    snprintf(m, sizeof(m), "%s: nk_chart_push_slot() is rejected for a panel-less carrier", where);
     OOM_CHECK(nk_chart_push_slot(ctx, 1.0f, 0) == nk_false, m);
     nk_chart_end(ctx);      /* must not touch the missing panel */
 }
 
 static void
-scn_begin(struct nk_context *ctx, const char *name, const char *where)
+scn_begin(struct nk_context *ctx, const char *where)
 {
     char m[192];
-    int ret = nk_begin(ctx, name, nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
+    int ret = carrier_open(ctx, &carrier, nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
     if (!ret) {
         check_panelless_current(ctx, where);
     } else {
-        OOM_CHECK(ctx->current && ctx->current->layout, m);
-        snprintf(m, sizeof(m), "%s: successful nk_begin() initialised the panel clip", where);
+        snprintf(m, sizeof(m), "%s: a successful scope open puts the carrier in charge of the frame", where);
+        OOM_CHECK(ctx->current == &carrier && ctx->current->layout, m);
+        snprintf(m, sizeof(m), "%s: successful nk_scope_open() initialised the panel clip", where);
         OOM_CHECK(ctx->current && ctx->current->layout && ctx->current->layout->clip.w > 0.0f, m);
         nk_layout_row_dynamic(ctx, 25, 1);
         nk_button_label(ctx, "press");
     }
-    nk_end(ctx);
-    snprintf(m, sizeof(m), "%s: nk_end() after a %s nk_begin() is safe (current=%p)",
-        where, ret ? "successful" : "FAILED", (void*)ctx->current);
+    carrier_close(ctx);
+    snprintf(m, sizeof(m), "%s: nk_scope_close() after a %s nk_scope_open() is safe (current=%p)",
+        where, ret ? "successful" : "REFUSED", (void*)ctx->current);
     OOM_CHECK(ctx->current == 0, m);
+    if (fixed_capacity) {
+        begin_pool_frames++;
+        if (ret) begin_pool_opened++; else begin_pool_refused++;
+    }
 }
 
 static void
@@ -213,100 +265,30 @@ scn_group(struct nk_context *ctx, const char *where)
     struct nk_window *parent;
     nk_uint xo = 0, yo = 0;
     int ret;
-    nk_begin(ctx, "GW", nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
+    (void)carrier_open(ctx, &carrier, nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
     if (!ctx->current || !ctx->current->layout) {
         check_panelless_current(ctx, where);
-        nk_end(ctx);
+        carrier_close(ctx);
         return;
     }
     parent = ctx->current;
     nk_layout_row_dynamic(ctx, 200, 1);
     ret = nk_group_scrolled_offset_begin(ctx, &xo, &yo, "G", NK_WINDOW_BORDER);
     snprintf(m, sizeof(m),
-        "%s: failed nk_group_scrolled_offset_begin() (ret=%d) must leave ctx->current == parent "
+        "%s: failed nk_group_scrolled_offset_begin() (ret=%d) must leave ctx->current == carrier "
         "and must not point ctx->current at stack memory", where, ret);
     if (!ret) OOM_CHECK(ctx->current == parent, m);
     else {
         nk_layout_row_dynamic(ctx, 20, 1);
         nk_button_label(ctx, "g");
-        OOM_CHECK(ctx->current == parent, "group opened: ctx->current is the parent window");
+        OOM_CHECK(ctx->current == parent, "group opened: ctx->current is the carrier window");
     }
     /* nk_group_scrolled_end() is documented as "only if begin returned non-zero",
      * so a failed group begin must not be paired with an end call. */
     if (ret) nk_group_scrolled_end(ctx);
-    snprintf(m, sizeof(m), "%s: nk_group_scrolled_end() restored the parent layout", where);
+    snprintf(m, sizeof(m), "%s: nk_group_scrolled_end() restored the carrier layout", where);
     OOM_CHECK(ctx->current == parent && parent->layout != 0, m);
-    nk_end(ctx);
-}
-
-static void
-scn_popup(struct nk_context *ctx, const char *where)
-{
-    char m[192];
-    struct nk_window *parent;
-    int ret;
-    nk_begin(ctx, "PW", nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
-    if (!ctx->current || !ctx->current->layout) {
-        check_panelless_current(ctx, where);
-        nk_end(ctx);
-        return;
-    }
-    parent = ctx->current;
-    nk_layout_row_dynamic(ctx, 20, 1);
-    nk_button_label(ctx, "p");
-    ret = nk_popup_begin(ctx, NK_POPUP_DYNAMIC, "POP",
-        NK_WINDOW_BORDER | NK_WINDOW_MOVABLE, nk_rect(20, 20, 120, 120));
-    if (!ret) {
-        snprintf(m, sizeof(m), "%s: failed nk_popup_begin() (ret=%d) restores ctx->current to the parent",
-            where, ret);
-        OOM_CHECK(ctx->current == parent, m);
-        snprintf(m, sizeof(m), "%s: failed nk_popup_begin() clears popup.active and popup.seq", where);
-        OOM_CHECK(parent->popup.active == 0, m);
-        snprintf(m, sizeof(m), "%s: failed nk_popup_begin() leaves no popup window with a stale layout", where);
-        OOM_CHECK(!parent->popup.win || parent->popup.win->layout == 0, m);
-        snprintf(m, sizeof(m), "%s: failed nk_popup_begin() keeps the parent panel alive", where);
-        OOM_CHECK(parent->layout != 0, m);
-    } else {
-        nk_layout_row_dynamic(ctx, 20, 1);
-        nk_button_label(ctx, "i");
-        nk_popup_end(ctx);
-        OOM_CHECK(ctx->current == parent, "popup opened then closed: ctx->current is the parent");
-    }
-    nk_end(ctx);
-}
-
-static void
-scn_nonblock(struct nk_context *ctx, const char *where)
-{
-    char m[192];
-    struct nk_window *parent;
-    int ret;
-    nk_begin(ctx, "NW", nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
-    if (!ctx->current || !ctx->current->layout) {
-        check_panelless_current(ctx, where);
-        nk_end(ctx);
-        return;
-    }
-    parent = ctx->current;
-    nk_layout_row_dynamic(ctx, 20, 1);
-    nk_button_label(ctx, "n");
-    ret = nk_nonblock_begin(ctx, NK_WINDOW_NO_SCROLLBAR,
-        nk_rect(100, 100, 120, 120), nk_rect(100, 80, 120, 20), NK_PANEL_COMBO);
-    if (!ret) {
-        snprintf(m, sizeof(m),
-            "%s: failed nk_nonblock_begin() (ret=%d) must restore ctx->current and popup.active", where, ret);
-        OOM_CHECK(ctx->current == parent, m);
-        snprintf(m, sizeof(m), "%s: failed nk_nonblock_begin() must clear popup.active", where);
-        OOM_CHECK(parent->popup.active == 0, m);
-        snprintf(m, sizeof(m), "%s: failed nk_nonblock_begin() must not mark parent panels read-only", where);
-        OOM_CHECK(!(parent->layout->flags & NK_WINDOW_ROM), m);
-    } else {
-        nk_layout_row_dynamic(ctx, 20, 1);
-        nk_button_label(ctx, "j");
-        nk_popup_end(ctx);
-        OOM_CHECK(ctx->current == parent, "nonblock opened then closed: ctx->current is the parent");
-    }
-    nk_end(ctx);
+    carrier_close(ctx);
 }
 
 static void
@@ -326,13 +308,14 @@ scn_initfail(long fail_at)
         if (ok && !ctx.memory.memory.ptr && ctx.memory.size) {
             struct nk_window *w;
             printf("[OOM][MARK] context accepted with a NULL command-buffer base and a non-zero size\n");
-            nk_begin(&ctx, "X", nk_rect(10, 10, 200, 200), NK_WINDOW_TITLE);
+            (void)carrier_open(&ctx, &fail_carrier, nk_rect(10, 10, 200, 200), NK_WINDOW_TITLE);
             w = ctx.current;
             if (w && w->layout) {
                 nk_layout_row_dynamic(&ctx, 20, 1);
                 nk_button_label(&ctx, "boom");    /* derives a write pointer from NULL */
             }
-            nk_end(&ctx);
+            carrier_close(&ctx);
+            carrier_release(&ctx, &fail_carrier);
         }
     } else OOM_CHECK(ok == 1 && ctx.memory.memory.ptr != 0, "nk_init(): baseline success");
     nk_free(&ctx);
@@ -360,8 +343,8 @@ scn_grow(struct nk_context *ctx, int labels, const char *where)
     nk_size pre_alloc;
     void *pre_ptr;
     unsigned long pre_sum;
-    nk_begin(ctx, "GROW", nk_rect(10, 10, 300, 4000), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
-    if (!ctx->current || !ctx->current->layout) { nk_end(ctx); return; }
+    (void)carrier_open(ctx, &carrier, nk_rect(10, 10, 300, 4000), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
+    if (!ctx->current || !ctx->current->layout) { carrier_close(ctx); return; }
     pre_ptr = ctx->memory.memory.ptr;
     pre_alloc = ctx->memory.allocated;
     pre_sum = oom_checksum(pre_ptr, pre_alloc);
@@ -380,7 +363,7 @@ scn_grow(struct nk_context *ctx, int labels, const char *where)
             where);
         OOM_CHECK(ctx->memory.memory.ptr == pre_ptr && ctx->memory.allocated >= pre_alloc, m);
     }
-    nk_end(ctx);
+    carrier_close(ctx);
     printf("[OOM][BUF] %s allocated=%lu size=%lu ptr=%s calls=%u\n", where,
         (unsigned long)ctx->memory.allocated, (unsigned long)ctx->memory.size,
         ctx->memory.memory.ptr ? "ok" : "NULL", (unsigned)ctx->memory.calls);
@@ -388,162 +371,6 @@ scn_grow(struct nk_context *ctx, int labels, const char *where)
         "%s: command-buffer growth failure must not leave ptr=NULL with size!=0 (ptr=%p size=%lu)",
         where, ctx->memory.memory.ptr, (unsigned long)ctx->memory.size);
     OOM_CHECK(!(ctx->memory.memory.ptr == 0 && ctx->memory.size != 0), m);
-}
-
-/* --- popup-family wrapper widgets --------------------------------------- */
-static void
-check_restored(struct nk_context *ctx, struct nk_window *parent, int opened,
-    const char *where, const char *api)
-{
-    char m[224];
-    snprintf(m, sizeof(m),
-        "%s: %s() leaves ctx->current at the parent window (current=%p parent=%p opened=%d)",
-        where, api, (void*)ctx->current, (void*)parent, opened);
-    OOM_CHECK(ctx->current == parent, m);
-    snprintf(m, sizeof(m), "%s: %s() clears the parent's popup.active flag", where, api);
-    OOM_CHECK(parent->popup.active == 0, m);
-    snprintf(m, sizeof(m), "%s: %s() keeps the parent panel usable (layout=%p)",
-        where, api, (void*)parent->layout);
-    OOM_CHECK(parent->layout != 0, m);
-    snprintf(m, sizeof(m), "%s: %s() does not leave the parent read-only", where, api);
-    OOM_CHECK(!(parent->layout->flags & NK_WINDOW_ROM), m);
-}
-
-static void
-scn_combo(struct nk_context *ctx, const char *where)
-{
-    struct nk_window *parent;
-    const char *items[3];
-    int selected;
-    items[0] = "alpha"; items[1] = "beta"; items[2] = "gamma";
-    nk_begin(ctx, "CB", nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
-    if (!ctx->current || !ctx->current->layout) { nk_end(ctx); return; }
-    parent = ctx->current;
-    nk_layout_row_dynamic(ctx, 20, 1);
-    selected = nk_combo(ctx, items, 3, 1, 20, nk_vec2(120, 80));
-    /* nk_combo() opens and closes its popup internally, so whatever happened to
-     * the allocations inside it the context has to be back at the parent. */
-    check_restored(ctx, parent, 0, where, "nk_combo");
-    if (selected < 0 || selected > 2) OOM_CHECK(0, "nk_combo: returns a valid selection index");
-    nk_end(ctx);
-}
-
-static void
-scn_contextual(struct nk_context *ctx, const char *where)
-{
-    struct nk_window *parent;
-    int opened;
-    nk_begin(ctx, "CX", nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
-    if (!ctx->current || !ctx->current->layout) { nk_end(ctx); return; }
-    parent = ctx->current;
-    nk_layout_row_dynamic(ctx, 20, 1);
-    nk_button_label(ctx, "b");
-    opened = nk_contextual_begin(ctx, 0, nk_vec2(110, 60), nk_rect(20, 20, 40, 20));
-    if (opened) {
-        nk_layout_row_dynamic(ctx, 20, 1);
-        nk_button_label(ctx, "i");
-        nk_contextual_close(ctx);
-    }
-    check_restored(ctx, parent, opened, where, "nk_contextual");
-    nk_end(ctx);
-}
-
-static void
-scn_tooltip(struct nk_context *ctx, const char *where)
-{
-    struct nk_window *parent;
-    int opened;
-    nk_begin(ctx, "TT", nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
-    if (!ctx->current || !ctx->current->layout) { nk_end(ctx); return; }
-    parent = ctx->current;
-    nk_layout_row_dynamic(ctx, 20, 1);
-    nk_button_label(ctx, "t");
-    opened = nk_tooltip_begin(ctx, 120.0f);
-    if (opened) {
-        nk_layout_row_dynamic(ctx, 18, 1);
-        nk_label(ctx, "tip", NK_TEXT_LEFT);
-        nk_tooltip_end(ctx);
-    }
-    check_restored(ctx, parent, opened, where, "nk_tooltip");
-    nk_end(ctx);
-}
-
-static void
-scn_menu(struct nk_context *ctx, const char *where)
-{
-    struct nk_window *parent;
-    int opened;
-    nk_begin(ctx, "MN", nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
-    if (!ctx->current || !ctx->current->layout) { nk_end(ctx); return; }
-    parent = ctx->current;
-    nk_layout_row_dynamic(ctx, 20, 1);
-    opened = nk_menu_begin_label(ctx, "M", NK_TEXT_LEFT, nk_vec2(120, 80));
-    if (opened) {
-        nk_layout_row_dynamic(ctx, 20, 1);
-        nk_menu_item_label(ctx, "one", NK_TEXT_LEFT);
-        nk_menu_close(ctx);
-    }
-    check_restored(ctx, parent, opened, where, "nk_menu");
-    nk_end(ctx);
-}
-
-/* --- window lifecycle during a failure: close a window that owns a popup -- */
-static void
-scn_lifecycle(struct nk_context *ctx, const char *where)
-{
-    struct nk_window *parent;
-    int opened;
-    nk_begin(ctx, "LC", nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
-    if (!ctx->current || !ctx->current->layout) { nk_end(ctx); return; }
-    parent = ctx->current;
-    nk_layout_row_dynamic(ctx, 20, 1);
-    nk_button_label(ctx, "l");
-    opened = nk_popup_begin(ctx, NK_POPUP_DYNAMIC, "LPOP",
-        NK_WINDOW_BORDER, nk_rect(20, 20, 120, 120));
-    if (opened) {
-        nk_layout_row_dynamic(ctx, 20, 1);
-        nk_button_label(ctx, "p");
-        nk_popup_end(ctx);
-    }
-    {
-        char m0[192];
-        snprintf(m0, sizeof(m0),
-            "%s: the popup cycle ends back at the parent window (current=%p parent=%p)",
-            where, (void*)ctx->current, (void*)parent);
-        OOM_CHECK(ctx->current == parent, m0);
-    }
-    nk_end(ctx);
-    /* the window is closed right after the popup cycle: the garbage collector has
-     * to release the window and its popup window without touching freed memory,
-     * and a later frame has to be able to create the same window again. */
-    nk_window_close(ctx, "LC");
-    nk_clear(ctx);
-    {
-        char m[192];
-        struct nk_window *w = ctx->begin; int n = 0;
-        while (w) { n++; w = w->next; }
-        snprintf(m, sizeof(m),
-            "%s: after closing a window that had a popup the list stays walkable (count=%d ctx.count=%u)",
-            where, n, (unsigned)ctx->count);
-        OOM_CHECK(n == (int)ctx->count, m);
-        OOM_CHECK(n == 0, "lifecycle: the closed window is gone from the context");
-        OOM_CHECK(!ctx->active || ctx->active->next != ctx->active,
-            "lifecycle: ctx->active still points into the surviving list");
-    }
-    nk_begin(ctx, "LC", nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
-    {
-        char m[192];
-        snprintf(m, sizeof(m),
-            "%s: the closed window can be created again and gets a panel (current=%p layout=%p)",
-            where, (void*)ctx->current,
-            (void*)(ctx->current ? ctx->current->layout : 0));
-        OOM_CHECK(ctx->current && ctx->current->layout, m);
-        if (ctx->current && ctx->current->layout) {
-            nk_layout_row_dynamic(ctx, 20, 1);
-            nk_button_label(ctx, "again");
-        }
-    }
-    nk_end(ctx);
 }
 
 /* --- zero column counts (regression for the integer divide by zero) ------- */
@@ -554,8 +381,8 @@ scn_layout(struct nk_context *ctx, const char *where)
     struct nk_rect r;
     struct nk_vec2 size;
 
-    nk_begin(ctx, "LY", nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
-    if (!ctx->current || !ctx->current->layout) { nk_end(ctx); return; }
+    (void)carrier_open(ctx, &carrier, nk_rect(10, 10, 300, 300), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
+    if (!ctx->current || !ctx->current->layout) { carrier_close(ctx); return; }
 
     /* No row layout has been declared yet, so layout->row.columns is still 0.
      * nk_spacing() used to take (index + cols) modulo and divide by columns there, which is
@@ -569,7 +396,9 @@ scn_layout(struct nk_context *ctx, const char *where)
     nk_layout_row_dynamic(ctx, 20, 0);
     nk_button_label(ctx, "zero");
     r = nk_widget_bounds(ctx);
-    size = nk_window_get_content_region_size(ctx);
+    /* The registry query nk_window_get_content_region_size() is gone with the
+     * name-keyed path; the panel clip is what it used to report. */
+    size = nk_vec2(ctx->current->layout->clip.w, ctx->current->layout->clip.h);
     OOM_CHECK(r.w == r.w && r.h == r.h && r.x == r.x && r.y == r.y,
         "layout: a zero column count yields finite widget bounds (no NaN)");
     snprintf(m, sizeof(m),
@@ -588,7 +417,7 @@ scn_layout(struct nk_context *ctx, const char *where)
     OOM_CHECK(ctx->current == ctx->begin &&
               ctx->current->layout->row.index < ctx->current->layout->row.columns,
         "layout: nk_spacing() with a real row layout leaves a valid row index");
-    nk_end(ctx);
+    carrier_close(ctx);
 }
 
 /* --- D13: a tree item whose state table cannot be allocated ---------------
@@ -596,8 +425,9 @@ scn_layout(struct nk_context *ctx, const char *where)
  * nk_add_value() and wrote the initial state through it unconditionally. A
  * context that cannot provide a page element for the window's value table makes
  * nk_add_value() return 0, so the very first widget of a tree wrote to address 0.
- * With a fixed pool the window and its panel take the first two page elements,
- * so capacity 2 deterministically refuses exactly the state table. */
+ * With a fixed pool the carrier panel takes the first page element (the record is
+ * caller memory, not pool memory), so capacity 1 deterministically refuses exactly
+ * the state table. */
 static void
 scn_tree(struct nk_context *ctx, const char *where, int capacity)
 {
@@ -611,15 +441,15 @@ scn_tree(struct nk_context *ctx, const char *where, int capacity)
     int cap = capacity;
     int tables1 = 0, tables2 = 0, walked = 0;
 
-    nk_begin(ctx, "TR", nk_rect(10, 10, 300, 260), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
+    (void)carrier_open(ctx, &carrier, nk_rect(10, 10, 300, 260), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
     if (!ctx->current || !ctx->current->layout) {
         check_panelless_current(ctx, where);
-        nk_end(ctx);
+        carrier_close(ctx);
         return;
     }
     win = ctx->current;
     for (t = win->tables; t && walked < MAX_LIST_WALK; t = t->next) { tables1++; walked++; }
-    OOM_CHECK(!t, "D13: the value table list of the window is walkable before the tree items");
+    OOM_CHECK(!t, "D13: the value table list of the carrier is walkable before the tree items");
 
     nk_layout_row_dynamic(ctx, 22, 1);
     opened1 = nk_tree_push_hashed(ctx, NK_TREE_NODE, "first", NK_MAXIMIZED,
@@ -659,15 +489,15 @@ scn_tree(struct nk_context *ctx, const char *where, int capacity)
         "D13: a refused tree item does not disturb the window layout state");
     OOM_CHECK(win->layout != 0, "D13: the window keeps its panel across the refusal");
 
-    if (cap == 2) {
-        /* both items need the same first state table, so with capacity 2 neither
+    if (cap == 1) {
+        /* both items need the same first state table, so with capacity 1 neither
          * of them may be shown */
-        snprintf(m, sizeof(m), "D13/pool cap=2: without a state table page both tree items "
+        snprintf(m, sizeof(m), "D13/pool cap=1: without a state table page both tree items "
             "are refused (first=%d second=%d)", (int)opened1, (int)opened2);
         OOM_CHECK(opened1 == nk_false && opened2 == nk_false, m);
         OOM_CHECK(tables2 == tables1,
-            "D13/pool cap=2: nothing is accounted for in a window without a value table");
-    } else if (cap >= 3) {
+            "D13/pool cap=1: nothing is accounted for in a window without a value table");
+    } else if (cap >= 2) {
         snprintf(m, sizeof(m), "D13/pool cap=%d: with a state table page the items really "
             "open (first=%d second=%d tables %d->%d)", cap, (int)opened1, (int)opened2,
             tables1, tables2);
@@ -684,7 +514,7 @@ scn_tree(struct nk_context *ctx, const char *where, int capacity)
     if (cap) tree_pool_seen = 1;
     if (opened1) tree_opened++;
     if (!opened1) tree_refused++;
-    nk_end(ctx);
+    carrier_close(ctx);
 }
 
 /* ------------------------------------------------------------------ */
@@ -696,7 +526,6 @@ main(int argc, char **argv)
     long arg = (argc > 3) ? atol(argv[3]) : 0;
     int capacity = strcmp(mode, "pool") ? 0 : (int)arg;
     int frames = 3;
-    const char *wname = "W";
     struct nk_context ctx;
     char tag[64];
     int f;
@@ -717,26 +546,17 @@ main(int argc, char **argv)
 
     make_context(&ctx, capacity);
     memset(&ctx.input, 0, sizeof(ctx.input));
-
-    if (!strcmp(scenario, "group")) wname = "GW";
-    else if (!strcmp(scenario, "combo")) wname = "CB";
-    else if (!strcmp(scenario, "contextual")) wname = "CX";
-    else if (!strcmp(scenario, "tooltip")) wname = "TT";
-    else if (!strcmp(scenario, "menu")) wname = "MN";
-    else if (!strcmp(scenario, "lifecycle")) wname = "LC";
-    else if (!strcmp(scenario, "layout")) wname = "LY";
-    else if (!strcmp(scenario, "popup")) wname = "PW";
-    else if (!strcmp(scenario, "nonblock")) wname = "NW";
-    else if (!strcmp(scenario, "tree")) wname = "TR";
-    else if (!strcmp(scenario, "grow")) wname = "GROW";
+    fixed_capacity = capacity;
 
     if (!strcmp(scenario, "grow")) oom_arm_realloc(OWN_CTX, 1);
     if (!capacity && arg > 0) oom_arm_fresh(OWN_CTX, arg);
 
     for (f = 0; f < frames; f++) {
         char where[64];
-        /* pool mode: frame 1 closes every window so the page elements return to
-         * the freelist; frame 2 then has to work again (recovery). */
+        /* pool mode: frame 1 releases the carrier (its value tables and the list
+         * link, the analogue of the removed nk_window_close + GC cycle) so the page
+         * elements return to the freelist; frame 2 then has to work again
+         * (recovery). */
         int release = capacity && f == 1;
         snprintf(where, sizeof(where), "%s f%d%s", scenario, f,
             release ? "(release)" : (f == 2 ? "(recovery)" : ""));
@@ -746,19 +566,12 @@ main(int argc, char **argv)
         }
         if (!strcmp(scenario, "grow") && f == 1) oom_arm_realloc(OWN_CTX, 1);
 
-        if (release) nk_window_close(&ctx, wname);
-        else if (!strcmp(scenario, "begin"))    scn_begin(&ctx, wname, where);
+        if (release) carrier_release(&ctx, &carrier);
+        else if (!strcmp(scenario, "begin"))    scn_begin(&ctx, where);
         else if (!strcmp(scenario, "group"))    scn_group(&ctx, where);
-        else if (!strcmp(scenario, "popup"))    scn_popup(&ctx, where);
-        else if (!strcmp(scenario, "nonblock")) scn_nonblock(&ctx, where);
         else if (!strcmp(scenario, "grow"))     scn_grow(&ctx, f == 0 ? 3 : 400, where);
-        else if (!strcmp(scenario, "combo"))     scn_combo(&ctx, where);
-        else if (!strcmp(scenario, "contextual")) scn_contextual(&ctx, where);
-        else if (!strcmp(scenario, "tooltip"))   scn_tooltip(&ctx, where);
-        else if (!strcmp(scenario, "menu"))      scn_menu(&ctx, where);
-        else if (!strcmp(scenario, "lifecycle")) scn_lifecycle(&ctx, where);
-        else if (!strcmp(scenario, "layout"))    scn_layout(&ctx, where);
-        else if (!strcmp(scenario, "tree"))      scn_tree(&ctx, where, capacity);
+        else if (!strcmp(scenario, "layout"))   scn_layout(&ctx, where);
+        else if (!strcmp(scenario, "tree"))     scn_tree(&ctx, where, capacity);
         else { printf("[OOM][usage] unknown scenario '%s'\n", scenario); return 3; }
 
         {
@@ -790,12 +603,23 @@ main(int argc, char **argv)
             (ctx.freelist ? "yes" : "no"), oom_live_total());
     }
 
+    if (fixed_capacity && !strcmp(scenario, "begin")) {
+        char m[192];
+        snprintf(m, sizeof(m), "begin/pool: the carrier panel element returns to the context, "
+            "so every pool frame could open (frames=%d opened=%d refused=%d)",
+            begin_pool_frames, begin_pool_opened, begin_pool_refused);
+        OOM_CHECK(begin_pool_frames > 0 && begin_pool_refused == 0 &&
+                  begin_pool_opened == begin_pool_frames, m);
+    }
     if (tree_pool_seen) {
         char m[128];
         snprintf(m, sizeof(m), "D13: the fixed-pool tree frames really refused the state "
             "table (refused=%d opened=%d)", tree_refused, tree_opened);
         OOM_CHECK(tree_refused > 0 || tree_opened > 0, m);
     }
+    /* The carrier is not the library's to release: unlinked here, and its record
+     * is this translation unit's own storage (nk_clear() frees no windows). */
+    carrier_release(&ctx, &carrier);
     nk_free(&ctx);
     snprintf(tag, sizeof(tag), "%s-%s", scenario, mode);
     oom_finish(tag, arg);

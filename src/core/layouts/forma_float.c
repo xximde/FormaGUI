@@ -246,14 +246,14 @@ static FormaVisitResult forma_float_enter(FormaWidget *widget, void *context) {
 	forma_scroll_sync_native(&floating->scroll);
 
 	/* Guarded so a plain float container never pays for nk_widget_bounds(). */
-	if (floating->effects.gauss_enabled) forma_effect_state_draw(&floating->effects, nk, nk_widget_bounds(nk), widget->rounding);
+	if (floating->effects.gauss_enabled) forma_effect_state_draw(&floating->effects, nk, forma_scope_canvas(widget->window), nk_widget_bounds(nk), widget->rounding);
 
 	/* Nuklear group_padding симметричен по X и запекается в bounds/clip:
 	 * берём min(left, right), асимметрия компенсируется координатами
 	 * children в before_child. Vertical padding становится origin'ом
 	 * layout space (фиксирован при скролле). */
 	float pad_nk_x = fminf(floating->padding.left, floating->padding.right);
-	if (!forma_nuklear_group_begin(nk, floating->name,
+	if (!forma_nuklear_group_begin(widget->window, nk, floating->name,
 			&floating->scroll.native_offset_x, &floating->scroll.native_offset_y,
 			widget->background, widget->rounding, pad_nk_x, floating->padding.top,
 			&FORMA_CLIP_FUNNEL_VIEW(widget->window), floating->clip, &floating->clip_restore_id))
@@ -265,7 +265,7 @@ static FormaVisitResult forma_float_enter(FormaWidget *widget, void *context) {
 		forma_window_patch_hit_region_clip(widget->window, forma_object_id(&widget->object),
 			widget->window->clip_current_id);
 
-	struct nk_panel *panel = nk_window_get_panel(nk);
+	struct nk_panel *panel = forma_scope_layout(widget->window);
 	floating->scroll.group_bounds = panel->bounds;
 	floating->scroll.visible_rect = panel->clip;
 
@@ -293,7 +293,7 @@ static void forma_float_children_begin(FormaWidget *widget, void *context) {
 	FormaNodeIndex node = forma_float_node(floating);
 	if (node == FORMA_NODE_INVALID) return;
 
-	struct nk_panel *panel = nk_window_get_panel(nk);
+	struct nk_panel *panel = forma_scope_layout(widget->window);
 	if (!panel) return;
 
 	float pad_nk_x = fminf(floating->padding.left, floating->padding.right);
@@ -421,7 +421,7 @@ static void forma_float_leave(FormaWidget *widget, void *context) {
 	}
 
 	float pad_nk_x = fminf(floating->padding.left, floating->padding.right);
-	forma_nuklear_group_end(nk, pad_nk_x, floating->padding.top, &floating->layout_space_open,
+	forma_nuklear_group_end(widget->window, nk, pad_nk_x, floating->padding.top, &floating->layout_space_open,
 		&FORMA_CLIP_FUNNEL_VIEW(widget->window), floating->clip_restore_id);
 }
 

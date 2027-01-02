@@ -33,7 +33,7 @@
 #include "core/widgets/forma_text_internal.h"
 
 /* секция stb_truetype в nuklear.h живёт в NK_IMPLEMENTATION-области: в
- * не-impl TU виден только forward-decl типа (nuklear.h:4383), прототип
+ * не-impl TU виден только forward-decl типа (nuklear.h:2890), прототип
  * функции дублируем — определение приедет из FormaGUIStatic (nuklear.c) */
 extern int stbtt_GetCodepointKernAdvance(const struct stbtt_fontinfo *info, int ch1, int ch2);
 

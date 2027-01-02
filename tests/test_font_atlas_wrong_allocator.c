@@ -1,18 +1,18 @@
 /* HIGH-3: font atlas memory ownership.
  *
  * nk_font_atlas_bake() allocates atlas->pixel from atlas->temporary
- * (nuklear.h:18085, re-assigned at 18100 for the RGBA32 conversion), while
- * nk_font_atlas_begin() releases a stale atlas->pixel through
- * atlas->permanent (nuklear.h:17809-17812):
+ * (nuklear.h:14676, re-allocated there at 14691-14696 for the RGBA32
+ * conversion), and nk_font_atlas_begin() releases a stale atlas->pixel
+ * through the same allocator (nuklear.h:14380-14382):
  *
  *     if (atlas->pixel) {
- *         atlas->permanent.free(atlas->permanent.userdata, atlas->pixel);
+ *         atlas->temporary.free(atlas->temporary.userdata, atlas->pixel);
  *         atlas->pixel = 0;
  *     }
  *
- * With independent temporary/permanent allocators - the documented purpose of
- * nk_font_atlas_init_custom - that is a free across heaps. The harness records
- * the owning allocator of every block and reports mismatching frees.
+ * A free across heaps was the original defect; the harness records the owning
+ * allocator of every block and reports mismatching frees, so this test now
+ * proves none happen with independent temporary/permanent allocators.
  */
 #include "nk_test_common.h"
 
@@ -24,14 +24,14 @@ main(void)
     int w = 0, h = 0;
     const void *pixel;
 
-    nktc_init("HIGH-3  nk_font_atlas_begin() frees a temporary block via the permanent allocator");
+    nktc_init("HIGH-3  every atlas->pixel release uses the allocator that made it");
 
     perm = nktc_allocator(nktc_owner(0, "permanent"));
     temp = nktc_allocator(nktc_owner(1, "temporary"));
 
     printf("\n--- stage 1: documented lifecycle begin -> bake -> end -> begin again ---\n");
     printf("  nk_font_atlas_end() frees atlas->pixel with the TEMPORARY allocator\n");
-    printf("  (nuklear.h:18183) and sets it to NULL, so the next begin() has nothing to free.\n");
+    printf("  (nuklear.h:14797) and sets it to NULL, so the next begin() has nothing to free.\n");
     nk_font_atlas_init_custom(&atlas, &perm, &temp);
     nk_font_atlas_begin(&atlas);
     pixel = nk_font_atlas_bake(&atlas, &w, &h, NK_FONT_ATLAS_RGBA32);

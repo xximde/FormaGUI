@@ -27,8 +27,27 @@
     } \
 } while (0)
 
-/* nk_begin dereferences ctx->style.font unguarded (window header metrics),
- * so every windowed test needs a real font. NK_INCLUDE_DEFAULT_FONT embeds
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо nk_begin:
+ * реестр окон по имени уходит, механизм nk_scope_* остаётся (до K4/K5).
+ * Носитель навсегда привязан к арене контекста первого открытия
+ * (nk_scope_open -> nk_command_buffer_init(&win->buffer, &ctx->memory)),
+ * поэтому на teardown теста он снимается со списка и обнуляется. */
+static struct nk_window carrier;          /* нули статической эпохи — это calloc-эквивалент */
+
+static void frame_begin(struct nk_context *ctx, struct nk_rect bounds, nk_flags flags) {
+    nk_clear(ctx);                        /* новый кадр: ctx->seq++ и освобождение арены */
+    nk_scope_publish(ctx, &carrier);      /* порядок списка = порядок открытий = z-порядок */
+    nk_scope_set_active(ctx, &carrier);   /* зеркало ctx->active — решение вызывающей стороны */
+    nk_bool opened = nk_scope_open(ctx, &carrier, bounds, flags);
+    CK(opened);                           /* вызов обязан выполняться и в NDEBUG: в assert он бы исчез */
+}
+
+static void frame_end(struct nk_context *ctx) {
+    nk_scope_close(ctx);
+}
+
+/* nk_scope_open dereferences ctx->style font unguarded (panel metrics),
+ * so every framed test needs a real font. NK_INCLUDE_DEFAULT_FONT embeds
  * one; the atlas must outlive the context (glyph data lives there). */
 static void bake_builtin_font(struct nk_context *ctx,
                               struct nk_font_atlas *atlas) {
@@ -97,23 +116,20 @@ static void test_widgets_and_commands(void) {
     nk_input_motion(&ctx, 50, 50);
     nk_input_end(&ctx);
 
-    if (nk_begin(&ctx, "panel", nk_rect(0, 0, 400, 300), 0)) {
-        nk_layout_row_static(&ctx, 24, 80, 3);
-        if (nk_button_label(&ctx, "one")) {}
-        nk_label(&ctx, "two", NK_TEXT_LEFT);
-        nk_checkbox_label(&ctx, "three", &(nk_bool){0});
-        nk_slider_float(&ctx, 0.0f, &(float){0.25f}, 1.0f, 0.01f);
-        struct nk_rect bounds = nk_widget_bounds(&ctx);
-        CK(bounds.w > 0.0f);
-        nk_layout_row_dynamic(&ctx, 24, 1);
-        static char buf[64] = "edit";
-        nk_edit_string(&ctx, NK_EDIT_SIMPLE, buf, &(int){(int)strlen(buf)},
-                       sizeof(buf), nk_filter_default);
-        nk_progress(&ctx, &(nk_size){0}, 100, NK_MODIFIABLE);
-        nk_end(&ctx);
-    } else {
-        CK(!"nk_begin returned false");
-    }
+    frame_begin(&ctx, nk_rect(0, 0, 400, 300), 0);
+    nk_layout_row_static(&ctx, 24, 80, 3);
+    if (nk_button_label(&ctx, "one")) {}
+    nk_label(&ctx, "two", NK_TEXT_LEFT);
+    nk_checkbox_label(&ctx, "three", &(nk_bool){0});
+    nk_slider_float(&ctx, 0.0f, &(float){0.25f}, 1.0f, 0.01f);
+    struct nk_rect bounds = nk_widget_bounds(&ctx);
+    CK(bounds.w > 0.0f);
+    nk_layout_row_dynamic(&ctx, 24, 1);
+    static char buf[64] = "edit";
+    nk_edit_string(&ctx, NK_EDIT_SIMPLE, buf, &(int){(int)strlen(buf)},
+                   sizeof(buf), nk_filter_default);
+    nk_progress(&ctx, &(nk_size){0}, 100, NK_MODIFIABLE);
+    frame_end(&ctx);
 
     /* Command buffer must contain non-empty draw commands. */
     const struct nk_command *cmd = NULL;
@@ -125,6 +141,8 @@ static void test_widgets_and_commands(void) {
     }
     CK(cmds > 0 && fills > 0 && texts > 0);
     nk_clear(&ctx);
+    nk_scope_unlink(&ctx, &carrier);
+    nk_zero(&carrier, sizeof(carrier));
     nk_font_atlas_cleanup(&atlas);
     nk_free(&ctx);
     printf("ok widgets + commands (%d cmds, %d fills, %d texts)\n",
@@ -136,11 +154,10 @@ static void test_convert(void) {
     struct nk_context ctx;
     CK(nk_init_default(&ctx, NULL) != 0);
     bake_builtin_font(&ctx, &atlas);
-    if (nk_begin(&ctx, "convert", nk_rect(0, 0, 320, 240), 0)) {
-        nk_layout_row_static(&ctx, 20, 60, 4);
-        for (int i = 0; i < 8; i++) nk_button_label(&ctx, "b");
-        nk_end(&ctx);
-    }
+    frame_begin(&ctx, nk_rect(0, 0, 320, 240), 0);
+    nk_layout_row_static(&ctx, 20, 60, 4);
+    for (int i = 0; i < 8; i++) nk_button_label(&ctx, "b");
+    frame_end(&ctx);
 
     struct nk_buffer cmds, verts, idx;
     nk_buffer_init_default(&cmds);
@@ -180,6 +197,8 @@ static void test_convert(void) {
     nk_buffer_free(&cmds);
     nk_buffer_free(&verts);
     nk_buffer_free(&idx);
+    nk_scope_unlink(&ctx, &carrier);
+    nk_zero(&carrier, sizeof(carrier));
     nk_font_atlas_cleanup(&atlas);
     nk_free(&ctx);
     printf("ok nk_convert (%d batches, %u elements)\n", batches, total_elems);

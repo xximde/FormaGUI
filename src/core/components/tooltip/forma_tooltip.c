@@ -209,7 +209,8 @@ static bool forma_tooltip_ensure_overlay(FormaWindow *window, FormaTooltip *tool
 		(FormaOverlayBounds){0.0f, 0.0f, 1.0f, 1.0f}, forma_tooltip_render, tooltip);
 	if (!id) return false;
 	tooltip->overlay_id = id;
-	(void)forma_overlay_set_flags(&window->overlays, id, NK_WINDOW_NO_SCROLLBAR);
+	(void)forma_overlay_set_flags(&window->overlays, id,
+		FORMA_SCOPE_NO_STRIP | FORMA_SCOPE_CHROME_SELF);
 	(void)forma_overlay_set_non_interactive(&window->overlays, id, true);
 	(void)forma_overlay_set_style_callbacks(&window->overlays, id,
 		forma_tooltip_style_before_begin, forma_tooltip_style_after_end);

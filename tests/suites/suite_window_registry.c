@@ -5,6 +5,7 @@
  */
 #include "forma_test_runner.h"
 
+extern int forma_test_entry_test_core_floatwin_cascade(int argc, char **argv);
 extern int forma_test_entry_test_core_floatwin_group(int argc, char **argv);
 extern int forma_test_entry_test_core_floatwin_input(int argc, char **argv);
 extern int forma_test_entry_test_core_floatwin_seam(int argc, char **argv);
@@ -18,12 +19,14 @@ extern int forma_test_entry_test_ui_floatwin(int argc, char **argv);
 extern int forma_test_entry_test_window_desktop(int argc, char **argv);
 extern int forma_test_entry_test_window_events(int argc, char **argv);
 extern int forma_test_entry_test_window_group_reentrancy(int argc, char **argv);
+extern int forma_test_entry_test_window_identity(int argc, char **argv);
 extern int forma_test_entry_test_window_phase2(int argc, char **argv);
 extern int forma_test_entry_test_window_post(int argc, char **argv);
 extern int forma_test_entry_test_window_post_dtor(int argc, char **argv);
 extern int forma_test_entry_test_window_wait(int argc, char **argv);
 
 const forma_test_scenario forma_suite_scenarios[] = {
+    {"test_core_floatwin_cascade", forma_test_entry_test_core_floatwin_cascade, 0, NULL},
     {"test_core_floatwin_group", forma_test_entry_test_core_floatwin_group, 0, NULL},
     {"test_core_floatwin_input", forma_test_entry_test_core_floatwin_input, 0, NULL},
     {"test_core_floatwin_seam", forma_test_entry_test_core_floatwin_seam, 0, NULL},
@@ -37,6 +40,7 @@ const forma_test_scenario forma_suite_scenarios[] = {
     {"test_window_desktop", forma_test_entry_test_window_desktop, 0, NULL},
     {"test_window_events", forma_test_entry_test_window_events, 0, NULL},
     {"test_window_group_reentrancy", forma_test_entry_test_window_group_reentrancy, 0, NULL},
+    {"test_window_identity", forma_test_entry_test_window_identity, 0, NULL},
     {"test_window_phase2", forma_test_entry_test_window_phase2, 0, NULL},
     {"test_window_post", forma_test_entry_test_window_post, 0, NULL},
     {"test_window_post_dtor", forma_test_entry_test_window_post_dtor, 0, NULL},

@@ -129,6 +129,7 @@ static FormaVisitResult forma_button_enter(FormaWidget *widget, void *context) {
 		nk_spacer(nk);
 		return FORMA_VISIT_CHILDREN;
 	}
+	struct nk_command_buffer *canvas = forma_scope_canvas(widget->window);
 
 	FormaColor normal_background = widget->background;
 	FormaColor hover_background = forma_button_state_background(widget, &button->hover_background);
@@ -147,9 +148,12 @@ static FormaVisitResult forma_button_enter(FormaWidget *widget, void *context) {
 
 	/* F2: видимое указание клавиатурного фокуса - focused кнопка без hover
 	 * использует hover-визуал плюс кольцо фокуса (после отрисовки). */
+	float cursor_x, cursor_y;
+	forma_widget_cursor(widget, &cursor_x, &cursor_y);
 	bool hovered = !button->disabled &&
-		nk_input_is_mouse_hovering_rect(&nk->input, bounds) &&
-		!forma_overlay_pointer_blocked(widget->window, nk->input.mouse.pos.x, nk->input.mouse.pos.y);
+		cursor_x >= bounds.x && cursor_x < bounds.x + bounds.w &&
+		cursor_y >= bounds.y && cursor_y < bounds.y + bounds.h &&
+		!forma_overlay_pointer_blocked(widget->window, cursor_x, cursor_y);
 	bool focus_visual = forma_focus_is_focused(widget->window, forma_object_id(&widget->object)) && !hovered;
 	if (focus_visual) {
 		normal_background = hover_background;
@@ -184,7 +188,6 @@ static FormaVisitResult forma_button_enter(FormaWidget *widget, void *context) {
 	 * click-состояние должны обрабатываться всегда. */
 	const char *render_text = button->text;
 	{
-		struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
 		struct nk_rect clip = canvas->clip;
 		bool text_visible = !canvas->use_clipping ||
 			NK_INTERSECT(bounds.x, bounds.y, bounds.w, bounds.h, clip.x, clip.y, clip.w, clip.h);
@@ -195,7 +198,7 @@ static FormaVisitResult forma_button_enter(FormaWidget *widget, void *context) {
 		}
 	}
 
-	forma_effect_state_draw(&button->effects, nk, bounds, widget->rounding);
+	forma_effect_state_draw(&button->effects, nk, canvas, bounds, widget->rounding);
 	if (button->disabled) nk_widget_disable_begin(nk);
 	nk_bool clicked = nk_button_label(nk, render_text);
 	if (button->disabled) nk_widget_disable_end(nk);
@@ -208,7 +211,7 @@ static FormaVisitResult forma_button_enter(FormaWidget *widget, void *context) {
 	while (items--) nk_style_pop_style_item(nk);
 
 	if (forma_focus_is_focused(widget->window, forma_object_id(&widget->object)))
-		forma_widget_draw_focus_ring(nk, bounds, widget->rounding,
+		forma_widget_draw_focus_ring(widget->window, bounds, widget->rounding,
 			has_border_color ? button->border_color : hover_text_color);
 
 	/* nk_button_label активируется по press-edge позиционно; гейт press-стороны

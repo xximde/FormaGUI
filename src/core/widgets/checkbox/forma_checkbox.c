@@ -163,12 +163,11 @@ static struct nk_color forma_checkbox_background(const FormaCheckbox *checkbox, 
 
 static void forma_checkbox_draw(
 	const FormaCheckbox *checkbox,
-	struct nk_context *nk,
 	struct nk_rect bounds,
 	bool hovered,
 	bool active
 ) {
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(checkbox->widget.window);
 
 	float control_size = checkbox->indicator_size;
 	if (control_size > bounds.w) control_size = bounds.w;
@@ -216,12 +215,16 @@ static FormaVisitResult forma_checkbox_enter(FormaWidget *widget, void *context)
 	struct nk_rect bounds = nk_widget_bounds(nk);
 	nk_spacer(nk);
 
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(widget->window);
 	bool input_allowed = forma_widget_input_allowed(widget, nk, checkbox->disabled);
 	bool release_allowed = forma_widget_input_release_allowed(widget, nk, checkbox->disabled);
+	float cursor_x, cursor_y;
+	forma_widget_cursor(widget, &cursor_x, &cursor_y);
 	FormaToggleInteractionResult interaction = forma_toggle_interaction_update(
 		&checkbox->interaction,
-		&nk->input,
+		forma_widget_platform(widget),
+		cursor_x,
+		cursor_y,
 		bounds,
 		canvas->clip,
 		checkbox->disabled,
@@ -233,8 +236,8 @@ static FormaVisitResult forma_checkbox_enter(FormaWidget *widget, void *context)
 
 	/* F2: focused checkbox без hover использует hover-визуал. */
 	bool focused = forma_focus_is_focused(widget->window, forma_object_id(&widget->object));
-	forma_checkbox_draw(checkbox, nk, bounds, interaction.hovered || focused, interaction.active);
-	if (focused) forma_widget_draw_focus_ring(nk, bounds, checkbox->widget.rounding, checkbox->mark_color);
+	forma_checkbox_draw(checkbox, bounds, interaction.hovered || focused, interaction.active);
+	if (focused) forma_widget_draw_focus_ring(widget->window, bounds, checkbox->widget.rounding, checkbox->mark_color);
 
 	if (interaction.activated && checkbox->on_change) {
 		FormaCheckboxChangeFn callback = checkbox->on_change;

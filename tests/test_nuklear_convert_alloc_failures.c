@@ -59,13 +59,21 @@ static float stub_width(nk_handle handle, float height, const char *text, int le
 
 static struct nk_user_font stub_font;
 
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо `nk_begin`: под
+ * тестом отказ аллокатора конвертации, ему нужны только canvas и очередь
+ * команд. Носитель — статическая память теста, и кадрового GC в nk_clear
+ * больше нет: со списка кадра его снимает сам тест перед nk_free. */
+static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
+
 /* Кадр: окно с одной AA-линией (thick: 2 точки, thickness 2.0 > 1.0). */
 static void build_frame(struct nk_context *ctx) {
-	if (!nk_begin(ctx, "f", nk_rect(0, 0, 200, 200), 0)) return;
-	nk_stroke_line(nk_window_get_canvas(ctx),
+	nk_scope_publish(ctx, &carrier);      /* порядок списка = порядок открытий */
+	nk_scope_set_active(ctx, &carrier);   /* зеркало ctx->active — решение теста */
+	if (!nk_scope_open(ctx, &carrier, nk_rect(0, 0, 200, 200), 0)) return;
+	nk_stroke_line(&carrier.buffer,
 		10.0f, 10.0f, 60.0f, 60.0f, 2.0f,
 		nk_rgba(255, 255, 255, 255));
-	nk_end(ctx);
+	nk_scope_close(ctx);
 }
 
 int main(void) {
@@ -157,7 +165,8 @@ int main(void) {
 	nk_buffer_free(&elems);
 
 	/* --- A05: отказ аллокации команды ----------------------------------- */
-	/* секция A04 уже отрисовала кадр "f" - nk_clear завершает её seq */
+	/* секция A04 уже отрисовала кадр — nk_clear завершает его seq (без нового
+	 * seq повторное открытие того же носителя отвергается) */
 	nk_clear(&ctx);
 	ca = (struct fail_alloc){ 0, 0, 0 };
 	va = (struct fail_alloc){ 0, 0, 0 };
@@ -186,6 +195,7 @@ int main(void) {
 	nk_buffer_free(&verts);
 	nk_buffer_free(&elems);
 
+	nk_scope_unlink(&ctx, &carrier);
 	nk_free(&ctx);
 	printf("test_nuklear_convert_alloc_failures: PASS\n");
 	return 0;

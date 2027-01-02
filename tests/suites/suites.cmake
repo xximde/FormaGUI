@@ -16,6 +16,7 @@
 add_executable(suite_window
     suites/suite_window_registry.c
     forma_test_runner.c
+    test_core_floatwin_cascade.c
     test_core_floatwin_group.c
     test_core_floatwin_input.c
     test_core_floatwin_seam.c
@@ -29,6 +30,7 @@ add_executable(suite_window
     test_window_desktop.c
     test_window_events.c
     test_window_group_reentrancy.c
+    test_window_identity.c
     test_window_phase2.c
     test_window_post.c
     test_window_post_dtor.c
@@ -120,6 +122,7 @@ add_executable(suite_fui
     suites/suite_fui_registry.c
     forma_test_runner.c
     test_ui.c
+    test_ui_dispatch_ops.c
     test_ui_meta.c
 )
 target_link_libraries(suite_fui PRIVATE forma_test_instrumented)

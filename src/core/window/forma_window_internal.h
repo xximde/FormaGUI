@@ -9,10 +9,12 @@
 #include <forma/forma_window.h>
 
 #include "core/overlay/forma_overlay_internal.h"
+#include "core/object/forma_object_internal.h"
 #include "core/events/forma_event_internal.h"
 #include "core/focus/forma_focus_internal.h"
 #include "core/forma_namemap.h"
 #include "core/scroll/forma_scroll_internal.h"
+#include "core/scope/forma_scope.h"
 #include "core/tree/forma_tree_internal.h"
 #include "core/window/forma_dialog_internal.h"
 #include "core/window/forma_tray_internal.h"
@@ -69,6 +71,13 @@ typedef struct {
 	/* F2: активный edit принадлежит многострочному Input — Tab уходит
 	 * редактору (вставка \t) вместо обхода фокуса. */
 	bool text_edit_multiline;
+	/* K6: делегированный контур (умирает вместе с ним на K3). Нативный
+	 * редактор форка при hover обнуляет nk_input.mouse.scroll_delta.y
+	 * (nuklear.h:21426-21428), и раньше Forma узнавала об этом из самой
+	 * дельты. Решения Forma дельту не читают, поэтому факт «ось Y съедена
+	 * нативным потребителем» передаётся флагом кадра: форма не знает,
+	 * СКОЛЬКО осталось у Nuklear, она знает, что вклад уже применён. */
+	bool wheel_eaten_y;
 	FormaObjectId scrollbar_scope; /* верхний scrollbar под курсором кадра (leave, post-order); 0 = нет */
 	/* R01: верхняя полоса кадра зарегистрирована в overlay render (полоса
 	 * popup-контента рисуется НА своей панели, а не под ней). */
@@ -88,9 +97,23 @@ typedef struct {
 } FormaWindowScrollRouting;
 
 struct FormaWindow {
+	/* Р-4: ядерная идентичность окна (forma_types.h: объекты с FormaObject
+	 * в начале). Выдаётся при создании, не переиспользуется; наружу —
+	 * forma_window_get_id/forma_window_resolve. */
+	FormaObject object;
+	/* Интрузивный процессный реестр окон (forma_window_resolve). */
+	FormaWindow *next_window;
 	FormaPlatformWindow *platform;
 	FormaTree tree;
 	FormaOverlayManager overlays;
+	/* K1 (D4): кадровые скоупы окна. root_scope владеет носителем корневого
+	 * скоупа и живёт вместе с окном; scope_current — скоуп, открытый в этом
+	 * кадре (корень до overlay-прохода, панель — во время его обхода). За
+	 * кадр их ровно один, поэтому стек не нужен: группы подменяют панель
+	 * носителя, а не запись. Аксессоры forma_scope.* читают scope_current, а
+	 * не ctx->current. */
+	FormaScope root_scope;
+	FormaScope *scope_current;
 
 	FormaObjectId root_id;
 

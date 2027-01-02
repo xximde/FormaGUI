@@ -25,6 +25,23 @@
 #include <string.h>
 
 static struct nk_context ctx;
+/* K1/WP3: каркас кадра — собственный носитель скоупа вместо nk_begin: реестр
+ * окон по имени уходит, механизм nk_scope_* остаётся (до K4/K5). Носителю
+ * нужны только canvas и очередь команд; предмет теста (учёт allocated/total)
+ * реестра не касается. Кадрового GC в nk_clear больше нет: запись — память
+ * теста, поэтому со списка кадра её снимает сам тест (nk_scope_unlink). */
+static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
+
+static nk_bool frame_begin(struct nk_context *ctx, struct nk_rect bounds, nk_flags flags) {
+	nk_clear(ctx);                     /* новый кадр: ctx->seq++ и освобождение арены */
+	nk_scope_publish(ctx, &carrier);   /* порядок списка = порядок открытий = z-порядок */
+	nk_scope_set_active(ctx, &carrier);/* зеркало ctx->active — решение вызывающей стороны */
+	return nk_scope_open(ctx, &carrier, bounds, flags);
+}
+
+static void frame_end(struct nk_context *ctx) {
+	nk_scope_close(ctx);
+}
 
 static float dummy_font_width(nk_handle handle, float height, const char *text, int len) {
 	(void)handle; (void)text;
@@ -35,8 +52,8 @@ static struct nk_user_font dummy_font;
 
 /* Проверка 1: allocated == точно байты, на которые ссылается команда. */
 static int test_used_bytes_exact(void) {
-	if (!nk_begin(&ctx, "exact", nk_rect(0, 0, 400, 300), 0)) return 10;
-	struct nk_command_buffer *canvas = nk_window_get_canvas(&ctx);
+	if (!frame_begin(&ctx, nk_rect(0, 0, 400, 300), 0)) return 10;
+	struct nk_command_buffer *canvas = &carrier.buffer;
 	if (!canvas) return 11;
 	struct nk_color white = nk_rgba(255, 255, 255, 255);
 
@@ -54,7 +71,7 @@ static int test_used_bytes_exact(void) {
 		static const float pl_points[] = {260.0f, 20.0f, 290.0f, 60.0f, 320.0f, 20.0f, 350.0f, 60.0f};
 		nk_stroke_polyline(canvas, pl_points, 4, 5.0f, white);
 	}
-	nk_end(&ctx);
+	frame_end(&ctx);
 
 	struct nk_convert_config config;
 	fill_convert_config(&config);
@@ -118,7 +135,7 @@ static int test_used_bytes_exact(void) {
 	nk_buffer_free(&cmds);
 	nk_buffer_free(&vertices);
 	nk_buffer_free(&elements);
-	nk_end(&ctx);
+	frame_end(&ctx);
 	return 0;
 }
 
@@ -135,13 +152,13 @@ static int test_capacity_persists(void) {
 	nk_buffer_init_default(&elements);
 
 	/* Большой кадр: растит блоки. */
-	if (!nk_begin(&ctx, "large", nk_rect(0, 0, 400, 300), 0)) return 20;
-	struct nk_command_buffer *canvas = nk_window_get_canvas(&ctx);
+	if (!frame_begin(&ctx, nk_rect(0, 0, 400, 300), 0)) return 20;
+	struct nk_command_buffer *canvas = &carrier.buffer;
 	if (!canvas) return 21;
 	struct nk_color white = nk_rgba(255, 255, 255, 255);
 	for (int i = 0; i < 5000; i++)
 		nk_fill_rect(canvas, nk_rect((float)(i % 200) * 2.0f, (float)(i / 200) * 2.0f, 30.0f, 20.0f), 2.0f, white);
-	nk_end(&ctx);
+	frame_end(&ctx);
 	if (nk_convert(&ctx, &cmds, &vertices, &elements, &config) != NK_CONVERT_SUCCESS) return 22;
 	nk_clear(&ctx);
 	nk_size large_capacity = nk_buffer_total(&vertices);
@@ -155,11 +172,11 @@ static int test_capacity_persists(void) {
 	nk_buffer_clear(&cmds);
 	nk_buffer_clear(&vertices);
 	nk_buffer_clear(&elements);
-	if (!nk_begin(&ctx, "small", nk_rect(0, 0, 400, 300), 0)) return 24;
-	canvas = nk_window_get_canvas(&ctx);
+	if (!frame_begin(&ctx, nk_rect(0, 0, 400, 300), 0)) return 24;
+	canvas = &carrier.buffer;
 	if (!canvas) return 25;
 	nk_fill_rect(canvas, nk_rect(5, 5, 100, 50), 0.0f, white);
-	nk_end(&ctx);
+	frame_end(&ctx);
 	if (nk_convert(&ctx, &cmds, &vertices, &elements, &config) != NK_CONVERT_SUCCESS) return 26;
 
 	if (nk_buffer_total(&vertices) != large_capacity) {
@@ -183,6 +200,8 @@ static int test_capacity_persists(void) {
 	nk_buffer_free(&vertices);
 	nk_buffer_free(&elements);
 	nk_clear(&ctx);
+	/* K1/WP3: носитель — память теста: со списка кадра снимается самим тестом. */
+	nk_scope_unlink(&ctx, &carrier);
 	return 0;
 }
 

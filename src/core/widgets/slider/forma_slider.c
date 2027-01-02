@@ -319,15 +319,22 @@ static bool forma_slider_update(FormaSlider *slider, struct nk_context *nk, stru
 		return false;
 	}
 
-	const struct nk_mouse_button *left = &nk->input.mouse.buttons[NK_BUTTON_LEFT];
+	const FormaPlatformWindow *pf = forma_widget_platform(&slider->widget);
+	float cursor_x, cursor_y;
+	forma_widget_cursor(&slider->widget, &cursor_x, &cursor_y);
 	/* Slider не ходит через nk_widget: гейт press-стороны (подавление окна,
 	 * overlay, когерентность цели DOWN-edge) применяется к захвату drag;
 	 * продолжение - по собственному флагу dragging (pointer capture). */
-	if (nk_input_is_mouse_pressed(&nk->input, NK_BUTTON_LEFT) && forma_widget_input_allowed(&slider->widget, nk, slider->disabled) && forma_slider_point_inside(left->clicked_pos, visible_bounds)) slider->dragging = true;
+	float press_x, press_y;
+	forma_platform_input_button_edge_point(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT, &press_x, &press_y);
+	if (forma_platform_input_button_pressed(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT) && forma_widget_input_allowed(&slider->widget, nk, slider->disabled) && forma_slider_point_inside(nk_vec2(press_x, press_y), visible_bounds)) slider->dragging = true;
 
 	bool changed = false;
-	if (slider->dragging && left->down) changed = forma_slider_update_value_from_x(slider, bounds, slider->thumb_width, nk->input.mouse.pos.x);
-	if (nk_input_is_mouse_released(&nk->input, NK_BUTTON_LEFT) || !left->down) slider->dragging = false;
+	bool left_down = forma_platform_input_button_down(pf, FORMA_EVENT_MOUSE_BUTTON_LEFT);
+	if (slider->dragging && left_down) changed = forma_slider_update_value_from_x(slider, bounds, slider->thumb_width, cursor_x);
+	/* !down шире release-edge: снимает dragging и когда UP пришёл в предыдущем
+	 * кадре (форк здесь давал ту же ветку через left->down). */
+	if (!left_down) slider->dragging = false;
 	return changed;
 }
 
@@ -383,8 +390,8 @@ static FormaWidgetSize forma_slider_measure(FormaWidget *widget, void *context) 
 	return (FormaWidgetSize){.width = slider->thumb_width, .height = height};
 }
 
-static void forma_slider_draw(const FormaSlider *slider, struct nk_context *nk, struct nk_rect bounds, FormaSliderVisualState state) {
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+static void forma_slider_draw(const FormaSlider *slider, struct nk_rect bounds, FormaSliderVisualState state) {
+	struct nk_command_buffer *canvas = forma_scope_canvas(slider->widget.window);
 	float thumb_width = slider->thumb_width < bounds.w ? slider->thumb_width : bounds.w;
 	float thumb_height = slider->thumb_height < bounds.h ? slider->thumb_height : bounds.h;
 	if (thumb_width < 0.0f) thumb_width = 0.0f;
@@ -438,7 +445,7 @@ static FormaVisitResult forma_slider_enter(FormaWidget *widget, void *context) {
 	struct nk_rect bounds = nk_widget_bounds(nk);
 	nk_spacer(nk);
 
-	struct nk_command_buffer *canvas = nk_window_get_canvas(nk);
+	struct nk_command_buffer *canvas = forma_scope_canvas(widget->window);
 	struct nk_rect visible_bounds;
 	bool visible = forma_slider_rect_intersection(bounds, canvas->clip, &visible_bounds);
 	float old_value = slider->value;
@@ -447,11 +454,13 @@ static FormaVisitResult forma_slider_enter(FormaWidget *widget, void *context) {
 	if (visible || slider->dragging) changed = forma_slider_update(slider, nk, bounds, visible ? visible_bounds : nk_rect(0, 0, 0, 0));
 
 	bool focused = forma_focus_is_focused(widget->window, forma_object_id(&slider->widget.object));
-	bool hovered = visible && !forma_overlay_pointer_blocked(widget->window, nk->input.mouse.pos.x, nk->input.mouse.pos.y) && nk_input_is_mouse_hovering_rect(&nk->input, visible_bounds);
+	float cursor_x, cursor_y;
+	forma_widget_cursor(widget, &cursor_x, &cursor_y);
+	bool hovered = visible && !forma_overlay_pointer_blocked(widget->window, cursor_x, cursor_y) && cursor_x >= visible_bounds.x && cursor_x < visible_bounds.x + visible_bounds.w && cursor_y >= visible_bounds.y && cursor_y < visible_bounds.y + visible_bounds.h;
 	/* F2: focused слайдер без hover использует hover-визуал. */
 	FormaSliderVisualState state = slider->dragging ? FORMA_SLIDER_STATE_ACTIVE : hovered || focused ? FORMA_SLIDER_STATE_HOVER : FORMA_SLIDER_STATE_NORMAL;
-	forma_slider_draw(slider, nk, bounds, state);
-	if (focused) forma_widget_draw_focus_ring(nk, bounds, slider->widget.rounding, slider->fill_hover_color);
+	forma_slider_draw(slider, bounds, state);
+	if (focused) forma_widget_draw_focus_ring(widget->window, bounds, slider->widget.rounding, slider->fill_hover_color);
 
 	if (!changed || slider->value == old_value || !slider->on_change) return FORMA_VISIT_CHILDREN;
 

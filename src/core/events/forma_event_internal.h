@@ -95,8 +95,12 @@ typedef struct {
  * next_subscription_id - монотонный генератор id подписок окна (0 не
  * выдаётся).
  *
- * Никакого второго keyboard/mouse state manager: ключевые состояния ввода
- * остаются в Nuklear.
+ * Второго keyboard/mouse state manager в Event Core нет: удержание кнопок мыши,
+ * кадровые переходы и клавиши прокрутки ведёт платформа (FormaPlatformInput,
+ * наполняется теми же SDL-событиями pump, что кормят фид Nuklear), позиция
+ * курсора - Event Core (mouse_x/mouse_y/mouse_seen). Решения Forma читают
+ * только эти два представления; nk_input остаётся питанием и подавлениями
+ * Nuklear до его удаления.
  */
 
 /*
@@ -134,6 +138,15 @@ typedef struct {
 	 */
 	FormaObjectId frame_press_target[FORMA_EVENT_MOUSE_BUTTON_COUNT];
 	FormaObjectId frame_release_owner[FORMA_EVENT_MOUSE_BUTTON_COUNT];
+	/*
+	 * K1/WP2d: координаты последнего DOWN-edge кадра по кнопке. Отдельное поле,
+	 * а не mouse_x/mouse_y: те обновляются и более поздними MOVE того же
+	 * батча, а решение Forma об активации обязано брать точку того события,
+	 * ребром которого оно является. Значимы только при
+	 * press_edge_count[button] != 0.
+	 */
+	float press_x[FORMA_EVENT_MOUSE_BUTTON_COUNT];
+	float press_y[FORMA_EVENT_MOUSE_BUTTON_COUNT];
 	/*
 	 * EVT-03 (промежуточное решение, до owner-вердикта о per-edge гейтах):
 	 * счётчики DOWN/UP-edge'ов одного типа на кнопку в батче. Несколько

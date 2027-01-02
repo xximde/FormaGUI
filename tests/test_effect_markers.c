@@ -25,6 +25,11 @@
  */
 
 static struct nk_context ctx;
+/* K1/Б2: кадр держит чистый форковый носитель (nk_scope_open/close), а не
+ * nk_begin: под тестом реестр меток эффектов, ему нужны только canvas с
+ * включённым клипом и живой ctx->seq. Носитель — статическая память теста,
+ * и кадрового GC в nk_clear больше нет: снимается явно nk_scope_unlink. */
+static struct nk_window carrier;
 
 static float dummy_font_width(nk_handle handle, float height, const char *text, int len) {
 	(void)handle; (void)text;
@@ -60,20 +65,23 @@ static int run_frame(int markers, int foreign, size_t *recognized, nk_handle *se
 	 * целиком обрезанную геометрию отбрасывает ещё при записи (команды нет -
 	 * это корректное поведение, метки реальных виджетов всегда внутри
 	 * контента). Окно шире сетки 50x8 + паддинги, чтобы ничего не обрезалось. */
-	if (!nk_begin(&ctx, "fx", nk_rect(0, 0, 500, 320), 0)) return 10;
+	nk_scope_publish(&ctx, &carrier);
+	nk_scope_set_active(&ctx, &carrier);
+	if (!nk_scope_open(&ctx, &carrier, nk_rect(0, 0, 500, 320), 0)) return 10;
+	struct nk_command_buffer *canvas = &carrier.buffer;
 	nk_handle foreign_handle = nk_handle_ptr(&ctx);
 	for (int i = 0; i < markers; i++) {
 		float x = 8.0f + (float)(i % 50) * 8.0f, y = 8.0f + (float)(i / 50) * 14.0f;
-		if (!forma_effect_marker_gauss(&ctx, nk_rect(x, y, 6.0f, 6.0f), 4.0f, 2.0f)) return 11;
+		if (!forma_effect_marker_gauss(&ctx, canvas, nk_rect(x, y, 6.0f, 6.0f), 4.0f, 2.0f)) return 11;
 	}
 	for (int i = 0; i < foreign; i++) {
 		float x = 8.0f + (float)(i % 50) * 8.0f, y = 68.0f + (float)(i / 50) * 14.0f;
 		nk_handle previous = ctx.userdata;
 		nk_set_user_data(&ctx, foreign_handle);
-		nk_fill_rect(nk_window_get_canvas(&ctx), nk_rect(x, y, 6.0f, 6.0f), 0.0f, nk_rgba(255, 255, 255, 255));
+		nk_fill_rect(canvas, nk_rect(x, y, 6.0f, 6.0f), 0.0f, nk_rgba(255, 255, 255, 255));
 		nk_set_user_data(&ctx, previous);
 	}
-	nk_end(&ctx);
+	nk_scope_close(&ctx);
 
 	struct nk_convert_config config;
 	fill_convert_config(&config);
@@ -162,10 +170,11 @@ static int test_scratch_reuse(void) {
 }
 
 static int test_input_validation(void) {
-	if (forma_effect_marker_gauss(NULL, nk_rect(0, 0, 10, 10), 4.0f, 0.0f)) return 30;
-	if (forma_effect_marker_gauss(&ctx, nk_rect(0, 0, 10, 10), 0.0f, 0.0f)) return 31;
-	if (forma_effect_marker_gauss(&ctx, nk_rect(0, 0, -1.0f, 10.0f), 4.0f, 0.0f)) return 32;
-	if (forma_effect_marker_gauss(&ctx, nk_rect(0, 0, 10.0f, 0.0f), 4.0f, 0.0f)) return 33;
+	if (forma_effect_marker_gauss(NULL, NULL, nk_rect(0, 0, 10, 10), 4.0f, 0.0f)) return 30;
+	if (forma_effect_marker_gauss(&ctx, NULL, nk_rect(0, 0, 10, 10), 4.0f, 0.0f)) return 34;
+	if (forma_effect_marker_gauss(&ctx, &carrier.buffer, nk_rect(0, 0, 10, 10), 0.0f, 0.0f)) return 31;
+	if (forma_effect_marker_gauss(&ctx, &carrier.buffer, nk_rect(0, 0, -1.0f, 10.0f), 4.0f, 0.0f)) return 32;
+	if (forma_effect_marker_gauss(&ctx, &carrier.buffer, nk_rect(0, 0, 10.0f, 0.0f), 4.0f, 0.0f)) return 33;
 	printf("OK invalid marker input rejected\n");
 	return 0;
 }
@@ -186,6 +195,7 @@ int forma_test_entry_test_effect_markers(int argc, char **argv) {
 	if (status) return status;
 
 	forma_nuklear_effect_bridge_destroy(NULL);
+	nk_scope_unlink(&ctx, &carrier);
 	nk_free(&ctx);
 	printf("test_effect_markers: OK\n");
 	return 0;
