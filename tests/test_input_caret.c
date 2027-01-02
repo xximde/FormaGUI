@@ -381,7 +381,7 @@ static int test_switch_live(void) {
 
 /* ---------- 7. K1 (Stage 3): caret/selection в состоянии носителя ----------
  *
- * Форк зеркалит активного редактора в win->edit (nuklear.h:21799-21802:
+ * Форк зеркалит активного редактора в win->edit (nuklear.h:20889-20892:
  * cursor/select_start/select_end/mode), поэтому caret и selection наблюдаемы
  * из теста: носитель "FormaGUI" несёт состояние сфокусированного Input
  * root-дерева. После K1 это состояние принадлежит Forma, и строки [K1PIN]
@@ -467,7 +467,7 @@ static int test_caret_carrier_state_pin(void) {
 	if (carrier->edit.cursor != 3) { forma_window_destroy(window); return 209; }
 	/* Пре-K1 FIELD-режим (NK_EDIT_FIELD без NK_EDIT_SELECTABLE,
 	 * forma_input.c:159): восстановление состояние редактора кладёт
-	 * select_start/select_end в предыдущий cursor (nuklear.h:21778-21779),
+	 * select_start/select_end в предыдущий cursor (nuklear.h:20868-20869),
 	 * поэтому в кадр ВВОДА зеркало отстаёт на один кадр: sel 0..0 при
 	 * cursor 3. */
 	if (carrier->edit.sel_start != carrier->edit.sel_end) { forma_window_destroy(window); return 210; }
@@ -480,7 +480,7 @@ static int test_caret_carrier_state_pin(void) {
 	k1i_log("idle", 3, carrier, text);
 	/* Пустой кадр: cursor не двигается; зеркало selection НЕ подтягивается
 	 * к caret - форк хранит select_start/select_end как самостоятельное
-	 * состояние (nuklear.h:21781-21782), поэтому "sel 0..0" переживает
+	 * состояние (nuklear.h:20871-20872), поэтому "sel 0..0" переживает
 	 * сколько угодно кадров без мыши. */
 	if (carrier->edit.cursor != 3) { forma_window_destroy(window); return 211; }
 	if (carrier->edit.sel_start != 0 || carrier->edit.sel_end != 0) { forma_window_destroy(window); return 221; }

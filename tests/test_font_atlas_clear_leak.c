@@ -1,10 +1,10 @@
 /* HIGH-4: nk_font_atlas_clear() called without nk_font_atlas_end().
  *
  * nk_font_atlas_bake() leaves the baked image in atlas->pixel, allocated from
- * atlas->temporary (nuklear.h:14676, re-allocated there for the RGBA32
- * conversion at nuklear.h:14691-14696). Both release paths use that same
- * allocator: nk_font_atlas_end() at nuklear.h:14797-14798 and
- * nk_font_atlas_clear() at nuklear.h:14843-14845. The leak this card was
+ * atlas->temporary (nuklear.h:14342, re-allocated there for the RGBA32
+ * conversion at nuklear.h:14357-14362). Both release paths use that same
+ * allocator: nk_font_atlas_end() at nuklear.h:14463-14464 and
+ * nk_font_atlas_clear() at nuklear.h:14509-14511. The leak this card was
  * written for is closed (stage 2); it now pins the fixed behavior.
  *
  * Expected outcome: no surviving allocation, shown by the block inventory.

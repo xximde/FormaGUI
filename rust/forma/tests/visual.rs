@@ -169,7 +169,7 @@ fn unshown_window_paints_expected_colors() {
     assert!(band_px > 300, "полоса сепаратора `#787a8c`: {} px (ожидалось > 300)", band_px);
 
     // Цвет текста — не выдуманный: метка без явного стиля рисуется дефолтом
-    // вилки `NK_COLOR_TEXT = 175,175,175` (includes/nuklear/nuklear.h:15182),
+    // вилки `NK_COLOR_TEXT = 175,175,175` (includes/nuklear/nuklear.h:14848),
     // т.е. `#afafaf`; замер по полосе метки даёт ровно его (190 px точно + AA-рампа).
     let text = px::Rgb::hex("afafaf");
     let text_px = shot.hits(text, 8);

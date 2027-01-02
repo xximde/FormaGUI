@@ -1,9 +1,9 @@
 /* HIGH-3: font atlas memory ownership.
  *
  * nk_font_atlas_bake() allocates atlas->pixel from atlas->temporary
- * (nuklear.h:14676, re-allocated there at 14691-14696 for the RGBA32
+ * (nuklear.h:14342, re-allocated there at 14433-14438 for the RGBA32
  * conversion), and nk_font_atlas_begin() releases a stale atlas->pixel
- * through the same allocator (nuklear.h:14380-14382):
+ * through the same allocator (nuklear.h:14046-14048):
  *
  *     if (atlas->pixel) {
  *         atlas->temporary.free(atlas->temporary.userdata, atlas->pixel);
@@ -31,7 +31,7 @@ main(void)
 
     printf("\n--- stage 1: documented lifecycle begin -> bake -> end -> begin again ---\n");
     printf("  nk_font_atlas_end() frees atlas->pixel with the TEMPORARY allocator\n");
-    printf("  (nuklear.h:14797) and sets it to NULL, so the next begin() has nothing to free.\n");
+    printf("  (nuklear.h:14463) and sets it to NULL, so the next begin() has nothing to free.\n");
     nk_font_atlas_init_custom(&atlas, &perm, &temp);
     nk_font_atlas_begin(&atlas);
     pixel = nk_font_atlas_bake(&atlas, &w, &h, NK_FONT_ATLAS_RGBA32);

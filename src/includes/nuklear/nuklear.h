@@ -579,14 +579,12 @@ enum nk_heading         {NK_UP, NK_RIGHT, NK_DOWN, NK_LEFT};
 enum nk_button_behavior {NK_BUTTON_DEFAULT, NK_BUTTON_REPEATER};
 enum nk_modify          {NK_FIXED = nk_false, NK_MODIFIABLE = nk_true};
 enum nk_orientation     {NK_VERTICAL, NK_HORIZONTAL};
-enum nk_collapse_states {NK_MINIMIZED = nk_false, NK_MAXIMIZED = nk_true};
 enum nk_show_states     {NK_HIDDEN = nk_false, NK_SHOWN = nk_true};
 enum nk_chart_type      {NK_CHART_LINES, NK_CHART_COLUMN, NK_CHART_MAX};
 enum nk_chart_event     {NK_CHART_HOVERING = 0x01, NK_CHART_CLICKED = 0x02};
 enum nk_color_format    {NK_RGB, NK_RGBA};
 enum nk_popup_type      {NK_POPUP_STATIC, NK_POPUP_DYNAMIC};
 enum nk_layout_format   {NK_DYNAMIC, NK_STATIC};
-enum nk_tree_type       {NK_TREE_NODE, NK_TREE_TAB};
 
 enum nk_tooltip_pos {
 	NK_TOP_LEFT,
@@ -1552,12 +1550,6 @@ NK_API const struct nk_draw_command* nk__draw_next(const struct nk_draw_command*
  * NK_WINDOW_BACKGROUND        | Always keep window in the background
  * NK_WINDOW_SCALE_LEFT        | Puts window scaler in the left-bottom corner instead right-bottom
  * NK_WINDOW_NO_INPUT          | Prevents window of scaling, moving or getting focus
- *
- * # nk_collapse_states
- * State           | Description
- * ----------------|-----------------------------------------------------------
- * NK_MINIMIZED| UI section is collapsed and not visible until maximized
- * NK_MAXIMIZED| UI section is extended and visible until minimized
  */
 
 enum nk_panel_flags {
@@ -1656,9 +1648,10 @@ NK_API void nk_scope_set_active(struct nk_context *ctx, struct nk_window *win);
  * height plus padding of currently active font and overwrites the row height
  * value if zero. <br /><br />
  *
- * If you manually want to change the minimum row height then
- * use nk_layout_set_min_row_height, and use nk_layout_reset_min_row_height to
- * reset it back to be derived from font height. <br /><br />
+ * The minimum row height cannot be set from outside in this fork:
+ * nk_layout_set_min_row_height is removed (K5a) — no caller survived the
+ * tree and group-value families — and nk_layout_reset_min_row_height is the
+ * only remaining way to touch it, deriving the value from the font. <br /><br />
  *
  * Also if you change the font in nuklear it will automatically change the minimum
  * row height for you. This means if you change the font but still want
@@ -1861,8 +1854,7 @@ NK_API void nk_scope_set_active(struct nk_context *ctx, struct nk_window *win);
  *
  *    What the layouting layer keeps in this fork, in full:
  *    nk_layout_row_dynamic, nk_layout_row_static, nk_layout_space_begin,
- *    nk_layout_space_push, nk_layout_space_end,
- *    nk_layout_set_min_row_height, nk_layout_reset_min_row_height,
+ *    nk_layout_space_push, nk_layout_space_end, nk_layout_reset_min_row_height,
  *    nk_widget, nk_widget_fitting, nk_widget_bounds,
  *    nk_widget_disable_begin, nk_widget_disable_end and nk_spacer.
  *    Any other name in the upstream layouting documentation describes a
@@ -1871,7 +1863,7 @@ NK_API void nk_scope_set_active(struct nk_context *ctx, struct nk_window *win);
  * # Reference
  * Function                                     | Description
  * ---------------------------------------------|------------------------------------
- * \ref nk_layout_set_min_row_height            | Set the currently used minimum row height to a specified value
+ * (nk_layout_set_min_row_height)              | Removed (K5a): its only callers were tree rows; the value stays font-derived
  * \ref nk_layout_reset_min_row_height          | Resets the currently used minimum row height to font height
  * \ref nk_layout_row_dynamic                   | Current layout is divided into n same sized growing columns
  * \ref nk_layout_row_static                    | Current layout is divided into n same fixed sized columns
@@ -1910,19 +1902,6 @@ enum nk_widget_alignment {
 	NK_WIDGET_RIGHT       = NK_WIDGET_ALIGN_MIDDLE|NK_WIDGET_ALIGN_RIGHT
 };
 
-/**
- * Sets the currently used minimum row height.
- * \warning The passed height needs to include both your preferred row height
- *     as well as padding. No internal padding is added.
- *
- * ```c
- * void nk_layout_set_min_row_height(struct nk_context*, float height);
- * ```
- *
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
- * \param[in] height  | New minimum row height to be used for auto generating the row height
- */
-NK_API void nk_layout_set_min_row_height(struct nk_context*, float height);
 
 /**
  * Reset the currently used minimum row height back to `font_height + text_padding + padding`
@@ -2039,8 +2018,8 @@ NK_API void nk_spacer(struct nk_context *ctx);
  * versions are provided to directly manage the scrollbar.
  *
  * # Usage
- * To create a group you have to call one of the two surviving entry points,
- * `nk_group_begin_titled` or `nk_group_scrolled_offset_begin`, and
+ * To create a group you have to call the surviving entry point,
+ * `nk_group_scrolled_offset_begin`, and
  * `nk_group_end` at the end. Furthermore it is required to check the return
  * widgets inside the window if the value is not 0.
  * Nesting groups is possible and even encouraged since many layouting schemes
@@ -2048,7 +2027,7 @@ NK_API void nk_spacer(struct nk_context *ctx);
  * to be only called if the corresponding group-begin call did not return 0:
  *
  * ```c
- * if (nk_group_begin_titled(ctx, id, title, flags)) {
+ * if (nk_group_scrolled_offset_begin(ctx, &x, &y, title, flags)) {
  *     // [... widgets ...]
  *     nk_group_end(ctx);
  * }
@@ -2077,7 +2056,7 @@ NK_API void nk_spacer(struct nk_context *ctx);
  *     if (nk_scope_open(&ctx, win, bounds, flags)) {
  *         // [...widgets...]
  *         nk_layout_row_dynamic(...);
- *         if (nk_group_begin_titled(ctx, id, title, flags)) {
+ *         if (nk_group_scrolled_offset_begin(ctx, &x, &y, title, flags)) {
  *             //[... widgets ...]
  *             nk_group_end(ctx);
  *         }
@@ -2104,7 +2083,7 @@ NK_API void nk_spacer(struct nk_context *ctx);
  * # Reference
  * Function                        | Description
  * --------------------------------|-------------------------------------------
- * \ref nk_group_begin_titled           | Start a new group with separated id and title and internal scrollbar handling
+ * (nk_group_begin_titled)              | Removed (K5a): persistent group offsets are supplied by the caller
  * \ref nk_group_end                    | Ends a group. Should only be called if the group-begin call returned non-zero
  * \ref nk_group_scrolled_offset_begin  | Start a new group with manual separated handling of scrollbar x- and y-offset
  * \ref nk_group_scrolled_end           | Ends a group started by nk_group_scrolled_offset_begin
@@ -2113,21 +2092,6 @@ NK_API void nk_spacer(struct nk_context *ctx);
  * (nk_group_get_scroll)                | Removed: Forma reads the offset of its own carrier (forma_scope_scroll_y)
  * (nk_group_set_scroll)                | Removed: Forma writes it (forma_scope_set_scroll), see the Windows page
  */
-
-/**
- * \brief Starts a new widget group. Requires a previous layouting function to specify a pos/size.
- * ```c
- * nk_bool nk_group_begin_titled(struct nk_context*, const char *name, const char *title, nk_flags);
- * ```
- *
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] id      | Must be an unique identifier for this group
- * \param[in] title   | Group header title
- * \param[in] flags   | Window flags defined in the nk_panel_flags section with a number of different group behaviors
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
-NK_API nk_bool nk_group_begin_titled(struct nk_context*, const char *name, const char *title, nk_flags);
 
 /**
  * # # nk_group_end
@@ -2174,214 +2138,6 @@ NK_API nk_bool nk_group_scrolled_offset_begin(struct nk_context*, nk_uint *x_off
  * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
  */
 NK_API void nk_group_scrolled_end(struct nk_context*);
-
-/* =============================================================================
- *
- *                                  TREE
- *
- * =============================================================================*/
-/**
- * \page Tree
- * Trees represent two different concept. First the concept of a collapsible
- * UI section that can be either in a hidden or visible state. They allow the UI
- * user to selectively minimize the current set of visible UI to comprehend.
- * The second concept are tree widgets for visual UI representation of trees.<br /><br />
- *
- * Trees thereby can be nested for tree representations and multiple nested
- * collapsible UI sections. All trees are started by calling of the
- * `nk_tree_push` or `nk_tree_element_push` functions and ended by calling
- * `nk_tree_pop` or `nk_tree_element_pop`. Each starting function takes a
- * title label and the initial collapse state taken from
- * the nk_collapse_states section.<br /><br />
- *
- * The runtime state of the tree is either stored outside the library by the caller
- * or inside which requires a unique ID. The unique ID can either be generated
- * automatically from `__FILE__` and `__LINE__` with function `nk_tree_push`,
- * by `__FILE__` and a user provided ID generated for example by loop index with
- * function `nk_tree_push_id` or completely provided from outside by user with
- * function `nk_tree_push_hashed`.
- *
- * # Usage
- * To create a tree you have to call one of the `nk_tree_push` or
- * `nk_tree_element_push` functions and end it with the matching pop call.
- * end.
- * Each starting function will either return `false(0)` if the tree is collapsed
- * or hidden and therefore does not need to be filled with content or `true(1)`
- * if visible and required to be filled.
- *
- * \note The tree header does not require and layouting function and instead
- * calculates a auto height based on the currently used font size
- *
- * The tree ending functions only need to be called if the tree content is
- * actually visible. So make sure the tree push function is guarded by `if`
- * and the pop call is only taken if the tree is visible.
- *
- * ```c
- * if (nk_tree_push(ctx, NK_TREE_TAB, "Tree", NK_MINIMIZED)) {
- *     nk_layout_row_dynamic(...);
- *     nk_widget(...);
- *     nk_tree_pop(ctx);
- * }
- * ```
- *
- * # Reference
- * Function                    | Description
- * ----------------------------|-------------------------------------------
- * nk_tree_push                | Start a collapsible UI section with internal state management
- * nk_tree_push_id             | Start a collapsible UI section with internal state management callable in a look
- * nk_tree_push_hashed         | Start a collapsible UI section with internal state management with full control over internal unique ID use to store state
- * nk_tree_element_push          | Start a collapsible section with an externally held selection flag
- * nk_tree_element_push_id       | Start a collapsible section with selection, callable in a loop with a caller id
- * nk_tree_element_push_hashed   | Start a collapsible section with selection and full control over internal unique ID use to store state
- * nk_tree_pop                 | Ends a collapsible UI section started by nk_tree_push_xxx
- * nk_tree_element_pop         | Ends a collapsible UI section started with a selection flag
- * nk_tree_state_pop           | Ends a section whose collapse state is held by the caller
- * (nk_tree_state_push / nk_tree_state_image_push) | Removed (stage 2): tree state lives on the Forma side
- *
- * # nk_tree_type
- * Flag            | Description
- * ----------------|----------------------------------------
- * NK_TREE_NODE    | Highlighted tree header to mark a collapsible UI section
- * NK_TREE_TAB     | Non-highlighted tree header closer to tree representations
- */
-
-/**
- * # # nk_tree_push
- * Starts a collapsible UI section with internal state management
- * \warning To keep track of the runtime tree collapsible state this function uses
- *     defines `__FILE__` and `__LINE__` to generate a unique ID. If you want
- *     to call this function in a loop please use `nk_tree_push_id` or
- *     `nk_tree_push_hashed` instead.
- *
- * ```c
- * #define nk_tree_push(ctx, type, title, state)
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
- * \param[in] title   | Label printed in the tree header
- * \param[in] state   | Initial tree state value out of nk_collapse_states
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
-#define nk_tree_push(ctx, type, title, state) nk_tree_push_hashed(ctx, type, title, state, NK_FILE_LINE,nk_strlen(NK_FILE_LINE),__LINE__)
-
-/**
- * # # nk_tree_push_id
- * Starts a collapsible UI section with internal state management callable in a look
- * ```c
- * #define nk_tree_push_id(ctx, type, title, state, id)
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
- * \param[in] title   | Label printed in the tree header
- * \param[in] state   | Initial tree state value out of nk_collapse_states
- * \param[in] id      | Loop counter index if this function is called in a loop
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
-#define nk_tree_push_id(ctx, type, title, state, id) nk_tree_push_hashed(ctx, type, title, state, NK_FILE_LINE,nk_strlen(NK_FILE_LINE),id)
-
-/**
- * # # nk_tree_push_hashed
- * Start a collapsible UI section with internal state management with full
- * control over internal unique ID used to store state
- * ```c
- * nk_bool nk_tree_push_hashed(struct nk_context*, enum nk_tree_type, const char *title, enum nk_collapse_states initial_state, const char *hash, int len,int seed);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
- * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
- * \param[in] title   | Label printed in the tree header
- * \param[in] state   | Initial tree state value out of nk_collapse_states
- * \param[in] hash    | Memory block or string to generate the ID from
- * \param[in] len     | Size of passed memory block or string in __hash__
- * \param[in] seed    | Seeding value if this function is called in a loop or default to `0`
- *
- * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
- */
-NK_API nk_bool nk_tree_push_hashed(struct nk_context*, enum nk_tree_type, const char *title, enum nk_collapse_states initial_state, const char *hash, int len,int seed);
-
- /**
-  * # # nk_tree_element_push
-  * Start a collapsible UI section whose selection is held by the caller
-  * \warning To keep track of the runtime tree collapsible state this macro uses
-  *     defines `__FILE__` and `__LINE__` to generate a unique ID. If you want
-  *     to call it in a loop please use `nk_tree_element_push_id` or
-  *     `nk_tree_element_push_hashed` instead.
-  *
-  * ```c
-  * #define nk_tree_element_push(ctx, type, title, state, sel)
-  * ```
-  * Parameter   | Description
-  * ------------|-----------------------------------------------------------
-  * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
-  * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
-  * \param[in] title   | Label printed in the tree header
-  * \param[in] state   | Initial tree state value out of nk_collapse_states
-  * \param[in] sel     | Externally held selection flag of this element
-  *
-  * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
-  */
-
- /**
-  * # # nk_tree_element_push_id
-  * Start a collapsible UI section with selection, callable in a loop: the id
-  * separates the state of one iteration from the state of the next one.
-  *
-  * ```c
-  * #define nk_tree_element_push_id(ctx, type, title, state, sel, id)
-  * ```
-  *
-  * Parameter   | Description
-  * ------------|-----------------------------------------------------------
-  * \param[in] ctx     | Must point to an previously initialized `nk_context` struct
-  * \param[in] type    | Value from the nk_tree_type section to visually mark a tree node header as either a collapseable UI section or tree node
-  * \param[in] title   | Label printed in the tree header
-  * \param[in] state   | Initial tree state value out of nk_collapse_states
-  * \param[in] sel     | Externally held selection flag of this element
-  * \param[in] id      | Loop counter index if this function is called in a loop
-  *
-  * \returns `true(1)` if visible and fillable with widgets or `false(0)` otherwise
-  */
-
-/**
- * # # nk_tree_pop
- * Ends a collapsabale UI section
- * ```c
- * void nk_tree_pop(struct nk_context*);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after calling `nk_tree_xxx_push_xxx`
- */
-NK_API void nk_tree_pop(struct nk_context*);
-
-/**
- * # # nk_tree_state_pop
- * Ends a collapsabale UI section
- * ```c
- * void nk_tree_state_pop(struct nk_context*);
- * ```
- *
- * Parameter   | Description
- * ------------|-----------------------------------------------------------
- * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after calling `nk_tree_xxx_push_xxx`
- */
-NK_API void nk_tree_state_pop(struct nk_context*);
-
-#define nk_tree_element_push(ctx, type, title, state, sel) nk_tree_element_push_hashed(ctx, type, title, state, sel, NK_FILE_LINE,nk_strlen(NK_FILE_LINE),__LINE__)
-#define nk_tree_element_push_id(ctx, type, title, state, sel, id) nk_tree_element_push_hashed(ctx, type, title, state, sel, NK_FILE_LINE,nk_strlen(NK_FILE_LINE),id)
-NK_API nk_bool nk_tree_element_push_hashed(struct nk_context*, enum nk_tree_type, const char *title, enum nk_collapse_states initial_state, nk_bool *selected, const char *hash, int len, int seed);
-NK_API void nk_tree_element_pop(struct nk_context*);
 
 /* =============================================================================
  *
@@ -2642,7 +2398,6 @@ NK_API struct nk_image nk_subimage_id(int, nk_ushort w, nk_ushort h, struct nk_r
  *                                  MATH
  *
  * ============================================================================= */
-NK_API nk_hash nk_murmur_hash(const void *key, int len, nk_hash seed);
 NK_API void nk_triangle_from_direction(struct nk_vec2 *result, struct nk_rect r, float pad_x, float pad_y, enum nk_heading);
 
 NK_API struct nk_vec2 nk_vec2(float x, float y);
@@ -4310,7 +4065,6 @@ struct nk_row_layout {
 	float item_offset;
 	float filled;
 	struct nk_rect item;
-	int tree_depth;
 	float templates[NK_MAX_LAYOUT_ROW_TEMPLATE_COLUMNS];
 };
 
@@ -4353,7 +4107,6 @@ struct nk_panel {
 #define NK_WINDOW_MAX_NAME 64
 #endif
 
-struct nk_table;
 enum nk_window_flags {
 	NK_WINDOW_PRIVATE       = NK_FLAG(11),
 	NK_WINDOW_DYNAMIC       = NK_WINDOW_PRIVATE,                  /**< special window type growing up in height while being filled to a certain maximum height */
@@ -4453,9 +4206,6 @@ struct nk_window {
 	struct nk_edit_state edit;
 	unsigned int scrolled;
 	nk_bool widgets_disabled;
-
-	struct nk_table *tables;
-	unsigned int table_count;
 
 	/* window list hooks */
 	struct nk_window *next;
@@ -4562,19 +4312,8 @@ struct nk_configuration_stacks {
 /*==============================================================
  *                          CONTEXT
  * =============================================================*/
-#define NK_VALUE_PAGE_CAPACITY \
-	(((NK_MAX(sizeof(struct nk_window),sizeof(struct nk_panel)) / sizeof(nk_uint))) / 2)
-
-struct nk_table {
-	unsigned int seq;
-	unsigned int size;
-	nk_hash keys[NK_VALUE_PAGE_CAPACITY];
-	nk_uint values[NK_VALUE_PAGE_CAPACITY];
-	struct nk_table *next, *prev;
-};
 
 union nk_page_data {
-	struct nk_table tbl;
 	struct nk_panel pan;
 	struct nk_window win;
 };
@@ -4912,12 +4651,6 @@ NK_LIB struct nk_page_element* nk_create_page_element(struct nk_context *ctx);
 NK_LIB void nk_link_page_element_into_freelist(struct nk_context *ctx, struct nk_page_element *elem);
 NK_LIB void nk_free_page_element(struct nk_context *ctx, struct nk_page_element *elem);
 
-/* table */
-NK_LIB struct nk_table* nk_create_table(struct nk_context *ctx);
-NK_LIB void nk_push_table(struct nk_window *win, struct nk_table *tbl);
-NK_LIB nk_uint *nk_add_value(struct nk_context *ctx, struct nk_window *win, nk_hash name, nk_uint value);
-NK_LIB nk_uint *nk_find_value(const struct nk_window *win, nk_hash name);
-
 /* panel */
 NK_LIB void *nk_create_panel(struct nk_context *ctx);
 NK_LIB void nk_free_panel(struct nk_context*, struct nk_panel *pan);
@@ -4993,11 +4726,6 @@ NK_LIB float nk_do_scrollbarh(nk_flags *state, struct nk_command_buffer *out, st
  * поведение (целевой диапазон не помещается в nk_uint целиком в любом
  * случае) и делает конверсию определённой. */
 NK_LIB float nk_scroll_target_narrow(float value);
-
-/* selectable */
-NK_LIB void nk_draw_selectable(struct nk_command_buffer *out, nk_flags state, const struct nk_style_selectable *style, nk_bool active, const struct nk_rect *bounds, const struct nk_rect *icon, const struct nk_image *img, enum nk_symbol_type sym, const char *string, int len, nk_flags align, const struct nk_user_font *font);
-NK_LIB nk_bool nk_do_selectable(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, const char *str, int len, nk_flags align, nk_bool *value, const struct nk_style_selectable *style, const struct nk_input *in, const struct nk_user_font *font);
-NK_LIB nk_bool nk_do_selectable_image(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, const char *str, int len, nk_flags align, nk_bool *value, const struct nk_image *img, const struct nk_style_selectable *style, const struct nk_input *in, const struct nk_user_font *font);
 
 /* edit */
 NK_LIB void nk_edit_draw_text(struct nk_command_buffer *out, const struct nk_style_edit *style, float pos_x, float pos_y, float x_offset, const char *text, int byte_len, float row_height, const struct nk_user_font *font, struct nk_color background, struct nk_color foreground, nk_bool is_selected);
@@ -5326,69 +5054,7 @@ NK_API int nk_stricmpn(const char *s1, const char *s2, int n)
 #ifndef NK_INCLUDE_STANDARD_IO
 #endif
 #endif
-NK_API nk_hash nk_murmur_hash(const void * key, int len, nk_hash seed)
-{
-	/* 32-Bit MurmurHash3: https://code.google.com/p/smhasher/wiki/MurmurHash3*/
-	#define NK_ROTL(x,r) ((x) << (r) | ((x) >> (32 - r)))
 
-	nk_uint h1 = seed;
-	nk_uint k1;
-	const nk_byte *data = (const nk_byte*)key;
-	const nk_byte *keyptr = data;
-	nk_byte *k1ptr;
-	const int bsize = sizeof(k1);
-	const int nblocks = len/4;
-
-	const nk_uint c1 = 0xcc9e2d51;
-	const nk_uint c2 = 0x1b873593;
-	const nk_byte *tail;
-	int i;
-
-	/* body */
-	if (!key) return 0;
-	for (i = 0; i < nblocks; ++i, keyptr += bsize) {
-		k1ptr = (nk_byte*)&k1;
-		k1ptr[0] = keyptr[0];
-		k1ptr[1] = keyptr[1];
-		k1ptr[2] = keyptr[2];
-		k1ptr[3] = keyptr[3];
-
-		k1 *= c1;
-		k1 = NK_ROTL(k1,15);
-		k1 *= c2;
-
-		h1 ^= k1;
-		h1 = NK_ROTL(h1,13);
-		h1 = h1*5+0xe6546b64;
-	}
-
-	/* tail */
-	tail = (const nk_byte*)(data + nblocks*4);
-	k1 = 0;
-	switch (len & 3) {
-		case 3: k1 ^= (nk_uint)(tail[2] << 16); /* fallthrough */
-		case 2: k1 ^= (nk_uint)(tail[1] << 8u); /* fallthrough */
-		case 1: k1 ^= tail[0];
-			k1 *= c1;
-			k1 = NK_ROTL(k1,15);
-			k1 *= c2;
-			h1 ^= k1;
-			break;
-		default: break;
-	}
-
-	/* finalization */
-	h1 ^= (nk_uint)len;
-	/* fmix32 */
-	h1 ^= h1 >> 16;
-	h1 *= 0x85ebca6b;
-	h1 ^= h1 >> 13;
-	h1 *= 0xc2b2ae35;
-	h1 ^= h1 >> 16;
-
-	#undef NK_ROTL
-	return h1;
-}
 #ifdef NK_INCLUDE_STANDARD_IO
 NK_LIB char* nk_file_load(const char* path, nk_size* siz, const struct nk_allocator *alloc)
 {
@@ -16350,72 +16016,6 @@ NK_LIB void nk_free_page_element(struct nk_context *ctx, struct nk_page_element 
 
 /* ===============================================================
  *
- *                              TABLE
- *
- * ===============================================================*/
-NK_LIB struct nk_table* nk_create_table(struct nk_context *ctx)
-{
-	struct nk_page_element *elem;
-	elem = nk_create_page_element(ctx);
-	if (!elem) return 0;
-	return &elem->data.tbl;
-}
-
-
-NK_LIB void nk_push_table(struct nk_window *win, struct nk_table *tbl)
-{
-	if (!win->tables) {
-		win->tables = tbl;
-		tbl->next = 0;
-		tbl->prev = 0;
-		tbl->size = 0;
-		win->table_count = 1;
-		return;
-	}
-	win->tables->prev = tbl;
-	tbl->next = win->tables;
-	tbl->prev = 0;
-	tbl->size = 0;
-	win->tables = tbl;
-	win->table_count++;
-}
-
-
-NK_LIB nk_uint* nk_add_value(struct nk_context *ctx, struct nk_window *win, nk_hash name, nk_uint value)
-{
-	NK_ASSERT(ctx);
-	NK_ASSERT(win);
-	if (!win || !ctx) return 0;
-	if (!win->tables || win->tables->size >= NK_VALUE_PAGE_CAPACITY) {
-		struct nk_table *tbl = nk_create_table(ctx);
-		if (!tbl) return 0;
-		nk_push_table(win, tbl);
-	}
-	win->tables->seq = win->seq;
-	win->tables->keys[win->tables->size] = name;
-	win->tables->values[win->tables->size] = value;
-	return &win->tables->values[win->tables->size++];
-}
-
-NK_LIB nk_uint* nk_find_value(const struct nk_window *win, nk_hash name)
-{
-	struct nk_table *iter = win->tables;
-	while (iter) {
-		unsigned int i = 0;
-		unsigned int size = iter->size;
-		for (i = 0; i < size; ++i) {
-			if (iter->keys[i] == name) {
-				iter->seq = win->seq;
-				return &iter->values[i];
-			}
-		} size = NK_VALUE_PAGE_CAPACITY;
-		iter = iter->next;
-	}
-	return 0;
-}
-
-/* ===============================================================
- *
  *                              PANEL
  *
  * ===============================================================*/
@@ -16585,7 +16185,6 @@ NK_LIB nk_bool nk_panel_begin(struct nk_context *ctx, const char *title, enum nk
 	layout->row.columns = 0;
 	layout->row.ratio = 0;
 	layout->row.item_width = 0;
-	layout->row.tree_depth = 0;
 	layout->row.height = panel_padding.y;
 	layout->has_scrolling = nk_true;
 	if (!(win->flags & NK_WINDOW_NO_SCROLLBAR))
@@ -17050,8 +16649,6 @@ NK_LIB void nk_panel_end(struct nk_context *ctx)
 		window->popup.con_count = 0;
 	}
 	window->popup.combo_count = 0;
-	/* helper to make sure you have a 'nk_tree_push' for every 'nk_tree_pop' */
-	NK_ASSERT(!layout->row.tree_depth);
 }
 
 /* ===============================================================
@@ -17191,21 +16788,6 @@ NK_API void nk_scope_unlink(struct nk_context *ctx, struct nk_window *win)
  *                          LAYOUT
  *
  * ===============================================================*/
-NK_API void nk_layout_set_min_row_height(struct nk_context *ctx, float height)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	layout = win->layout;
-	layout->row.min_height = height;
-}
 
 NK_API void nk_layout_reset_min_row_height(struct nk_context *ctx)
 {
@@ -17268,7 +16850,7 @@ NK_LIB void nk_panel_layout(const struct nk_context *ctx, struct nk_window *win,
 		a window, group, popup, combobox or contextual menu `begin` and `end` block.
 		Example:
 			if (nk_scope_open(...) {...} nk_scope_close(&ctx); or
-			if (nk_group_begin_titled(...) { nk_group_end(...);} */
+			if (nk_group_scrolled_offset_begin(...) { nk_group_end(...);} */
 	NK_ASSERT(!(layout->flags & NK_WINDOW_MINIMIZED));
 	NK_ASSERT(!(layout->flags & NK_WINDOW_HIDDEN));
 	NK_ASSERT(!(layout->flags & NK_WINDOW_CLOSED));
@@ -17587,323 +17169,6 @@ NK_API void nk_spacer(struct nk_context *ctx )
 
 /* ===============================================================
  *
- *                              TREE
- *
- * ===============================================================*/
-NK_INTERN int nk_tree_state_base(struct nk_context *ctx, enum nk_tree_type type, struct nk_image *img, const char *title, enum nk_collapse_states *state)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_style *style;
-	struct nk_command_buffer *out;
-	const struct nk_input *in;
-	const struct nk_style_button *button;
-	enum nk_symbol_type symbol;
-	float row_height;
-
-	struct nk_vec2 item_spacing;
-	struct nk_rect header = {0,0,0,0};
-	struct nk_rect sym = {0,0,0,0};
-	struct nk_text text;
-
-	nk_flags ws = 0;
-	enum nk_widget_layout_states widget_state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	/* cache some data */
-	win = ctx->current;
-	layout = win->layout;
-	out = &win->buffer;
-	style = &ctx->style;
-	item_spacing = style->window.spacing;
-
-	/* calculate header bounds and draw background */
-	row_height = style->font->height + 2 * style->tab.padding.y;
-	nk_layout_set_min_row_height(ctx, row_height);
-	nk_layout_row_dynamic(ctx, row_height, 1);
-	nk_layout_reset_min_row_height(ctx);
-
-	widget_state = nk_widget(&header, ctx);
-	if (type == NK_TREE_TAB) {
-		const struct nk_style_item *background = &style->tab.background;
-
-		switch(background->type) {
-			case NK_STYLE_ITEM_IMAGE:
-				nk_draw_image(out, header, &background->data.image, nk_rgb_factor(nk_white, style->tab.color_factor));
-				break;
-			case NK_STYLE_ITEM_NINE_SLICE:
-				nk_draw_nine_slice(out, header, &background->data.slice, nk_rgb_factor(nk_white, style->tab.color_factor));
-				break;
-			case NK_STYLE_ITEM_COLOR:
-				nk_fill_rect(out, header, 0, nk_rgb_factor(style->tab.border_color, style->tab.color_factor));
-				nk_fill_rect(out, nk_shrink_rect(header, style->tab.border),
-					style->tab.rounding, nk_rgb_factor(background->data.color, style->tab.color_factor));
-				break;
-		}
-	} else text.background = style->window.background;
-
-	/* update node state */
-	in = (!(layout->flags & NK_WINDOW_ROM)) ? &ctx->input: 0;
-	in = (in && widget_state == NK_WIDGET_VALID) ? &ctx->input : 0;
-	if (nk_button_behavior(&ws, header, in, NK_BUTTON_DEFAULT))
-		*state = (*state == NK_MAXIMIZED) ? NK_MINIMIZED : NK_MAXIMIZED;
-
-	/* select correct button style */
-	if (*state == NK_MAXIMIZED) {
-		symbol = style->tab.sym_maximize;
-		if (type == NK_TREE_TAB)
-			button = &style->tab.tab_maximize_button;
-		else button = &style->tab.node_maximize_button;
-	} else {
-		symbol = style->tab.sym_minimize;
-		if (type == NK_TREE_TAB)
-			button = &style->tab.tab_minimize_button;
-		else button = &style->tab.node_minimize_button;
-	}
-
-	{/* draw triangle button */
-	sym.w = sym.h = style->font->height;
-	sym.y = header.y + style->tab.padding.y;
-	sym.x = header.x + style->tab.padding.x;
-	nk_do_button_symbol(&ws, &win->buffer, sym, symbol, NK_BUTTON_DEFAULT,
-		button, 0, style->font);
-
-	if (img) {
-		/* draw optional image icon */
-		sym.x = sym.x + sym.w + 4 * item_spacing.x;
-		nk_draw_image(&win->buffer, sym, img, nk_white);
-		sym.w = style->font->height + style->tab.spacing.x;}
-	}
-
-	{/* draw label */
-	struct nk_rect label;
-	header.w = NK_MAX(header.w, sym.w + item_spacing.x);
-	label.x = sym.x + sym.w + item_spacing.x;
-	label.y = sym.y;
-	label.w = header.w - (sym.w + item_spacing.y + style->tab.indent);
-	label.h = style->font->height;
-	text.text = nk_rgb_factor(style->tab.text, style->tab.color_factor);
-	text.padding = nk_vec2(0,0);
-	nk_widget_text(out, label, title, nk_strlen(title), &text,
-		NK_TEXT_LEFT, style->font);}
-
-	/* increase x-axis cursor widget position pointer */
-	if (*state == NK_MAXIMIZED) {
-		layout->at_x = header.x + (float)*layout->offset_x + style->tab.indent;
-		layout->bounds.w = NK_MAX(layout->bounds.w, style->tab.indent);
-		layout->bounds.w -= (style->tab.indent + style->window.padding.x);
-		layout->row.tree_depth++;
-		return nk_true;
-	} else return nk_false;
-}
-
-NK_INTERN int nk_tree_base(struct nk_context *ctx, enum nk_tree_type type, struct nk_image *img, const char *title, enum nk_collapse_states initial_state, const char *hash, int len, int line)
-{
-	struct nk_window *win = ctx->current;
-	int title_len = 0;
-	nk_hash tree_hash = 0;
-	nk_uint *state = 0;
-
-	/* retrieve tree state from internal widget state tables */
-	if (!hash) {
-		title_len = (int)nk_strlen(title);
-		tree_hash = nk_murmur_hash(title, (int)title_len, (nk_hash)line);
-	} else tree_hash = nk_murmur_hash(hash, len, (nk_hash)line);
-	state = nk_find_value(win, tree_hash);
-	if (!state) {
-		state = nk_add_value(ctx, win, tree_hash, 0);
-		/* the state table needs a page element, which an out of memory context
-		 * cannot provide; without it the item has no persistent state and is
-		 * refused instead of being written through the returned null pointer */
-		if (!state) return 0;
-		*state = initial_state;
-	}
-	return nk_tree_state_base(ctx, type, img, title, (enum nk_collapse_states*)state);
-}
-
-NK_API void nk_tree_state_pop(struct nk_context *ctx)
-{
-	struct nk_window *win = 0;
-	struct nk_panel *layout = 0;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return;
-
-	win = ctx->current;
-	layout = win->layout;
-	layout->at_x -= ctx->style.tab.indent + (float)*layout->offset_x;
-	layout->bounds.w += ctx->style.tab.indent + ctx->style.window.padding.x;
-	NK_ASSERT(layout->row.tree_depth);
-	layout->row.tree_depth--;
-}
-
-NK_API nk_bool nk_tree_push_hashed(struct nk_context *ctx, enum nk_tree_type type, const char *title, enum nk_collapse_states initial_state, const char *hash, int len, int line)
-{
-	return nk_tree_base(ctx, type, 0, title, initial_state, hash, len, line);
-}
-
-NK_API void nk_tree_pop(struct nk_context *ctx)
-{
-	nk_tree_state_pop(ctx);
-}
-
-NK_INTERN int nk_tree_element_image_push_hashed_base(struct nk_context *ctx, enum nk_tree_type type, struct nk_image *img, const char *title, int title_len, enum nk_collapse_states *state, nk_bool *selected)
-{
-	struct nk_window *win;
-	struct nk_panel *layout;
-	const struct nk_style *style;
-	struct nk_command_buffer *out;
-	const struct nk_input *in;
-	const struct nk_style_button *button;
-	enum nk_symbol_type symbol;
-	float row_height;
-	struct nk_vec2 padding;
-
-	int text_len;
-	float text_width;
-
-	struct nk_vec2 item_spacing;
-	struct nk_rect header = {0,0,0,0};
-	struct nk_rect sym = {0,0,0,0};
-
-	nk_flags ws = 0;
-	enum nk_widget_layout_states widget_state;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout)
-		return 0;
-
-	/* cache some data */
-	win = ctx->current;
-	layout = win->layout;
-	out = &win->buffer;
-	style = &ctx->style;
-	item_spacing = style->window.spacing;
-	padding = style->selectable.padding;
-
-	/* calculate header bounds and draw background */
-	row_height = style->font->height + 2 * style->tab.padding.y;
-	nk_layout_set_min_row_height(ctx, row_height);
-	nk_layout_row_dynamic(ctx, row_height, 1);
-	nk_layout_reset_min_row_height(ctx);
-
-	widget_state = nk_widget(&header, ctx);
-	if (type == NK_TREE_TAB) {
-		const struct nk_style_item *background = &style->tab.background;
-
-		switch (background->type) {
-			case NK_STYLE_ITEM_IMAGE:
-				nk_draw_image(out, header, &background->data.image, nk_rgb_factor(nk_white, style->tab.color_factor));
-				break;
-			case NK_STYLE_ITEM_NINE_SLICE:
-				nk_draw_nine_slice(out, header, &background->data.slice, nk_rgb_factor(nk_white, style->tab.color_factor));
-				break;
-			case NK_STYLE_ITEM_COLOR:
-				nk_fill_rect(out, header, 0, nk_rgb_factor(style->tab.border_color, style->tab.color_factor));
-				nk_fill_rect(out, nk_shrink_rect(header, style->tab.border),
-					style->tab.rounding, nk_rgb_factor(background->data.color, style->tab.color_factor));
-
-				break;
-		}
-	}
-
-	in = (!(layout->flags & NK_WINDOW_ROM)) ? &ctx->input: 0;
-	in = (in && widget_state == NK_WIDGET_VALID) ? &ctx->input : 0;
-
-	/* select correct button style */
-	if (*state == NK_MAXIMIZED) {
-		symbol = style->tab.sym_maximize;
-		if (type == NK_TREE_TAB)
-			button = &style->tab.tab_maximize_button;
-		else button = &style->tab.node_maximize_button;
-	} else {
-		symbol = style->tab.sym_minimize;
-		if (type == NK_TREE_TAB)
-			button = &style->tab.tab_minimize_button;
-		else button = &style->tab.node_minimize_button;
-	}
-	{/* draw triangle button */
-	sym.w = sym.h = style->font->height;
-	sym.y = header.y + style->tab.padding.y;
-	sym.x = header.x + style->tab.padding.x;
-	if (nk_do_button_symbol(&ws, &win->buffer, sym, symbol, NK_BUTTON_DEFAULT, button, in, style->font))
-		*state = (*state == NK_MAXIMIZED) ? NK_MINIMIZED : NK_MAXIMIZED;}
-
-	/* draw label */
-	{nk_flags dummy = 0;
-	struct nk_rect label;
-	/* calculate size of the text and tooltip */
-	text_len = nk_strlen(title);
-	text_width = style->font->width(style->font->userdata, style->font->height, title, text_len);
-	text_width += (4 * padding.x);
-
-	header.w = NK_MAX(header.w, sym.w + item_spacing.x);
-	label.x = sym.x + sym.w + item_spacing.x;
-	label.y = sym.y;
-	label.w = NK_MIN(header.w - (sym.w + item_spacing.y + style->tab.indent), text_width);
-	label.h = style->font->height;
-
-	if (img) {
-		nk_do_selectable_image(&dummy, &win->buffer, label, title, title_len, NK_TEXT_LEFT,
-			selected, img, &style->selectable, in, style->font);
-	} else nk_do_selectable(&dummy, &win->buffer, label, title, title_len, NK_TEXT_LEFT,
-			selected, &style->selectable, in, style->font);
-	}
-	/* increase x-axis cursor widget position pointer */
-	if (*state == NK_MAXIMIZED) {
-		layout->at_x = header.x + (float)*layout->offset_x + style->tab.indent;
-		layout->bounds.w = NK_MAX(layout->bounds.w, style->tab.indent);
-		layout->bounds.w -= (style->tab.indent + style->window.padding.x);
-		layout->row.tree_depth++;
-		return nk_true;
-	} else return nk_false;
-}
-
-NK_INTERN int nk_tree_element_base(struct nk_context *ctx, enum nk_tree_type type, struct nk_image *img, const char *title, enum nk_collapse_states initial_state, nk_bool *selected, const char *hash, int len, int line)
-{
-	struct nk_window *win = ctx->current;
-	int title_len = 0;
-	nk_hash tree_hash = 0;
-	nk_uint *state = 0;
-
-	/* retrieve tree state from internal widget state tables */
-	if (!hash) {
-		title_len = (int)nk_strlen(title);
-		tree_hash = nk_murmur_hash(title, (int)title_len, (nk_hash)line);
-	} else tree_hash = nk_murmur_hash(hash, len, (nk_hash)line);
-	state = nk_find_value(win, tree_hash);
-	if (!state) {
-		state = nk_add_value(ctx, win, tree_hash, 0);
-		/* same refused state as in nk_tree_base: no table page means no selection
-		 * state, so the element cannot be shown */
-		if (!state) return 0;
-		*state = initial_state;
-	} return nk_tree_element_image_push_hashed_base(ctx, type, img, title,
-		nk_strlen(title), (enum nk_collapse_states*)state, selected);
-}
-
-NK_API nk_bool nk_tree_element_push_hashed(struct nk_context *ctx, enum nk_tree_type type, const char *title, enum nk_collapse_states initial_state, nk_bool *selected, const char *hash, int len, int seed)
-{
-	return nk_tree_element_base(ctx, type, 0, title, initial_state, selected, hash, len, seed);
-}
-
-NK_API void nk_tree_element_pop(struct nk_context *ctx)
-{
-	nk_tree_state_pop(ctx);
-}
-
-/* ===============================================================
- *
  *                          GROUP
  *
  * ===============================================================*/
@@ -18020,44 +17285,6 @@ NK_API void nk_group_scrolled_end(struct nk_context *ctx)
 	return;
 }
 
-NK_API nk_bool nk_group_begin_titled(struct nk_context *ctx, const char *id, const char *title, nk_flags flags)
-{
-	int id_len;
-	nk_hash id_hash;
-	struct nk_window *win;
-	nk_uint *x_offset;
-	nk_uint *y_offset;
-
-	NK_ASSERT(ctx);
-	NK_ASSERT(id);
-	NK_ASSERT(ctx->current);
-	NK_ASSERT(ctx->current->layout);
-	if (!ctx || !ctx->current || !ctx->current->layout || !id)
-		return 0;
-
-	/* find persistent group scrollbar value */
-	win = ctx->current;
-	id_len = (int)nk_strlen(id);
-	id_hash = nk_murmur_hash(id, (int)id_len, NK_PANEL_GROUP);
-	x_offset = nk_find_value(win, id_hash);
-	if (!x_offset) {
-		x_offset = nk_add_value(ctx, win, id_hash, 0);
-		y_offset = nk_add_value(ctx, win, id_hash+1, 0);
-
-		NK_ASSERT(x_offset);
-		NK_ASSERT(y_offset);
-		if (!x_offset || !y_offset) return 0;
-		*x_offset = *y_offset = 0;
-	} else if (!(y_offset = nk_find_value(win, id_hash+1))) {
-		y_offset = nk_add_value(ctx, win, id_hash+1, 0);
-		NK_ASSERT(y_offset);
-		if (!y_offset) return 0;
-		*x_offset = *y_offset = 0; /* I think this covers the degenerate case */
-	}
-
-	return nk_group_scrolled_offset_begin(ctx, x_offset, y_offset, title, flags);
-}
-
 NK_API void nk_group_end(struct nk_context *ctx)
 {
 	nk_group_scrolled_end(ctx);
@@ -18129,7 +17356,7 @@ NK_API enum nk_widget_layout_states nk_widget(struct nk_rect *bounds, const stru
 		a window, group, popup, combobox or contextual menu `begin` and `end` block.
 		Example:
 			if (nk_scope_open(...) {...} nk_scope_close(&ctx); or
-			if (nk_group_begin_titled(...) { nk_group_end(...);} */
+			if (nk_group_scrolled_offset_begin(...) { nk_group_end(...);} */
 	NK_ASSERT(!(layout->flags & NK_WINDOW_MINIMIZED));
 	NK_ASSERT(!(layout->flags & NK_WINDOW_HIDDEN));
 	NK_ASSERT(!(layout->flags & NK_WINDOW_CLOSED));
@@ -18984,143 +18211,6 @@ NK_API nk_bool nk_checkbox_text(struct nk_context *ctx, const char *text, int le
 NK_API nk_bool nk_checkbox_label(struct nk_context *ctx, const char *label, nk_bool *active)
 {
 	return nk_checkbox_text(ctx, label, nk_strlen(label), active);
-}
-
-/* ===============================================================
- *
- *                              SELECTABLE
- *
- * ===============================================================*/
-NK_LIB void nk_draw_selectable(struct nk_command_buffer *out, nk_flags state, const struct nk_style_selectable *style, nk_bool active, const struct nk_rect *bounds, const struct nk_rect *icon, const struct nk_image *img, enum nk_symbol_type sym, const char *string, int len, nk_flags align, const struct nk_user_font *font)
-{
-	const struct nk_style_item *background;
-	struct nk_text text;
-	text.padding = style->padding;
-
-	/* select correct colors/images */
-	if (!active) {
-		if (state & NK_WIDGET_STATE_ACTIVED) {
-			background = &style->pressed;
-			text.text = style->text_pressed;
-		} else if (state & NK_WIDGET_STATE_HOVER) {
-			background = &style->hover;
-			text.text = style->text_hover;
-		} else {
-			background = &style->normal;
-			text.text = style->text_normal;
-		}
-	} else {
-		if (state & NK_WIDGET_STATE_ACTIVED) {
-			background = &style->pressed_active;
-			text.text = style->text_pressed_active;
-		} else if (state & NK_WIDGET_STATE_HOVER) {
-			background = &style->hover_active;
-			text.text = style->text_hover_active;
-		} else {
-			background = &style->normal_active;
-			text.text = style->text_normal_active;
-		}
-	}
-
-	text.text = nk_rgb_factor(text.text, style->color_factor);
-
-	/* draw selectable background and text */
-	switch (background->type) {
-		case NK_STYLE_ITEM_IMAGE:
-			text.background = nk_rgba(0, 0, 0, 0);
-			nk_draw_image(out, *bounds, &background->data.image, nk_rgb_factor(nk_white, style->color_factor));
-			break;
-		case NK_STYLE_ITEM_NINE_SLICE:
-			text.background = nk_rgba(0, 0, 0, 0);
-			nk_draw_nine_slice(out, *bounds, &background->data.slice, nk_rgb_factor(nk_white, style->color_factor));
-			break;
-		case NK_STYLE_ITEM_COLOR:
-			text.background = background->data.color;
-			nk_fill_rect(out, *bounds, style->rounding, background->data.color);
-			break;
-	}
-	if (icon) {
-		if (img) nk_draw_image(out, *icon, img, nk_rgb_factor(nk_white, style->color_factor));
-		else nk_draw_symbol(out, sym, *icon, text.background, text.text, 1, font);
-	}
-	nk_widget_text(out, *bounds, string, len, &text, align, font);
-}
-
-NK_LIB nk_bool nk_do_selectable(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, const char *str, int len, nk_flags align, nk_bool *value, const struct nk_style_selectable *style, const struct nk_input *in, const struct nk_user_font *font)
-{
-	int old_value;
-	struct nk_rect touch;
-
-	NK_ASSERT(state);
-	NK_ASSERT(out);
-	NK_ASSERT(str);
-	NK_ASSERT(len);
-	NK_ASSERT(value);
-	NK_ASSERT(style);
-	NK_ASSERT(font);
-
-	if (!state || !out || !str || !len || !value || !style || !font) return 0;
-	old_value = *value;
-
-	/* remove padding */
-	touch.x = bounds.x - style->touch_padding.x;
-	touch.y = bounds.y - style->touch_padding.y;
-	touch.w = bounds.w + style->touch_padding.x * 2;
-	touch.h = bounds.h + style->touch_padding.y * 2;
-
-	/* update button */
-	if (nk_button_behavior(state, touch, in, NK_BUTTON_DEFAULT))
-		*value = !(*value);
-
-	/* draw selectable */
-	if (style->draw_begin) style->draw_begin(out, style->userdata);
-	nk_draw_selectable(out, *state, style, *value, &bounds, 0,0,NK_SYMBOL_NONE, str, len, align, font);
-	if (style->draw_end) style->draw_end(out, style->userdata);
-	return old_value != *value;
-}
-
-NK_LIB nk_bool nk_do_selectable_image(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, const char *str, int len, nk_flags align, nk_bool *value, const struct nk_image *img, const struct nk_style_selectable *style, const struct nk_input *in, const struct nk_user_font *font)
-{
-	nk_bool old_value;
-	struct nk_rect touch;
-	struct nk_rect icon;
-
-	NK_ASSERT(state);
-	NK_ASSERT(out);
-	NK_ASSERT(str);
-	NK_ASSERT(len);
-	NK_ASSERT(value);
-	NK_ASSERT(style);
-	NK_ASSERT(font);
-
-	if (!state || !out || !str || !len || !value || !style || !font) return 0;
-	old_value = *value;
-
-	/* toggle behavior */
-	touch.x = bounds.x - style->touch_padding.x;
-	touch.y = bounds.y - style->touch_padding.y;
-	touch.w = bounds.w + style->touch_padding.x * 2;
-	touch.h = bounds.h + style->touch_padding.y * 2;
-	if (nk_button_behavior(state, touch, in, NK_BUTTON_DEFAULT))
-		*value = !(*value);
-
-	icon.y = bounds.y + style->padding.y;
-	icon.w = icon.h = bounds.h - 2 * style->padding.y;
-	if (align & NK_TEXT_ALIGN_LEFT) {
-		icon.x = (bounds.x + bounds.w) - (2 * style->padding.x + icon.w);
-		icon.x = NK_MAX(icon.x, 0);
-	} else icon.x = bounds.x + 2 * style->padding.x;
-
-	icon.x += style->image_padding.x;
-	icon.y += style->image_padding.y;
-	icon.w -= 2 * style->image_padding.x;
-	icon.h -= 2 * style->image_padding.y;
-
-	/* draw selectable */
-	if (style->draw_begin) style->draw_begin(out, style->userdata);
-	nk_draw_selectable(out, *state, style, *value, &bounds, &icon, img, NK_SYMBOL_NONE, str, len, align, font);
-	if (style->draw_end) style->draw_end(out, style->userdata);
-	return old_value != *value;
 }
 
 /* ===============================================================

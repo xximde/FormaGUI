@@ -140,9 +140,6 @@ struct nk_edit_state *forma_scope_edit(const struct FormaWindow *window);
  * панели. Внутри группы (panel->parent) и для панелей со style-инсатами
  * (popup spinner'а) значение остаётся у носителя до K5. */
 FormaRect forma_scope_content_region(const struct FormaWindow *window);
-/* Совпадает ли регион со всей областью скоупа (теорема §4.5): true ⇒ владелец
- * может рисовать подложку сам и считать hit-регионы по resolved bounds. */
-bool forma_scope_region_is_bounds(const struct FormaWindow *window);
 /* Рисует подложку тела активного скоупа (явная команда Forma вместо emit-а
  * nk_panel_begin). Эффект только для скоупов, открытых с
  * FORMA_SCOPE_CHROME_SELF при выполнимом контракте zero-inset; иначе подложку
@@ -169,6 +166,5 @@ void forma_scope_set_input_enabled(const struct FormaWindow *window, bool enable
 /* Право активного редактора на клавиатуру поверх ROM панели (§4.3): решение
  * Forma; переходное зеркало в флагах панели ставит/снимает этот вызов. */
 void forma_scope_set_editor_override(const struct FormaWindow *window, bool enabled);
-bool forma_scope_editor_override(const struct FormaWindow *window);
 
 #endif /* FORMA_SCOPE_INTERNAL_H */

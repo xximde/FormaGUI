@@ -86,11 +86,15 @@ def cases():
     #     mechanisms are removed with K1/WP3, so their scenarios are removed with
     #     them (owner directive Б3/Б4). The surviving ctx cases below are the ones
     #     whose failure point belongs to a mechanism K1 left in place.
-    # 4d) tree widget state tables (D13): a fixed pool that cannot provide the
-    #     value-table page must refuse the item instead of writing through NULL
-    out.append(("ctx", ["tree", "sweep", "1"], "tree/sweep N=1"))
+    # 4d) nested group panels (K5a successor of the D13 tree cases): a fixed pool
+    #     that cannot give the next group level a page element must refuse the begin
+    #     instead of dereferencing the missing panel. cap=2 and cap=3 run identical
+    #     geometry and differ only in the pool size, so the pair proves the refusal
+    #     came from exhaustion and not from clipping; the sibling group after the
+    #     ends proves the released element is handed back.
+    out.append(("ctx", ["nested", "sweep", "1"], "nested/sweep N=1"))
     for cap in (1, 2, 3):
-        out.append(("ctx", ["tree", "pool", str(cap)], "tree/pool cap=%d" % cap))
+        out.append(("ctx", ["nested", "pool", str(cap)], "nested/pool cap=%d" % cap))
     # 4c) zero column counts / spacing before a layout row (divide by zero)
     for n_ in (0, 1):
         out.append(("ctx", ["layout", "sweep", str(n_)], "layout/sweep N=%d" % n_))

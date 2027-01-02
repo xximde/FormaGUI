@@ -1975,7 +1975,10 @@ static int k1_case_overlay_reentry(void) {
 	FormaOverlayId ov = forma_overlay_add(&window->overlays, owner,
 		(FormaOverlayBounds){60.0f, 60.0f, 200.0f, 120.0f}, reentry_overlay_render, NULL);
 	if (!ov) { forma_window_destroy(window); return 63; }
-	if (!forma_overlay_set_flags(&window->overlays, ov, NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
+	/* Канал — словарь FormaScopeFlag, а не NK_WINDOW_*: NK_WINDOW_NO_SCROLLBAR
+	 * (1<<5) попал бы в FORMA_SCOPE_READ_ONLY, а не в FORMA_SCOPE_NO_STRIP
+	 * (1<<2). Перевод NK-битов делает только forma_scope_nk_flags(). */
+	if (!forma_overlay_set_flags(&window->overlays, ov, FORMA_SCOPE_BORDER | FORMA_SCOPE_NO_STRIP)) {
 		forma_window_destroy(window);
 		return 64;
 	}
@@ -1998,6 +2001,24 @@ static int k1_case_overlay_reentry(void) {
 	k1_read(window, nk, &c);
 	k1_log("reentry", 1, &c);
 	if (k1_count_named(&c, g_reentry_name) != 1) { forma_window_destroy(window); return 72; }
+	/* Пин канала флагов (K5a): решения скоупа переводятся словарём
+	 * forma_scope_nk_flags(), поэтому BORDER|NO_STRIP дают на носителе
+	 * NK_WINDOW_BORDER|NK_WINDOW_NO_SCROLLBAR. Прежняя ошибка битов передавала
+	 * NK_WINDOW_NO_SCROLLBAR (1<<5) как FORMA_SCOPE_READ_ONLY (тоже 1<<5) и
+	 * теряла FORMA_SCOPE_NO_STRIP (1<<2): оверлей уходил в ROM вместо снятия
+	 * нативной полосы, а проверка этого не видела. */
+	{
+		int ov_idx = k1_index_of(&c, g_reentry_name);
+		nk_flags ovf;
+		if (ov_idx < 0) { forma_window_destroy(window); return 83; }
+		ovf = c.wins[ov_idx]->flags;
+		if ((ovf & NK_WINDOW_ROM) != 0) { forma_window_destroy(window); return 84; }
+		if ((ovf & (NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) !=
+			(NK_WINDOW_BORDER | NK_WINDOW_NO_SCROLLBAR)) {
+			forma_window_destroy(window);
+			return 85;
+		}
+	}
 	if (c.count != g_reentry_total) { forma_window_destroy(window); return 73; }
 	if (nk->current != NULL) { forma_window_destroy(window); return 74; }
 	if (window->overlays.rendering) { forma_window_destroy(window); return 75; }

@@ -8,8 +8,8 @@
  *         if (glyph_len <= 0) return 0;
  *     }
  *
- * (nuklear.h:6224-6227 for the append case, nuklear.h:6302-6305 for the insert
- * case). nk_utf_decode() (nuklear.h:5818..5844) consumes bytes only while
+ * (nuklear.h:5890-5893 for the append case, nuklear.h:5968-5971 for the insert
+ * case). nk_utf_decode() (nuklear.h:5484..5510) consumes bytes only while
  * "i < clen and j < len", so a truncated tail stops the loop instead of reading
  * past the caller buffer; the public len is a rune count checked beforehand.
  *
@@ -79,7 +79,7 @@ main(void)
         n = nk_utf_decode(two, &u, 1);
         printf("  decode(C3 A9, clen=1)       -> %d bytes  (window honoured: only 1 byte read)\n", n);
         printf("  => nk_utf_decode DOES respect clen, and nk_str_*_text_utf8 pass it\n");
-        printf("     the bytes still owned (nuklear.h:6225, 6303): no over-read window.\n");
+        printf("     the bytes still owned (nuklear.h:5891, 5969): no over-read window.\n");
     }
 
     printf("\n--- stage 2: quantitative over-read of nk_str_append_text_utf8 ---\n");

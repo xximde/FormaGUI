@@ -1,14 +1,14 @@
 /* HIGH-6: allocation results that used to be used before the NULL check.
  *
  * Sites under test (re-verified against the current fork):
- *   nuklear.h:14423-14427  cfg = permanent.alloc(...); if (!cfg) goto failed;
+ *   nuklear.h:14089-14093  cfg = permanent.alloc(...); if (!cfg) goto failed;
  *                          only then NK_MEMCPY(cfg, config, sizeof(*cfg))
- *   nuklear.h:14433-14438  font = permanent.alloc(...); if (!font) goto failed;
+ *   nuklear.h:14099-14104  font = permanent.alloc(...); if (!font) goto failed;
  *                          before nk_zero(font, sizeof(*font))
- *   nuklear.h:14446-14449  cfg->ttf_blob = permanent.alloc(...); if (!blob)
+ *   nuklear.h:14112-14115  cfg->ttf_blob = permanent.alloc(...); if (!blob)
  *                          goto failed; atlas->config and font_num are
- *                          published only after success (nuklear.h:14455)
- *   nuklear.h:16281-16288  page = pool->alloc.alloc(...); if (!page) return 0;
+ *                          published only after success (nuklear.h:14121)
+ *   nuklear.h:15947-15954  page = pool->alloc.alloc(...); if (!page) return 0;
  *                          before page->next = pool->pages
  * Every guard landed in stage 2; the harness fails one allocator on demand
  * and checks the call returns NULL without writing through it.
@@ -142,7 +142,7 @@ main(int argc, char **argv)
             printf("  [EVIDENCE] INCONSISTENT STATE: font_num=%d and the config stays in\n"
                 "             atlas->config although the TTF copy failed and the function\n"
                 "             returned NULL\n", atlas.font_num);
-        printf("  now calling nk_font_atlas_bake() on that state (nuklear.h:13589 passes\n"
+        printf("  now calling nk_font_atlas_bake() on that state (nuklear.h:13255 passes\n"
         "  it->ttf_blob straight into stbtt_InitFont / stbtt_GetFontOffsetForIndex) ...\n");
         fflush(stdout);
         {
@@ -156,8 +156,8 @@ main(int argc, char **argv)
     } else {
         struct nk_font *font;
         if (strcmp(target, "cfg") == 0)
-            printf("  expected: nuklear.h:14425 catches the NULL cfg before the\n"
-                "            NK_MEMCPY at nuklear.h:14427 can write through it\n");
+            printf("  expected: nuklear.h:14091 catches the NULL cfg before the\n"
+                "            NK_MEMCPY at nuklear.h:14093 can write through it\n");
         else if (strcmp(target, "font") == 0)
             printf("  expected: NK_ASSERT(font) fires in a debug build; with NDEBUG the very\n"
                 "            next line nk_zero(font, sizeof(*font)) writes through NULL\n");

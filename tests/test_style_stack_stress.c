@@ -1,7 +1,7 @@
 /* HIGH-2 stress test: Nuklear configuration-stack exhaustion under nested groups.
  *
- * Reproduces the exact style-push pattern forma_box.c used around
- * nk_group_begin_titled()/nk_group_end():
+ * Reproduces the exact style-push pattern forma_box.c uses around
+ * nk_group_scrolled_offset_begin()/nk_group_end():
  *   old - window.group_padding vec2 push (and, for scrollable boxes, the
  *         scroll-highlight style_item push) are held for the whole subtree;
  *         N nesting levels consume N stack slots and overflow
@@ -37,8 +37,9 @@ static struct nk_context stress_ctx;
 /* K1/WP3: каркас кадра — собственный носитель скоупа вместо `nk_begin`: под
  * тестом стек стилей у вложенных групп, корневому кадру нужны только layout и
  * canvas. Носитель — память теста (кадрового GC больше нет), снимается со
- * списка явно перед nk_free; таблицы состояния групп живут у носителя так же,
- * как жили у переиспользуемой записи реестра. */
+ * списка явно перед nk_free. С K5a у групп больше нет и таблиц состояния:
+ * смещения прокрутки принадлежат уровню рекурсии — так же, как они принадлежат
+ * вызывающему коду forma_box.c. */
 static struct nk_window carrier;      /* нули статической эпохи — calloc-эквивалент */
 
 static int pattern_old, scrollable;
@@ -60,6 +61,7 @@ static nk_bool push_highlight(struct nk_context *nk) {
 /* One nested Box level, mirroring forma_box.c enter/leave. */
 static void level(struct nk_context *nk, int depth, int total) {
 	char name[32];
+	nk_uint x_offset = 0, y_offset = 0;	/* K5a: смещения группы принадлежат уровню */
 	snprintf(name, sizeof(name), "box_%d", depth);
 	nk_layout_row_dynamic(nk, 1000.0f, 1);
 
@@ -74,7 +76,7 @@ static void level(struct nk_context *nk, int depth, int total) {
 	nk_bool background = nk_style_push_style_item(nk, &nk->style.window.fixed_background, nk_style_item_color(nk_rgba(0, 0, 0, 0)));
 	if (!background) failures_item++;
 
-	nk_bool opened = nk_group_begin_titled(nk, name, "", flags);
+	nk_bool opened = nk_group_scrolled_offset_begin(nk, &x_offset, &y_offset, name, flags);
 	while (floats--) nk_style_pop_float(nk);
 	if (background) nk_style_pop_style_item(nk);
 	if (!opened) {

@@ -1,4 +1,4 @@
-/* OOM-hardening test: scope / panel / group / state-table creation failures.
+/* OOM-hardening test: scope / panel / group creation failures.
  *
  * Library sources are read-only here; this file only drives the public API.
  *
@@ -7,22 +7,26 @@
  * the name-keyed window registry is removed. The record itself now lives in this
  * translation unit, so a fixed pool no longer spends one page element on the
  * window record: every capacity number below is one element tighter than it was
- * on the registry path, and the carrier's window state tables are released by
- * this file, because nk_clear() has no window registry left to recycle at all.
+ * on the registry path.
+ *
+ * K5a: the window value tables went away with the Nuklear TABLE/TREE families, so
+ * nothing is recycled here at the carrier release any more, and the former
+ * "tree item without a state-table page" scenario is carried over to the live path
+ * that still spends exactly one page element per allocation: nested group panels.
  *
  * usage: test_oom_context <scenario> <sweep|pool> <arg>
- *   scenario: begin | group | initfail | grow | layout | tree
+ *   scenario: begin | group | initfail | grow | layout | nested
  *   sweep - the context uses the normal dynamic pool; the arg-th *fresh*
  *           allocation made after arming (i.e. after nk_init() completed) is
  *           forced to NULL. arg=1 therefore is the first pool page allocation,
  *           arg=2 the second one, and so on.
  *   pool  - no allocator injection: the page pool gets an exact capacity (arg),
  *           so nk_pool_alloc() returns 0 for one page element. One element
- *           serves one panel (nk_create_panel) or one window state table, and
- *           it decides which of them cannot be served:
- *             capacity 1 -> the carrier panel is served, a nested panel
- *                           (group) or the value table is refused
- *             capacity 2 -> carrier panel plus one nested panel / value table
+ *           serves one panel (nk_create_panel), and with the caller-owned carrier
+ *           it decides which group level cannot be served:
+ *             capacity 1 -> the carrier panel is served, every group is refused
+ *             capacity 2 -> carrier panel plus the outer group, inner refused
+ *             capacity 3 -> carrier panel plus two nested group panels
  *           A capacity can no longer refuse the *carrier* panel (the record is
  *           not pool memory anymore), so those cases prove the opposite: the
  *           panel element returns to the context and the next frame opens again.
@@ -67,9 +71,11 @@ static int fixed_capacity = 0;
  * thing a fixed capacity can prove is that the panel element comes back, because
  * a refused open would need the element to stay taken. */
 static int begin_pool_frames = 0, begin_pool_opened = 0, begin_pool_refused = 0;
-/* D13 evidence counters: the scenario driver runs the same function for three
+/* K5a evidence counters: the scenario driver runs the same function for three
  * frames, so they record that a fixed pool really both refused and accepted. */
-static int tree_pool_seen = 0, tree_opened = 0, tree_refused = 0;
+static int nested_pool_seen = 0, nested_frames = 0;
+static int nested_group_opened = 0, nested_group_refused = 0;
+static int nested_inner_refused = 0, nested_refunded = 0;
 
 static void
 make_context(struct nk_context *ctx, int capacity)
@@ -114,27 +120,15 @@ carrier_close(struct nk_context *ctx)
 {
     nk_scope_close(ctx);
 }
-/* K1/WP3: the record's state tables belong to its owner, and the registry GC
- * branch that used to recycle them is gone with the registry (nk_remove_table /
- * nk_free_table had no production caller left after that, so they were removed
- * instead of sitting unused-static in the one NK_IMPLEMENTATION TU of the
- * library). The release is done here with the primitives that are still live:
- * unlink from the table list, zero the page, hand the element back to the pool. */
+/* K5a: the record owns no pool state any more. The registry GC branch used to
+ * recycle its window value tables, and that family is gone with the TABLE/TREE
+ * subsystem (nk_remove_table / nk_free_table had no production caller left after
+ * it, so they were removed instead of sitting unused-static in the one
+ * NK_IMPLEMENTATION TU of the library). What is left of a release is the unlink
+ * from the frame list; the panel was already handed back by the paired close. */
 static void
 carrier_release(struct nk_context *ctx, struct nk_window *rec)
 {
-    struct nk_table *it = rec->tables;
-    while (it) {
-        struct nk_table *n = it->next;
-        union nk_page_data *pd = NK_CONTAINER_OF(it, union nk_page_data, tbl);
-        struct nk_page_element *pe = NK_CONTAINER_OF(pd, struct nk_page_element, data);
-        if (rec->tables == it) rec->tables = n;
-        if (n) n->prev = it->prev;
-        if (it->prev) it->prev->next = n;
-        nk_zero(pd, sizeof(*pd));
-        nk_free_page_element(ctx, pe);
-        it = n;
-    }
     nk_scope_unlink(ctx, rec);
 }
 
@@ -158,9 +152,9 @@ stale_windows(struct nk_context *ctx)   /* live windows without a panel */
     return bad;
 }
 /* A refused scope open keeps the carrier in ctx->current for the frame (the
- * record, its state tables and its scrollbars belong to the caller and survive an
- * out-of-memory frame), and the paired nk_scope_close() is specified to handle
- * the panel-less record. What the
+ * record and its scrollbars belong to the caller and survive an out-of-memory
+ * frame), and the paired nk_scope_close() is specified to handle the panel-less
+ * record. What the
  * renderer must never see is such a window with draw commands: nuklear feeds the
  * draw list only through window command buffers, and nk_build()/nk__begin() skip
  * windows whose buffer is empty. So the checked invariant is "a panel-less window
@@ -420,100 +414,157 @@ scn_layout(struct nk_context *ctx, const char *where)
     carrier_close(ctx);
 }
 
-/* --- D13: a tree item whose state table cannot be allocated ---------------
- * nk_tree_base() and nk_tree_element_base() took the value pointer from
- * nk_add_value() and wrote the initial state through it unconditionally. A
- * context that cannot provide a page element for the window's value table makes
- * nk_add_value() return 0, so the very first widget of a tree wrote to address 0.
- * With a fixed pool the carrier panel takes the first page element (the record is
- * caller memory, not pool memory), so capacity 1 deterministically refuses exactly
- * the state table. */
+/* --- K5a: a nested group whose panel page element cannot be allocated ---------
+ * Successor of the D13 tree scenario. That one proved that a widget which needs a
+ * pool page element for its state must refuse instead of writing through the NULL
+ * pointer it got back: nk_tree_base() took the value pointer from nk_add_value()
+ * and stored the initial state unconditionally, so the first item of a tree wrote
+ * to address 0 once the context could not provide a table page. The value tables
+ * are gone with the TABLE/TREE families, and the failure point moved to the path
+ * that still takes exactly one page element per allocation:
+ * nk_group_scrolled_offset_begin() -> nk_create_panel() -> nk_create_page_element().
+ * With a caller-owned carrier the accounting is exact - capacity 1 leaves the only
+ * element to the carrier panel and refuses both groups, capacity 2 serves the outer
+ * group and refuses the inner one - and reaching the second begin at all is the
+ * memory-safety evidence: a build that ignores a refused nk_create_panel()
+ * dereferences panel.layout inside nk_panel_begin() and faults (exit 86 under a
+ * sanitizer, quarantine audit otherwise) before returning here.
+ * The two capacities differ *only* in the pool size, the geometry is identical, so
+ * together they prove the refusal came from exhaustion and not from clipping.
+ * The sibling group opened after both levels ended proves the refusal is not a
+ * leak: the released element comes back and serves the next panel without the
+ * pool ever exceeding its capacity. */
+static int
+panel_chain_depth(struct nk_window *w)
+{
+    struct nk_panel *p;
+    int n = 0;
+    for (p = w ? w->layout : 0; p && n <= MAX_LIST_WALK; p = p->parent) n++;
+    return (p) ? -1 : n;
+}
+static int
+freelist_length(struct nk_context *ctx)
+{
+    struct nk_page_element *e;
+    int n = 0;
+    for (e = ctx->freelist; e && n <= MAX_LIST_WALK; e = e->next) n++;
+    return (e) ? -1 : n;
+}
+
 static void
-scn_tree(struct nk_context *ctx, const char *where, int capacity)
+scn_nested(struct nk_context *ctx, const char *where, int capacity)
 {
     char m[256];
-    nk_bool opened1 = nk_false, opened2 = nk_false;
-    nk_bool selected = nk_false;
+    nk_bool opened1 = nk_false, opened2 = nk_false, sibling = nk_false;
+    nk_uint xo = 0, yo = 0, xi = 0, yi = 0, xs = 0, ys = 0;
     struct nk_window *win;
-    struct nk_table *t;
     /* capacity is the fixed test pool size: only there is the refusal of exactly
-     * the state table deterministic (the context's own pool has its own size). */
+     * one group level deterministic (the context's own pool has its own size). */
     int cap = capacity;
-    int tables1 = 0, tables2 = 0, walked = 0;
+    int depth0, depth1, free0, free1, size0, size1, size2;
 
-    (void)carrier_open(ctx, &carrier, nk_rect(10, 10, 300, 260), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
+    if (cap) OOM_CHECK((int)ctx->pool.capacity == cap,
+        "K5a: the fixed pool really holds exactly the requested number of elements");
+    (void)carrier_open(ctx, &carrier, nk_rect(10, 10, 400, 600), NK_WINDOW_TITLE | NK_WINDOW_BORDER);
     if (!ctx->current || !ctx->current->layout) {
         check_panelless_current(ctx, where);
         carrier_close(ctx);
         return;
     }
     win = ctx->current;
-    for (t = win->tables; t && walked < MAX_LIST_WALK; t = t->next) { tables1++; walked++; }
-    OOM_CHECK(!t, "D13: the value table list of the carrier is walkable before the tree items");
+    depth0 = panel_chain_depth(win);
+    free0 = freelist_length(ctx);
+    size0 = ctx->pool.pages ? (int)ctx->pool.pages->size : 0;
+    OOM_CHECK(depth0 == 1, "K5a: the carrier panel is the only panel before the groups");
+    snprintf(m, sizeof(m), "K5a: the pool state is finite before the groups (elements=%d freelist=%d)",
+        size0, free0);
+    OOM_CHECK(size0 >= 0 && free0 >= 0, m);
 
-    nk_layout_row_dynamic(ctx, 22, 1);
-    opened1 = nk_tree_push_hashed(ctx, NK_TREE_NODE, "first", NK_MAXIMIZED,
-        "TRh1", 4, 1);
+    nk_layout_row_dynamic(ctx, 300, 1);
+    opened1 = nk_group_scrolled_offset_begin(ctx, &xo, &yo, "outer", NK_WINDOW_BORDER);
     if (opened1) {
-        nk_layout_row_dynamic(ctx, 22, 1);
-        nk_label(ctx, "child", NK_TEXT_LEFT);
-        nk_tree_pop(ctx);
+        nk_layout_row_dynamic(ctx, 200, 1);
+        opened2 = nk_group_scrolled_offset_begin(ctx, &xi, &yi, "inner", NK_WINDOW_BORDER);
+        if (opened2) {
+            nk_layout_row_dynamic(ctx, 20, 1);
+            nk_label(ctx, "leaf", NK_TEXT_LEFT);
+            nk_group_scrolled_end(ctx);
+        }
+        nk_group_scrolled_end(ctx);
     }
-    /* Reaching the second call at all is the memory-safety evidence: the unfixed
-     * code wrote through the null value pointer and the harness would have
-     * faulted with exit 86 before returning here. */
-    /* NK_MAXIMIZED for both items: a zero return can then only mean "refused",
-     * not "the node is collapsed by its initial state" */
-    opened2 = nk_tree_element_push_hashed(ctx, NK_TREE_NODE, "second",
-        NK_MAXIMIZED, &selected, "TRh2", 4, 1);
-    if (opened2) {
-        nk_layout_row_dynamic(ctx, 22, 1);
-        nk_label(ctx, "element", NK_TEXT_LEFT);
-        nk_tree_element_pop(ctx);
-    }
+    depth1 = panel_chain_depth(win);
+    free1 = freelist_length(ctx);
+    size1 = ctx->pool.pages ? (int)ctx->pool.pages->size : 0;
+    snprintf(m, sizeof(m), "K5a: every opened group panel is released again (chain depth %d -> %d)",
+        depth0, depth1);
+    OOM_CHECK(depth1 == depth0, m);
+    snprintf(m, sizeof(m), "K5a: the panel chain of the carrier stays finite (%d)", depth1);
+    OOM_CHECK(depth1 >= 0, m);
+    snprintf(m, sizeof(m), "K5a: two group levels consume at most two page elements (pool %d -> %d of %u)",
+        size0, size1, (unsigned)ctx->pool.capacity);
+    OOM_CHECK(size1 >= size0 && size1 <= (int)ctx->pool.capacity, m);
 
-    walked = 0;
-    for (t = win->tables; t && walked < MAX_LIST_WALK; t = t->next) { tables2++; walked++; }
-    snprintf(m, sizeof(m), "D13: the value table list stayed finite (%d -> %d tables, walk=%d)",
-        tables1, tables2, walked);
-    OOM_CHECK(!t && walked <= MAX_LIST_WALK, m);
-    snprintf(m, sizeof(m), "D13: at most one new value table can be created by two tree "
-        "items (%d -> %d)", tables1, tables2);
-    OOM_CHECK(tables2 >= tables1 && tables2 <= tables1 + 1, m);
-    for (t = win->tables; t; t = t->next) {
-        snprintf(m, sizeof(m), "D13: a value table never exceeds its page (size=%u)",
-            (unsigned)t->size);
-        OOM_CHECK(t->size <= NK_VALUE_PAGE_CAPACITY, m);
+    /* A group that got its element back from the pool must not consume a new one;
+     * at capacity 1 there is nothing to get back, so the sibling is refused too. */
+    nk_layout_row_dynamic(ctx, 100, 1);
+    sibling = nk_group_scrolled_offset_begin(ctx, &xs, &ys, "sibling", NK_WINDOW_BORDER);
+    size2 = ctx->pool.pages ? (int)ctx->pool.pages->size : 0;
+    if (sibling) {
+        nk_layout_row_dynamic(ctx, 20, 1);
+        nk_label(ctx, "sib", NK_TEXT_LEFT);
+        nk_group_scrolled_end(ctx);
     }
+    snprintf(m, sizeof(m), "K5a: the panel-less carrier never consumes an element either (pool %d -> %d, freelist %d -> %d)",
+        size1, size2, free0, freelist_length(ctx));
+    OOM_CHECK(freelist_length(ctx) >= 0 && size2 <= (int)ctx->pool.capacity, m);
+
+    /* The reference behaviour of the live path: a refused begin leaves the frame
+     * with the carrier layout intact and does not point ctx->current at the
+     * stack-owned fake window the group builds. */
     OOM_CHECK(ctx->current == win,
-        "D13: a refused tree item does not disturb the window layout state");
-    OOM_CHECK(win->layout != 0, "D13: the window keeps its panel across the refusal");
+        "K5a: a refused group does not disturb the window layout state");
+    OOM_CHECK(win->layout != 0, "K5a: the window keeps its panel across the refusal");
 
     if (cap == 1) {
-        /* both items need the same first state table, so with capacity 1 neither
-         * of them may be shown */
-        snprintf(m, sizeof(m), "D13/pool cap=1: without a state table page both tree items "
-            "are refused (first=%d second=%d)", (int)opened1, (int)opened2);
-        OOM_CHECK(opened1 == nk_false && opened2 == nk_false, m);
-        OOM_CHECK(tables2 == tables1,
-            "D13/pool cap=1: nothing is accounted for in a window without a value table");
-    } else if (cap >= 2) {
-        snprintf(m, sizeof(m), "D13/pool cap=%d: with a state table page the items really "
-            "open (first=%d second=%d tables %d->%d)", cap, (int)opened1, (int)opened2,
-            tables1, tables2);
-        OOM_CHECK(opened1 != nk_false && opened2 != nk_false, m);
-        OOM_CHECK(tables2 == tables1 + 1, m);
+        /* the carrier panel holds the only element, so no group may be shown */
+        snprintf(m, sizeof(m), "K5a/pool cap=1: without a free page element all three group "
+            "requests are refused (outer=%d inner=%d sibling=%d, pool=%d/%u)",
+            (int)opened1, (int)opened2, (int)sibling, size1, (unsigned)ctx->pool.capacity);
+        OOM_CHECK(!opened1 && !opened2 && !sibling, m);
+        OOM_CHECK(size1 == 1, "K5a/pool cap=1: the exhausted pool holds the carrier panel only");
+    } else if (cap == 2) {
+        snprintf(m, sizeof(m), "K5a/pool cap=2: the outer group takes the last element and the "
+            "inner one is refused (outer=%d inner=%d sibling=%d, pool=%d/%u)",
+            (int)opened1, (int)opened2, (int)sibling, size1, (unsigned)ctx->pool.capacity);
+        OOM_CHECK(opened1 && !opened2, m);
+        OOM_CHECK(size1 == 2, "K5a/pool cap=2: the pool really was exhausted by the outer group");
+        /* the outer group ended, so its element served the sibling instead of a new one */
+        OOM_CHECK(sibling && size2 == size1,
+            "K5a/pool cap=2: a released group element is reused, the pool does not grow");
+    } else if (cap >= 3) {
+        snprintf(m, sizeof(m), "K5a/pool cap=%d: with two free elements both levels really open "
+            "(outer=%d inner=%d sibling=%d, pool=%d/%u)", cap, (int)opened1, (int)opened2,
+            (int)sibling, size1, (unsigned)ctx->pool.capacity);
+        OOM_CHECK(opened1 && opened2 && sibling, m);
+        OOM_CHECK(size1 == 3 && size2 == 3,
+            "K5a/pool cap>=3: three panels consume three elements and no more");
     } else {
-        snprintf(m, sizeof(m), "D13/dynamic pool: a refused item creates no value table and "
-            "an opened one always has a table (first=%d second=%d tables %d->%d)",
-            (int)opened1, (int)opened2, tables1, tables2);
-        if (!opened1 || !opened2) OOM_CHECK(tables2 == tables1, m);
-        else OOM_CHECK(win->tables != 0, m);
-        if (!opened1 || !opened2) OOM_CHECK(win->tables != 0, m);
+        /* dynamic pool: the page that carries the carrier panel holds the whole
+         * default capacity, so a group after a refused one is only possible through
+         * injection of the page allocation itself (handled above) */
+        snprintf(m, sizeof(m), "K5a/dynamic pool: an available page carries every group level "
+            "(outer=%d inner=%d sibling=%d, pool=%d/%u freelist %d->%d)", (int)opened1,
+            (int)opened2, (int)sibling, size2, (unsigned)ctx->pool.capacity, free0, free1);
+        OOM_CHECK(opened1 && opened2 && sibling, m);
+        OOM_CHECK(size2 <= (int)ctx->pool.capacity, m);
     }
-    if (cap) tree_pool_seen = 1;
-    if (opened1) tree_opened++;
-    if (!opened1) tree_refused++;
+    if (cap) {
+        nested_pool_seen = 1;
+        nested_frames++;
+        if (opened1) nested_group_opened++; else nested_group_refused++;
+        if (opened1 && !opened2) nested_inner_refused++;
+        if (sibling && size2 == size1) nested_refunded++;
+    }
     carrier_close(ctx);
 }
 
@@ -553,10 +604,10 @@ main(int argc, char **argv)
 
     for (f = 0; f < frames; f++) {
         char where[64];
-        /* pool mode: frame 1 releases the carrier (its value tables and the list
-         * link, the analogue of the removed nk_window_close + GC cycle) so the page
-         * elements return to the freelist; frame 2 then has to work again
-         * (recovery). */
+        /* pool mode: frame 1 releases the carrier (the list link, the analogue of
+         * the removed nk_window_close + GC cycle; the value tables it used to
+         * recycle are gone with K5a) so the page elements return to the freelist;
+         * frame 2 then has to work again (recovery). */
         int release = capacity && f == 1;
         snprintf(where, sizeof(where), "%s f%d%s", scenario, f,
             release ? "(release)" : (f == 2 ? "(recovery)" : ""));
@@ -571,7 +622,7 @@ main(int argc, char **argv)
         else if (!strcmp(scenario, "group"))    scn_group(&ctx, where);
         else if (!strcmp(scenario, "grow"))     scn_grow(&ctx, f == 0 ? 3 : 400, where);
         else if (!strcmp(scenario, "layout"))   scn_layout(&ctx, where);
-        else if (!strcmp(scenario, "tree"))     scn_tree(&ctx, where, capacity);
+        else if (!strcmp(scenario, "nested"))   scn_nested(&ctx, where, capacity);
         else { printf("[OOM][usage] unknown scenario '%s'\n", scenario); return 3; }
 
         {
@@ -611,11 +662,23 @@ main(int argc, char **argv)
         OOM_CHECK(begin_pool_frames > 0 && begin_pool_refused == 0 &&
                   begin_pool_opened == begin_pool_frames, m);
     }
-    if (tree_pool_seen) {
-        char m[128];
-        snprintf(m, sizeof(m), "D13: the fixed-pool tree frames really refused the state "
-            "table (refused=%d opened=%d)", tree_refused, tree_opened);
-        OOM_CHECK(tree_refused > 0 || tree_opened > 0, m);
+    if (nested_pool_seen) {
+        char m[192];
+        /* The per-frame checks pin the exact shape of every capacity; this
+         * aggregate proves the fixed-pool runs really exercised both branches: the
+         * refusal is reachable and the released element really came back. */
+        snprintf(m, sizeof(m), "K5a: the fixed-pool group frames ran both outcomes "
+            "(frames=%d refused=%d opened=%d inner=%d refunded=%d)", nested_frames,
+            nested_group_refused, nested_group_opened, nested_inner_refused, nested_refunded);
+        OOM_CHECK(nested_frames == 2 &&
+                  nested_group_refused + nested_group_opened == nested_frames, m);
+        if (fixed_capacity == 1)
+            OOM_CHECK(nested_group_refused == nested_frames && nested_refunded == 0,
+                "K5a/pool cap=1: every group request is refused and nothing can be refunded");
+        else
+            OOM_CHECK(nested_group_opened == nested_frames && nested_refunded == nested_frames &&
+                      nested_inner_refused == (fixed_capacity == 2 ? nested_frames : 0),
+                "K5a/pool cap>=2: the outer group opens, refunds its element and only cap=2 refuses the inner one");
     }
     /* The carrier is not the library's to release: unlinked here, and its record
      * is this translation unit's own storage (nk_clear() frees no windows). */

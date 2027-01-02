@@ -183,14 +183,6 @@ FormaRect forma_scope_content_region(const struct FormaWindow *window) {
 	return scope->region;
 }
 
-bool forma_scope_region_is_bounds(const struct FormaWindow *window) {
-	const struct FormaScope *scope = forma_scope_current(window);
-	const struct nk_panel *panel;
-	if (!scope || !scope->region_is_bounds || !scope->carrier) return false;
-	panel = scope->carrier->layout;
-	return panel && !panel->parent;
-}
-
 void forma_scope_draw_background(struct FormaWindow *window, struct nk_context *nk) {
 	struct FormaScope *scope = (struct FormaScope *)forma_scope_current(window);
 	struct nk_command_buffer *canvas;
@@ -276,9 +268,4 @@ void forma_scope_set_editor_override(const struct FormaWindow *window, bool enab
 		scope->editor_override = false;
 		panel->flags |= (nk_flags)NK_WINDOW_ROM;
 	}
-}
-
-bool forma_scope_editor_override(const struct FormaWindow *window) {
-	const struct FormaScope *scope = forma_scope_current(window);
-	return scope && scope->editor_override;
 }
